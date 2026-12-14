@@ -89,6 +89,9 @@ public sealed record InstalloProject(
     /// <summary>Event Log sources.</summary>
     public IReadOnlyList<EventLogSpec> EventLogs { get; init; } = [];
 
+    /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
+    public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

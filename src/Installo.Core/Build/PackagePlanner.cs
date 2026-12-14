@@ -108,6 +108,7 @@ internal sealed partial class PackagePlanner
             BuildEnvironment();
             BuildServices();
             BuildNativeActions();
+            BuildScripts();
             BuildPermissions();
             BuildPages();
             BuildUi();
