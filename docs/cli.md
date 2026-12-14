@@ -132,7 +132,7 @@ The last argument is taken as the YAML when it is a folder or ends in `.yaml` or
 Runs the MSI lifecycle in Windows Sandbox: install, upgrade from a baseline (when given), repair and uninstall. It then lists files, registry entries and other items that were left behind after uninstall.
 
 ```
-installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
+installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>] [--property NAME=VALUE]...
 ```
 
 | Option | Description |
@@ -140,6 +140,7 @@ installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--t
 | `--baseline <old.msi>` | Install this version first, then upgrade. Default: `upgrade.baseline`. |
 | `--keep-open` | Leave the Sandbox window open after the run so you can inspect the machine. |
 | `--timeout <minutes>` | How long to wait for results. Default 15. |
+| `--property NAME=VALUE` | Pass an MSI public property to `msiexec` on the install (or upgrade) step. Repeat for more. `NAME` must be a public property: upper case letters, digits, `_` and `.`, starting with a letter or `_`, at most 72 characters. The value may contain anything. |
 
 Given a YAML file or folder, it tests the MSI at the default output path, so run `installo build` first. Needs Windows Sandbox (Windows Pro or Enterprise) and only one Sandbox can run at a time.
 
@@ -151,6 +152,8 @@ Everything is written under a temporary `installo-test-*` folder that the comman
 | `script.log` | A PowerShell transcript of the test script that ran inside the Sandbox. Read it first when a step is missing or the test reports INS7002. |
 | `results.json` | The steps with their exit codes and log names, the leftovers, the assertion results and any script error. This is what the command reads. |
 | `expect.json` (next to the logs folder) | The `expect` assertions as data, written by the command and read by the script. Values from the YAML are never pasted into the script text. |
+
+Properties given with `--property` are added to the install, upgrade and baseline-install command lines as `NAME="value"` (double quotes inside the value are doubled). Repair and uninstall get none, because the installed product already has its properties. Example: `installo test --property PFX_PASSWORD=s3cret --property INSTALLLEVEL=3`. See [Testing](testing.md#passing-properties) for how the values are handled.
 
 With `--format json` the result (steps, exit codes, leftovers, assertions) is printed as JSON.
 

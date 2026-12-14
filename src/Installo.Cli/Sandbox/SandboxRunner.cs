@@ -92,8 +92,10 @@ internal static class SandboxRunner
     /// <param name="expect">Assertions from the YAML, or null. Written as JSON data, never as script text.</param>
     /// <param name="platform">Platform of the project, used to resolve <c>[ProgramFiles]</c>.</param>
     /// <param name="scope">Scope of the project, used to resolve <c>[ProgramFiles]</c>.</param>
+    /// <param name="properties">Public properties for the install and upgrade steps, or null. Written as <c>properties.json</c>; callers must call <see cref="SandboxProperties.Delete"/> when the run ends.</param>
     public static string Prepare(string workFolder, string msi, string? baseline, string manufacturer, bool keepOpen,
-        IReadOnlyList<ExpectSpec>? expect = null, Platform platform = Platform.X64, InstallScope scope = InstallScope.PerMachine)
+        IReadOnlyList<ExpectSpec>? expect = null, Platform platform = Platform.X64, InstallScope scope = InstallScope.PerMachine,
+        IReadOnlyDictionary<string, string>? properties = null)
     {
         Directory.CreateDirectory(workFolder);
         Directory.CreateDirectory(Path.Combine(workFolder, "logs"));
@@ -112,6 +114,7 @@ internal static class SandboxRunner
             File.WriteAllText(Path.Combine(workFolder, SandboxExpect.FileName), SandboxExpect.BuildJson(expect, platform, scope), new UTF8Encoding(false));
         }
 
+        SandboxProperties.Write(workFolder, properties);
         File.WriteAllText(Path.Combine(workFolder, SandboxFiles.ScriptName), SandboxFiles.BuildScript(msiName, baselineName, manufacturer, keepOpen), SandboxFiles.ScriptEncoding);
         var wsb = Path.Combine(workFolder, "installo-test.wsb");
         File.WriteAllText(wsb, SandboxFiles.BuildWsb(workFolder));
