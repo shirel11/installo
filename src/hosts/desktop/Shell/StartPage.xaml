@@ -1,0 +1,48 @@
+<UserControl x:Class="Installo.Studio.Shell.StartPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="48,40" MaxWidth="900" HorizontalAlignment="Center">
+            <TextBlock x:Name="Title" FontSize="32" FontWeight="SemiBold" />
+            <TextBlock x:Name="Subtitle" Margin="0,4,0,28" FontSize="16" Opacity="0.75" TextWrapping="Wrap" />
+            <UniformGrid Columns="3">
+                <Button x:Name="NewCard" Margin="0,0,12,0" Padding="16" Height="120" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Click="OnNew" AutomationProperties.AutomationId="StartNew">
+                    <StackPanel>
+                        <TextBlock x:Name="NewTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="NewHint" Margin="0,6,0,0" Opacity="0.75" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="OpenCard" Margin="6,0" Padding="16" Height="120" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" Click="OnOpen" AutomationProperties.AutomationId="StartOpen">
+                    <StackPanel>
+                        <TextBlock x:Name="OpenTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="OpenHint" Margin="0,6,0,0" Opacity="0.75" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="ImportCard" Margin="12,0,0,0" Padding="16" Height="120" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" IsEnabled="False">
+                    <StackPanel>
+                        <TextBlock x:Name="ImportTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ImportHint" Margin="0,6,0,0" Opacity="0.75" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+            <TextBlock x:Name="RecentTitle" Margin="0,36,0,8" FontSize="18" FontWeight="SemiBold" />
+            <ItemsControl x:Name="RecentList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Click="OnRecentClick" Tag="{Binding Path}" HorizontalContentAlignment="Stretch" Padding="10,8" Margin="0,0,0,4" Background="Transparent" BorderThickness="0">
+                            <DockPanel>
+                                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Margin="0,0,12,0" VerticalAlignment="Center"
+                                         Fill="{Binding Light}" ToolTip="{Binding LightTip}" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Folder}" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="DropHint" Margin="0,28,0,0" Opacity="0.6" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
