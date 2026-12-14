@@ -29,4 +29,31 @@ public static class ParseCodes
     public const string InvalidValue = "INS1012";
     /// <summary>Warning: the 4th version field is ignored by upgrades.</summary>
     public const string RevisionIgnored = "INS1013";
+
+    /// <summary>signing.command does not contain the {file} placeholder.</summary>
+    public const string SigningCommandPlaceholder = "INS1014";
+    /// <summary>A literal secret was written where an environment variable name is required.</summary>
+    public const string LiteralSecret = "INS1015";
+    /// <summary>The config edit format is not given and cannot be inferred from the file extension.</summary>
+    public const string ConfigFormatUnknown = "INS1016";
+    /// <summary>A JSON pointer does not start with '/'.</summary>
+    public const string InvalidJsonPointer = "INS1017";
+    /// <summary>A firewall rule has neither a program nor a port.</summary>
+    public const string FirewallNeedsTarget = "INS1018";
+    /// <summary>A firewall port is not a number, a range or a comma list.</summary>
+    public const string InvalidPort = "INS1019";
+    /// <summary>A firewall rule uses protocol any together with a port.</summary>
+    public const string ProtocolAnyWithPort = "INS1020";
+    /// <summary>Firewall profiles are not all or a comma list of domain, private, public.</summary>
+    public const string InvalidProfiles = "INS1021";
+    /// <summary>A permission entry does not have exactly one of path, registry or service.</summary>
+    public const string PermissionTargetCount = "INS1022";
+    /// <summary>A permission right is not allowed for the target kind.</summary>
+    public const string InvalidPermissionRight = "INS1023";
+    /// <summary>A URL reservation url is not an http:// or https:// prefix ending in '/'.</summary>
+    public const string InvalidUrlReservation = "INS1024";
+    /// <summary>Warning: ui.logo is ignored because ui.style is none.</summary>
+    public const string UiLogoIgnored = "INS1025";
+    /// <summary>Warning: outputs.winget is on without wingetInstallerUrl, the manifest gets a placeholder.</summary>
+    public const string WingetUrlMissing = "INS1026";
 }

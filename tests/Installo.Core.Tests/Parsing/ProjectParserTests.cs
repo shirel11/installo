@@ -560,7 +560,7 @@ public class ProjectParserTests
     {
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(FindUp("schema/installo.schema.json")));
         var props = doc.RootElement.GetProperty("properties");
-        foreach (var key in new[] { "product", "files", "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties", "platform", "scope", "installDir" })
+        foreach (var key in new[] { "product", "files", "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties", "platform", "scope", "installDir", "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions" })
         {
             Assert.True(props.TryGetProperty(key, out _), key);
         }

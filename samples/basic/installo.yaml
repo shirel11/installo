@@ -45,5 +45,43 @@ services:
     account: NT SERVICE\AcmeAgent
     start: delayedAuto
 
+ui:
+  style: modern
+  launchAfterInstall: AcmeAgent.Console.exe
+
+firewall:
+  - name: Acme Agent
+    program: AcmeAgent.Service.exe
+    port: "8080"
+    protocol: tcp
+    direction: in
+    profiles: "domain,private"
+    remoteAddresses: LocalSubnet
+
+permissions:
+  - path: logs
+    grant:
+      Users: modify
+      NT SERVICE\AcmeAgent: full
+  - service: AcmeAgent
+    grant:
+      Users: start-stop
+
+configEdits:
+  - file: config/appsettings.default.json
+    path: /Logging/LogLevel/Default
+    value: "[LOG_LEVEL]"
+    type: string
+
+properties:
+  LOG_LEVEL: Information
+
+outputs:
+  intune: true
+  winget: true
+  wingetPackageId: Acme.Agent
+  wingetInstallerUrl: https://example.com/downloads/acme-agent-1.4.0.msi
+  guide: true
+
 upgrade:
   allowDowngrade: false

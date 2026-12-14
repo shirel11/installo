@@ -70,6 +70,50 @@
       "type": "object",
       "description": "Extra MSI properties (NAME: value).",
       "additionalProperties": { "type": ["string", "number", "boolean"] }
+    },
+    "ui": {
+      "$ref": "#/$defs/ui"
+    },
+    "signing": {
+      "$ref": "#/$defs/signing"
+    },
+    "outputs": {
+      "$ref": "#/$defs/outputs"
+    },
+    "firewall": {
+      "type": "array",
+      "description": "Windows Firewall rules added on install and removed on uninstall.",
+      "items": {
+        "$ref": "#/$defs/firewallRule"
+      }
+    },
+    "urlReservations": {
+      "type": "array",
+      "description": "http.sys URL reservations.",
+      "items": {
+        "$ref": "#/$defs/urlReservation"
+      }
+    },
+    "scheduledTasks": {
+      "type": "array",
+      "description": "Scheduled tasks registered from Task Scheduler XML files.",
+      "items": {
+        "$ref": "#/$defs/scheduledTask"
+      }
+    },
+    "configEdits": {
+      "type": "array",
+      "description": "Values written into installed config files at install time.",
+      "items": {
+        "$ref": "#/$defs/configEdit"
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "description": "Permissions granted on folders, registry keys or services.",
+      "items": {
+        "$ref": "#/$defs/permission"
+      }
     }
   },
   "$defs": {
@@ -199,7 +243,299 @@
       "additionalProperties": false,
       "properties": {
         "allowDowngrade": { "type": "boolean", "default": false, "description": "Allow installing an older version over a newer one." },
-        "allowSameVersionUpgrade": { "type": "boolean", "default": false, "description": "Allow reinstalling the same version as an upgrade." }
+        "allowSameVersionUpgrade": { "type": "boolean", "default": false, "description": "Allow reinstalling the same version as an upgrade." },
+        "baseline": { "type": "string", "description": "Previous released MSI (relative to this file) that the Upgrade Guard compares against." }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "description": "Installer UI settings.",
+      "additionalProperties": false,
+      "properties": {
+        "style": {
+          "enum": [
+            "modern",
+            "classic",
+            "none"
+          ],
+          "default": "modern",
+          "description": "modern is the embedded Direct2D UI (falls back to classic), classic is the standard dialogs, none shows only a progress bar."
+        },
+        "logo": {
+          "type": "string",
+          "description": "PNG shown by the modern UI, relative to this file. Ignored when style is none."
+        },
+        "launchAfterInstall": {
+          "type": "string",
+          "description": "Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page."
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "description": "Code signing. Secrets are never written here, only environment variable names.",
+      "additionalProperties": false,
+      "required": [
+        "provider"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "certificateStore",
+            "pfxFile",
+            "azureArtifactSigning",
+            "command"
+          ],
+          "description": "Signing method. Each provider needs its own fields."
+        },
+        "thumbprint": {
+          "type": "string",
+          "description": "Certificate thumbprint (certificateStore, required)."
+        },
+        "machineStore": {
+          "type": "boolean",
+          "default": false,
+          "description": "Use the machine certificate store instead of the user store (certificateStore)."
+        },
+        "pfxFile": {
+          "type": "string",
+          "description": "PFX path relative to this file (pfxFile, required)."
+        },
+        "pfxPasswordEnv": {
+          "type": "string",
+          "description": "Name of the environment variable that holds the PFX password (pfxFile, required). Never put the password itself in the file."
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Artifact Signing endpoint URL, for example https://eus.codesigning.azure.net (azureArtifactSigning, required)."
+        },
+        "account": {
+          "type": "string",
+          "description": "Artifact Signing account name (azureArtifactSigning, required)."
+        },
+        "certificateProfile": {
+          "type": "string",
+          "description": "Artifact Signing certificate profile name (azureArtifactSigning, required)."
+        },
+        "command": {
+          "type": "string",
+          "description": "External signing command; must contain {file} (command, required)."
+        },
+        "timestampUrl": {
+          "type": "string",
+          "description": "RFC 3161 timestamp server. Omit to use the provider default."
+        },
+        "signFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also sign unsigned binaries before they are packaged."
+        }
+      }
+    },
+    "outputs": {
+      "type": "object",
+      "description": "Extra deployment outputs.",
+      "additionalProperties": false,
+      "properties": {
+        "intune": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write a .intunewin package."
+        },
+        "winget": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write winget manifests. Set wingetInstallerUrl too, otherwise the manifest gets a placeholder."
+        },
+        "wingetPackageId": {
+          "type": "string",
+          "description": "Override for the winget PackageIdentifier, for example Acme.Agent."
+        },
+        "wingetInstallerUrl": {
+          "type": "string",
+          "description": "Public download URL of the MSI for the winget manifest."
+        },
+        "guide": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write the Markdown IT deployment guide."
+        }
+      }
+    },
+    "firewallRule": {
+      "type": "object",
+      "description": "A firewall rule. Needs a program, a port, or both.",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rule display name."
+        },
+        "program": {
+          "type": "string",
+          "description": "Installed program, relative to INSTALLDIR."
+        },
+        "port": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any."
+        },
+        "protocol": {
+          "enum": [
+            "tcp",
+            "udp",
+            "any"
+          ],
+          "default": "tcp",
+          "description": "Protocol."
+        },
+        "direction": {
+          "enum": [
+            "in",
+            "out"
+          ],
+          "default": "in",
+          "description": "Traffic direction."
+        },
+        "profiles": {
+          "type": "string",
+          "default": "all",
+          "description": "all, or a comma list of domain, private, public."
+        },
+        "remoteAddresses": {
+          "type": "string",
+          "description": "Remote scope, for example LocalSubnet. Omit for any."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the owning feature."
+        }
+      }
+    },
+    "urlReservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://.*/$",
+          "description": "URL prefix starting with http:// or https:// and ending with '/', for example http://+:8080/."
+        },
+        "account": {
+          "type": "string",
+          "description": "Account allowed to listen. Defaults to the first service account."
+        }
+      }
+    },
+    "scheduledTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "definition"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Task folder and name, for example \\Acme\\Updater."
+        },
+        "definition": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Task Scheduler XML file, relative to this file."
+        }
+      }
+    },
+    "configEdit": {
+      "type": "object",
+      "description": "Sets a value in an installed JSON or XML file.",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "path"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Installed file relative to INSTALLDIR."
+        },
+        "format": {
+          "enum": [
+            "json",
+            "xml"
+          ],
+          "description": "File format. Inferred from the extension when omitted (.json is JSON, .xml and .config are XML)."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JSON pointer starting with '/' (json) or an XPath 1.0 expression (xml)."
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ],
+          "description": "New value. May reference properties such as [LOG_LEVEL]. Optional for type null."
+        },
+        "type": {
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "null",
+            "raw"
+          ],
+          "default": "string",
+          "description": "JSON value type."
+        }
+      }
+    },
+    "permission": {
+      "type": "object",
+      "description": "Grants rights on exactly one of path, registry or service.",
+      "additionalProperties": false,
+      "required": [
+        "grant"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Folder or file relative to INSTALLDIR (or a [Property] path)."
+        },
+        "registry": {
+          "type": "string",
+          "description": "Registry key such as HKLM\\Software\\Acme."
+        },
+        "service": {
+          "type": "string",
+          "description": "Name of a service installed by the package."
+        },
+        "grant": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Account to right. Paths and registry keys: read, modify, full. Services: start-stop, full.",
+          "additionalProperties": {
+            "enum": [
+              "read",
+              "modify",
+              "full",
+              "start-stop"
+            ]
+          }
+        }
       }
     }
   }
