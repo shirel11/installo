@@ -31,4 +31,17 @@ public static class ImportCodes
     public const string UpgradeCodeFromAppId = "INS9051";
     /// <summary>The generated YAML does not parse; this is a bug in the importer.</summary>
     public const string GeneratedYamlInvalid = "INS9030";
+
+    /// <summary>The repackage capture file is missing or is not valid JSON.</summary>
+    public const string CaptureUnreadable = "INS9501";
+    /// <summary>The capture holds no installed files, so there is nothing to package.</summary>
+    public const string NothingCaptured = "INS9502";
+    /// <summary>The installer asked for a restart, so some changes may only be complete after a reboot.</summary>
+    public const string RebootPending = "INS9520";
+    /// <summary>The installer ended with an exit code other than 0, 1641 or 3010, so the capture may be incomplete.</summary>
+    public const string InstallerExitCode = "INS9521";
+    /// <summary>The installer or its child processes did not finish before the timeout, so the capture may be incomplete.</summary>
+    public const string InstallerTimedOut = "INS9522";
+    /// <summary>The generated repackage YAML does not parse; this is a bug in the converter.</summary>
+    public const string RepackageYamlInvalid = "INS9530";
 }

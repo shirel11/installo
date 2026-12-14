@@ -156,6 +156,7 @@ Not available yet: patches (MSP) and the visual editor ([Installo Studio](docs/S
 - [YAML reference](docs/yaml-reference.md) (generated from the schema)
 - [Cookbook](docs/cookbook.md): recipes for common packages
 - [Testing](docs/testing.md): the Sandbox test and `expect` assertions
+- [Repackage](docs/repackage.md): turn a setup.exe into a project with `installo repackage`
 - [CLI reference](docs/cli.md): commands, options, exit codes
 - [Diagnostics](docs/diagnostics.md): every `INS` code
 - [Upgrades](docs/upgrades.md)

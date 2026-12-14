@@ -157,10 +157,18 @@ internal static class SandboxRunner
     }
 
     /// <summary>Starts the sandbox and waits up to <paramref name="timeout"/> for <c>results.json</c>. Returns null on timeout.</summary>
-    public static SandboxResult? Run(string wsb, string workFolder, TimeSpan timeout)
+    public static SandboxResult? Run(string wsb, string workFolder, TimeSpan timeout) =>
+        Run(wsb, workFolder, SandboxFiles.ResultName, timeout, SandboxResult.Parse);
+
+    /// <summary>
+    /// Starts the sandbox and waits up to <paramref name="timeout"/> for the result file <paramref name="resultName"/>
+    /// (relative to the work folder). The text is handed to <paramref name="parse"/>; a <see cref="JsonException"/> means the file is still
+    /// being written, so the next poll tries again. Returns null on timeout.
+    /// </summary>
+    public static T? Run<T>(string wsb, string workFolder, string resultName, TimeSpan timeout, Func<string, T> parse) where T : class
     {
         using var started = Process.Start(new ProcessStartInfo(ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });
-        var resultPath = Path.Combine(workFolder, SandboxFiles.ResultName);
+        var resultPath = Path.Combine(workFolder, resultName);
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < timeout)
         {
@@ -173,7 +181,7 @@ internal static class SandboxRunner
                     using var stream = new FileStream(resultPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     var text = new StreamReader(stream).ReadToEnd();
                     if (text.Length > 0)
-                        return SandboxResult.Parse(text);
+                        return parse(text);
                 }
                 catch (Exception ex) when (ex is IOException or JsonException)
                 {
