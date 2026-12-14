@@ -56,7 +56,7 @@ internal static class Harvester
         return unique;
     }
 
-    private static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report)
+    internal static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report)
     {
         if (!TryNormalizeTarget(set.Target, out var target))
         {
