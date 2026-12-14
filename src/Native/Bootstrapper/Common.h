@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -143,9 +144,36 @@ bool Sha256File(const std::wstring& path, std::vector<unsigned char>& hash, cons
 bool VerifySigner(const std::wstring& path, const std::vector<std::wstring>& signers, std::wstring& error);
 std::wstring RandomHex(size_t bytes);
 
-// ---------------------------------------------------------------- detection (Detect.cpp)
-/// Evaluates the detection rules. When `failed` is given it receives a description of the rules that did not pass.
-bool IsInstalled(const Prereq& p, std::wstring* failed = nullptr);
+// ---------------------------------------------------------------- detection (Detect.cpp rules, Probe.cpp machine queries)
+/// What the detection rules need from the machine. The C# twin is Installo.Core.Bundle.IDetectionProbe; the self test
+/// (SelfTest.cpp) feeds fake probes to EvaluateRule and IsInstalled. SystemProbe() answers with Win32 calls.
+struct IProbe
+{
+    virtual ~IProbe() = default;
+    /// True when the registry key exists.
+    virtual bool RegistryKeyExists(const std::wstring& hive, const std::wstring& view, const std::wstring& key) const = 0;
+    /// False when the value does not exist. A DWORD comes back as decimal text, a string as is, any other type as empty text.
+    virtual bool RegistryValue(const std::wstring& hive, const std::wstring& view, const std::wstring& key, const std::wstring& value, std::wstring& text) const = 0;
+    /// False when the file is missing; `version` is dotted, or empty when the file has no version resource.
+    virtual bool FileVersion(const std::wstring& path, std::wstring& version) const = 0;
+    /// Versions of the installed MSI products that match the product code, or else the upgrade code.
+    virtual std::vector<std::wstring> MsiProductVersions(const std::wstring& productCode, const std::wstring& upgradeCode) const = 0;
+    /// False when the service does not exist; `state` is "running" or "stopped" (any other state).
+    virtual bool ServiceState(const std::wstring& name, std::wstring& state) const = 0;
+    /// DriverVer versions of the Driver Store packages whose original .inf name is `inf`.
+    virtual std::vector<std::wstring> DriverVersions(const std::wstring& inf) const = 0;
+    virtual bool DotnetShared(const std::wstring& framework, int major, const std::wstring& arch) const = 0;
+    virtual bool AppxInstalled(const std::wstring& packageFamily) const = 0;
+};
+
+/// The real machine (Probe.cpp).
+const IProbe& SystemProbe();
+/// Compares dotted versions numerically (missing parts are 0).
+bool VersionAtLeast(const std::wstring& actual, const std::wstring& wanted);
+/// Evaluates one rule.
+bool EvaluateRule(const Rule& r, const IProbe& probe);
+/// Evaluates the detection rules (no rules means "not installed"). When `failed` is given it receives a description of the rules that did not pass.
+bool IsInstalled(const Prereq& p, std::wstring* failed = nullptr, const IProbe& probe = SystemProbe());
 
 // ---------------------------------------------------------------- download (Net.cpp)
 struct DownloadProgress
@@ -162,7 +190,11 @@ struct Options
     std::wstring logFile, layoutDir;
     std::vector<std::wstring> skip;                       // prerequisite ids the user unticked (elevated child)
     std::vector<std::pair<std::wstring, std::wstring>> properties; // PROPERTY=value for msiexec
-    std::wstring error;                                   // non empty: invalid command line
+    std::wstring error;                                   // non empty: invalid command line (English, for the log)
+    std::wstring errorArg;                                // the offending argument
+    bool errorIncomplete = false;                         // an option that needs a value, or an unknown option
+    bool preview = false;                                 // developer preview build only (see Preview.cpp)
+    std::vector<std::pair<std::wstring, std::wstring>> previewArgs; // key=value pairs after /preview
 };
 Options ParseCommandLine();
 
@@ -222,20 +254,55 @@ enum class Str
     ProgressTitle, ProgressSub, StepPrepare, StepDownload, StepInstall, StepMsi, StepVerify, StepOf, MsiRunning,
     DoneTitle, DoneSub, DoneReboot, FailTitle, FailSub, FailCode, CancelledTitle, CancelledSub,
     CancelConfirm, CancelConfirmTitle, SetupSuffix, SpeedPerSecond, NotBundle,
+    WaitingElevation, LogFileLabel, Usage, UnknownArgument, UnknownOption,
+    // failure texts (with %1, %2, %3 placeholders), see Err
+    WorkDirFailed, MsiMissing, CancelledText, PayloadMissing, DriverPayloadInvalid, DriverInfInvalid, HashMismatch, NamedError,
+    SignatureInvalid, SignerNotAccepted, PrereqFailed, VerifyFailed, MsiFailed,
+    HttpsOnly, WinHttpUnavailable, CannotConnect, RequestCreateFailed, RequestFailed, HttpStatus, CannotCreateFile, DownloadInterrupted,
+    CannotWriteDownload, PayloadHashMismatch, CannotExtract,
     Count
 };
 void SetLanguage(bool hebrew);
+bool IsHebrew();
 const wchar_t* Tr(Str id);
+/// Wraps text that may run against the reading direction (product and prerequisite names, paths, codes) in a Unicode directional embedding
+/// (LRE or RLE ... PDF, by its first strong character), so Latin names keep their punctuation in Hebrew text. English text is returned unchanged.
+std::wstring Isolate(const std::wstring& s);
 std::wstring Expand(const wchar_t* text, const std::wstring& product, const std::wstring& version);
+/// The string with %1 .. %9 replaced by the (isolated) arguments, in the current language.
+std::wstring Trf(Str id, std::initializer_list<std::wstring> args = {});
+/// Like Trf for a failure text: the English text is written to the log, the localized text is returned for the user.
+std::wstring Err(Str id, std::initializer_list<std::wstring> args = {});
+/// MB_RTLREADING | MB_RIGHT for Hebrew message boxes, else 0.
+UINT MessageBoxDirection();
 
 // ---------------------------------------------------------------- UI (Ui.cpp)
 /// Shows the wizard. Returns the process exit code. `engine` is run on a worker thread when the user starts the install.
 int RunUi(Engine& engine, bool startAtProgress);
 
+#ifdef INSTALLO_BS_PREVIEW
+/// Developer preview (build-native.ps1 -Preview only): what to show, rendered from a fake manifest without touching the system.
+struct PreviewSpec
+{
+    std::wstring page = L"welcome";  // welcome, prereqs, progress, finish, error, denied
+    std::wstring kind;               // error page: verify (default), download, hash, signer, install, msi, cancelled
+    std::wstring shot;               // PNG path; empty keeps the window open
+    int dark = -1;                   // -1 system, 0 light, 1 dark
+    int pct = 42;                    // download percent on the progress page
+    int dpi = 0;                     // 0 = the monitor DPI
+    int scroll = 0;                  // prerequisite list scroll offset in DIPs, -1 = the end
+    int focus = -1;                  // focused list row, -1 none
+    bool reboot = false;             // finish page: restart pending
+};
+int RunUiPreview(Engine& engine, const PreviewSpec& spec);
+/// Parses the /preview arguments, builds the fake manifest and shows the page.
+int RunPreview(const Options& options);
+#endif
+
 // ---------------------------------------------------------------- elevation and restart (Main.cpp)
 /// Starts a second, elevated instance of this exe that skips the pages and runs the install, and waits for it.
-/// Returns its exit code; `denied` is true when the user declined the UAC prompt.
-uint32_t RelaunchElevated(const Engine& engine, bool& denied);
+/// Returns its exit code; `denied` is true when the user declined the UAC prompt. `started` runs once the elevated process exists.
+uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::function<void()>& started = {});
 /// Restarts Windows (planned, application installation).
 bool RestartComputer();
 

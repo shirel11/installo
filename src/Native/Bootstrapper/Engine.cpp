@@ -136,7 +136,7 @@ void Engine::Step(int n, const std::wstring& title)
 
 void Engine::Fail(uint32_t code, const std::wstring& text)
 {
-    Log(L"FAILED (%lu): %s", code, text.c_str());
+    Log(L"FAILED (%lu)", code); // the (English) text was logged where it was created, see Err
     std::lock_guard<std::mutex> g(progress.lock);
     progress.failed = true;
     progress.exitCode = code;
@@ -259,7 +259,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
             const Entry* e = container ? container->Find(name) : nullptr;
             if (name.compare(0, prefix.size(), prefix) != 0 || !SafeRelative(name.substr(prefix.size()), rel) || !e)
             {
-                error = L"The driver payload '" + name + L"' is invalid or missing from the setup file.";
+                error = Err(Str::DriverPayloadInvalid, {name});
                 return false;
             }
 
@@ -279,7 +279,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
         std::wstring infRel;
         if (p.payload.compare(0, prefix.size(), prefix) != 0 || !SafeRelative(p.payload.substr(prefix.size()), infRel))
         {
-            error = L"The driver .inf entry is invalid.";
+            error = Err(Str::DriverInfInvalid);
             return false;
         }
 
@@ -295,7 +295,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
         const Entry* e = container ? container->Find(p.payload) : nullptr;
         if (!e)
         {
-            error = L"The payload '" + p.payload + L"' is missing from the setup file.";
+            error = Err(Str::PayloadMissing, {p.payload});
             return false;
         }
 
@@ -341,8 +341,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
     {
         std::lock_guard<std::mutex> g(progress.lock);
         progress.phase = Phase::Preparing;
-        progress.title = Expand(Tr(Str::StepVerify), manifest.productName, manifest.productVersion);
-        progress.title = Replace(progress.title, L"%NAME%", p.name);
+        progress.title = Trf(Str::StepVerify, {p.name});
     }
 
     if (notify) notify();
@@ -351,7 +350,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
         std::vector<unsigned char> actual, wanted;
         if (!Sha256File(path, actual, &progress.cancel) || !HexToBytes(p.sha256, wanted) || actual != wanted)
         {
-            error = L"The SHA-256 of '" + p.name + L"' does not match the expected value.";
+            error = Err(Str::HashMismatch, {p.name});
             DeleteFileW(path.c_str());
             return false;
         }
@@ -359,7 +358,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
 
     if (!p.signers.empty() && !VerifySigner(path, p.signers, error))
     {
-        error = p.name + L": " + error;
+        error = Trf(Str::NamedError, {p.name, error});
         DeleteFileW(path.c_str());
         return false;
     }
@@ -490,7 +489,7 @@ uint32_t Engine::Run()
     Step(++step, Tr(Str::StepPrepare));
     if (!PrepareWorkDir())
     {
-        Fail(kExitFailure, L"Cannot create a protected work folder in %TEMP%.");
+        Fail(kExitFailure, Err(Str::WorkDirFailed));
         Cleanup();
         return progress.exitCode;
     }
@@ -500,7 +499,7 @@ uint32_t Engine::Run()
     const Entry* msiEntry = container ? container->Find(manifest.msiPayload) : nullptr;
     if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel))
     {
-        Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? L"The MSI is missing from the setup file." : error);
+        Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? Err(Str::MsiMissing) : error);
         Cleanup();
         return progress.exitCode;
     }
@@ -515,12 +514,12 @@ uint32_t Engine::Run()
 
         if (progress.cancel.load())
         {
-            Fail(kExitUserCancel, L"Cancelled.");
+            Fail(kExitUserCancel, Err(Str::CancelledText));
             Cleanup();
             return progress.exitCode;
         }
 
-        Step(++step, Replace(Tr(p.payload.empty() ? Str::StepDownload : Str::StepVerify), L"%NAME%", p.name));
+        Step(++step, Trf(p.payload.empty() ? Str::StepDownload : Str::StepVerify, {p.name}));
         std::wstring path;
         if (!ObtainPayload(p, workDir, path, error))
         {
@@ -529,7 +528,7 @@ uint32_t Engine::Run()
             return progress.exitCode;
         }
 
-        Step(step, Replace(Tr(Str::StepInstall), L"%NAME%", p.name));
+        Step(step, Trf(Str::StepInstall, {p.name}));
         {
             std::lock_guard<std::mutex> g(progress.lock);
             progress.phase = Phase::Installing;
@@ -540,7 +539,7 @@ uint32_t Engine::Run()
         progress.noCancel = false;
         if (!Contains(p.success, code))
         {
-            Fail(code, Format(L"%s failed with exit code %lu.", p.name.c_str(), code));
+            Fail(code, Err(Str::PrereqFailed, {p.name, std::to_wstring(code)}));
             Cleanup();
             return code;
         }
@@ -560,8 +559,7 @@ uint32_t Engine::Run()
             }
             else
             {
-                const std::wstring text = Format(L"%s reported success (exit code %lu) but was not found: %s", p.name.c_str(), code, missing.c_str());
-                Log(L"verification failed: %s", text.c_str());
+                const std::wstring text = Err(Str::VerifyFailed, {p.name, std::to_wstring(code), missing});
                 Fail(kExitVerifyFailed, text);
                 Cleanup();
                 return kExitVerifyFailed;
@@ -581,7 +579,7 @@ uint32_t Engine::Run()
 
     if (progress.cancel.load())
     {
-        Fail(kExitUserCancel, L"Cancelled.");
+        Fail(kExitUserCancel, Err(Str::CancelledText));
         Cleanup();
         return progress.exitCode;
     }
@@ -607,7 +605,7 @@ uint32_t Engine::Run()
         return code;
     }
 
-    Fail(code, Format(L"The installer returned exit code %lu.", code));
+    Fail(code, Err(Str::MsiFailed, {std::to_wstring(code)}));
     return code;
 }
 
