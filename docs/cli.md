@@ -54,7 +54,7 @@ Runs the full pipeline and stops at the first step that produced errors:
 5. ICE validation.
 6. Upgrade Guard, when a baseline is known.
 7. Sign the MSI.
-8. Write outputs (Intune, winget, guide), after signing so hashes match the signed file.
+8. Build `setup.exe` when the project has `prerequisites` (it embeds the signed MSI, so it comes after step 7, and it is signed last), then write outputs (Intune, winget, guide), after signing so hashes match the signed file.
 
 ```
 installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
@@ -71,7 +71,7 @@ installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <
 | `--no-outputs` | Do not write the Intune, winget and guide outputs. |
 | `--baseline <old.msi>` | Previous release for the Upgrade Guard. Overrides `upgrade.baseline`. Also writes `<msi>.upgrade-report.md`. |
 
-Outputs go to an `outputs` folder next to the MSI.
+Outputs go to an `outputs` folder next to the MSI. The setup bundle, when there is one, is written next to the MSI (`<name>-<version>-<platform>-setup.exe` or `bundle.fileName`); see [setup.exe](#setupexe-the-bundle) below. Building it needs the native bootstrapper, which is looked up like the other native DLLs (INS3040 when it is missing).
 
 ### `installo validate`
 
@@ -138,7 +138,99 @@ installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--t
 | `--keep-open` | Leave the Sandbox window open after the run so you can inspect the machine. |
 | `--timeout <minutes>` | How long to wait for results. Default 15. |
 
-Given a YAML file or folder, it tests the MSI at the default output path, so run `installo build` first. Needs Windows Sandbox (Windows Pro or Enterprise) and only one Sandbox can run at a time. Logs are written under a temporary `installo-test-*` folder that the command prints. With `--format json` the result (steps, exit codes, leftovers) is printed as JSON.
+Given a YAML file or folder, it tests the MSI at the default output path, so run `installo build` first. Needs Windows Sandbox (Windows Pro or Enterprise) and only one Sandbox can run at a time.
+
+Everything is written under a temporary `installo-test-*` folder that the command prints. Its `logs` subfolder holds:
+
+| File | Content |
+|---|---|
+| `install.log` (`upgrade.log` with a baseline), `baseline-install.log`, `repair.log`, `uninstall.log` | The verbose `msiexec` log of each step. Analyze one with [`installo log`](#installo-log). |
+| `script.log` | A PowerShell transcript of the test script that ran inside the Sandbox. Read it first when a step is missing or the test reports INS7002. |
+| `results.json` | The steps with their exit codes and log names, the leftovers and any script error. This is what the command reads. |
+
+With `--format json` the result (steps, exit codes, leftovers) is printed as JSON.
+
+### `installo log`
+
+Analyzes a verbose Windows Installer log (`msiexec /l*v`) and says in plain language why it failed. It only reads the file.
+
+```
+installo log <msi-log> [--format json] [--verbose]
+```
+
+It prints the product and version, the result (succeeded, succeeded with a restart required, failed, or unknown when the log is cut off), and for a failure:
+
+- the action that failed and its line in the log, with the custom action and its DLL or program when one is involved,
+- the most likely error and what it means, with a suggested fix (a table of well known Windows Installer codes),
+- the meaning of the exit code when it adds something (1603, 1618, 1638 and so on),
+- files that were in use, a pending restart, and the slowest actions.
+
+With `--verbose` it also prints the client and server phases, every error found, the last lines before the failure and the final property values. Properties that look secret (names with `pass`, `pwd`, `secret`, `token`, `key`, `cred`) and everything in `MsiHiddenProperties` are shown as `********`, in the text and in the JSON. UTF-16, UTF-8 and ANSI logs are read. With `--format json` the whole analysis is printed as one JSON object, including `diagnostics` with INS8001 to INS8004 (see [diagnostics](diagnostics.md#ins8xxx-log-analysis-and-installed-product-check)).
+
+Exit code `0` when the logged operation succeeded (a restart-required result counts as success), `1` when it failed or the result is unknown, or when the file is missing or the argument is wrong.
+
+### `installo doctor`
+
+Checks a product that is installed on this machine. Read only: it never changes the system.
+
+```
+installo doctor <productCode|upgradeCode|name> [--format json] [--verbose]
+```
+
+The argument is a product code GUID, an UpgradeCode GUID, or part of the product name. Per-user products of other users are not visible. It checks:
+
+- the install state, and the cached MSI under `C:\Windows\Installer` (without it, repair and uninstall fail),
+- the components: how many were checked and which have a missing or broken key path,
+- other installed products that share the UpgradeCode (a sign of a broken upgrade),
+- the Add/Remove Programs entry,
+- a pending restart (pending file renames, Component Based Servicing, Windows Update).
+
+Findings are INS81xx diagnostics. Exit code `0` when no error was found (warnings and infos do not count), `1` when the product is not installed, a check found an error, or the argument is wrong. With `--format json` the full report is printed.
+
+### `installo serve`
+
+Runs the language and automation server that [Installo Studio](STUDIO.md) and editor extensions use.
+
+```
+installo serve [--stdio]
+```
+
+It speaks JSON-RPC 2.0 over standard input and output with LSP framing (`Content-Length` headers). Standard output carries only the protocol; logs go to standard error. `--stdio` is accepted for clients that always pass it and changes nothing. One process serves one editor, and it stops when the editor sends `exit` or closes the pipe.
+
+It offers the usual language features for `installo.yaml` (diagnostics, hover, completion, document symbols) and `installo/*` methods that run the same operations as the CLI: `installo/model`, `installo/build`, `installo/validate`, `installo/diff`, `installo/test` and `installo/preview`. Each diagnostic carries an `href` to its row in [diagnostics](diagnostics.md). The full message reference, errors, versioning and cancellation rules are in [`src/Installo.Server/PROTOCOL.md`](../src/Installo.Server/PROTOCOL.md).
+
+Exit code `0` when the editor closes the pipe or sends `shutdown` then `exit`, `1` when it sends `exit` without `shutdown` (as the LSP specification asks).
+
+### setup.exe (the bundle)
+
+When a project has `prerequisites`, `installo build` also writes a small native installer, `setup.exe`, next to the MSI. It checks which prerequisites are missing, installs them in order, then runs the MSI. The MSI is still the product; `setup.exe` is the entry point for people. Intune and winget keep using the MSI. How to describe prerequisites is in the [cookbook](cookbook.md#prerequisites-net-and-vc), the protections are in [security](security.md#setupexe-bootstrapper).
+
+```
+setup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]
+```
+
+| Option | Description |
+|---|---|
+| `/quiet` (`/q`, `/qn`) | No UI. Prerequisites and the MSI run silently. |
+| `/passive` | Shows only the progress page and starts at once, without asking. |
+| `/norestart` | Hides the "Restart now" button on the last page. `setup.exe` never restarts the machine by itself (it only offers the button), and the exit code is 3010 when a restart is needed. |
+| `/log <file>` | Where to write the setup log. Default: `%TEMP%\<Product>-setup-<timestamp>.log`. The MSI log is written next to it as `<name>-msi.log` (`msiexec /l*v`), ready for [`installo log`](#installo-log). |
+| `/layout <dir>` | Does not install. Copies the MSI, every prerequisite payload (downloaded and verified when it is not embedded) and `setup.exe` into the folder, so it can be installed later without internet. |
+| `PROPERTY=value` | Passed on to `msiexec`, for example `INSTALLDIR="D:\Acme" DB_SERVER=sql01`. Values of properties whose name contains `pass`, `pwd`, `secret`, `token`, `key` or `cred` are not written to the setup log. |
+
+`setup.exe` starts without elevation (`asInvoker`) and starts a second, elevated copy of itself only when a missing prerequisite needs administrator rights. In `/quiet` mode that means a UAC prompt unless it is already elevated. A prerequisite that is already installed (its detection rules pass), or that was unticked on the prerequisites page when it is `optional`, is skipped.
+
+Exit codes of `setup.exe`:
+
+| Code | Meaning |
+|---|---|
+| `0` | Everything installed. |
+| `3010` | Installed, but a restart is needed (from the MSI or from a prerequisite that said so). |
+| `1602` | The user cancelled, or declined the UAC prompt. |
+| `1603` | A step failed that has no better code, for example the work folder or the payload could not be prepared. |
+| `1639` | Bad command line. |
+| `20701` | A prerequisite installer reported success, but its detection rules still do not find it afterwards (see `verifyAfterReboot` in the cookbook). This code is specific to Installo. |
+| other | The exit code of the first prerequisite that failed, or the `msiexec` exit code. |
 
 ### `installo version`
 
@@ -152,7 +244,7 @@ Prints `installo <version>`.
 | `1` | The command ran and found errors, or the arguments were wrong (unknown command or option, missing file, bad `--format`). Running `installo` with no arguments also prints the usage and returns 1. |
 | `2` | Unexpected failure inside the tool. The message is printed to stderr; add `--verbose` for the stack trace. Please report it. |
 
-`installo test` also returns 1 when any lifecycle step fails, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
+`installo log` returns 1 for a failed or unknown result and `installo doctor` returns 1 when it found an error. `installo serve` has its own rules, described above. `installo test` also returns 1 when any lifecycle step fails, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
 
 ## Environment variables
 
@@ -163,5 +255,6 @@ Prints `installo <version>`.
 | `INSTALLO_DARICE_CUB` | Full path of `darice.cub` for ICE validation. |
 | `INSTALLO_NATIVE_CA_DIR` | Folder with `x86`, `x64` and `arm64` subfolders holding `Installo.CustomActions.dll`. |
 | `INSTALLO_EMBEDDED_UI_DIR` | Folder with `x86`, `x64` and `arm64` subfolders holding `InstalloEmbeddedUi.dll`. |
+| `INSTALLO_BOOTSTRAPPER_DIR` | Folder with `x86`, `x64` and `arm64` subfolders holding `InstalloSetup.exe`, the bootstrapper that becomes `setup.exe`. |
 | `NO_COLOR` | Turns colors off. |
 | The variable named by `signing.pfxPasswordEnv` | The PFX password. Never written to a file or log. |

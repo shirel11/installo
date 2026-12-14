@@ -38,6 +38,9 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
+| [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
+| [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
+| [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
 
@@ -65,6 +68,61 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
+| `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
+| `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
+| `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
+
+No other keys are allowed.
+
+### prerequisites[] with `id`
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` |  |
+| `optional` | boolean | no | `false` | - | The user may untick it on the prerequisites page. |
+| `verifyAfterReboot` | boolean | no | `false` | - | When detection still fails after a restart-required result, warn and force a restart prompt instead of failing. |
+
+No other keys are allowed.
+
+### prerequisites[] with `name`
+
+A custom prerequisite: exactly one of source, url (with sha256) or driver.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Display name. |
+| `source` | string | no | - | - | exe, msi or msu file embedded in setup.exe (relative to the project folder). |
+| `url` | string | no | - | pattern `^https://` | https download link; needs sha256. Embedded instead when bundle.offline is true. |
+| `sha256` | string | no | - | pattern `^[0-9a-fA-F]{64}$` |  |
+| `type` | enum | no | - | `exe`, `msi`, `msu` | Installer kind; derived from the file name when omitted. |
+| `driver` | string | no | - | pattern `\.[iI][nN][fF]$` | Driver .inf; its whole folder (inf, sys, cat) is embedded and installed with pnputil /add-driver /install. |
+| `arguments` | string | no | - | - | Silent installer arguments. msi defaults to /qn /norestart. |
+| `successCodes` | list of integer or string | no | - | - | Exit codes that mean success. |
+| `rebootCodes` | list of integer or string | no | - | - | Success codes that mean a restart is needed (deferred to the end). |
+| `detect` | list of object ([prerequisiteRule](#prerequisiterule)) or object | no | - | at least 1 item(s); items: at least 1 entry | Rules that tell whether it is installed (also used to verify after the install). A list means all must pass; use { any: [...] } for OR. |
+| `optional` | boolean | no | `false` | - |  |
+| `requiresAdmin` | boolean | no | `true` | - |  |
+| `verifyAfterReboot` | boolean | no | `false` | - |  |
+
+No other keys are allowed.
+
+### prerequisites[].detect
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `all` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+| `any` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+
+No other keys are allowed.
+
+### bundle
+
+setup.exe (bootstrapper) settings. Only used when prerequisites exist.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `offline` | boolean | no | `false` | - | Embed every prerequisite so setup.exe works without internet. |
+| `fileName` | string | no | - | pattern `^[^\\/:*?"<>\|]+\.[eE][xX][eE]$` | Output file name, default &lt;ProductName>-&lt;Version>-&lt;platform>-setup.exe. |
 
 No other keys are allowed.
 
@@ -78,7 +136,7 @@ Product identity and metadata.
 |---|---|---|---|---|---|
 | `name` | string | yes | - | min length 1 | Product display name. |
 | `manufacturer` | string | yes | - | min length 1 | Company name. |
-| `version` | string | yes | - | pattern `^(from-assembly|\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?)$` | major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field. |
+| `version` | string | yes | - | pattern `^(from-assembly\|\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?)$` | major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field. |
 | `upgradeCode` | string | yes | - | pattern `^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$` | Stable GUID that identifies this product family across versions. Generate once, never change. |
 | `description` | string | no | - | - | Short description. |
 | `icon` | string | no | - | - | Path to the product icon, relative to this file. |
@@ -330,3 +388,117 @@ A simple level or a detailed right (case-insensitive). Generic and standard righ
 Allowed values:
 
 `genericAll`, `genericRead`, `genericWrite`, `genericExecute`, `delete`, `readPermissions`, `changePermissions`, `takeOwnership`, `synchronize`, `read`, `modify`, `full`, `readData`, `listDirectory`, `writeData`, `createFiles`, `appendData`, `createSubdirectories`, `readExtendedAttributes`, `writeExtendedAttributes`, `execute`, `traverse`, `deleteChild`, `readAttributes`, `writeAttributes`, `keyRead`, `keyWrite`, `keyAll`, `queryValue`, `setValue`, `createSubkeys`, `enumerateSubkeys`, `notify`, `createLink`, `serviceQueryConfig`, `serviceChangeConfig`, `serviceQueryStatus`, `serviceEnumerateDependents`, `serviceStart`, `serviceStop`, `servicePauseContinue`, `serviceInterrogate`, `serviceUserDefinedControl`, `start-stop`
+
+## page
+
+Used by: `pages`.
+
+A custom wizard page built from fields.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Za-z_][A-Za-z0-9_]{0,71}$` | Page id (identifier, unique). |
+| `title` | string | yes | - | min length 1 | Page title. |
+| `description` | string | no | - | - | Text under the title. |
+| `when` | string | no | - | min length 1 | MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = "SQL". |
+| `fields` | list of object ([pageField](#pagefield)) | yes | - | at least 1 item(s) |  |
+| `actions` | list of object ([pageAction](#pageaction)) | no | - | - | Buttons that run a built-in check (modern UI only). |
+
+No other keys are allowed.
+
+## pageField
+
+Used by: `pages.fields`.
+
+One input. Its value is stored in the public property named by id.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Z_][A-Z0-9_]{0,71}$` | Public property name (upper case), unique across all pages. |
+| `label` | string | no | - | - | Label next to the input. Defaults to the id. |
+| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email` |  |
+| `default` | string or number or boolean | no | - | - | Initial value. Ignored for password. For a checkbox use true or false. |
+| `required` | boolean | no | `false` | - | The page cannot continue while the field is empty. |
+| `when` | string | no | - | min length 1 | MSI condition. The field is shown only when it holds, for example DB_AUTH = "SQL". |
+| `options` | list of string or number | no | - | at least 1 item(s) | Values of a choice field (radio buttons up to 4, otherwise a list). |
+| `pattern` | string | no | - | - | .NET regular expression the value must match (modern UI only). |
+| `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
+| `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
+| `hint` | string | no | - | - | Help text under the input (modern UI only). |
+
+No other keys are allowed.
+
+## pageAction
+
+Used by: `pages.actions`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `label` | string | yes | - | min length 1 | Button text. |
+| `run` | enum | yes | - | `test-sql`, `test-port`, `test-http`, `test-path` | Built-in check to run. |
+| `arguments` | string | no | - | - | Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]. |
+
+No other keys are allowed.
+
+## prerequisiteRule
+
+Used by: `prerequisites.detect`, `prerequisites.detect.all`, `prerequisites.detect.any`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `registry` | object | no | - | - |  |
+| `file` | object | no | - | - |  |
+| `msiProduct` | object | no | - | - |  |
+| `service` | object | no | - | - |  |
+| `driver` | object | no | - | - |  |
+
+No other keys are allowed.
+
+### prerequisiteRule.registry
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `key` | string | yes | - | pattern `^(HKLM\|HKCU\|HKEY_LOCAL_MACHINE\|HKEY_CURRENT_USER)\\` |  |
+| `value` | string | no | - | - |  |
+| `equals` | string | no | - | - |  |
+| `minVersion` | string | no | - | pattern `^\d+(\.\d+){0,3}$` |  |
+| `view` | enum | no | - | `32`, `64` |  |
+
+No other keys are allowed.
+
+### prerequisiteRule.file
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `path` | string | yes | - | - | May start with [ProgramFilesFolder], [ProgramFiles64Folder], [SystemFolder], [System64Folder], [WindowsFolder], [CommonAppDataFolder], [LocalAppDataFolder], [AppDataFolder] or use %ENV%. |
+| `minVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### prerequisiteRule.msiProduct
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `productCode` | string | no | - | - |  |
+| `upgradeCode` | string | no | - | - |  |
+| `minVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### prerequisiteRule.service
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | - |  |
+| `state` | enum | no | - | `exists`, `running` |  |
+
+No other keys are allowed.
+
+### prerequisiteRule.driver
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `inf` | string | yes | - | - | Original .inf file name, matched in the Driver Store. |
+| `minVersion` | string | no | - | - |  |
+
+No other keys are allowed.
