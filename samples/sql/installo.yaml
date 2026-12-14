@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# SQL scripts sample: creates a database and a table at install, runs a script again on repair, and cleans up on uninstall.
+# MANUAL TEST ONLY: it needs a SQL Server that the machine can reach and ODBC Driver 18 for SQL Server. Windows Sandbox has neither
+# (there is no SQL Server in it and no route to yours), so `installo test` cannot run this package. See README.md.
+#   installo build samples/sql/installo.yaml
+#   msiexec /i "Installo SQL Sample-1.0.0-x64.msi" DB_SERVER=localhost DB_USER=installo_setup DB_PASSWORD=<password> /l*v install.log
+schemaVersion: 1
+
+product:
+  name: Installo SQL Sample
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 7A41C9E2-3D58-4B16-A0F7-5E92D8C1B364
+  description: Runs SQL Server scripts through ODBC at install, repair and uninstall.
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Installo Samples\\SQL Sample"
+
+files:
+  - source: app/
+
+properties:
+  # The server name has a default; the login and the password are passed on the msiexec command line.
+  # The password property is NOT listed here: a property in this section is written into the MSI.
+  DB_SERVER: localhost
+
+sql:
+  connections:
+    - id: main
+      server: "[DB_SERVER]"
+      database: InstalloSample
+      auth: sql
+      userProperty: DB_USER
+      passwordProperty: DB_PASSWORD
+      createDatabase: true             # the login needs the right to create databases; the database is never dropped on uninstall
+      # encrypt: true                  # default. Needs ODBC Driver 17 or 18
+      # trustServerCertificate: true   # only for a test server with a self-signed certificate (INS4214)
+  scripts:
+    - connection: main
+      file: sql/001-schema.sql         # stored inside the MSI, split into batches at GO lines
+      when: [install, repair]          # written to be run again
+    - connection: main
+      file: sql/900-cleanup.sql
+      when: uninstall
+      continueOnError: true            # without the password, an uninstall from Apps and features still goes on (the script is skipped)
+
+ui:
+  style: classic

@@ -60,7 +60,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
-      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;odbc32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -71,6 +71,7 @@
     <ClCompile Include="..\jsonedit.cpp" />
     <ClCompile Include="..\propstore.cpp" />
     <ClCompile Include="..\safefile.cpp" />
+    <ClCompile Include="..\sql.cpp" />
     <ClCompile Include="..\xmledit.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
