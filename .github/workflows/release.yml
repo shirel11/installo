@@ -1,0 +1,198 @@
+name: Release
+
+# Runs when a version tag such as v0.1.0 or v1.0.0-rc.1 is pushed.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Pinned release of the SBOM tool. Update together with the action SHAs.
+  SBOM_TOOL_VERSION: v4.1.5
+
+jobs:
+  native:
+    name: Native DLLs (x86, x64, arm64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The release must contain all three platforms. Install the ARM64 C++ tools when the runner image lacks them.
+      - name: Ensure ARM64 C++ build tools
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $component = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+          $found = & $vswhere -latest -products * -requires $component -property installationPath
+          if ($found) { Write-Host "ARM64 C++ tools present: $found"; exit 0 }
+          $vs = & $vswhere -latest -products * -property installationPath
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
+          Write-Host "Installing $component into $vs"
+          $p = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', "`"$vs`"", '--add', $component, '--quiet', '--norestart', '--noUpdateInstaller') -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio installer failed with exit code $($p.ExitCode)" }
+
+      - name: Build native custom actions
+        shell: pwsh
+        run: ./src/Native/CustomActions/build-native.ps1
+
+      - name: Build native Embedded UI
+        shell: pwsh
+        run: ./src/Native/EmbeddedUi/build-native.ps1
+
+      # Layout expected by INSTALLO_NATIVE_CA_DIR and INSTALLO_EMBEDDED_UI_DIR: <dir>/<x86|x64|arm64>/<dll>.
+      - name: Stage native folder
+        shell: pwsh
+        run: |
+          foreach ($arch in 'x86', 'x64', 'arm64') {
+            $target = "native/$arch"
+            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            Copy-Item "src/Native/CustomActions/bin/$arch/Installo.CustomActions.dll" $target
+            Copy-Item "src/Native/EmbeddedUi/bin/$arch/Release/InstalloEmbeddedUi.dll" $target
+          }
+          Get-ChildItem native -Recurse -File | ForEach-Object { Write-Host $_.FullName }
+
+      - name: Upload native folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native
+          path: native
+          if-no-files-found: error
+
+  package:
+    name: Test, pack and SBOM
+    needs: native
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Tag '$env:GITHUB_REF_NAME' is not a version tag like v1.2.3 or v1.2.3-rc.1" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'nuget.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Download native folder
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native
+          path: native
+
+      # The tests look for the native DLLs in src/Native/*/bin, so put them back where build-native.ps1 writes them.
+      - name: Restore native DLLs for tests
+        shell: pwsh
+        run: |
+          foreach ($arch in 'x86', 'x64', 'arm64') {
+            New-Item -ItemType Directory -Force -Path "src/Native/CustomActions/bin/$arch", "src/Native/EmbeddedUi/bin/$arch/Release" | Out-Null
+            Copy-Item "native/$arch/Installo.CustomActions.dll" "src/Native/CustomActions/bin/$arch/"
+            Copy-Item "native/$arch/InstalloEmbeddedUi.dll" "src/Native/EmbeddedUi/bin/$arch/Release/"
+          }
+
+      - name: Build
+        run: dotnet build Installo.slnx --configuration Release -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Test
+        run: dotnet test Installo.slnx --configuration Release --no-build
+
+      - name: Pack the dotnet tool
+        run: >
+          dotnet pack src/Installo.Cli/Installo.Cli.csproj --configuration Release --no-build
+          -p:Version=${{ steps.version.outputs.version }} --output artifacts/nupkg
+
+      - name: Zip native binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Compress-Archive -Path native/* -DestinationPath "artifacts/installo-native-${{ steps.version.outputs.version }}.zip"
+
+      # Software bill of materials (SPDX) of the packed tool and its dependencies.
+      - name: Generate SBOM
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'sbom-tool.exe'
+          Invoke-WebRequest -Uri "https://github.com/microsoft/sbom-tool/releases/download/$env:SBOM_TOOL_VERSION/sbom-tool-win-x64.exe" -OutFile $tool
+          & $tool generate -b artifacts/nupkg -bc src/Installo.Cli -pn Installo.Cli -pv "${{ steps.version.outputs.version }}" -ps "Shirel Shitrit" -nsb "https://github.com/${{ github.repository }}" -V Information
+          if ($LASTEXITCODE -ne 0) { throw "sbom-tool failed with exit code $LASTEXITCODE" }
+          Copy-Item artifacts/nupkg/_manifest/spdx_2.2/manifest.spdx.json "artifacts/installo-${{ steps.version.outputs.version }}.spdx.json"
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            artifacts/nupkg/*.nupkg
+            artifacts/*.zip
+            artifacts/*.spdx.json
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release and NuGet
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # Secrets cannot be tested in "if:" directly, so expose it through the environment.
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release-files
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ghArgs = @($env:GITHUB_REF_NAME, '--repo', $env:GITHUB_REPOSITORY, '--title', $env:GITHUB_REF_NAME, '--generate-notes')
+          if ($env:GITHUB_REF_NAME -match '-') { $ghArgs += '--prerelease' }
+          $files = Get-ChildItem release-files -Recurse -File | ForEach-Object { $_.FullName }
+          gh release create @ghArgs @files
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+
+      - name: Set up .NET 10
+        if: env.NUGET_API_KEY != ''
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish to NuGet
+        if: env.NUGET_API_KEY != ''
+        shell: pwsh
+        run: |
+          Get-ChildItem release-files -Recurse -Filter *.nupkg | ForEach-Object {
+            dotnet nuget push $_.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { throw "dotnet nuget push failed for $($_.Name)" }
+          }
+
+      - name: NuGet publishing skipped
+        if: env.NUGET_API_KEY == ''
+        shell: pwsh
+        run: Write-Host 'NUGET_API_KEY is not set, so the package was not published to NuGet.'
