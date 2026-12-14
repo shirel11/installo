@@ -23,7 +23,7 @@ public static class Program
                          [--modify] [--rollback] [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
-          installo import wix|msi <input> [-o <installo.yaml>]
+          installo import wix|msi|inno|vdproj <input> [-o <installo.yaml>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
           installo explain <msi> [--format json]
