@@ -19,7 +19,7 @@ internal sealed record ResolvedGrant(string Trustee, uint Mask);
 /// Format: <c>D:(A;flags;rights;;;SY)(A;flags;rights;;;BA)(A;flags;rights;;;trustee)...</c>. The DACL is not protected, so
 /// permissions inherited from the parent folder or key stay, and SYSTEM and Administrators always get full control.
 /// Trustees: well-known names become SDDL aliases (Users BU, Administrators BA, SYSTEM SY, Everyone WD, Authenticated Users AU,
-/// LocalService LS, NetworkService NS). <c>NT SERVICE\name</c> becomes the service SID (S-1-5-80 plus the SHA-1 of the upper-case
+/// LocalService LS, NetworkService NS, Interactive IU). <c>NT SERVICE\name</c> becomes the service SID (S-1-5-80 plus the SHA-1 of the upper-case
 /// name), which Windows derives the same way, so it resolves even before the service exists. SID strings pass through. Any other
 /// account is written as <c>&lt;DOMAIN\user&gt;</c>, which Windows Installer resolves with LookupAccountName at install time
 /// (documented for the FormattedSDDLText type; the account must exist when the object is secured). SDDLText does not support properties.
@@ -55,6 +55,8 @@ internal static partial class SddlBuilder
                 return "NS";
             case "creator owner":
                 return "CO";
+            case "interactive" or @"nt authority\interactive":
+                return "IU";
         }
 
         if (name.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
@@ -119,14 +121,61 @@ internal static partial class SddlBuilder
     private static partial Regex AccountPlaceholder();
 
     /// <summary>
-    /// Checks raw SDDL with <see cref="RawSecurityDescriptor"/>. Text with <c>[Property]</c> references is only known at install time and is
-    /// accepted unchecked. Returns the parser message when the SDDL is invalid, otherwise null.
+    /// True for a trustee that is not SYSTEM, Administrators, LocalService, NetworkService, Creator Owner or a service SID: Users, Everyone,
+    /// Authenticated Users, Interactive, any explicit user or group, any other SID.
+    /// </summary>
+    public static bool IsNonAdminTrustee(string trustee) =>
+        trustee is not ("SY" or "BA" or "LS" or "NS" or "CO" or "S-1-5-18" or "S-1-5-32-544" or "S-1-5-19" or "S-1-5-20" or "S-1-3-0")
+        && !trustee.StartsWith("S-1-5-80-", StringComparison.Ordinal);
+
+    /// <summary>Describes the non-administrator trustees of the allow entries of a raw SDDL that can write, delete, change permissions or take ownership.</summary>
+    /// <returns>Names of the trustees (Users, Everyone, an account or a SID); empty when none, or when the SDDL cannot be parsed.</returns>
+    public static IReadOnlyList<string> NonAdminWriters(string sddl)
+    {
+        if (ValidateRaw(sddl) is not null)
+        {
+            return [];
+        }
+
+        var descriptor = new RawSecurityDescriptor(ForParsing(sddl));
+        var names = new List<string>();
+        foreach (var ace in descriptor.DiscretionaryAcl?.OfType<CommonAce>() ?? [])
+        {
+            if (ace.AceQualifier != AceQualifier.AccessAllowed || !PermissionRights.CanTamper((uint)ace.AccessMask))
+            {
+                continue;
+            }
+
+            var sid = ace.SecurityIdentifier.Value;
+            if (IsNonAdminTrustee(sid))
+            {
+                var name = sid switch
+                {
+                    "S-1-5-32-545" => "Users or a named account",
+                    "S-1-1-0" => "Everyone",
+                    "S-1-5-11" => "Authenticated Users",
+                    "S-1-5-4" => "Interactive",
+                    _ => sid,
+                };
+                if (!names.Contains(name))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// Checks raw SDDL with <see cref="RawSecurityDescriptor"/>. Property references (<c>[Property]</c>) are not allowed: the text is stored
+    /// as is and a property could otherwise decide who gets access. Returns the problem when the SDDL is invalid, otherwise null.
     /// </summary>
     public static string? ValidateRaw(string sddl)
     {
         if (sddl.Contains('['))
         {
-            return null;
+            return "it contains '[', but property references are not supported in raw SDDL (a property value must never decide who gets access)";
         }
 
         try
@@ -147,11 +196,11 @@ internal static partial class SddlBuilder
 
     /// <summary>
     /// Describes why a raw DACL could lock out servicing: it is protected (<c>D:P</c>, no inheritance from the parent) and SYSTEM or
-    /// Administrators lack full control. Returns null when fine, unparseable or when it contains property references.
+    /// Administrators lack full control. Returns null when fine or unparseable.
     /// </summary>
     public static string? LockoutRisk(PermissionTarget target, string sddl)
     {
-        if (sddl.Contains('[') || ValidateRaw(sddl) is not null)
+        if (ValidateRaw(sddl) is not null)
         {
             return null;
         }

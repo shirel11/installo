@@ -50,14 +50,17 @@ public static class NativeCustomActions
     /// <summary>Custom action type: DLL from Binary table, immediate.</summary>
     public const int TypeImmediate = 1;
 
-    /// <summary>Custom action type: DLL from Binary table, deferred, no impersonation (1 + 1024 + 2048).</summary>
-    public const int TypeDeferred = 1 | 1024 | 2048;
+    /// <summary>Custom action type bit <c>msidbCustomActionTypeHideTarget</c> (0x2000): the Target is not written to the log.</summary>
+    public const int HideTarget = 0x2000;
 
-    /// <summary>Custom action type: DLL from Binary table, rollback, deferred, no impersonation (1 + 256 + 1024 + 2048).</summary>
-    public const int TypeRollback = 1 | 256 | 1024 | 2048;
+    /// <summary>Custom action type: DLL from Binary table, deferred, no impersonation, hidden target (1 + 1024 + 2048 + 8192).</summary>
+    public const int TypeDeferred = 1 | 1024 | 2048 | HideTarget;
 
-    /// <summary>Custom action type: DLL from Binary table, commit, deferred, no impersonation (1 + 512 + 1024 + 2048).</summary>
-    public const int TypeCommit = 1 | 512 | 1024 | 2048;
+    /// <summary>Custom action type: DLL from Binary table, rollback, deferred, no impersonation, hidden target (1 + 256 + 1024 + 2048 + 8192).</summary>
+    public const int TypeRollback = 1 | 256 | 1024 | 2048 | HideTarget;
+
+    /// <summary>Custom action type: DLL from Binary table, commit, deferred, no impersonation, hidden target (1 + 512 + 1024 + 2048 + 8192).</summary>
+    public const int TypeCommit = 1 | 512 | 1024 | 2048 | HideTarget;
 
     /// <summary>Name of the commit action and of the property that carries its data.</summary>
     public const string CommitAction = "InstalloCommit";
@@ -89,6 +92,20 @@ public static class NativeCustomActions
     private static readonly Feature ScheduledTask = new("ScheduledTask", NativeTables.ScheduledTask, 5950);
 
     private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, ScheduledTask];
+
+    /// <summary>
+    /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
+    /// <c>MsiHiddenProperties</c>: their values hold the formatted settings, which can include secrets, and must not be written to the log.
+    /// </summary>
+    /// <param name="plan">A plan returned by <see cref="Build"/>.</param>
+    public static IReadOnlyList<string> HiddenPropertyNames(NativeCustomActionPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return plan.Find("CustomAction")?.Rows
+            .Where(r => r[1] is int type && (type & 1024) != 0)
+            .Select(r => (string)r[0]!)
+            .ToList() ?? [];
+    }
 
     /// <summary>Names of every function the DLL must export (what <c>CustomAction.Target</c> refers to).</summary>
     public static IReadOnlyList<string> ExportedFunctionNames { get; } =
@@ -131,6 +148,12 @@ public static class NativeCustomActions
     {
         ArgumentNullException.ThrowIfNull(specs);
         ArgumentNullException.ThrowIfNull(dll);
+
+        var problems = Validate(specs);
+        if (problems.Count > 0)
+        {
+            throw new ArgumentException(problems[0]);
+        }
 
         var rowsByFeature = new List<(Feature Feature, List<object?[]> Rows)>
         {
@@ -183,6 +206,117 @@ public static class NativeCustomActions
     }
 
     private static object?[] ActionRow(string action, int type, string export) => [action, type, BinaryName, export, null];
+
+    // How each column of the native tables reaches the deferred action (see ScanTemplate in common.cpp):
+    //   expanded: [PROPERTY] references are replaced at install time (from the values saved at first install when the product is repaired).
+    //   path:     a file path; only one [#FileKey] reference is allowed.
+    //   literal:  copied unchanged, a [PROPERTY] there would never be replaced, so it is an error.
+    /// <summary>Columns whose <c>[PROPERTY]</c> references are expanded by the deferred action (the C++ side lists the same names in <c>KindOf</c>).</summary>
+    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url"];
+
+    /// <summary>Columns that hold a path: plain text or one <c>[#FileKey]</c> reference.</summary>
+    public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
+
+    private static readonly Regex ReferenceLike = new(@"\[(?:[#$!%][A-Za-z_][A-Za-z0-9_.]*|[A-Z_][A-Z0-9_.]*|ProductName|Manufacturer|ProductVersion|ProductCode|UpgradeCode|ProductLanguage|[A-Za-z0-9]+Folder)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex FileKeyOnly = new(@"^\[#[A-Za-z_][A-Za-z0-9_.]*\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Checks the text of every spec: no control character that the data channel to the deferred actions cannot carry (U+001E, U+001F and
+    /// the rest below U+0020 except tab, CR and LF), no <c>[PROPERTY]</c> reference in a column that is never expanded, and only a
+    /// <c>[#FileKey]</c> reference in a path column.
+    /// </summary>
+    /// <param name="specs">The features to author.</param>
+    /// <returns>One message per problem; empty when everything is fine.</returns>
+    public static IReadOnlyList<string> Validate(NativeCustomActionSpecs specs)
+    {
+        ArgumentNullException.ThrowIfNull(specs);
+        var problems = new List<string>();
+        void Literal(string what, string id, string column, string? text) => CheckLiteral(problems, what, id, column, text);
+        void Path(string what, string id, string column, string? text) => CheckPath(problems, what, id, column, text);
+        void Expanded(string what, string id, string column, string? text) => CheckControl(problems, what, id, column, text, expanded: true);
+
+        foreach (var s in specs.FirewallRules)
+        {
+            Literal("firewall rule", s.Id, "Name", s.Name);
+            Expanded("firewall rule", s.Id, "Description", s.Description);
+            Path("firewall rule", s.Id, "Program", s.Program);
+            Literal("firewall rule", s.Id, "Port", s.Port);
+            Expanded("firewall rule", s.Id, "RemoteAddresses", s.RemoteAddresses);
+        }
+
+        foreach (var s in specs.ServiceRights)
+        {
+            Expanded("service right", s.Id, "Account", s.Account);
+        }
+
+        foreach (var s in specs.UrlAcls)
+        {
+            Expanded("URL reservation", s.Id, "Url", s.Url);
+            Expanded("URL reservation", s.Id, "Account", s.Account);
+            Literal("URL reservation", s.Id, "Sddl", s.Sddl);
+        }
+
+        foreach (var s in specs.ScheduledTasks)
+        {
+            Literal("scheduled task", s.Id, "TaskPath", s.TaskPath);
+            Literal("scheduled task", s.Id, "Definition", s.DefinitionXml);
+        }
+
+        foreach (var s in specs.JsonEdits)
+        {
+            Path("JSON edit", s.Id, "File", s.File);
+            Literal("JSON edit", s.Id, "Pointer", s.Pointer);
+            Expanded("JSON edit", s.Id, "Value", s.Value);
+        }
+
+        foreach (var s in specs.XmlEdits)
+        {
+            Path("XML edit", s.Id, "File", s.File);
+            Literal("XML edit", s.Id, "XPath", s.XPath);
+            Expanded("XML edit", s.Id, "Value", s.Value);
+            Literal("XML edit", s.Id, "Namespaces", s.Namespaces);
+        }
+
+        return problems;
+    }
+
+    private static bool HasControlCharacter(string text) => text.Any(c => c < ' ' && c is not ('\t' or '\r' or '\n'));
+
+    private static void CheckControl(List<string> problems, string what, string id, string column, string? text, bool expanded)
+    {
+        if (text is null)
+        {
+            return;
+        }
+
+        if (HasControlCharacter(text))
+        {
+            problems.Add($"The {what} '{id}' has a control character (such as U+001F) in {column}, which cannot be passed to the installer actions.");
+        }
+        else if (expanded && text.Any(c => c is '\uE000' or '\uE001'))
+        {
+            problems.Add($"The {what} '{id}' has a private-use character (U+E000 or U+E001) in {column}, which the installer actions use internally.");
+        }
+    }
+
+    private static void CheckLiteral(List<string> problems, string what, string id, string column, string? text)
+    {
+        CheckControl(problems, what, id, column, text, expanded: false);
+        if (text is not null && ReferenceLike.Match(text) is { Success: true } match)
+        {
+            problems.Add($"The {what} '{id}' has the reference {match.Value} in {column}, which is not expanded. Property references are expanded only in values, descriptions, remote addresses, URLs and accounts; " +
+                         "file paths take a [#FileKey] reference. Write the text without the reference.");
+        }
+    }
+
+    private static void CheckPath(List<string> problems, string what, string id, string column, string? text)
+    {
+        CheckControl(problems, what, id, column, text, expanded: false);
+        if (text is not null && text.Contains('[') && !FileKeyOnly.IsMatch(text))
+        {
+            problems.Add($"The {what} '{id}' has '{text}' in {column}. A path may only be a plain path or a single [#FileKey] reference of an installed file.");
+        }
+    }
 
     private static string NormalizePlatform(string platform) => platform.ToLowerInvariant() switch
     {

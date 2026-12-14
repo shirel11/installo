@@ -19,12 +19,12 @@ public sealed class NativeCustomActionsTests : IDisposable
 
     private static NativeCustomActionSpecs AllFeatures() => new()
     {
-        FirewallRules = [new FirewallRuleSpec("Fw1", "MainComp", "Acme agent", Program: "[INSTALLDIR]agent.exe", Port: "8080", Profiles: FirewallProfiles.Private | FirewallProfiles.Domain)],
+        FirewallRules = [new FirewallRuleSpec("Fw1", "MainComp", "Acme agent", Program: "[#Agent]", Port: "8080", Profiles: FirewallProfiles.Private | FirewallProfiles.Domain)],
         ServiceRights = [new ServiceRightSpec("Sr1", "MainComp", "[SERVICEACCOUNT]")],
         UrlAcls = [new UrlAclSpec("Ua1", "MainComp", "http://+:8080/", Account: "NT SERVICE\\Acme")],
         ScheduledTasks = [new ScheduledTaskSpec("Tk1", "MainComp", "\\Acme\\Updater", "<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"></Task>")],
-        JsonEdits = [new JsonEditSpec("Js1", "MainComp", "[INSTALLDIR]appsettings.json", "/Logging/LogLevel/Default", "Debug")],
-        XmlEdits = [new XmlEditSpec("Xm1", "MainComp", "[INSTALLDIR]app.config", "/configuration/appSettings/add[@key='x']/@value", "1")],
+        JsonEdits = [new JsonEditSpec("Js1", "MainComp", "[#Json1]", "/Logging/LogLevel/Default", "Debug")],
+        XmlEdits = [new XmlEditSpec("Xm1", "MainComp", "[#Xml1]", "/configuration/appSettings/add[@key='x']/@value", "1")],
     };
 
     [Fact]
@@ -67,8 +67,8 @@ public sealed class NativeCustomActionsTests : IDisposable
             var execute = rows[$"Installo{feature}Exec"];
 
             Assert.Equal(1, schedule[1]);
-            Assert.Equal(1 + 256 + 1024 + 2048, rollback[1]);
-            Assert.Equal(1 + 1024 + 2048, execute[1]);
+            Assert.Equal(1 + 256 + 1024 + 2048 + 8192, rollback[1]);
+            Assert.Equal(1 + 1024 + 2048 + 8192, execute[1]);
             Assert.Equal($"Installo_{feature}Schedule", schedule[3]);
             Assert.Equal($"Installo_{feature}Rollback", rollback[3]);
             Assert.Equal($"Installo_{feature}Execute", execute[3]);
@@ -76,7 +76,7 @@ public sealed class NativeCustomActionsTests : IDisposable
             Assert.All(new[] { schedule, rollback, execute }, r => Assert.Null(r[4]));
         }
 
-        Assert.Equal(1 + 512 + 1024 + 2048, rows[NativeCustomActions.CommitAction][1]);
+        Assert.Equal(1 + 512 + 1024 + 2048 + 8192, rows[NativeCustomActions.CommitAction][1]);
         Assert.All(rows.Values, r => Assert.Contains((string)r[3]!, NativeCustomActions.ExportedFunctionNames));
     }
 
@@ -168,14 +168,14 @@ public sealed class NativeCustomActionsTests : IDisposable
     public void FirewallRowCarriesAllSettings()
     {
         var spec = new FirewallRuleSpec(
-            "Fw1", "Comp", "Acme [ProductName]", Program: "[INSTALLDIR]a.exe", Port: "443", Protocol: FirewallProtocol.Udp,
+            "Fw1", "Comp", "Acme agent", Program: "[#A]", Port: "443", Protocol: FirewallProtocol.Udp,
             Direction: FirewallDirection.Out, Allow: false, Profiles: FirewallProfiles.Public, RemoteAddresses: "LocalSubnet", Description: "d");
 
         var plan = NativeCustomActions.Build(new NativeCustomActionSpecs { FirewallRules = [spec] }, _dll);
 
         var row = Assert.Single(plan.Find("InstalloFirewall")!.Rows);
         Assert.Equal(
-            new object?[] { "Fw1", "Comp", "Acme [ProductName]", "d", "[INSTALLDIR]a.exe", "443", "UDP", "Out", "Block", "Public", "LocalSubnet" },
+            new object?[] { "Fw1", "Comp", "Acme agent", "d", "[#A]", "443", "UDP", "Out", "Block", "Public", "LocalSubnet" },
             row);
     }
 

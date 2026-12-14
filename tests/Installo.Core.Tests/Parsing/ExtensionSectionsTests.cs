@@ -354,11 +354,10 @@ public class ExtensionSectionsTests
     }
 
     [Fact]
-    public void Permission_sddl_with_property_reference_is_not_validated()
+    public void Permission_sddl_with_property_reference_is_an_error()
     {
-        var r = Parse("permissions:\n  - { path: a, sddl: \"D:(A;;FA;;;[SVC_SID])\" }");
-        Assert.Empty(r.Diagnostics);
-        Assert.Equal("D:(A;;FA;;;[SVC_SID])", r.Project!.Permissions[0].Sddl);
+        var d = Single(Parse("permissions:\n  - { path: a, sddl: \"D:(A;;FA;;;[SVC_SID])\" }"), ParseCodes.InvalidSddl);
+        Assert.Contains("property references are not supported", d.Message);
     }
 
     [Fact]

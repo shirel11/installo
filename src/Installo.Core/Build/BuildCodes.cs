@@ -75,6 +75,12 @@ public static class BuildCodes
     public const string PermissionChangeSecurity = "INS3035";
     /// <summary>Warning: a protected raw SDDL DACL lacks full control for SYSTEM or Administrators.</summary>
     public const string PermissionRawSddlLockout = "INS3036";
+    /// <summary>A native action text has a property reference in a column that is never expanded, a bad path reference or a control character.</summary>
+    public const string NativeReferenceNotExpanded = "INS3037";
+    /// <summary>Warning: a firewall program, scheduled task action or config file is in a folder that ordinary users can write to.</summary>
+    public const string NativeTargetUserWritable = "INS3038";
+    /// <summary>Warning: a raw SDDL grants write, delete or change-permission rights to an account that is not SYSTEM, Administrators or a service.</summary>
+    public const string PermissionRawSddlNonAdmin = "INS3039";
     /// <summary>Unexpected internal failure while building.</summary>
     public const string InternalError = "INS3099";
 }

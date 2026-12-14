@@ -106,6 +106,59 @@ public partial class NativeSourceContractTests
         }
     }
 
+    [Fact]
+    public void ExpandedAndPathColumnsMatchTheNativeKinds()
+    {
+        var source = SourceDirectory();
+        if (source is null)
+        {
+            return;
+        }
+
+        var text = File.ReadAllText(Path.Combine(source, "common.cpp"));
+        var start = text.IndexOf("ColumnKind KindOf", StringComparison.Ordinal);
+        var body = text[start..text.IndexOf("IsFileKeyReference", start, StringComparison.Ordinal)];
+        var expanded = ColumnPattern().Matches(body[..body.IndexOf("ColumnKind::Value", StringComparison.Ordinal)]).Select(m => m.Groups[1].Value);
+        var paths = ColumnPattern().Matches(body[body.IndexOf("ColumnKind::Value", StringComparison.Ordinal)..]).Select(m => m.Groups[1].Value)
+            .Where(n => n is "File" or "Program");
+
+        Assert.Equal(NativeCustomActions.ExpandedColumns.Order(), expanded.Order());
+        Assert.Equal(NativeCustomActions.PathColumns.Order(), paths.Order());
+    }
+
+    [Fact]
+    public void SecurityMeasuresAreInTheSources()
+    {
+        var source = SourceDirectory();
+        if (source is null)
+        {
+            return;
+        }
+
+        string Read(string name) => File.ReadAllText(Path.Combine(source, name));
+
+        // L2: rules of the package carry the grouping "Installo <ProductCode>" and only those are touched.
+        Assert.Contains("put_Grouping", Read("firewall.cpp"));
+        Assert.Contains("L\"Installo \" + r.Require(L\"ProductCode\")", Read("firewall.cpp"));
+        // L4: tasks are registered with SYSTEM and Administrators only.
+        Assert.Contains("D:P(A;;FA;;;SY)(A;;FA;;;BA)", Read("scheduledtask.cpp"));
+        // M5: the rollback journal folder has a protected DACL.
+        Assert.Contains("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", Read("common.cpp"));
+        // H1: config edits go through a verified handle, never through path based copies.
+        foreach (var file in new[] { "jsonedit.cpp", "xmledit.cpp" })
+        {
+            Assert.DoesNotContain("CopyFileW", Read(file));
+            Assert.Contains("VerifiedFile", Read(file));
+        }
+
+        // L5: MSXML hardening.
+        var xml = Read("xmledit.cpp");
+        foreach (var option in new[] { "ProhibitDTD", "AllowDocumentFunction", "AllowXsltScript", "MaxElementDepth", "put_resolveExternals(VARIANT_FALSE)", "put_validateOnParse(VARIANT_FALSE)" })
+        {
+            Assert.Contains(option, xml);
+        }
+    }
+
     [GeneratedRegex(@"L""(?<feature>\w+)"",\s*L""(?<table>Installo\w+)"",\s*\{(?<cols>[^}]*)\},\s*L""(?<exec>\w+)"",\s*L""(?<rollback>\w+)"",", RegexOptions.Singleline)]
     private static partial Regex ScheduleSpecPattern();
 
