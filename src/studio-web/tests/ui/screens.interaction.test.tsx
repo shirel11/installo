@@ -129,7 +129,7 @@ describe("Product screen", () => {
     expect(adv).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/Never change the upgrade code/)).toBeNull();
     await userEvent.click(adv);
-    expect(screen.getByText(/Never change the upgrade code/)).toBeVisible();
+    expect(await screen.findByText(/Never change the upgrade code/)).toBeVisible();
     const old = docOf(h.text()).get(["product", "upgradeCode"]);
     await userEvent.click(screen.getByRole("button", { name: "Generate new" }));
     const confirm = await screen.findByRole("button", { name: "Replace the code" });
