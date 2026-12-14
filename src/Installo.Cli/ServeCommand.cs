@@ -60,8 +60,25 @@ internal static class ServeHooks
 
     private static SandboxTestResult RunPrepared(SandboxTestRequest request, IProgress<string> progress, CancellationToken cancellationToken, string work, string manufacturer)
     {
+        SandboxModifyPlan? modifyPlan = null;
+        if (request.Modify)
+        {
+            try
+            {
+                modifyPlan = SandboxMatrix.PlanModify(request.MsiPath, request.Features, out var skipped);
+                if (modifyPlan is null)
+                {
+                    progress.Report($"Modify skipped, {skipped}");
+                }
+            }
+            catch (Core.Msi.MsiException ex)
+            {
+                throw new InvalidOperationException($"Could not read the features of the MSI: {ex.Message}", ex);
+            }
+        }
+
         var wsb = SandboxRunner.Prepare(work, request.MsiPath, request.BaselinePath, manufacturer, request.KeepOpen,
-            request.Expect, request.Platform, request.Scope, request.Properties);
+            request.Expect, request.Platform, request.Scope, request.Properties, modifyPlan, request.Rollback);
         progress.Report($"Starting Windows Sandbox, waiting up to {request.TimeoutMinutes} minutes");
 
         using var started = Process.Start(new ProcessStartInfo(SandboxRunner.ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });
@@ -97,5 +114,7 @@ internal static class ServeHooks
         result.Error)
     {
         Assertions = result.Assertions.Select(a => new SandboxTestAssertion(a.Index, a.Description, a.Phase, a.Status, a.Actual, a.Message)).ToList(),
+        Modify = result.Modify is { } m ? new SandboxTestModify(m.Removed, m.FilesGone, m.StillPresent, m.NotRestored) : null,
+        Rollback = result.Rollback is { } r ? new SandboxTestRollback(r.Triggered, r.Leftovers) : null,
     };
 }

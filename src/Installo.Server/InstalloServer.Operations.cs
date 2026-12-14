@@ -275,6 +275,9 @@ public sealed partial class InstalloServer
                 Platform = tested?.Platform ?? Platform.X64,
                 Scope = tested?.Scope ?? InstallScope.PerMachine,
                 Properties = properties,
+                Features = tested?.Features ?? [],
+                Modify = p.GetBool("modify"),
+                Rollback = p.GetBool("rollback"),
             }, progress, ct), ct).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
@@ -295,6 +298,22 @@ public sealed partial class InstalloServer
         }
 
         diagnostics.AddRange(result.Leftovers.Select(item => new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}")));
+        if (result.Modify is { } modify)
+        {
+            diagnostics.AddRange(modify.StillPresent.Select(f => new Diagnostic("INS7020", Severity.Error, $"Still present after removing the optional features: {f}")));
+            diagnostics.AddRange(modify.NotRestored.Select(f => new Diagnostic("INS7021", Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {f}")));
+        }
+
+        if (result.Rollback is { } rollback)
+        {
+            if (!rollback.Triggered)
+            {
+                diagnostics.Add(new Diagnostic("INS7022", Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested."));
+            }
+
+            diagnostics.AddRange(rollback.Leftovers.Select(i => new Diagnostic("INS7023", Severity.Error, $"Left behind after the rolled back install: {i}")));
+        }
+
         foreach (var a in result.Assertions)
         {
             switch (a.Status)
@@ -319,6 +338,8 @@ public sealed partial class InstalloServer
             steps = result.Steps,
             leftovers = result.Leftovers,
             assertions = result.Assertions,
+            modify = result.Modify,
+            rollback = result.Rollback,
             error = result.Error,
             diagnostics = DiagnosticJson.ToDtos(diagnostics, null, _options.DocsBaseUrl),
         };

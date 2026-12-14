@@ -34,12 +34,21 @@ public sealed record SandboxTestRequest(string MsiPath, string? BaselinePath, in
 
     /// <summary>MSI public properties (upper case names) for the install and upgrade steps; values can be secrets and are never echoed.</summary>
     public IReadOnlyDictionary<string, string> Properties { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Features of the project, empty when a bare MSI is tested (then the Feature table of the MSI is used).</summary>
+    public IReadOnlyList<FeatureSpec> Features { get; init; } = [];
+
+    /// <summary>Add the modify steps: remove the optional features, then add them back.</summary>
+    public bool Modify { get; init; }
+
+    /// <summary>Add the rollback run: a forced late failure, then a check that the machine is clean.</summary>
+    public bool Rollback { get; init; }
 }
 
 /// <summary>One lifecycle step of the Sandbox test.</summary>
-/// <param name="Name">baseline-install, install, upgrade, repair or uninstall.</param>
+/// <param name="Name">baseline-install, install, upgrade, modify-remove, modify-add, repair, uninstall or rollback.</param>
 /// <param name="ExitCode">msiexec exit code.</param>
-/// <param name="Succeeded">True for exit codes 0 and 3010.</param>
+/// <param name="Succeeded">True for exit codes 0 and 3010 (1603 for the rollback step).</param>
 /// <param name="Log">Log file name in the logs folder.</param>
 public sealed record SandboxTestStep(string Name, int ExitCode, bool Succeeded, string Log);
 
@@ -53,7 +62,25 @@ public sealed record SandboxTestResult(bool Success, string LogsFolder, IReadOnl
 {
     /// <summary>Outcomes of the <c>expect</c> assertions.</summary>
     public IReadOnlyList<SandboxTestAssertion> Assertions { get; init; } = [];
+
+    /// <summary>Result of the modify steps, or null when they did not run.</summary>
+    public SandboxTestModify? Modify { get; init; }
+
+    /// <summary>Result of the rollback run, or null when it did not run.</summary>
+    public SandboxTestRollback? Rollback { get; init; }
 }
+
+/// <summary>Outcome of the modify steps of a Sandbox test.</summary>
+/// <param name="Removed">Feature ids that were removed and added back.</param>
+/// <param name="FilesGone">Installed files that were gone after the remove step.</param>
+/// <param name="StillPresent">Files of the removed features that were still there (a failure).</param>
+/// <param name="NotRestored">Files deleted by the remove step and not restored by the add step (a failure).</param>
+public sealed record SandboxTestModify(IReadOnlyList<string> Removed, IReadOnlyList<string> FilesGone, IReadOnlyList<string> StillPresent, IReadOnlyList<string> NotRestored);
+
+/// <summary>Outcome of the rollback run of a Sandbox test.</summary>
+/// <param name="Triggered">True when the forced failure ran.</param>
+/// <param name="Leftovers">Items left behind by the rolled back install (a failure).</param>
+public sealed record SandboxTestRollback(bool Triggered, IReadOnlyList<string> Leftovers);
 
 /// <summary>Outcome of one <c>expect</c> assertion in the Sandbox test.</summary>
 /// <param name="Index">Position in the <c>expect</c> list.</param>
