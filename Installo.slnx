@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Installo.Core/Installo.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Installo.Core.Tests/Installo.Core.Tests.csproj" />
+  </Folder>
+</Solution>
