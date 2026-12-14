@@ -94,7 +94,7 @@ async function open(opts: { text?: string; reply?: (p: Record<string, unknown>) 
 
 const flowOptions = () => within(screen.getByRole("listbox", { name: "Screens in order" })).getAllByRole("option");
 const names = () => flowOptions().map((o) => o.querySelector("span:nth-of-type(2) > span")?.textContent ?? "");
-const wait = { timeout: 4000 };
+const wait = { timeout: 15000 }; // generous: the suite runs many workers at once
 
 describe("Experience screen: the flow", () => {
   it("lists the screens in the order the user sees them, custom pages between folder and ready", async () => {
