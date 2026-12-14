@@ -61,7 +61,16 @@ internal sealed class RowSet
         _rows[table.Name].Add(row);
     }
 
-    /// <summary>True when the table has at least one row.</summary>
+    /// <summary>Creates a table with no rows, for tables Windows Installer reads even when empty (AppSearch needs Signature).</summary>
+    public void Ensure(TableDefinition table)
+    {
+        if (_keys.TryAdd(table.Name, new HashSet<string>(StringComparer.Ordinal)))
+        {
+            _rows[table.Name] = [];
+        }
+    }
+
+    /// <summary>True when the table has rows or was created with <see cref="Ensure"/>.</summary>
     public bool Has(TableDefinition table) => _rows.ContainsKey(table.Name);
 
     /// <summary>Rows of a table (empty when none).</summary>

@@ -236,6 +236,7 @@ internal sealed partial class PackagePlanner
         _secureProperties.Add(IisMajorVersionProperty);
         _rows.Add(MsiTables.RegLocator, "INSTALLO_IIS_LOCATOR", 2, @"SOFTWARE\Microsoft\InetStp", "MajorVersion", 18);
         _rows.Add(MsiTables.AppSearch, IisMajorVersionProperty, "INSTALLO_IIS_LOCATOR");
+        _rows.Ensure(MsiTables.Signature); // AppSearch fails with error 2228 when the Signature table is missing
         _rows.Add(MsiTables.LaunchCondition, $"Installed OR {IisMajorVersionProperty} >= \"#7\"",
             "Internet Information Services (IIS) is not turned on, but [ProductName] needs it. Turn on the Windows feature Internet Information Services (IIS-WebServerRole), then run this installer again.");
         Report(Severity.Info, IisBuildCodes.IisLaunchCondition,
