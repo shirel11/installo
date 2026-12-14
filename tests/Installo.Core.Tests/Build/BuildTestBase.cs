@@ -61,7 +61,10 @@ public abstract class BuildTestBase : IDisposable
             [new FeatureSpec("Main", "Main", null, true, true)],
             new UpgradeSpec(),
             new Dictionary<string, string>(),
-            Project);
+            Project)
+        {
+            Ui = new UiSpec(UiStyle.Classic),
+        };
         return change is null ? project : change(project);
     }
 
