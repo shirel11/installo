@@ -1,0 +1,11 @@
+product:
+  name: "Acme \"Pro\" Agent"
+  manufacturer: 'Acme, Ltd.'
+  version: "1.4.0"
+  upgradeCode: '8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93'
+  description: 'It''s a background agent: syncs data'
+installDir: "[ProgramFiles64Folder]\\Acme\\Agent"
+files:
+  - source: "publish/"
+    target: 'bin'
+  - "docs/readme.txt"

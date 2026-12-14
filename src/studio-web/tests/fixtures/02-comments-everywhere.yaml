@@ -1,0 +1,36 @@
+# Installo project for Acme Agent
+# Owner: release team
+
+schemaVersion: 1 # format version
+
+# --- product ---
+product:
+  # Shown in Apps & features
+  name: Acme Agent # display name
+  manufacturer: Acme Ltd
+  version: 1.4.0
+  # NEVER change this value
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93 # family id
+
+platform: x64 # 64-bit only
+
+files:
+  # the publish output
+  - source: publish/ # everything
+    exclude: ["*.pdb"] # no symbols
+  # config template
+  - source: config/appsettings.default.json
+    target: config
+
+shortcuts:
+  # start menu
+  - name: Acme Console
+    target: AcmeAgent.Console.exe
+    location: startMenu # default anyway
+  # desktop, optional
+  - name: Acme Console (desktop)
+    target: AcmeAgent.Console.exe
+    location: desktop
+
+# end of file comment
+# second end comment

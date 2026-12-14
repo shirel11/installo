@@ -1,0 +1,15 @@
+schemaVersion: 1
+
+product:
+  name: Sections
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC
+
+platform: x64
+
+files:
+  - source: app/
+
+outputs:
+  guide: true

@@ -1,0 +1,12 @@
+product:
+  name: Multi Flow
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA
+files:
+  - source: app/
+    exclude: [
+      "*.pdb",
+      "*.xml"
+    ]
+properties: {LOG_LEVEL: Information, MODE: fast}

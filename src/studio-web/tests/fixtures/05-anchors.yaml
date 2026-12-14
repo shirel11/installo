@@ -1,0 +1,21 @@
+defaults: &defaults
+  location: startMenu
+  workingDirectory: "[INSTALLDIR]"
+
+product:
+  name: Anchor Demo
+  manufacturer: &maker Acme Ltd
+  version: 2.0.0
+  upgradeCode: 11111111-2222-3333-4444-555555555555
+
+files:
+  - source: bin/
+
+shortcuts:
+  - <<: *defaults
+    name: Main
+    target: Main.exe
+  - <<: *defaults
+    name: Tool
+    target: Tool.exe
+    description: *maker

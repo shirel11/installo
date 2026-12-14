@@ -1,0 +1,23 @@
+product:
+  name: Service Demo
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: 88888888-8888-8888-8888-888888888888
+files:
+  - source: bin/
+services:
+  - name: DemoSvc
+    executable: DemoSvc.exe
+    account: LocalService
+    start: auto
+permissions:
+  - path: logs
+    grant:
+      Users: modify
+      NT SERVICE\DemoSvc: full
+  - service: DemoSvc
+    grant:
+      Users: start-stop
+  - path: data
+    grant:
+      Users: [readData, writeData]
