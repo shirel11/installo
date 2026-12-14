@@ -1,0 +1,196 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidInstalloPackage">
+
+    <Menus>
+      <!-- Extensions > Installo -->
+      <Menu guid="guidInstalloCmdSet" id="InstalloMenu" priority="0x0100" type="Menu">
+        <Parent guid="guidInstalloCmdSet" id="ExtensionsGroup" />
+        <Strings>
+          <ButtonText>Installo</ButtonText>
+          <CommandName>Installo</CommandName>
+        </Strings>
+      </Menu>
+      <!-- View > Toolbars > Installo -->
+      <Menu guid="guidInstalloCmdSet" id="InstalloToolbar" priority="0x0100" type="Toolbar">
+        <CommandFlag>DefaultDocked</CommandFlag>
+        <Strings>
+          <ButtonText>Installo</ButtonText>
+          <CommandName>Installo</CommandName>
+        </Strings>
+      </Menu>
+    </Menus>
+
+    <Groups>
+      <Group guid="guidInstalloCmdSet" id="ExtensionsGroup" priority="0x0600">
+        <Parent guid="guidExtensionsMenuSet" id="IDM_EXTENSIONS_MENU" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="MenuGroupMain" priority="0x0100">
+        <Parent guid="guidInstalloCmdSet" id="InstalloMenu" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="MenuGroupTools" priority="0x0200">
+        <Parent guid="guidInstalloCmdSet" id="InstalloMenu" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="MenuGroupMisc" priority="0x0300">
+        <Parent guid="guidInstalloCmdSet" id="InstalloMenu" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="ToolbarGroup" priority="0x0100">
+        <Parent guid="guidInstalloCmdSet" id="InstalloToolbar" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="EditorContextGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_CODEWIN" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="ItemContextGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_ITEMNODE" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <Button guid="guidInstalloCmdSet" id="cmdBuild" priority="0x0100" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMain" />
+        <Strings>
+          <ButtonText>Build</ButtonText>
+          <CommandName>Installo.Build</CommandName>
+          <LocCanonicalName>Installo.Build</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdValidate" priority="0x0110" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMain" />
+        <Strings>
+          <ButtonText>Validate MSI...</ButtonText>
+          <CommandName>Installo.ValidateMsi</CommandName>
+          <LocCanonicalName>Installo.ValidateMsi</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdDiff" priority="0x0120" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMain" />
+        <Strings>
+          <ButtonText>Diff against baseline...</ButtonText>
+          <CommandName>Installo.DiffAgainstBaseline</CommandName>
+          <LocCanonicalName>Installo.DiffAgainstBaseline</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdTest" priority="0x0130" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMain" />
+        <Strings>
+          <ButtonText>Test in Sandbox...</ButtonText>
+          <CommandName>Installo.TestInSandbox</CommandName>
+          <LocCanonicalName>Installo.TestInSandbox</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdPreview" priority="0x0140" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupTools" />
+        <Strings>
+          <ButtonText>Preview installer page...</ButtonText>
+          <CommandName>Installo.PreviewInstallerPage</CommandName>
+          <LocCanonicalName>Installo.PreviewInstallerPage</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdOpenStudio" priority="0x0150" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupTools" />
+        <Strings>
+          <ButtonText>Open with Installo Studio</ButtonText>
+          <CommandName>Installo.OpenWithStudio</CommandName>
+          <LocCanonicalName>Installo.OpenWithStudio</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdNewItem" priority="0x0160" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMisc" />
+        <Strings>
+          <ButtonText>New installo.yaml</ButtonText>
+          <CommandName>Installo.NewProjectItem</CommandName>
+          <LocCanonicalName>Installo.NewProjectItem</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdShowOutput" priority="0x0170" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMisc" />
+        <Strings>
+          <ButtonText>Show output</ButtonText>
+          <CommandName>Installo.ShowOutput</CommandName>
+          <LocCanonicalName>Installo.ShowOutput</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdRestartServer" priority="0x0180" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="MenuGroupMisc" />
+        <Strings>
+          <ButtonText>Restart language server</ButtonText>
+          <CommandName>Installo.RestartServer</CommandName>
+          <LocCanonicalName>Installo.RestartServer</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdBuildCtx" priority="0x0110" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="EditorContextGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Installo: Build</ButtonText>
+          <CommandName>Installo.BuildContext</CommandName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdOpenStudioCtx" priority="0x0100" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="EditorContextGroup" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <Strings>
+          <ButtonText>Open with Installo Studio</ButtonText>
+          <CommandName>Installo.OpenWithStudioContext</CommandName>
+        </Strings>
+      </Button>
+    </Buttons>
+
+  </Commands>
+
+  <CommandPlacements>
+    <!-- Toolbar: Open with Studio and Build -->
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdOpenStudio" priority="0x0100">
+      <Parent guid="guidInstalloCmdSet" id="ToolbarGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdBuild" priority="0x0110">
+      <Parent guid="guidInstalloCmdSet" id="ToolbarGroup" />
+    </CommandPlacement>
+    <!-- Solution Explorer item context menu (same dynamic commands as the editor menu) -->
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdOpenStudioCtx" priority="0x0100">
+      <Parent guid="guidInstalloCmdSet" id="ItemContextGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdBuildCtx" priority="0x0110">
+      <Parent guid="guidInstalloCmdSet" id="ItemContextGroup" />
+    </CommandPlacement>  </CommandPlacements>
+
+  <Symbols>
+    <!-- The Extensions top-level menu of Visual Studio 2022 and later (IDM_VS_MENU_EXTENSIONS in newer headers). -->
+    <GuidSymbol name="guidExtensionsMenuSet" value="{d309f791-903f-11d0-9efc-00a0c911004f}">
+      <IDSymbol name="IDM_EXTENSIONS_MENU" value="0x0091" />
+    </GuidSymbol>
+
+    <GuidSymbol name="guidInstalloPackage" value="{b80e1710-ee35-4fb7-9d6f-3d0dd6923fb3}" />
+
+    <GuidSymbol name="guidInstalloCmdSet" value="{c980280c-03c6-4b31-9558-a3771e7c54c1}">
+      <IDSymbol name="InstalloMenu" value="0x1000" />
+      <IDSymbol name="InstalloToolbar" value="0x1001" />
+      <IDSymbol name="ExtensionsGroup" value="0x1010" />
+      <IDSymbol name="MenuGroupMain" value="0x1011" />
+      <IDSymbol name="MenuGroupTools" value="0x1012" />
+      <IDSymbol name="MenuGroupMisc" value="0x1013" />
+      <IDSymbol name="ToolbarGroup" value="0x1014" />
+      <IDSymbol name="EditorContextGroup" value="0x1015" />
+      <IDSymbol name="ItemContextGroup" value="0x1016" />
+
+      <IDSymbol name="cmdBuild" value="0x0100" />
+      <IDSymbol name="cmdValidate" value="0x0101" />
+      <IDSymbol name="cmdDiff" value="0x0102" />
+      <IDSymbol name="cmdTest" value="0x0103" />
+      <IDSymbol name="cmdPreview" value="0x0104" />
+      <IDSymbol name="cmdOpenStudio" value="0x0105" />
+      <IDSymbol name="cmdNewItem" value="0x0106" />
+      <IDSymbol name="cmdShowOutput" value="0x0107" />
+      <IDSymbol name="cmdRestartServer" value="0x0108" />
+      <IDSymbol name="cmdBuildCtx" value="0x0109" />
+      <IDSymbol name="cmdOpenStudioCtx" value="0x010A" />
+    </GuidSymbol>
+  </Symbols>
+
+</CommandTable>
+
+
