@@ -35,6 +35,8 @@ internal sealed partial class PackagePlanner
     private readonly SortedSet<string> _hiddenProperties = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, string> _generatedProperties = new(StringComparer.Ordinal);
     private readonly List<CabEntry> _cabinetFiles = [];
+    private readonly List<string> _hashedFiles = [];
+    private readonly string _scratchDirectory;
 
     private IReadOnlyList<FeatureSpec> _features = [];
     private HashSet<string> _featureIds = new(StringComparer.Ordinal);
@@ -42,15 +44,19 @@ internal sealed partial class PackagePlanner
     private MsiVersion _version;
     private string? _productIconId;
 
-    public PackagePlanner(InstalloProject project, List<Diagnostic> diagnostics)
+    public PackagePlanner(InstalloProject project, List<Diagnostic> diagnostics, string? scratchDirectory = null)
     {
         _project = project;
         _diagnostics = diagnostics;
+        _scratchDirectory = scratchDirectory ?? Path.GetTempPath();
         foreach (var reserved in new[] { "TARGETDIR", "INSTALLDIR" })
         {
             _dirIds.Add(reserved);
         }
     }
+
+    /// <summary>Scratch files created while planning (converted license); the caller deletes them after the MSI was written.</summary>
+    public List<string> TemporaryFiles { get; } = [];
 
     private bool Is64Bit => _project.Platform != Platform.X86;
 
@@ -96,6 +102,9 @@ internal sealed partial class PackagePlanner
             BuildRegistry();
             BuildEnvironment();
             BuildServices();
+            BuildNativeActions();
+            BuildPermissions();
+            BuildUi();
             BuildUpgrade();
             RegisterProductIcon();
             if (HasErrors)
@@ -140,19 +149,9 @@ internal sealed partial class PackagePlanner
             Author = _project.Product.Manufacturer,
             Comments = _project.Product.Description,
             Timestamp = Timestamp(),
-            Ui = new Ui.UiOptions(
-                _project.Product.Name,
-                LicenseRtfPath: LicenseRtf(),
-                ShowFeatureDialog: _project.Features.Count > 1,
-                Language: _project.Product.Language),
+            Ui = _uiOptions,
         };
     }
-
-    // ponytail: only .rtf licenses are shown for now; Markdown to RTF conversion comes with the license feature.
-    private string? LicenseRtf() =>
-        _project.Product.License is { } license && license.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase)
-            ? Path.GetFullPath(Path.Combine(_project.ProjectDirectory, license))
-            : null;
 
     private string TemplatePlatform => _project.Platform switch
     {
@@ -330,7 +329,7 @@ internal sealed partial class PackagePlanner
     private static bool IsReservedPropertyName(string name) =>
         name.StartsWith("INSTALLO_", StringComparison.Ordinal)
         || name is "ALLUSERS" or "MSIINSTALLPERUSER" or "INSTALLLEVEL" or "INSTALLDIR" or "TARGETDIR" or "REINSTALL" or "REINSTALLMODE"
-            or "ARPPRODUCTICON" or "ARPHELPLINK" or "ARPURLINFOABOUT" or "ARPCOMMENTS";
+            or "ARPNOMODIFY" or "ARPPRODUCTICON" or "ARPHELPLINK" or "ARPURLINFOABOUT" or "ARPCOMMENTS";
 
     /// <summary>Hash of every input that ends up in the package: the project, the harvested files and the icons.</summary>
     private string ComputeContentHash(IReadOnlyList<HarvestedFile> files)
@@ -351,6 +350,13 @@ internal sealed partial class PackagePlanner
         {
             hash.AppendData(Encoding.UTF8.GetBytes($"{file.RelPath}\0{file.Size}\0{file.Feature}\0"));
             using var stream = File.OpenRead(file.SourcePath);
+            hash.AppendData(SHA256.HashData(stream));
+        }
+
+        foreach (var path in _hashedFiles.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            using var stream = File.OpenRead(path);
+            hash.AppendData(Encoding.UTF8.GetBytes("resource\0" + Path.GetFileName(path) + "\0"));
             hash.AppendData(SHA256.HashData(stream));
         }
 

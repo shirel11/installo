@@ -237,6 +237,7 @@ internal sealed partial class PackagePlanner
             foreach (var (id, item) in rowIds)
             {
                 _rows.Add(MsiTables.Registry, id, item.Root, item.Key, item.Name, item.Value, componentId);
+                _registryKeyRows.TryAdd($"{item.Root}|{item.Key}", id);
             }
 
             _rows.Add(MsiTables.FeatureComponents, first.Feature, componentId);
@@ -394,7 +395,9 @@ internal sealed partial class PackagePlanner
             var component = executable.ComponentId;
             var dependencies = service.Dependencies.Count == 0 ? null : string.Concat(service.Dependencies.Select(d => d + "[~]")) + "[~]";
 
-            _rows.Add(MsiTables.ServiceInstall, Claim(_otherIds, "svc_" + service.Name), service.Name, service.DisplayName, 16, startType, 1,
+            var serviceRowId = Claim(_otherIds, "svc_" + service.Name);
+            _serviceRows[service.Name] = serviceRowId;
+            _rows.Add(MsiTables.ServiceInstall, serviceRowId, service.Name, service.DisplayName, 16, startType, 1,
                 null, dependencies, MapAccount(service.Account), password, service.Arguments, component, service.Description);
             _rows.Add(MsiTables.ServiceControl, Claim(_otherIds, "ctl_" + service.Name), service.Name,
                 (auto ? start : 0) | stop | uninstallStop | uninstallDelete, null, 1, component);

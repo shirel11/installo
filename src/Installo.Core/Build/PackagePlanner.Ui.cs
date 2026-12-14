@@ -1,0 +1,181 @@
+using System.Text;
+using Installo.Core.Build.EmbeddedUi;
+using Installo.Core.Diagnostics;
+using Installo.Core.Model;
+using Installo.Core.Msi.Schema;
+
+namespace Installo.Core.Build;
+
+/// <summary>UI style, logo, license and the properties the UIs read.</summary>
+/// <remarks>
+/// <para>Modern writes the classic dialogs (the fallback for /qr and when the handler cannot load) plus the MsiEmbeddedUI rows:
+/// the handler DLL of the package platform, <c>logo.png</c> and <c>license.rtf</c>. An Arm64 package uses an arm64 handler DLL when one was
+/// built; otherwise a warning is reported and the classic dialogs are used (an x64 handler cannot be loaded by a native arm64 msiexec).
+/// Classic writes the dialogs only. None writes no dialog tables and sets <c>ARPNOMODIFY=1</c> (no Change button in Apps and features).</para>
+/// <para><c>INSTALLO_DEFAULT_DIR</c> holds the default folder as a formatted template, for example <c>[ProgramFiles64Folder]Acme\Agent\</c>.
+/// Property table values are stored unformatted, so a consumer must run it through MsiFormatRecord; the embedded UI prefers the costed
+/// <c>INSTALLDIR</c> and uses this only as a fallback. <c>INSTALLO_LAUNCH_TARGET</c> holds <c>[#FileKey]</c> of the file to launch.</para>
+/// </remarks>
+internal sealed partial class PackagePlanner
+{
+    private UiStyle _style = UiStyle.Modern;
+    private Ui.UiOptions? _uiOptions;
+
+    private void BuildUi()
+    {
+        var spec = _project.Ui ?? UiSpec.Default;
+        _style = spec.Style;
+        _generatedProperties["INSTALLO_DEFAULT_DIR"] = DefaultDirTemplate();
+
+        string? launchCommand = null;
+        if (!string.IsNullOrWhiteSpace(spec.LaunchAfterInstall))
+        {
+            var target = FindFile(spec.LaunchAfterInstall);
+            if (target is null)
+            {
+                Report(Severity.Error, BuildCodes.UnresolvedReference,
+                    $"ui.launchAfterInstall '{spec.LaunchAfterInstall}' is not among the installed files. Use the path relative to the install folder, for example bin\\App.exe.");
+            }
+            else
+            {
+                _generatedProperties["INSTALLO_LAUNCH_TARGET"] = $"[#{target.Key}]";
+                launchCommand = $"\"[#{target.Key}]\"";
+            }
+        }
+
+        if (_style == UiStyle.None)
+        {
+            _generatedProperties["ARPNOMODIFY"] = "1";
+            _uiOptions = null;
+            return;
+        }
+
+        var licensePath = ResolveLicense();
+        FileInfo? dll = null;
+        if (_style == UiStyle.Modern)
+        {
+            dll = EmbeddedUiLocator.FindDll(PlatformName);
+            if (dll is null && _project.Platform == Platform.Arm64)
+            {
+                Report(Severity.Warning, BuildCodes.EmbeddedUiFallback,
+                    "No arm64 Embedded UI handler was built, so the classic dialogs are used for this Arm64 package (an x64 handler cannot be loaded by a native arm64 Windows Installer). " +
+                    $"Build it with src\\Native\\EmbeddedUi\\build-native.ps1 or set {EmbeddedUiLocator.DllDirectoryVariable}.");
+                _style = UiStyle.Classic;
+            }
+            else if (dll is null)
+            {
+                Report(Severity.Error, BuildCodes.EmbeddedUiMissing,
+                    $"The Embedded UI handler for {PlatformName} was not found. Build it with src\\Native\\EmbeddedUi\\build-native.ps1, set {EmbeddedUiLocator.DllDirectoryVariable} to a folder with {PlatformName}\\{EmbeddedUiRows.DllFileName}, or use ui.style: classic.");
+                _style = UiStyle.Classic;
+            }
+        }
+
+        if (dll is not null)
+        {
+            AddEmbeddedUiRows(dll, spec, licensePath);
+        }
+
+        _uiOptions = new Ui.UiOptions(
+            _project.Product.Name,
+            LicenseRtfPath: licensePath,
+            ShowFeatureDialog: _project.Features.Count > 1,
+            Language: _project.Product.Language,
+            LaunchTarget: launchCommand);
+    }
+
+    private void AddEmbeddedUiRows(FileInfo dll, UiSpec spec, string? licensePath)
+    {
+        var resources = new List<(string name, string path)>();
+        if (!string.IsNullOrWhiteSpace(spec.Logo))
+        {
+            var logo = Path.GetFullPath(Path.IsPathRooted(spec.Logo) ? spec.Logo : Path.Combine(_project.ProjectDirectory, spec.Logo));
+            if (!logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !File.Exists(logo))
+            {
+                Report(Severity.Error, BuildCodes.InvalidUiResource, $"ui.logo '{spec.Logo}' must be an existing .png file (looked for '{logo}'). Paths are relative to the YAML file.");
+            }
+            else
+            {
+                resources.Add((EmbeddedUiRows.LogoResource, logo));
+            }
+        }
+
+        if (licensePath is not null)
+        {
+            resources.Add((EmbeddedUiRows.LicenseResource, licensePath));
+        }
+
+        if (HasErrors)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var row in EmbeddedUiRows.Create(dll.FullName, resources))
+            {
+                _rows.Add(MsiTables.MsiEmbeddedUI, row.Values);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException)
+        {
+            Report(Severity.Error, BuildCodes.InvalidUiResource, ex.Message);
+            return;
+        }
+
+        _hashedFiles.Add(dll.FullName);
+        _hashedFiles.AddRange(resources.Select(r => r.path));
+    }
+
+    /// <summary>
+    /// Resolves product.license to an RTF file: .rtf is used as is, .md and .txt are converted into a scratch file.
+    /// Null (nothing shown) when there is no license or an error was reported.
+    /// </summary>
+    private string? ResolveLicense()
+    {
+        var license = _project.Product.License;
+        if (string.IsNullOrWhiteSpace(license))
+        {
+            return null;
+        }
+
+        var full = Path.GetFullPath(Path.IsPathRooted(license) ? license : Path.Combine(_project.ProjectDirectory, license));
+        if (!File.Exists(full))
+        {
+            Report(Severity.Error, BuildCodes.InvalidUiResource, $"product.license '{license}' was not found (looked for '{full}'). Paths are relative to the YAML file.");
+            return null;
+        }
+
+        var extension = Path.GetExtension(full).ToLowerInvariant();
+        if (extension == ".rtf")
+        {
+            _hashedFiles.Add(full);
+            return full;
+        }
+
+        if (extension is not (".md" or ".markdown" or ".txt"))
+        {
+            Report(Severity.Error, BuildCodes.InvalidUiResource, $"product.license '{license}' must be an .rtf, .md or .txt file.");
+            return null;
+        }
+
+        try
+        {
+            var text = File.ReadAllText(full);
+            var rtf = extension == ".txt" ? Ui.LicenseRtf.FromPlainText(text) : Ui.LicenseRtf.FromMarkdown(text);
+            var path = Path.Combine(_scratchDirectory, "installo-license-" + Guid.NewGuid().ToString("N") + ".rtf");
+            Directory.CreateDirectory(_scratchDirectory);
+            File.WriteAllText(path, rtf, Encoding.ASCII);
+            TemporaryFiles.Add(path);
+            _hashedFiles.Add(full);
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Report(Severity.Error, BuildCodes.InvalidUiResource, $"product.license '{license}' could not be converted: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The default install folder as a formatted template, for example <c>[ProgramFiles64Folder]Acme\Agent\</c>.</summary>
+    private string DefaultDirTemplate() => $"[{_layout.Root}]" + string.Concat(_layout.Segments.Select(s => s + "\\"));
+}
