@@ -51,7 +51,11 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE. Run `installo init` 
 - **Services.** Virtual accounts (`NT SERVICE\Name`) are the recommended default; delayed start and service rights are supported.
 - **Intune and winget outputs.** A `.intunewin` package, winget manifests and a Markdown IT deployment guide after every build.
 - **Signing.** Certificate store, PFX file, Azure Artifact Signing or any command. Files inside the package are signed before packaging, then the MSI, then hashes are computed.
-- **Sandbox lifecycle test.** `installo test` installs, upgrades, repairs and uninstalls the MSI in a throwaway Windows Sandbox and reports anything left behind.
+- **Custom wizard pages.** A `pages:` section adds typed fields (text, password, number, port, path, choice, checkbox, url, email), conditions, validation and test buttons (SQL connection, port, HTTP, folder) to the installer. Every field is a public property, so silent installs set it on the command line. See the [cookbook](docs/cookbook.md#custom-pages-with-a-sql-test-button).
+- **Prerequisites and `setup.exe`.** List `.NET`, `VC++`, WebView2 or the Windows App SDK by id, or add your own installers and drivers with detection rules. Installo builds a small native `setup.exe` that detects what is missing, installs it, verifies it afterwards (exit code 20701 when it is not there), then runs the MSI. Downloads are pinned by SHA-256 or checked by signer. See the [cookbook](docs/cookbook.md#prerequisites-net-and-vc) and [security](docs/security.md#setupexe-bootstrapper).
+- **Sandbox lifecycle test.** `installo test` installs, upgrades, repairs and uninstalls the MSI in a throwaway Windows Sandbox and reports anything left behind. It keeps the msiexec log of each step, a script transcript and `results.json`.
+- **Troubleshooting.** `installo log` turns a verbose `msiexec` log into the failing action, the likely cause and a fix, and `installo doctor` checks a product that is already installed (cached MSI, broken components, duplicate versions). See the [cookbook](docs/cookbook.md#troubleshoot-a-failed-install-with-installo-log).
+- **Editor support.** `installo serve` is a language server (diagnostics, hover, completion) and automation server for editors and for [Installo Studio](docs/STUDIO.md). The protocol is documented in [`src/Installo.Server/PROTOCOL.md`](src/Installo.Server/PROTOCOL.md).
 - **Clear diagnostics.** Every message has a stable `INSxxxx` code, a file and line, and an explanation. See [diagnostics](docs/diagnostics.md).
 
 ### What the installer looks like
@@ -61,6 +65,7 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE. Run `installo init` 
 | ![Welcome page, English, light](docs/screenshots/welcome-en-light.png) | ![Install folder page, English, light](docs/screenshots/folder-en-light.png) |
 | ![Ready to install, English, light](docs/screenshots/ready-en-light.png) | ![Progress page, English, dark](docs/screenshots/progress-en-dark.png) |
 | ![Welcome page, Hebrew, light](docs/screenshots/welcome-he-light.png) | ![Finish page, Hebrew, dark](docs/screenshots/finish-he-dark.png) |
+| ![Custom page with a test button, English](docs/screenshots/custom-en-light.png) | ![Custom page, Hebrew, right to left](docs/screenshots/custom-he-dark.png) |
 
 ## Install
 
@@ -86,6 +91,7 @@ cd installo
 # Native custom actions and the modern UI (x86, x64 and ARM64 when its tools are installed)
 ./src/Native/CustomActions/build-native.ps1
 ./src/Native/EmbeddedUi/build-native.ps1
+./src/Native/Bootstrapper/build-native.ps1   # only for projects with prerequisites (setup.exe)
 
 dotnet build Installo.slnx
 dotnet test Installo.slnx
@@ -93,7 +99,7 @@ dotnet test Installo.slnx
 dotnet run --project src/Installo.Cli -- build samples/basic
 ```
 
-`dotnet build` does not build native code, so run the two `build-native.ps1` scripts once and again after you change native sources. Without the DLLs, `installo build` reports INS3026 (modern UI) or INS3028 (native actions) when a project needs them. You can also point to a folder with `x86`, `x64` and `arm64` subfolders using `INSTALLO_NATIVE_CA_DIR` and `INSTALLO_EMBEDDED_UI_DIR`.
+`dotnet build` does not build native code, so run the `build-native.ps1` scripts once and again after you change native sources. Without the DLLs, `installo build` reports INS3026 (modern UI), INS3028 (native actions) or INS3040 (the `setup.exe` bootstrapper) when a project needs them. You can also point to a folder with `x86`, `x64` and `arm64` subfolders using `INSTALLO_NATIVE_CA_DIR`, `INSTALLO_EMBEDDED_UI_DIR` and `INSTALLO_BOOTSTRAPPER_DIR`.
 
 ## Requirements
 
@@ -103,6 +109,7 @@ dotnet run --project src/Installo.Cli -- build samples/basic
 | Packages it builds | Install on Windows 10 / Server 2016 or later, x64 or ARM64 (x86 optional) |
 | ICE validation and signing | Windows SDK (`darice.cub` and `signtool.exe`). Installo finds them, or use `INSTALLO_DARICE_CUB` and `INSTALLO_SIGNTOOL` |
 | Building the native parts | Visual Studio C++ tools (and the ARM64 component for ARM64) |
+| Prerequisite downloads in `setup.exe` | Internet access when it runs, unless `bundle.offline` embeds them or you use `setup.exe /layout` |
 | `installo test` | Windows Pro or Enterprise with Windows Sandbox enabled |
 
 ## How it compares
@@ -121,16 +128,17 @@ A factual overview. Each tool has strengths that Installo does not have yet, and
 | Intune and winget files | Generated | Manual | See vendor docs | Manual |
 | Sandbox lifecycle test | `installo test` | Manual | Manual | Manual |
 | Visual editor | Planned | Third-party tools | Yes | Yes |
-| Bootstrapper, patches (MSP), managed custom actions | Not yet | Yes | Yes | Limited |
+| Bootstrapper for prerequisites and drivers | `setup.exe` from YAML, with a catalog of runtimes | Yes (Burn) | Yes | Limited |
+| Patches (MSP), managed custom actions | Not yet | Yes | Yes | Limited |
 | Maturity | Pre-1.0 | Established | Established | Established |
 
-Choose Installo when you want a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need patches, a full bootstrapper or a visual designer today.
+Choose Installo when you want a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need patches, a fully customizable multi-package bootstrapper or a visual designer today.
 
 ## Status
 
-Pre-1.0. Working today: parsing and linting, the MSI builder, ICE validation, the Upgrade Guard, signing, the Intune, winget and guide outputs, permissions, firewall, URL reservations, scheduled tasks, config edits, the modern UI and the Windows Sandbox test.
+Pre-1.0. Working today: parsing and linting, the MSI builder, ICE validation, the Upgrade Guard, signing, the Intune, winget and guide outputs, permissions, firewall, URL reservations, scheduled tasks, config edits, the modern UI, custom wizard pages, prerequisites and the `setup.exe` bundle (including drivers), the Windows Sandbox test, `installo log`, `installo doctor` and `installo serve`.
 
-Not available yet: the YAML keys for prerequisites, the setup bundle and custom wizard pages (the model exists but `installo lint` rejects the keys), patches, and the visual editor ([Installo Studio](docs/STUDIO.md), design notes in Hebrew).
+Not available yet: patches (MSP) and the visual editor ([Installo Studio](docs/STUDIO.md), design notes in Hebrew).
 
 ## Documentation
 

@@ -59,7 +59,11 @@ installo build
 - **חומת אש, שירותים, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות ועריכת קובצי הגדרות.** הכול הצהרתי ועם <span dir="ltr">Rollback</span>.
 - **פלט ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>** ומדריך פריסה ל-IT.
 - **חתימה:** מאגר תעודות, קובץ <span dir="ltr">PFX</span>, <span dir="ltr">Azure Artifact Signing</span> או פקודה חיצונית.
-- **בדיקת מחזור חיים ב-<span dir="ltr">Windows Sandbox</span>:** <span dir="ltr">`installo test`</span> מתקין, משדרג, מתקן ומסיר, ומדווח על שאריות.
+- **עמודי אשף מותאמים.** מקטע <span dir="ltr">`pages:`</span> מוסיף לאשף שדות מוקלדים (טקסט, סיסמה, מספר, פורט, נתיב, בחירה, תיבת סימון, <span dir="ltr">URL</span>, דוא"ל), תנאים, ולידציה וכפתורי בדיקה (חיבור ל-<span dir="ltr">SQL</span>, פורט, <span dir="ltr">HTTP</span>, תיקייה). כל שדה הוא מאפיין ציבורי, ולכן בהתקנה שקטה אפשר להגדיר אותו בשורת הפקודה. ראו [מתכונים](docs/cookbook.md#custom-pages-with-a-sql-test-button).
+- **דרישות קדם ו-<span dir="ltr">`setup.exe`</span>.** מציינים לפי מזהה את <span dir="ltr">.NET</span>, <span dir="ltr">VC++</span>, <span dir="ltr">WebView2</span> או <span dir="ltr">Windows App SDK</span>, או מוסיפים מתקינים ודרייברים משלכם עם כללי זיהוי. Installo בונה <span dir="ltr">`setup.exe`</span> נייטיבי קטן שמזהה מה חסר, מתקין, מוודא אחרי ההתקנה (קוד יציאה <span dir="ltr">20701</span> אם המוצר לא נמצא), ואז מריץ את ה-<span dir="ltr">MSI</span>. קבצים שמורדים מאומתים לפי <span dir="ltr">SHA-256</span> או לפי החותם. ראו [מתכונים](docs/cookbook.md#prerequisites-net-and-vc) ו-[אבטחה](docs/security.md#setupexe-bootstrapper).
+- **בדיקת מחזור חיים ב-<span dir="ltr">Windows Sandbox</span>:** <span dir="ltr">`installo test`</span> מתקין, משדרג, מתקן ומסיר, ומדווח על שאריות. הוא שומר את יומן <span dir="ltr">msiexec</span> של כל שלב, תמלול של הסקריפט וקובץ <span dir="ltr">`results.json`</span>.
+- **פתרון תקלות.** <span dir="ltr">`installo log`</span> הופך יומן <span dir="ltr">msiexec</span> מפורט לפעולה שנכשלה, לסיבה הסבירה ולפתרון, ו-<span dir="ltr">`installo doctor`</span> בודק מוצר שכבר מותקן (חבילת ה-<span dir="ltr">MSI</span> השמורה, רכיבים פגומים, גרסאות כפולות). ראו [מתכונים](docs/cookbook.md#troubleshoot-a-failed-install-with-installo-log).
+- **תמיכה בעורכים.** <span dir="ltr">`installo serve`</span> הוא שרת שפה ואוטומציה (אבחונים, הסברים, השלמה) לעורכי קוד ול-[Installo Studio](docs/STUDIO.md). הפרוטוקול מתועד ב-<span dir="ltr">[`src/Installo.Server/PROTOCOL.md`](src/Installo.Server/PROTOCOL.md)</span>.
 - **אבחונים ברורים** עם קודים יציבים <span dir="ltr">`INSxxxx`</span>. ראו [diagnostics](docs/diagnostics.md).
 
 ## התקנה
@@ -83,6 +87,7 @@ git clone https://github.com/installo/installo.git
 cd installo
 ./src/Native/CustomActions/build-native.ps1
 ./src/Native/EmbeddedUi/build-native.ps1
+./src/Native/Bootstrapper/build-native.ps1   # רק לפרויקטים עם דרישות קדם (setup.exe)
 dotnet build Installo.slnx
 dotnet test Installo.slnx
 ```
@@ -98,11 +103,11 @@ dotnet test Installo.slnx
 
 ## השוואה בקצרה
 
-ל-<span dir="ltr">WiX</span>, ל-<span dir="ltr">Advanced Installer</span> ול-<span dir="ltr">Visual Studio Installer Projects</span> יש יכולות ש-Installo עדיין חסרות (חבילות עדכון <span dir="ltr">MSP</span>, <span dir="ltr">Bootstrapper</span> מלא, עורך ויזואלי). הטבלה המלאה והעדכנית ב-[README באנגלית](README.md#how-it-compares). Installo מתאים כשרוצים הגדרה קטנה וקריאה שנשמרת ב-<span dir="ltr">git</span>, שדרוגים בטוחים ובנייה ידידותית ל-<span dir="ltr">CI</span>.
+ל-<span dir="ltr">WiX</span>, ל-<span dir="ltr">Advanced Installer</span> ול-<span dir="ltr">Visual Studio Installer Projects</span> יש יכולות ש-Installo עדיין חסרות (חבילות עדכון <span dir="ltr">MSP</span>, עורך ויזואלי, <span dir="ltr">Bootstrapper</span> רב-חבילות שניתן להתאמה מלאה). הטבלה המלאה והעדכנית ב-[README באנגלית](README.md#how-it-compares). Installo מתאים כשרוצים הגדרה קטנה וקריאה שנשמרת ב-<span dir="ltr">git</span>, שדרוגים בטוחים ובנייה ידידותית ל-<span dir="ltr">CI</span>.
 
 ## מצב הפרויקט
 
-לפני 1.0. עובד היום: ניתוח ו-<span dir="ltr">lint</span>, בניית <span dir="ltr">MSI</span>, <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלט ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>, הרשאות, חומת אש, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות, עריכת הגדרות, הממשק המודרני ובדיקת <span dir="ltr">Sandbox</span>. עדיין לא זמין ב-YAML: דרישות קדם, חבילת ההתקנה (<span dir="ltr">bundle</span>), עמודי אשף מותאמים, ועורך ויזואלי ([Installo Studio](docs/STUDIO.md)).
+לפני 1.0. עובד היום: ניתוח ו-<span dir="ltr">lint</span>, בניית <span dir="ltr">MSI</span>, <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלט ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>, הרשאות, חומת אש, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות, עריכת הגדרות, הממשק המודרני, עמודי אשף מותאמים, דרישות קדם וחבילת ההתקנה <span dir="ltr">`setup.exe`</span> (כולל דרייברים), בדיקת <span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span> ו-<span dir="ltr">`installo serve`</span>. עדיין לא זמין: חבילות עדכון <span dir="ltr">MSP</span> ועורך ויזואלי ([Installo Studio](docs/STUDIO.md)).
 
 ## תיעוד
 

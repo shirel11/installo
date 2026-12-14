@@ -11,12 +11,15 @@ Contents:
 - [Config edits with properties](#config-edits-with-properties)
 - [Detailed permissions and raw SDDL](#detailed-permissions-and-raw-sddl)
 - [Scheduled task](#scheduled-task)
-- [Custom pages and settings](#custom-pages-and-settings)
-- [Prerequisites bundle](#prerequisites-bundle)
+- [Custom pages with a SQL test button](#custom-pages-with-a-sql-test-button)
+- [Prerequisites: .NET and VC++](#prerequisites-net-and-vc)
+- [A custom prerequisite with detection](#a-custom-prerequisite-with-detection)
+- [A driver prerequisite](#a-driver-prerequisite)
 - [Signing with Azure Artifact Signing](#signing-with-azure-artifact-signing)
 - [Signing with a PFX in CI](#signing-with-a-pfx-in-ci)
 - [Intune and winget outputs](#intune-and-winget-outputs)
 - [Upgrade with a baseline](#upgrade-with-a-baseline)
+- [Troubleshoot a failed install with installo log](#troubleshoot-a-failed-install-with-installo-log)
 
 ## WPF desktop app
 
@@ -240,26 +243,199 @@ scheduledTasks:
 
 The task is registered on install and removed on uninstall, with rollback.
 
-## Custom pages and settings
+## Custom pages with a SQL test button
 
-Custom wizard pages (a `pages:` section with typed fields and built-in checks) exist in the project model but the YAML parser does not accept them yet: `installo lint` reports INS1002 for the `pages` key. Until they land, collect settings with public properties, which is also what pages will use underneath:
+A `pages:` section adds wizard pages between the install folder page and the Ready page. Every field is a public property, so the same values can be set silently on the `msiexec` command line. This page asks for a database server, shows the SQL login fields only when they are needed, and has a button that tries the connection before the install starts.
+
+![Custom database page in the modern UI, English](screenshots/custom-en-light.png)
+![The same page in Hebrew, laid out right to left](screenshots/custom-he-dark.png)
 
 ```yaml
-properties:
-  DB_SERVER: localhost
-  DB_NAME: Acme
+ui:
+  style: modern
+
+pages:
+  - id: database
+    title: Database connection
+    description: Where should Acme Notes store its data?
+    fields:
+      - id: DB_SERVER
+        label: Server
+        type: text
+        default: localhost
+        required: true
+        hint: Host name or IP address
+      - id: DB_AUTH
+        label: Authentication
+        type: choice
+        options: [Windows, SQL]
+        default: Windows
+      - id: DB_USER
+        label: User
+        type: text
+        required: true
+        when: DB_AUTH = "SQL"
+      - id: DB_PASSWORD
+        label: Password
+        type: password
+        when: DB_AUTH = "SQL"
+      - id: DB_PORT
+        label: Port
+        type: port
+        default: 1433
+    actions:
+      - label: Test connection
+        run: test-sql
+        arguments: Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASSWORD];Auth=[DB_AUTH]
 
 configEdits:
   - file: appsettings.json
     path: /ConnectionStrings/Default
-    value: "Server=[DB_SERVER];Database=[DB_NAME];Integrated Security=true"
+    value: "Server=[DB_SERVER],[DB_PORT];Database=Acme;Integrated Security=true"
 ```
 
-IT passes them on the command line (`msiexec /i Acme.msi /qn DB_SERVER=sql01`). The generated [deployment guide](#intune-and-winget-outputs) lists the install, uninstall and repair commands.
+IT can skip the page and pass the values: `msiexec /i AcmeNotes.msi /qn DB_SERVER=sql01 DB_PORT=1433`. Password fields are added to `MsiHiddenProperties` and never get a default (INS1058), so the value stays out of the log. Do not copy a password into `configEdits`, which are not a secret store (see [security](security.md#secrets-handling)); the example above uses Windows authentication in the connection string on purpose.
 
-## Prerequisites bundle
+What you can use:
 
-A setup bundle that installs prerequisites (for example the .NET Desktop Runtime or the VC++ redistributable) before the MSI is planned: the `prerequisites` and `bundle` keys exist in the model only and are not accepted by the parser yet. For now, deploy prerequisites as separate packages (an Intune dependency, a winget dependency, or your software distribution tool) and publish self-contained if the target machines may lack the runtime.
+- **Field types:** `text`, `password`, `number` (with `min` and `max`), `port` (1 to 65535), `path` (with a Browse button), `choice` (`options`, radio buttons up to four options, otherwise a list), `checkbox` (the property is `1` when ticked and empty otherwise), `url` and `email`.
+- **Conditions:** `when` on a page or a field is an MSI condition. A page can depend on a feature (`when: "&Server=3"` shows it only when the `Server` feature is installed locally) and a field on another field (`DB_AUTH = "SQL"`). A page whose condition is false is skipped when going forward and back.
+- **Rules:** `required`, `pattern` (a .NET regular expression), `min`, `max`, `hint`. Field ids are upper case property names, unique across all pages, and must not also appear under `properties` (INS3050).
+- **Test buttons** (`actions`): `run` is one of the built-in checks below. The arguments are `Key=Value` pairs separated by `;` with `[PROPERTY]` references that are replaced by what the user typed. The result is shown next to the button.
+
+| Check | Arguments | What it does |
+|---|---|---|
+| `test-sql` | `Server` (also `host`, `Data Source`; `host,port` works), `Database`, `Auth` (`Windows` or `SQL`; Windows when there is no `User`), `User`, `Password` | Connects through an installed SQL Server ODBC driver (ODBC Driver 18, 17 or 13, SQL Server Native Client 11, or the old `SQL Server` driver) with a 5 second timeout. No driver gives a clear message instead of a crash. |
+| `test-port` | `host` and `port`, or `host,port` or `host:port` | Opens a TCP connection, 3 second timeout. |
+| `test-http` | `url` | Sends a GET request over http or https, 5 second timeout. A status from 200 to 399 passes. |
+| `test-path` | `path` | Checks that the folder or file exists and can be written. |
+
+Classic and modern UI do not offer the same things. The classic dialogs (`ui.style: classic`) run inside the Windows Installer UI engine, which has no hook for code:
+
+| | Modern | Classic |
+|---|---|---|
+| Fields, labels, hints, defaults, `required` | Yes | Yes |
+| Conditional pages and fields (`when`) | Yes | Yes |
+| Choice as radio buttons or list, checkbox, password, Browse | Yes | Yes |
+| `pattern`, `min` and `max`, port, url and email checks | Yes | No, the value is taken as typed |
+| Test buttons (`actions`) | Yes | No (INS3053 warning) |
+| Many fields on one page | Scrolls as needed | Must fit the dialog, otherwise INS3051: split the page |
+
+With `ui.style: none` the pages are not shown at all (INS3053) but the properties still exist with their defaults.
+
+## Prerequisites: .NET and VC++
+
+List runtimes under `prerequisites` and Installo builds a small `setup.exe` next to the MSI. It detects what is missing, downloads and installs it, then runs the MSI. Ids come from a built-in catalog, so you do not write URLs, arguments or detection rules.
+
+```yaml
+platform: x64
+
+prerequisites:
+  - dotnet-desktop-10
+  - vcredist-2015-2022
+  - id: webview2
+    optional: true        # the user may untick it on the prerequisites page
+
+bundle:
+  fileName: AcmeNotes-setup.exe
+  offline: false
+```
+
+Catalog ids: `dotnet-runtime-8`, `-9`, `-10`; `dotnet-desktop-8`, `-9`, `-10`; `aspnetcore-8`, `-9`, `-10`; `vcredist-2015-2022` (also `vcredist`, `vcredist-2022`, `vcredist-2015`, `vcredist-14`); `webview2` (`webview2-evergreen`); `windows-app-sdk-2.7` (`windows-app-sdk`, `windowsappsdk`). A mistyped id is INS1040 with a "did you mean" suggestion, and an id with no download for your `platform` is INS3043.
+
+What the build produces, in `out\`:
+
+- `AcmeNotes-setup.exe` (default name `<ProductName>-<Version>-<platform>-setup.exe`) for people and for a software distribution tool.
+- The MSI, exactly as before. Intune and winget outputs still describe the MSI.
+
+Online (`offline: false`, the default): `setup.exe` carries the MSI and downloads each missing runtime over https when it runs. Offline (`offline: true`): the build downloads every runtime, checks it, and embeds it, so `setup.exe` works without internet and is much larger. To get the same result later from an online `setup.exe`, run `setup.exe /layout D:\share\acme`: it copies the MSI, `setup.exe` and every verified payload into the folder, and a `setup.exe` started from that folder uses the local copies.
+
+```powershell
+# silent, with a log, passing a property to the MSI
+.\AcmeNotes-setup.exe /quiet /norestart /log C:\Temp\acme.log INSTALLDIR="D:\Acme"
+```
+
+Every downloaded runtime is checked against its pinned SHA-256 or, for the evergreen Microsoft links, against the Authenticode signature of Microsoft Corporation, before it runs; see [security](security.md#setupexe-bootstrapper). After each runtime installs, `setup.exe` checks that detection now passes, and stops with exit code 20701 when it does not. The options and exit codes of `setup.exe` are in the [CLI reference](cli.md#setupexe-the-bundle). Without the native bootstrapper the build stops with INS3040.
+
+## A custom prerequisite with detection
+
+Anything that is not in the catalog is a custom prerequisite: an installer of your own or of a vendor. A custom entry has a `name` and exactly one of `source`, `url` or `driver`.
+
+```yaml
+prerequisites:
+  - dotnet-desktop-10
+
+  # an installer you ship: embedded in setup.exe, hashed at build time
+  - name: Contoso Reporting Runtime 4.2
+    source: redist/ContosoReporting-4.2.exe
+    arguments: /S /norestart
+    successCodes: [0, 1638]
+    rebootCodes: [3010]
+    detect:
+      any:
+        - registry:
+            key: HKLM\SOFTWARE\Contoso\Reporting
+            value: Version
+            minVersion: 4.2
+            view: 64
+        - file:
+            path: "[ProgramFiles64Folder]Contoso\\Reporting\\Reporting.dll"
+            minVersion: 4.2.0.0
+
+  # a download: the hash is mandatory
+  - name: Contoso Agent 3.1
+    url: https://downloads.contoso.example/agent-3.1.msi
+    sha256: 9f2b6c1e5d0a4c88b3f7a1d2e4c6b8a0d1f3e5a7c9b2d4f6e8a0c1b3d5f7a9c2
+    detect:
+      - msiProduct:
+          upgradeCode: "{7C1E0B7A-5D3F-4B9E-8A21-6D0F4C93E5B1}"
+          minVersion: 3.1.0
+```
+
+Keys of a custom entry:
+
+| Key | Meaning |
+|---|---|
+| `source` | `.exe`, `.msi` or `.msu` file in your project, embedded in `setup.exe`. Its SHA-256 is computed at build time (INS3060 if it is missing). |
+| `url`, `sha256` | An https link and the 64 hex digit SHA-256 of the file. The hash is required (INS3061). With `bundle.offline: true` the file is downloaded at build time and embedded. |
+| `type` | `exe`, `msi` or `msu`. Taken from the file name when omitted. |
+| `arguments` | Silent arguments. Defaults: `/qn /norestart` for `msi`, `/quiet /norestart` for `msu`, none for `exe`. |
+| `successCodes`, `rebootCodes` | Exit codes that mean success, and the success codes that need a restart. Numbers or `0x` hex. Defaults: 0, 3010 and 1641 (and 2359302, already installed, for `msu`). A restart is deferred to the end, after the MSI. |
+| `detect` | Rules that tell whether it is installed. See below. |
+| `optional`, `requiresAdmin`, `verifyAfterReboot` | The user may untick it; needs elevation (default `true`); see below. |
+
+Detection rules decide two things: whether to skip the installer, and whether it worked afterwards. A list means every rule must pass. Use `all:` or `any:` to say it explicitly, for an "either of these is enough" check.
+
+| Rule | Keys | Passes when |
+|---|---|---|
+| `registry` | `key` (starts with `HKLM\` or `HKCU\`), `value`, `equals` or `minVersion`, `view` (`32` or `64`) | The key exists; with `value`, the value exists; with `equals`, it equals the text; with `minVersion`, it is a version at least that high. |
+| `file` | `path`, `minVersion` | The file exists, and its file version is at least `minVersion`. The path may start with `[ProgramFilesFolder]`, `[ProgramFiles64Folder]`, `[SystemFolder]`, `[System64Folder]`, `[WindowsFolder]`, `[CommonAppDataFolder]`, `[LocalAppDataFolder]`, `[AppDataFolder]` or use `%ENV%`. |
+| `msiProduct` | `productCode` or `upgradeCode` (a GUID), `minVersion` | An installed MSI product matches. With an UpgradeCode, any related product counts. |
+| `service` | `name`, `state` (`exists` or `running`) | The service exists, or is running. |
+| `driver` | `inf` (file name only), `minVersion` | A package with that original `.inf` name is in the Driver Store, with a driver version at least `minVersion`. |
+
+**Post-install verification.** When an installer returns a success code, `setup.exe` runs the detection rules again. If the product is still not found, the setup stops with exit code `20701` and the message says which rule failed, instead of continuing to an MSI that will not work. Some installers only become visible after a restart: they return 3010 or 1641 and detection fails until then. Add `verifyAfterReboot: true` to that entry and the failed check becomes a warning in the setup log, `setup.exe` asks for a restart at the end, and the install continues. Without it, that case is also 20701.
+
+An entry with no `detect` rules builds with warning INS3049: `setup.exe` cannot tell whether it is installed, installs it every time, and cannot verify it.
+
+## A driver prerequisite
+
+A `driver` entry points at an `.inf`. Installo embeds the whole folder of the `.inf` (the `.sys`, the `.cat`, subfolders) and `setup.exe` installs it with `pnputil /add-driver <inf> /install`, always elevated.
+
+```yaml
+prerequisites:
+  - name: Contoso Scanner Driver
+    driver: drivers/scanner/contoso-scanner.inf
+    detect:
+      - driver:
+          inf: contoso-scanner.inf
+          minVersion: 3.0.1.0
+    verifyAfterReboot: true
+```
+
+- The `.cat` catalog named by `CatalogFile` in the `.inf` must sit next to it (INS3063), and it should be Authenticode signed (INS3064 warns otherwise): Windows refuses unsigned drivers on machines with Secure Boot or driver signature enforcement.
+- `arguments` and `type` do not apply to drivers. Default success codes are 0, 3010 (restart needed) and 259, which `pnputil` returns when no device needs the driver or it is already up to date. The `driver` detection rule decides whether that is good enough, so write one.
+- The `driver` rule looks the original `.inf` name up in the Driver Store. A driver that is staged but has no device yet still counts as installed.
 
 ## Signing with Azure Artifact Signing
 
@@ -362,3 +538,52 @@ installo build --baseline releases\Acme-Notes-2.2.0-x64.msi
 ```
 
 The build writes `<msi>.upgrade-report.md` next to the MSI. To compare two MSIs without building: `installo diff old.msi new.msi --report report.md`. To prove it end to end, run `installo test --baseline releases\Acme-Notes-2.2.0-x64.msi`, which installs the old version, upgrades, repairs and uninstalls in Windows Sandbox. See [upgrades](upgrades.md) for the rules behind it.
+
+## Troubleshoot a failed install with installo log
+
+A user says "the install failed". Get a verbose log, run `installo log` on it and read the answer instead of the 3000 lines.
+
+Where a log comes from:
+
+```powershell
+# any MSI: ask msiexec for a verbose log
+msiexec /i AcmeNotes.msi /l*v C:\Temp\install.log
+
+# with setup.exe: the setup log, and next to it <name>-msi.log from msiexec
+.\AcmeNotes-setup.exe /log C:\Temp\acme.log     # also writes C:\Temp\acme-msi.log
+
+# in Windows Sandbox: installo test keeps one log per step in its logs folder
+installo test --baseline releases\Acme-Notes-2.2.0-x64.msi
+```
+
+Then:
+
+```powershell
+installo log C:\Temp\install.log
+```
+
+```
+Log:      C:\Temp\install.log
+Product:  Acme Notes 2.3.0
+Result:   Failed (exit code 1603)
+Failed in: StartServices, log line 1342
+Error:    1920: Service 'Acme Sync' (AcmeSync) failed to start. Verify that you have sufficient privileges to start system services.
+Meaning:  Service failed to start. A service installed by the package did not start.
+Fix:      Check the service account rights ('Log on as a service'), the executable path, missing dependencies, and the Windows Event Log (System/Application) for the real reason.
+Exit 1603: Fatal error during installation. Generic failure. The real cause is the action that failed, see the failing action and the error near it.
+Slowest actions:
+    14s  InstallFiles
+Full details: run with --verbose
+```
+
+(An abbreviated example.) The exit code 1603 says little; the failing action and the error next to it say a lot. `--verbose` adds the last 30 lines before the failure and the final properties (secrets are shown as `********`). `--format json` gives the same analysis to a script, with INS8001 to INS8004 diagnostics.
+
+Other things it recognizes: a result that needs a restart (exit code 3010, reported as success), files held by a running process, another installation in progress (1618), a different version already installed (1638), and a log that is cut off.
+
+When the product is already on the machine and something is wrong with it, look at the machine instead of a log:
+
+```powershell
+installo doctor "Acme Notes"        # or a product code or an UpgradeCode
+```
+
+`doctor` reads, never changes: it checks that the cached MSI exists (without it repair and uninstall fail), which components lost their key path, whether two versions share the UpgradeCode, the Add/Remove Programs entry and pending restarts. Findings are INS81xx, listed in [diagnostics](diagnostics.md#ins8xxx-log-analysis-and-installed-product-check).
