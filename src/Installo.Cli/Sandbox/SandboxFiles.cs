@@ -47,6 +47,7 @@ internal static class SandboxFiles
             .Replace("@@MANUFACTURER@@", Quote(manufacturer))
             .Replace("@@KEEPOPEN@@", keepOpen ? "$true" : "$false")
             .Replace("@@RESULT@@", Quote(ResultName))
+            .Replace("@@EXPECT@@", SandboxExpect.ScriptFunctions)
             .Replace("\r\n", "\n");
 
     private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
@@ -107,8 +108,11 @@ internal static class SandboxFiles
             $full = $MsiArguments + ' /qn /norestart /l*v "' + $logPath + '"'
             Write-Host ('Running step: ' + $Name)
             $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $full -Wait -PassThru
+            $script:lastExit = [int]$proc.ExitCode
             $steps.Add([pscustomobject]@{ name = $Name; exitCode = [int]$proc.ExitCode; log = $LogName })
         }
+
+        @@EXPECT@@
 
         $installed = @()
         $leftovers = @()
@@ -121,10 +125,26 @@ internal static class SandboxFiles
             $installName = 'install'
             if ($baselineName) { $installName = 'upgrade' }
             Invoke-Step -Name $installName -MsiArguments ('/i "' + $msi + '"') -LogName ($installName + '.log')
+            $installOk = ($script:lastExit -eq 0) -or ($script:lastExit -eq 3010)
+            if ($installOk) { Read-LogProperties (Join-Path $logs ($installName + '.log')) }
             $afterInstall = Get-Snapshot
             $installed = @($afterInstall | Where-Object { -not $before.Contains($_) } | Sort-Object)
+            $applies = @('install')
+            if ($baselineName) { $applies = @('install', 'upgrade') }
+            Invoke-Expect -Phase $installName -Applies $applies -Negate $false -StepOk $installOk
+            if (-not $baselineName) {
+                foreach ($item in $expectItems) {
+                    if ((@($item.after) -contains 'upgrade') -and -not (@($item.after) -contains 'install')) {
+                        Add-Assertion $item 'upgrade' 'skip' '' 'No baseline MSI was given, so there is no upgrade step. Use --baseline.'
+                    }
+                }
+            }
             Invoke-Step -Name 'repair' -MsiArguments ('/fa "' + $msi + '"') -LogName 'repair.log'
+            $repairOk = ($script:lastExit -eq 0) -or ($script:lastExit -eq 3010)
+            Invoke-Expect -Phase 'repair' -Applies @('repair') -Negate $false -StepOk $repairOk
             Invoke-Step -Name 'uninstall' -MsiArguments ('/x "' + $msi + '"') -LogName 'uninstall.log'
+            $uninstallOk = ($script:lastExit -eq 0) -or ($script:lastExit -eq 3010)
+            Invoke-Expect -Phase 'uninstall' -Applies @() -Negate $true -StepOk $uninstallOk
             $final = Get-Snapshot
             $leftovers = @($final | Where-Object { -not $before.Contains($_) } | Sort-Object)
         } catch {
@@ -137,6 +157,7 @@ internal static class SandboxFiles
             installedCount = [int]@($installed).Count
             installed = [string[]]@($installed)
             leftovers = [string[]]@($leftovers)
+            assertions = [object[]]$assertionResults.ToArray()
             error = [string]$fatal
         }
         $json = ConvertTo-Json -InputObject $result -Depth 5

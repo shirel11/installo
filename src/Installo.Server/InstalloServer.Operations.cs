@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Installo.Core.Diagnostics;
 using Installo.Core.Lint;
+using Installo.Core.Model;
 using Installo.Core.Parsing;
 using Installo.Core.Pipeline;
 using Installo.Core.Validation;
@@ -192,6 +193,7 @@ public sealed partial class InstalloServer
             ?? throw new RpcException(RpcErrors.OperationFailed, "Windows Sandbox testing is not available in this host.", new { reason = "testUnavailable" });
 
         string msi;
+        InstalloProject? tested = null;
         var baseline = p.GetString("baseline") is { Length: > 0 } b ? Path.GetFullPath(b) : null;
         if (p.GetString("msi") is { Length: > 0 } explicitMsi)
         {
@@ -211,6 +213,7 @@ public sealed partial class InstalloServer
                 };
             }
 
+            tested = project;
             var yamlDir = Path.GetDirectoryName(source.YamlPath)!;
             msi = BuildPipeline.DefaultMsiPath(project, yamlDir);
             if (baseline is null && project.Upgrade.Baseline is { Length: > 0 } rel)
@@ -240,7 +243,12 @@ public sealed partial class InstalloServer
         SandboxTestResult result;
         try
         {
-            result = await Task.Run(() => run(new SandboxTestRequest(msi, baseline, minutes, p.GetBool("keepOpen")), progress, ct), ct).ConfigureAwait(false);
+            result = await Task.Run(() => run(new SandboxTestRequest(msi, baseline, minutes, p.GetBool("keepOpen"))
+            {
+                Expect = tested?.Expect ?? [],
+                Platform = tested?.Platform ?? Platform.X64,
+                Scope = tested?.Scope ?? InstallScope.PerMachine,
+            }, progress, ct), ct).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {
@@ -260,6 +268,22 @@ public sealed partial class InstalloServer
         }
 
         diagnostics.AddRange(result.Leftovers.Select(item => new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}")));
+        foreach (var a in result.Assertions)
+        {
+            switch (a.Status)
+            {
+                case "fail":
+                    diagnostics.Add(new Diagnostic("INS7010", Severity.Error, $"Assertion failed after {a.Phase}: {a.Description}. Found: {a.Actual}." + (a.Message.Length > 0 ? " " + a.Message : "")));
+                    break;
+                case "error":
+                    diagnostics.Add(new Diagnostic("INS7011", Severity.Error, $"Assertion could not be evaluated after {a.Phase}: {a.Description}. {a.Message}"));
+                    break;
+                case "skip":
+                    diagnostics.Add(new Diagnostic("INS7012", Severity.Warning, $"Assertion skipped ({a.Phase}): {a.Description}. {a.Message}"));
+                    break;
+            }
+        }
+
         return new
         {
             started = true,
@@ -267,6 +291,7 @@ public sealed partial class InstalloServer
             logsFolder = result.LogsFolder,
             steps = result.Steps,
             leftovers = result.Leftovers,
+            assertions = result.Assertions,
             error = result.Error,
             diagnostics = DiagnosticJson.ToDtos(diagnostics, null, _options.DocsBaseUrl),
         };
