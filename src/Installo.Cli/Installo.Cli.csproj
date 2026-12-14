@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>installo</AssemblyName>
+    <RootNamespace>Installo.Cli</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>installo</ToolCommandName>
+    <PackageId>Installo.Cli</PackageId>
+    <Description>Builds MSI packages from YAML without WiX.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Installo.Cli.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Installo.Core\Installo.Core.csproj" />
+  </ItemGroup>
+
+</Project>
