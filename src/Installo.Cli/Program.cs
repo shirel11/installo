@@ -21,6 +21,9 @@ public static class Program
           installo lint [<installo.yaml or folder>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
+          installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>] [--from <edited.msi>]
+                             [--applies-to exact|family|any] [--no-ice]   |   transform show <mst> --msi <product.msi>
+          installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]   |   patch show <msp>
           installo serve [--stdio]
           installo version
 
@@ -121,6 +124,8 @@ public static class Program
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
             "serve" => Commands.Serve(ctx),
+            "transform" => Commands.Transform(ctx),
+            "patch" => Commands.Patch(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -171,6 +176,30 @@ public static class Program
             case "validate":
                 values["--cub"] = "cub";
                 values["--suppress"] = "suppress";
+                break;
+            case "transform":
+                values["-o"] = "output";
+                values["--output"] = "output";
+                values["--set"] = "set";
+                values["--from"] = "from";
+                values["--disable-feature"] = "disable-feature";
+                values["--msi"] = "msi";
+                values["--applies-to"] = "applies-to";
+                values["--cub"] = "cub";
+                flags["--no-ice"] = "no-ice";
+                break;
+            case "patch":
+                values["-o"] = "output";
+                values["--output"] = "output";
+                values["--baseline"] = "baseline";
+                values["--target"] = "target";
+                values["--display-name"] = "display-name";
+                values["--description"] = "description";
+                values["--more-info-url"] = "more-info-url";
+                values["--classification"] = "classification";
+                values["--patchwiz"] = "patchwiz";
+                flags["--align-product-code"] = "align-product-code";
+                flags["--no-validate"] = "no-validate";
                 break;
             case "serve":
                 flags["--stdio"] = "stdio";

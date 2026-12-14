@@ -24,6 +24,12 @@ public sealed class MsiDatabase : IDisposable
     /// <summary>Opens an existing database for modification (MSIDBOPEN_TRANSACT). Call <see cref="Commit"/> to save.</summary>
     public static MsiDatabase OpenTransact(string path) => Open(path, NativeMethods.DbOpenTransact, true);
 
+    /// <summary>Opens a patch package (.msp) read-only (MSIDBOPEN_READONLY with MSIDBOPEN_PATCHFILE).</summary>
+    public static MsiDatabase OpenPatchReadOnly(string path) => Open(path, NativeMethods.DbOpenReadOnly | 32, false);
+
+    /// <summary>The native handle, for msi.dll calls that take a database (transforms, patching).</summary>
+    internal MsiHandle Handle => _handle;
+
     /// <summary>Summary information of this database. Opened for writing unless the database is read-only.</summary>
     public SummaryInformation SummaryInfo
     {
