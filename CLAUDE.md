@@ -23,5 +23,5 @@ Open-source (Apache-2.0) MSI authoring tool. Product plan: `PLAN.md`. Personal p
 - Public types get XML doc comments. Keep code small and readable; no speculative abstractions.
 - Native handles wrapped in `SafeHandle`; every Win32/MSI error becomes an exception with the error code and message.
 - Never write the em dash character in code, comments or docs.
-- Diagnostic codes: `INS` + 4 digits, grouped by area (Parsing 1xxx, Ids 2xxx, Build 3xxx, Lint 4xxx, Outputs 6xxx).
+- Diagnostic codes: `INS` + 4 digits, grouped by area (Parsing 1xxx, Ids 2xxx, Build 3xxx, Lint 4xxx, Outputs 6xxx, Analysis 8xxx).
 - Tests must be deterministic and must not touch the real system (no installs). Write temp files under `Path.GetTempPath()` and clean up.

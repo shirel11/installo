@@ -1,0 +1,149 @@
+using System.Text;
+using Installo.Core.Analysis;
+
+namespace Installo.Core.Tests.Analysis;
+
+public sealed class MsiLogAnalyzerTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "installo-log-" + Guid.NewGuid().ToString("N"));
+
+    public MsiLogAnalyzerTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    public static TheoryData<string> Encodings => ["utf8", "utf16", "utf16nobom", "utf8bom"];
+
+    private string Load(string fixture, string encoding)
+    {
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Analysis", "Fixtures", fixture + ".log"));
+        var path = Path.Combine(_dir, $"{fixture}-{encoding}.log");
+        switch (encoding)
+        {
+            case "utf16":
+                File.WriteAllBytes(path, [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(text)]);
+                break;
+            case "utf16nobom":
+                File.WriteAllBytes(path, Encoding.Unicode.GetBytes(text));
+                break;
+            case "utf8bom":
+                File.WriteAllText(path, text, new UTF8Encoding(true));
+                break;
+            default:
+                File.WriteAllText(path, text, new UTF8Encoding(false));
+                break;
+        }
+
+        return path;
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public void Success_log_is_succeeded_and_redacts_secrets(string enc)
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("success", enc));
+        Assert.Equal(LogOutcome.Succeeded, a.Outcome);
+        Assert.Equal(0, a.ExitCode);
+        Assert.Equal("Acme Agent", a.Product);
+        Assert.Equal("1.2.3", a.ProductVersion);
+        Assert.Null(a.FailingAction);
+        Assert.Null(a.PrimaryError);
+        Assert.Empty(a.Errors);
+        Assert.Equal(["Client", "Server"], a.Phases.Select(p => p.Name));
+        Assert.Equal("INSTALL", a.SlowestActions[0].Name);
+        Assert.Equal(TimeSpan.FromSeconds(7), a.SlowestActions.Single(x => x.Name == "InstallFiles").Elapsed);
+        Assert.Equal(0, a.Diagnostics.Count(d => d.Severity == Installo.Core.Diagnostics.Severity.Error));
+
+        string Value(string name) => a.Properties.Single(p => p.Name == name).Value;
+        Assert.Equal("********", Value("DB_PASSWORD"));
+        Assert.Equal("********", Value("LICENSEKEY"));
+        Assert.Equal("********", Value("SERVICE_TOKEN"));
+        Assert.Equal(@"C:\Program Files\Acme\", Value("INSTALLDIR"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public void Failure_1603_finds_failing_deferred_custom_action(string enc)
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("fail1603", enc));
+        Assert.Equal(LogOutcome.Failed, a.Outcome);
+        Assert.Equal(1603, a.ExitCode);
+        Assert.Equal("InstallFinalize", a.FailingAction);
+        Assert.Equal("ConfigureDb", a.FailingCustomAction);
+        Assert.Equal(@"C:\Program Files\Acme\cfg.exe", a.FailingCustomActionLocation);
+        Assert.Equal(1722, a.PrimaryError?.Code);
+        Assert.Equal("Custom action failed", a.Explanation?.Title);
+        Assert.Equal("Fatal error during installation", a.ExitCodeExplanation?.Title);
+        Assert.True(a.FailureLine > 0);
+        Assert.Contains(a.Diagnostics, d => d.Code == "INS8001");
+    }
+
+    [Fact]
+    public void Failure_tail_redacts_secrets_in_free_text()
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("fail1603", "utf8"));
+        Assert.NotEmpty(a.LinesBeforeFailure);
+        Assert.True(a.LinesBeforeFailure.Count <= 30);
+        Assert.Contains(a.LinesBeforeFailure, l => l.Contains("DB_PASSWORD=********"));
+        Assert.DoesNotContain(a.LinesBeforeFailure, l => l.Contains("hunter2"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public void Failure_1920_maps_service_start_failure(string enc)
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("fail1920", enc));
+        Assert.Equal(LogOutcome.Failed, a.Outcome);
+        Assert.Equal("StartServices", a.FailingAction);
+        Assert.Equal(1920, a.PrimaryError?.Code);
+        Assert.Contains("Acme Agent Service", a.PrimaryError!.Message);
+        Assert.Contains("Log on as a service", a.Explanation!.Fix);
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public void Failure_1618_is_another_installation(string enc)
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("fail1618", enc));
+        Assert.Equal(LogOutcome.Failed, a.Outcome);
+        Assert.Equal(1618, a.ExitCode);
+        Assert.Null(a.FailingAction);
+        Assert.Equal("Another installation is in progress", a.Explanation?.Title);
+    }
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public void InUse_log_reports_files_and_reboot(string enc)
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("inuse_reboot", enc));
+        Assert.Equal(LogOutcome.SucceededRebootRequired, a.Outcome);
+        Assert.True(a.Succeeded);
+        Assert.True(a.RebootRequired);
+        Assert.Equal(3010, a.ExitCode);
+        var f = Assert.Single(a.FilesInUse);
+        Assert.Equal("AcmeTray", f.Process);
+        Assert.Equal(4321, f.ProcessId);
+        Assert.NotEmpty(a.RestartManager);
+        Assert.Contains(a.Diagnostics, d => d.Code == "INS8003");
+        Assert.Contains(a.Diagnostics, d => d.Code == "INS8004");
+    }
+
+    [Fact]
+    public void Garbage_log_is_unknown()
+    {
+        var path = Path.Combine(_dir, "junk.log");
+        File.WriteAllText(path, "hello\nworld\n");
+        var a = MsiLogAnalyzer.Analyze(path);
+        Assert.Equal(LogOutcome.Unknown, a.Outcome);
+        Assert.Contains(a.Diagnostics, d => d.Code == "INS8002");
+    }
+
+    [Fact]
+    public void Catalog_separates_exit_codes_and_messages()
+    {
+        Assert.Equal("Fatal error during installation", MsiErrorCatalog.ForExitCode(1603)!.Title);
+        Assert.Equal("File held in use", MsiErrorCatalog.ForMessage(1603)!.Title);
+        Assert.Equal("Another version is installed", MsiErrorCatalog.ForExitCode(1638)!.Title);
+        Assert.True(MsiErrorCatalog.IsNoise(2262));
+        Assert.Null(MsiErrorCatalog.ForMessage(9999));
+    }
+}

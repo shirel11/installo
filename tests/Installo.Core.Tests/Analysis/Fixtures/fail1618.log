@@ -1,0 +1,6 @@
+=== Verbose logging started: 12/1/2026  12:00:00  Build type: SHIP UNICODE 5.00.26100.00  Calling process: C:\Windows\system32\msiexec.exe ===
+MSI (c) (A4:B8) [12:00:00:101]: Resetting cached policy values
+MSI (c) (A4:B8) [12:00:00:300]: Failed to grab execution mutex. System error 258.
+MSI (c) (A4:B8) [12:00:00:301]: Cannot create the installer: Another installation is in progress.
+MSI (c) (A4:B8) [12:00:00:400]: MainEngineThread is returning 1618
+=== Verbose logging stopped: 12/1/2026  12:00:00 ===
