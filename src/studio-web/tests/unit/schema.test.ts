@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import sample from "../../../../samples/basic/installo.yaml?raw";
 import { YamlDoc } from "../../src/doc/yamlDoc";
-import { readProject, summarize, topicOfPath } from "../../src/doc/model";
-import { fieldInfo, schemaAt } from "../../src/schema";
+import { TOPICS, TOPIC_OF_KEY, readProject, summarize, topicOfPath } from "../../src/doc/model";
+import { fieldInfo, rootSchema, schemaAt } from "../../src/schema";
 import { validateField, validateProject } from "../../src/schema/validate";
 import { offsetAt } from "../../src/state/problems";
 import { searchModel } from "../../src/shell/search";
@@ -61,6 +61,20 @@ describe("read model, search and offsets", () => {
     expect(topicOfPath(["environment", 0])).toBe("registry");
     expect(topicOfPath(["signing"])).toBe("build");
     expect(topicOfPath([])).toBe("product");
+  });
+  it("maps every top-level schema property to a topic, and nothing else", () => {
+    const keys = Object.keys(rootSchema.properties ?? {});
+    expect(keys.filter((k) => !(k in TOPIC_OF_KEY))).toEqual([]);
+    expect(Object.keys(TOPIC_OF_KEY).filter((k) => !keys.includes(k))).toEqual([]);
+    for (const k of keys) expect(TOPICS).toContain(topicOfPath([k]));
+    expect(topicOfPath(["scripts", 0])).toBe("behavior");
+    expect(topicOfPath(["iniFiles", 0, "file"])).toBe("behavior");
+    expect(topicOfPath(["eventLogs"])).toBe("behavior");
+    expect(topicOfPath(["upgrade", "baseline"])).toBe("behavior");
+    expect(topicOfPath(["iis", "sites"])).toBe("services");
+    expect(topicOfPath(["variables", "server"])).toBe("build");
+    expect(topicOfPath(["profiles", "prod", "server"])).toBe("build");
+    expect(topicOfPath(["expect", 0])).toBe("build");
   });
   it("summarizes topics that have no editor yet", () => {
     const rows = summarize(readProject(new YamlDoc(sample).toJS()).raw, "services");
