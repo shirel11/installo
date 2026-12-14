@@ -1,0 +1,107 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace Installo.Cli.Sandbox;
+
+/// <summary>One lifecycle step and its msiexec exit code.</summary>
+/// <param name="Name">baseline-install, install, upgrade, repair or uninstall.</param>
+/// <param name="ExitCode">msiexec exit code; 0 and 3010 (reboot required) count as success.</param>
+/// <param name="Log">Verbose log file name inside the logs folder.</param>
+internal sealed record SandboxStep(string Name, int ExitCode, string Log)
+{
+    /// <summary>True for exit codes 0 and 3010.</summary>
+    public bool Succeeded => ExitCode is 0 or 3010;
+}
+
+/// <summary>What the script inside the sandbox reported.</summary>
+/// <param name="Steps">Lifecycle steps in order.</param>
+/// <param name="InstalledCount">Number of items the install added.</param>
+/// <param name="Leftovers">Items present after uninstall that were not present before the first install.</param>
+/// <param name="Error">Script level failure, empty when none.</param>
+internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int InstalledCount, IReadOnlyList<string> Leftovers, string Error)
+{
+    /// <summary>True when every step succeeded, nothing is left behind and the script did not fail.</summary>
+    public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0;
+
+    /// <summary>Parses <c>results.json</c>.</summary>
+    public static SandboxResult Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var steps = root.GetProperty("steps").EnumerateArray()
+            .Select(s => new SandboxStep(s.GetProperty("name").GetString() ?? "", s.GetProperty("exitCode").GetInt32(), s.GetProperty("log").GetString() ?? ""))
+            .ToList();
+        var leftovers = root.GetProperty("leftovers").EnumerateArray().Select(e => e.GetString() ?? "").ToList();
+        var installed = root.TryGetProperty("installedCount", out var c) ? c.GetInt32() : 0;
+        var error = root.TryGetProperty("error", out var e) ? e.GetString() ?? "" : "";
+        return new SandboxResult(steps, installed, leftovers, error);
+    }
+}
+
+/// <summary>Prepares the shared folder, starts Windows Sandbox and waits for the result file.</summary>
+internal static class SandboxRunner
+{
+    /// <summary>Path of <c>WindowsSandbox.exe</c> on this machine.</summary>
+    public static string ExecutablePath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsSandbox.exe");
+
+    /// <summary>True when Windows Sandbox is installed.</summary>
+    public static bool IsAvailable() => File.Exists(ExecutablePath);
+
+    /// <summary>True when a Sandbox instance already runs (only one is allowed at a time).</summary>
+    public static bool IsRunning() =>
+        Process.GetProcessesByName("WindowsSandbox").Length > 0 || Process.GetProcessesByName("WindowsSandboxClient").Length > 0;
+
+    /// <summary>Text that explains how to turn Windows Sandbox on.</summary>
+    public const string HowToEnable =
+        "Windows Sandbox is not installed. Enable it: Windows Features > \"Windows Sandbox\" (or run in an elevated PowerShell: " +
+        "Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All), then restart. " +
+        "It needs Windows Pro or Enterprise and hardware virtualization turned on in the BIOS.";
+
+    /// <summary>Copies the MSI files, writes the script and the <c>.wsb</c>. Returns the <c>.wsb</c> path.</summary>
+    public static string Prepare(string workFolder, string msi, string? baseline, string manufacturer, bool keepOpen)
+    {
+        Directory.CreateDirectory(workFolder);
+        Directory.CreateDirectory(Path.Combine(workFolder, "logs"));
+        var msiName = Path.GetFileName(msi);
+        File.Copy(msi, Path.Combine(workFolder, msiName), overwrite: true);
+
+        string? baselineName = null;
+        if (baseline is not null)
+        {
+            baselineName = "baseline-" + Path.GetFileName(baseline);
+            File.Copy(baseline, Path.Combine(workFolder, baselineName), overwrite: true);
+        }
+
+        File.WriteAllText(Path.Combine(workFolder, SandboxFiles.ScriptName), SandboxFiles.BuildScript(msiName, baselineName, manufacturer, keepOpen), SandboxFiles.ScriptEncoding);
+        var wsb = Path.Combine(workFolder, "installo-test.wsb");
+        File.WriteAllText(wsb, SandboxFiles.BuildWsb(workFolder));
+        return wsb;
+    }
+
+    /// <summary>Starts the sandbox and waits up to <paramref name="timeout"/> for <c>results.json</c>. Returns null on timeout.</summary>
+    public static SandboxResult? Run(string wsb, string workFolder, TimeSpan timeout)
+    {
+        using var started = Process.Start(new ProcessStartInfo(ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });
+        var resultPath = Path.Combine(workFolder, SandboxFiles.ResultName);
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < timeout)
+        {
+            if (File.Exists(resultPath))
+            {
+                try
+                {
+                    return SandboxResult.Parse(File.ReadAllText(resultPath));
+                }
+                catch (Exception ex) when (ex is IOException or JsonException)
+                {
+                    // Partially written or locked: try again on the next poll.
+                }
+            }
+
+            Thread.Sleep(2000);
+        }
+
+        return null;
+    }
+}
