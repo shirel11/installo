@@ -596,6 +596,135 @@ static void IisTests() {
            "iis: removal order is the reverse");
 }
 
+
+// ---------------------------------------------------------------- SQL scripts (no connection is made)
+
+static bool Batches(const wchar_t* script, std::initializer_list<const wchar_t*> expected) {
+    const std::vector<std::wstring> actual = sql::SplitBatches(script);
+    if (actual.size() != expected.size()) {
+        return false;
+    }
+
+    size_t i = 0;
+    for (const wchar_t* text : expected) {
+        if (actual[i++] != text) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static void SqlTests() {
+    Report(Batches(L"SELECT 1\nGO\nSELECT 2\n", {L"SELECT 1\n", L"SELECT 2\n"}), "sql: GO on its own line splits batches");
+    Report(Batches(L"SELECT 1\r\ngo\r\nSELECT 2", {L"SELECT 1\r\n", L"SELECT 2"}), "sql: go in lower case and CRLF line ends");
+    Report(Batches(L"SELECT 1\n  Go \t\nSELECT 2\n", {L"SELECT 1\n", L"SELECT 2\n"}), "sql: white space around GO is allowed");
+    Report(Batches(L"SELECT 1\nGO\nGO\nGO\n", {L"SELECT 1\n"}), "sql: empty batches are dropped");
+    Report(Batches(L"", {}), "sql: an empty script has no batches");
+    Report(Batches(L"GO", {}), "sql: only GO has no batches");
+    Report(Batches(L"SELECT 1 -- GO\nGO\nSELECT 2", {L"SELECT 1 -- GO\n", L"SELECT 2"}), "sql: GO after a line comment marker is not a line of its own");
+    Report(Batches(L"SELECT 1 GO\nSELECT 2", {L"SELECT 1 GO\nSELECT 2"}), "sql: GO at the end of a statement line is no separator");
+    Report(Batches(L"GOTO x\nGO\nSELECT 2", {L"GOTO x\n", L"SELECT 2"}), "sql: a line that only starts with GO is no separator");
+    Report(Batches(L"/*\nGO\n*/\nSELECT 1\nGO\nSELECT 2", {L"/*\nGO\n*/\nSELECT 1\n", L"SELECT 2"}), "sql: GO inside a block comment is no separator");
+    Report(Batches(L"/* a /* nested */\nGO\n*/ SELECT 1\nGO\nSELECT 2", {L"/* a /* nested */\nGO\n*/ SELECT 1\n", L"SELECT 2"}), "sql: block comments nest");
+    Report(Batches(L"SELECT 'a\nGO\nb'\nGO\nSELECT 2", {L"SELECT 'a\nGO\nb'\n", L"SELECT 2"}), "sql: GO inside a multi-line string is no separator");
+    Report(Batches(L"SELECT 'it''s'\nGO\nSELECT 2", {L"SELECT 'it''s'\n", L"SELECT 2"}), "sql: a doubled quote does not end the string");
+    Report(Batches(L"SELECT [a\nGO\nb]\nGO\nSELECT 2", {L"SELECT [a\nGO\nb]\n", L"SELECT 2"}), "sql: GO inside a bracketed identifier is no separator");
+    Report(Batches(L"SELECT \"a\nGO\nb\"\nGO\nSELECT 2", {L"SELECT \"a\nGO\nb\"\n", L"SELECT 2"}), "sql: GO inside a double quoted identifier is no separator");
+    Report(Batches(L"SELECT '/*'\nGO\nSELECT 2", {L"SELECT '/*'\n", L"SELECT 2"}), "sql: a comment opener inside a string does not start a comment");
+    Report(Batches(L"\xFEFFGO\nSELECT 1", {L"SELECT 1"}), "sql: a byte order mark before GO is ignored");
+    Report(Batches(L"SELECT 1\rGO\rSELECT 2", {L"SELECT 1\r", L"SELECT 2"}), "sql: CR only line ends");
+
+    // File text decoding.
+    Report(sql::DecodeScript("SELECT 1") == L"SELECT 1", "sql: plain ASCII");
+    Report(sql::DecodeScript("\xEF\xBB\xBFSELECT 1") == L"SELECT 1", "sql: UTF-8 byte order mark is removed");
+    Report(sql::DecodeScript("\xC3\xA9") == L"\xE9", "sql: UTF-8 without a byte order mark");
+    Report(sql::DecodeScript(std::string("\xFF\xFE" "S\0Q\0", 6)) == L"SQ", "sql: UTF-16 little endian");
+    Report(sql::DecodeScript(std::string("\xFE\xFF" "\0S\0Q", 6)) == L"SQ", "sql: UTF-16 big endian");
+    Report(sql::DecodeScript("").empty(), "sql: empty file");
+    Report(!sql::DecodeScript("caf\xE9").empty(), "sql: an ANSI file is still read");
+
+    // Driver choice.
+    Report(sql::ChooseDriver({L"SQL Server", L"ODBC Driver 17 for SQL Server", L"ODBC Driver 18 for SQL Server"}) == L"ODBC Driver 18 for SQL Server", "sql: driver 18 is preferred");
+    Report(sql::ChooseDriver({L"SQL Server", L"ODBC Driver 17 for SQL Server"}) == L"ODBC Driver 17 for SQL Server", "sql: driver 17 is next");
+    Report(sql::ChooseDriver({L"Other", L"SQL Server"}) == L"SQL Server", "sql: the old driver is the last resort");
+    Report(sql::ChooseDriver({L"odbc driver 18 for sql server"}) == L"ODBC Driver 18 for SQL Server", "sql: driver names compare without case");
+    Report(sql::ChooseDriver({L"Other"}).empty(), "sql: no suitable driver gives an empty name");
+
+    // When.
+    Report(sql::WhenIncludes(L"install,uninstall", L"uninstall") && sql::WhenIncludes(L"Install", L"install"), "sql: when list contains the phase");
+    Report(!sql::WhenIncludes(L"install,repair", L"uninstall") && !sql::WhenIncludes(L"install", L"upgrade") && !sql::WhenIncludes(L"", L"install"), "sql: when list without the phase");
+
+    // Connection string: quoting, and the password only when asked for.
+    Record connection;
+    connection.Set(L"Server", L"tcp:db.example.com,1433");
+    connection.Set(L"Auth", L"Sql");
+    connection.Set(L"User", L"app}user");
+    connection.Set(L"Secret", L"p;w}d=1");
+    connection.Set(L"Encrypt", L"Yes");
+    connection.Set(L"TrustServerCertificate", L"No");
+    const std::wstring withSecret = sql::ConnectionString(connection, L"ODBC Driver 18 for SQL Server", L"Acme", true);
+    const std::wstring withoutSecret = sql::ConnectionString(connection, L"ODBC Driver 18 for SQL Server", L"Acme", false);
+    Report(withSecret.find(L"Driver={ODBC Driver 18 for SQL Server};") == 0 && withSecret.find(L"Server={tcp:db.example.com,1433};") != std::wstring::npos &&
+               withSecret.find(L"Database={Acme};") != std::wstring::npos && withSecret.find(L"Encrypt=yes;TrustServerCertificate=no;") != std::wstring::npos,
+           "sql: connection string of a SQL login");
+    Report(withSecret.find(L"UID={app}}user};PWD={p;w}}d=1};") != std::wstring::npos, "sql: a closing brace in the user or password is doubled");
+    Report(withoutSecret.find(L"PWD") == std::wstring::npos && withoutSecret.find(L"p;w") == std::wstring::npos, "sql: no password text without includeSecret");
+    Record windows;
+    windows.Set(L"Server", L".");
+    windows.Set(L"Auth", L"Windows");
+    windows.Set(L"Encrypt", L"No");
+    windows.Set(L"TrustServerCertificate", L"Yes");
+    const std::wstring trusted = sql::ConnectionString(windows, L"ODBC Driver 17 for SQL Server", L"master", true);
+    Report(trusted.find(L"Trusted_Connection=Yes;") != std::wstring::npos && trusted.find(L"UID") == std::wstring::npos && trusted.find(L"Encrypt=no;TrustServerCertificate=yes;") != std::wstring::npos,
+           "sql: Windows authentication uses a trusted connection");
+    Report(sql::ConnectionString(windows, L"SQL Server", L"master", true).find(L"Encrypt") == std::wstring::npos, "sql: the old driver gets no Encrypt keyword");
+    Record noServer;
+    noServer.Set(L"Auth", L"Windows");
+    Report(Throws([&] { sql::ConnectionString(noServer, L"ODBC Driver 18 for SQL Server", L"x", true); }), "sql: a connection without a server is refused");
+
+    // CustomActionData: a script with line breaks, quotes, equals signs and Unicode round trips; a separator in the script is refused.
+    const std::wstring script = L"CREATE TABLE [t] (a nvarchar(10) = 'x');\r\nGO\r\nINSERT INTO t VALUES (N'\x05D0\x05D1')\n-- 100% \"quoted\" = ok\n";
+    Record item;
+    item.Set(L"Op", L"install");
+    item.Set(L"Idx", L"0");
+    item.Set(L"Script", script);
+    item.Set(L"Secret", L"top=secret");
+    const std::vector<Record> decoded = ParseData(EncodeData({item}));
+    Report(decoded.size() == 1 && decoded[0].Get(L"Script") == script && decoded[0].Get(L"Secret") == L"top=secret", "sql: CustomActionData round trip of a script");
+    Record bad;
+    bad.Set(L"Script", L"SELECT 1\x1F" L"x=1");
+    Report(Throws([&] { EncodeData({bad}); }), "sql: a unit separator in the script is refused");
+    Report(Throws([] { ParseData(L"Idx=1\x1F" L"Idx=2"); }), "sql: a repeated key in one record is refused");
+
+    // Filtering and ordering of the records of one scheduler run.
+    auto make = [](const wchar_t* op, const wchar_t* position, const wchar_t* when, const wchar_t* phase) {
+        Record r;
+        r.Set(L"Op", op);
+        r.Set(L"Position", position);
+        r.Set(L"When", when);
+        r.Set(L"Phase", phase);
+        return r;
+    };
+    const std::vector<Record> ordered = sql::FilterAndOrder({make(L"install", L"0010", L"install", L"install"), make(L"install", L"0002", L"install,repair", L"install"),
+                                                              make(L"install", L"0003", L"uninstall", L"install"), make(L"save", L"", L"", L""),
+                                                              make(L"install", L"0004", L"repair", L"repair")});
+    Report(ordered.size() == 4 && ordered[0].Get(L"Op") == L"save" && ordered[1].Get(L"Position") == L"0002" && ordered[2].Get(L"Position") == L"0004" &&
+               ordered[3].Get(L"Position") == L"0010",
+           "sql: records are filtered by phase and put in numeric position order, save first");
+    Report(sql::FilterAndOrder({make(L"remove", L"0001", L"install,repair", L"upgrade")}).empty(), "sql: nothing runs on uninstall while an upgrade replaces the product");
+
+    // The rollback data never carries the script text or a password.
+    Record full = make(L"install", L"0001", L"install", L"install");
+    full.Set(L"Script", L"SELECT 'secret script'");
+    full.Set(L"Secret", L"hunter2");
+    full.Set(L"Password", L"hunter2");
+    full.Set(L"Server", L"srv");
+    const std::wstring rollback = EncodeData(sql::StripForRollback({full}));
+    Report(rollback.find(L"hunter2") == std::wstring::npos && rollback.find(L"secret script") == std::wstring::npos && rollback.find(L"Server=srv") != std::wstring::npos,
+           "sql: the rollback data has no password and no script text");
+}
+
 int main() {
     ComScope com;
     JsonTests();
@@ -627,6 +756,7 @@ int main() {
 
     CertificateTests(cer, pfx, password);
     IisTests();
+    SqlTests();
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

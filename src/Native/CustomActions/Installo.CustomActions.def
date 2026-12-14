@@ -27,4 +27,10 @@ EXPORTS
     Installo_IisSchedule
     Installo_IisExecute
     Installo_IisRollback
+    Installo_SqlSchedule
+    Installo_SqlExecute
+    Installo_SqlRollback
+    Installo_SqlRemoveSchedule
+    Installo_SqlRemoveExecute
+    Installo_SqlRemoveRollback
     Installo_Commit

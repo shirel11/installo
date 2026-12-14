@@ -148,6 +148,14 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1171"></a>`INS1171` | Error | `mergeModules[].language` is not a language id from 0 to 65535. |
 | <a id="ins1172"></a>`INS1172` | Error | `mergeModules[].directory` is not `INSTALLDIR` or a relative folder path (no `..`, drive letter or invalid characters). |
 | <a id="ins1173"></a>`INS1173` | Error | The same merge module file is listed twice in `mergeModules`. |
+| <a id="ins1180"></a>`INS1180` | Error | A `sql.connections` entry has a missing or invalid `id` (a letter followed by letters, digits and `_`, at most 40 characters), `server` or `database`, or a control character in a value. |
+| <a id="ins1181"></a>`INS1181` | Error | The same `sql` connection `id` is listed twice (compared without regard to case). |
+| <a id="ins1182"></a>`INS1182` | Error | `auth` is not `windows` or `sql`, a connection with `auth: sql` lacks `userProperty` or `passwordProperty`, or a Windows connection has them. |
+| <a id="ins1183"></a>`INS1183` | Error | `userProperty` or `passwordProperty` is not the NAME of an UPPER CASE public property (for example `DB_PASSWORD`): a value, a name in brackets or lower case. |
+| <a id="ins1184"></a>`INS1184` | Error | A `sql` script uses a `connection` that is not declared under `sql.connections`. |
+| <a id="ins1185"></a>`INS1185` | Error | A `sql` script needs exactly one of `file` and `installedFile`, and it must be a `.sql` file; an `installedFile` must be a relative path with no drive, no `..` and none of the characters Windows does not allow. |
+| <a id="ins1186"></a>`INS1186` | Error | A `sql` script has a `when` value other than `install`, `uninstall` or `repair`. |
+| <a id="ins1187"></a>`INS1187` | Warning | A `sql` connection is not used by any script. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -274,6 +282,11 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3193"></a>`INS3193` | Warning | An instance has the same product name as the default instance or another instance, so Add or remove programs shows identical entries. |
 | <a id="ins3194"></a>`INS3194` | Warning | The product has a fixed `productCode` (minor upgrade mode) and `instances`: instance product codes stay the same in every version, so instances cannot be upgraded by a major upgrade. |
 | <a id="ins3195"></a>`INS3195` | Info | The commands that install each instance (`MSINEWINSTANCE=1 TRANSFORMS=:id.mst`) and the ProductCode of each. |
+| <a id="ins3210"></a>`INS3210` | Error | A `sql` script `file` could not be read (the path is relative to the YAML file). |
+| <a id="ins3211"></a>`INS3211` | Error | The user or password property of a `sql` connection is reserved, or the password property is also defined under `properties` (which would write the password into the MSI). |
+| <a id="ins3212"></a>`INS3212` | Error | The `installedFile` of a `sql` script is not among the installed files. Use `file` to embed a script from the build machine instead. |
+| <a id="ins3213"></a>`INS3213` | Error | A `sql` script is empty or white space only, or contains a control character (other than tab, carriage return and line feed) or U+E000 or U+E001, which the installer cannot carry to the custom action. |
+| <a id="ins3214"></a>`INS3214` | Warning | The package is per-user, but the `sql` actions run as LocalSystem and need administrator rights. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -334,6 +347,14 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4195"></a>`INS4195` | Warning | A file association or URL protocol is registered by every instance; the last one installed wins. |
 | <a id="ins4196"></a>`INS4196` | Warning | A machine environment variable is changed by every instance. |
 | <a id="ins4197"></a>`INS4197` | Warning | Shortcuts have the same names in every instance and an instance without `productName` uses the same Start menu folder. |
+| <a id="ins4210"></a>`INS4210` | Info | The `sql` scripts run during the install: the SQL Server must be reachable from the target computer then, and an ODBC driver must be installed there. Add ODBC Driver 18 for SQL Server as a prerequisite (see [SQL scripts](sql.md)). |
+| <a id="ins4211"></a>`INS4211` | Warning | A `sql` connection with `auth: sql` has scripts for uninstall or repair. The password is never saved, so it must be passed again then; an uninstall from Apps and features cannot, and fails when such a script runs (unless `continueOnError` is true). |
+| <a id="ins4212"></a>`INS4212` | Warning | A `sql` script is larger than 1 MB. A script travels inside an installer property while it runs; consider splitting it. |
+| <a id="ins4213"></a>`INS4213` | Info | A `sql` connection uses Windows authentication: the scripts run as LocalSystem, which connects as the computer account to a remote server and as `NT AUTHORITY\SYSTEM` to the local one. That login needs the rights the scripts use. |
+| <a id="ins4214"></a>`INS4214` | Warning | A `sql` connection has `trustServerCertificate: true`: the connection is encrypted but does not prove that it reaches the right server. |
+| <a id="ins4215"></a>`INS4215` | Info | A database created by `createDatabase` is never dropped on uninstall. A failed install drops it only when this install created it and the login is a Windows one. |
+| <a id="ins4216"></a>`INS4216` | Warning | A `sql` connection has `encrypt: false`: data and the SQL login are sent without protection. |
+| <a id="ins4217"></a>`INS4217` | Warning | A `sql` connection has `createDatabase: true`, but none of its scripts runs on install or repair, so the database is never created. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

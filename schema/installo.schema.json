@@ -268,6 +268,9 @@
     "instances": {
       "$ref": "#/$defs/instances"
     },
+    "sql": {
+      "$ref": "#/$defs/sql"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -1235,6 +1238,59 @@
         "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,19}$", "description": "Instance id (1 to 20 letters, digits or underscore, starting with a letter). It is the value of the instance property and names the transform id.mst." },
         "productName": { "type": "string", "maxLength": 255, "description": "Product name of the instance (Add or remove programs, Start menu folder, [ProductName] in installDir). Default: the product name." },
         "installDir": { "type": "string", "description": "Install directory template of the instance. It must start with the same folder and have the same number of subfolders as the top level installDir. Default: the top level installDir (with the instance product name)." }
+      }
+    },
+    "sql": {
+      "type": "object",
+      "description": "SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md.",
+      "additionalProperties": false,
+      "properties": {
+        "connections": {
+          "type": "array",
+          "description": "SQL Server connections that scripts refer to by id.",
+          "items": { "$ref": "#/$defs/sqlConnection" }
+        },
+        "scripts": {
+          "type": "array",
+          "description": "Scripts, run in the order listed.",
+          "items": { "$ref": "#/$defs/sqlScript" }
+        }
+      }
+    },
+    "sqlConnection": {
+      "type": "object",
+      "description": "A SQL Server connection.",
+      "additionalProperties": false,
+      "required": ["id", "server", "database"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,39}$", "description": "Id that scripts use in their connection key (a letter followed by letters, digits and underscore, at most 40 characters)." },
+        "server": { "type": "string", "description": "Server name or address, for example [DB_SERVER], .\\SQLEXPRESS or tcp:db.example.com,1433. [PROPERTY] references are expanded at install time; the values are saved with the other install settings, so a repair or uninstall uses the same server." },
+        "database": { "type": "string", "description": "Database the scripts run in. [PROPERTY] references are expanded at install time." },
+        "auth": { "type": "string", "enum": ["windows", "sql"], "default": "windows", "description": "windows: the installer service account connects (LocalSystem, which is the computer account on the network). sql: a SQL login given by userProperty and passwordProperty." },
+        "userProperty": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "auth: sql only. NAME of the public property that holds the login name, for example DB_USER (not the name itself and not in brackets)." },
+        "passwordProperty": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties." },
+        "encrypt": { "type": "boolean", "default": true, "description": "Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused." },
+        "trustServerCertificate": { "type": "boolean", "default": false, "description": "Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server." },
+        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows." }
+      }
+    },
+    "sqlScript": {
+      "type": "object",
+      "description": "A SQL script.",
+      "additionalProperties": false,
+      "required": ["connection"],
+      "properties": {
+        "connection": { "type": "string", "description": "Id of a connection under sql.connections." },
+        "file": { "type": "string", "description": "A .sql file next to the YAML file (path relative to it). It is stored inside the MSI (Binary table), so it need not be installed and cannot be changed after the install. Use this or installedFile." },
+        "installedFile": { "type": "string", "description": "A .sql file that the package installs (path relative to the install folder, one of the installed files). It is read when the script runs, and refused when it is in a folder that ordinary users can write to. Use this or file." },
+        "when": {
+          "type": "array",
+          "description": "When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted.",
+          "items": { "type": "string", "enum": ["install", "uninstall", "repair"] },
+          "default": ["install"]
+        },
+        "continueOnError": { "type": "boolean", "default": false, "description": "Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given." },
+        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." }
       }
     },
     "etwManifest": {
