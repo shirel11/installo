@@ -172,6 +172,24 @@ With `--format json` the result (steps, exit codes, leftovers, assertions and, w
 
 Assertions from the project's `expect` list are evaluated inside the Sandbox and printed as PASS, FAIL, ERROR or SKIP lines with what was found. Any FAIL or ERROR (INS7010, INS7011) fails the test. See [Testing](testing.md) for the `expect` keys.
 
+### `installo repackage`
+
+Turns a setup program (or an MSI you did not build) into an Installo project by capturing what it changes. It runs only inside Windows Sandbox, so nothing is installed on your machine.
+
+```
+installo repackage <setup.exe|installer.msi> [--args "<silent args>"] [--output <folder>]
+                   [--timeout <minutes>] [--keep-open]
+```
+
+| Option | Description |
+|---|---|
+| `--args "<silent args>"` | Silent arguments for the installer, for example `/S` or `/VERYSILENT /SUPPRESSMSGBOXES`. Without it an `.exe` runs with no arguments and an `.msi` runs with `/qn /norestart`. The arguments are passed to the Sandbox as data and are never printed or written to the project (they can hold license keys). |
+| `-o`, `--output <folder>` | Folder for `installo.yaml`, `files/` and `repackage-report.md`. Default: `<installer name>-installo` in the current folder. It must be empty or missing. |
+| `--timeout <minutes>` | How long to wait for the installer and its child processes (default 20). The command waits 25 minutes more for the Sandbox to start and for the snapshots. |
+| `--keep-open` | Leave the Sandbox running after the capture, for troubleshooting. |
+
+The folder of the installer is mapped read-only into the Sandbox, so setup programs that need files next to them work. Exit code `0` when the project was written (also with warnings), `1` on failure or timeout. See [Repackage](repackage.md) for what is captured, how it is mapped and the limits (INS95xx in [diagnostics](diagnostics.md#ins95xx-repackage)).
+
 ### `installo log`
 
 Analyzes a verbose Windows Installer log (`msiexec /l*v`) and says in plain language why it failed. It only reads the file.

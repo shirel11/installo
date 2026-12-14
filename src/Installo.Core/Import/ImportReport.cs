@@ -92,11 +92,12 @@ internal sealed class ImportLog
     /// <summary>Renders the Markdown report.</summary>
     /// <param name="sourceDescription">One line describing what was imported, for example the WiX file names.</param>
     /// <param name="yamlName">File name of the generated YAML.</param>
-    public string Render(string sourceDescription, string yamlName)
+    /// <param name="title">Heading of the report.</param>
+    public string Render(string sourceDescription, string yamlName, string title = "Import report")
     {
         var sb = new StringBuilder();
         var inv = CultureInfo.InvariantCulture;
-        sb.AppendLine("# Import report");
+        sb.AppendLine("# " + title);
         sb.AppendLine();
         sb.AppendLine($"- Source: {sourceDescription}");
         sb.AppendLine($"- Generated: `{yamlName}`");

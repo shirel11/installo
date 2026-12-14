@@ -442,6 +442,19 @@ These come from `installo log` and `installo doctor`, which inspect a finished i
 | <a id="ins8202"></a>`INS8202` | Info | `installo explain`: the MSI is not digitally signed. |
 | <a id="ins8203"></a>`INS8203` | Info | `installo explain`: the package can request a restart (ScheduleReboot, ForceReboot or a REBOOT default). |
 
+## INS95xx: repackage
+
+Codes of `installo repackage`. The generic import codes `INS9010` (approximated) and `INS9011` (not mapped) are also used; their messages name the area of the report.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins9501"></a>`INS9501` | Error | The capture file (`capture.json`) is missing or is not valid JSON, or a captured file could not be copied into the output folder (then a warning). |
+| <a id="ins9502"></a>`INS9502` | Error | The capture holds no installed files that can be packaged (nothing under Program Files, ProgramData or the user profile after noise was removed). Check the silent arguments. |
+| <a id="ins9520"></a>`INS9520` | Warning | The installer asked for a restart (exit code 3010 or 1641, or pending-restart markers appeared). Changes that Windows applies at the next boot are missing from the capture. |
+| <a id="ins9521"></a>`INS9521` | Warning | The installer ended with an exit code other than 0, 1641 or 3010, or the capture script reported an error. The capture may be incomplete. |
+| <a id="ins9522"></a>`INS9522` | Warning | The installer or a child process was still running at the timeout. The capture may be incomplete. |
+| <a id="ins9530"></a>`INS9530` | Error | The generated YAML does not parse. This is a bug in the converter; please report it. |
+
 ## ICE codes
 
 Validation uses Microsoft's own ICE rules (`darice.cub` from the Windows SDK), the same way Orca and `msival2` do. Messages keep their original names, such as `ICE03` or `ICE61`, and carry the severity and text that Microsoft defines. Their meaning is documented by Microsoft under "Windows Installer ICE reference". You can hide specific ones with `installo validate --suppress ICE03,ICE61`; suppress only after you understand the rule.

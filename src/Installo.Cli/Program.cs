@@ -24,6 +24,7 @@ public static class Program
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo import wix|msi <input> [-o <installo.yaml>]
+          installo repackage <setup.exe|installer.msi> [--args "<silent args>"] [--output <folder>] [--timeout <minutes>] [--keep-open]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
           installo explain <msi> [--format json]
@@ -132,6 +133,7 @@ public static class Program
             "explain" => Commands.Explain(ctx),
             "serve" => Commands.Serve(ctx),
             "import" => Commands.Import(ctx),
+            "repackage" => Commands.Repackage(ctx),
             "transform" => Commands.Transform(ctx),
             "patch" => Commands.Patch(ctx),
             _ => Commands.Version(ctx),
@@ -174,6 +176,13 @@ public static class Program
             case "import":
                 values["-o"] = "output";
                 values["--output"] = "output";
+                break;
+            case "repackage":
+                values["--args"] = "args";
+                values["-o"] = "output";
+                values["--output"] = "output";
+                values["--timeout"] = "timeout";
+                flags["--keep-open"] = "keep-open";
                 break;
             case "diff":
                 values["--report"] = "report";
