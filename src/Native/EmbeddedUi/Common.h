@@ -20,8 +20,10 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "PagesModel.h"
 #include "ProgressTracker.h"
 
 namespace eui
@@ -33,7 +35,7 @@ constexpr DWORD kUiLevelMask = 0x0F; // INSTALLUILEVEL_MASK (not declared in msi
 enum class Flow
 {
     None,        // progress only (Basic/Reduced UI level, patches, admin installs)
-    Install,     // Welcome, License (optional), Folder, Ready
+    Install,     // Welcome, License (optional), Folder, custom pages (optional), Ready
     Maintenance, // Repair or Remove choice, then Ready
     RepairReady, // REINSTALL already set (repair from Programs and Features): Ready only
     RemoveReady, // REMOVE=ALL already set (uninstall from Programs and Features): Ready only
@@ -61,6 +63,7 @@ struct Config
     bool needsElevation = false;
     bool interactiveFinish = false; // keep the window open on a Finish page until the user closes it
     bool preview = false;           // developer preview (no MSI behind it)
+    pages::Model pageModel;         // custom wizard pages (pages.json), empty when the package has none
 };
 
 /// What the user decided on the pre-install pages.
@@ -70,6 +73,7 @@ struct Choice
     std::wstring installDir;
     bool dirChanged = false;
     bool cancelled = false;
+    std::vector<std::pair<std::wstring, std::wstring>> properties; // values of the custom page fields, set with MsiSetProperty
 };
 
 /// State written by the MSI message thread and read by the UI thread. Always take the lock.

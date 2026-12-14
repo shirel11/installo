@@ -55,6 +55,9 @@ internal sealed class DialogSpec
 
     public List<RadioSpec> Radios { get; } = [];
 
+    /// <summary>Items of ComboBox controls: property, order, value and text.</summary>
+    public List<(string Property, int Order, string Value, string Text)> ComboItems { get; } = [];
+
     /// <summary>Checkbox properties with the value they set when checked.</summary>
     public List<(string Property, string Value)> CheckBoxes { get; } = [];
 
