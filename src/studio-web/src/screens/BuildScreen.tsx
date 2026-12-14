@@ -3,6 +3,7 @@ import { Add16Regular, Delete16Regular } from "@fluentui/react-icons";
 import { Advanced, Grid, Screen, Section } from "../components/layout";
 import { FieldShell, SelectField, TextField } from "../components/fields";
 import { useStore, useStudio, useT } from "../state/context";
+import { ExpectSection } from "./system/expect";
 import { BoolField, KeyNameField, MapEditor, SecretNameField, isObj, text, useSystemStyles } from "./system/parts";
 
 const useStyles = makeStyles({
@@ -249,6 +250,7 @@ export function BuildScreen() {
         />
       </Section>
       <ProfilesSection />
+      <ExpectSection />
     </Screen>
   );
 }

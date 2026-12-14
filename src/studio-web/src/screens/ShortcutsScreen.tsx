@@ -6,6 +6,7 @@ import { composeEdits } from "../doc/yamlDoc";
 import type { ShortcutItem } from "../doc/model";
 import { useStore, useStudio, useT } from "../state/context";
 import { isFolderSource, joinPath, normTarget, scanFolder } from "./autoDetect";
+import { ContextMenuSection, FileAssociationsSection, ProtocolsSection } from "./system/fileTypes";
 
 const useStyles = makeStyles({
   list: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalL },
@@ -262,6 +263,9 @@ export function ShortcutsScreen() {
           })}
         </ul>
       )}
+      <FileAssociationsSection />
+      <ProtocolsSection />
+      <ContextMenuSection />
     </Screen>
   );
 }
