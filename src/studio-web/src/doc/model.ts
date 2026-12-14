@@ -129,6 +129,8 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   iis: "services",
   com: "services",
   instrumentation: "services",
+  mergeModules: "files",
+  instances: "behavior",
   ui: "experience",
   pages: "experience",
   prerequisites: "experience",
