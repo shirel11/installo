@@ -256,7 +256,8 @@ WPF, WinForms, WinUI 3, Windows Service, ASP.NET Core (IIS ו-Kestrel), Worker, 
 - **Live preview של מסכי ההתקנה בתוך VS** (אותו מנוע ציור), עם החלפת שפה ו-Theme.
 - Squiggles מה-Linter, IntelliSense מה-Schema, ו-Quick fixes.
 - כפתורים: "Run in Sandbox", "Install / Uninstall locally" ו-"Open log".
-- VS Code: תוסף קל (Schema ו-commands). Rider: בהמשך.
+- VS Code: אותו עורך ויזואלי (Custom editor), ובנוסף אפליקציה עצמאית (Installo Studio) לאנשי IT בלי VS. Rider: בהמשך.
+- **התכנון המלא של העורך (Installo Studio):** [docs/STUDIO.md](docs/STUDIO.md).
 
 ### CI
 - GitHub Action ו-Azure DevOps task רשמיים.
