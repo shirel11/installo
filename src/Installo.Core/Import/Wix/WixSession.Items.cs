@@ -17,8 +17,8 @@ internal sealed partial class WixSession
 
     private static readonly Dictionary<string, string> ComponentHints = new(StringComparer.Ordinal)
     {
-        ["ProgId"] = "Write the ProgId and file association keys with 'registry:' entries under HKCR (or HKLM\\Software\\Classes).",
-        ["Extension"] = "Write the file association keys with 'registry:' entries under HKCR (or HKLM\\Software\\Classes).",
+        ["ProgId"] = "Use 'fileAssociations:' (ProgId, extensions, verbs) or 'protocols:'.",
+        ["Extension"] = "Use 'fileAssociations:'.",
         ["Class"] = "Write the COM registration keys with 'registry:' entries, or register the component from your application.",
         ["TypeLib"] = "Register the type library from your application, or write its keys with 'registry:' entries.",
         ["AppId"] = "Write the DCOM keys with 'registry:' entries.",
