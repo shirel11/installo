@@ -1,0 +1,172 @@
+using System.Globalization;
+using System.Text;
+using Installo.Core.Model;
+
+namespace Installo.Core.Outputs;
+
+/// <summary>Writes the Markdown IT deployment guide.</summary>
+public static class DeploymentGuideWriter
+{
+    /// <summary>Writes the guide to <paramref name="outputPath"/>.</summary>
+    public static void Write(InstalloProject project, MsiInfo info, string outputPath)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        File.WriteAllText(outputPath, Render(project, info), new UTF8Encoding(false));
+    }
+
+    /// <summary>Builds the guide text.</summary>
+    public static string Render(InstalloProject project, MsiInfo info)
+    {
+        var msi = Path.GetFileName(info.Path);
+        var sb = new StringBuilder();
+        var nl = "\n";
+
+        void Line(string text = "") => sb.Append(text).Append(nl);
+        void Row(params string[] cells) => Line("| " + string.Join(" | ", cells.Select(Cell)) + " |");
+
+        Line($"# {info.ProductName} {info.ProductVersion} - IT deployment guide");
+        Line();
+        Line("## Product summary");
+        Line();
+        Row("Item", "Value");
+        Row("---", "---");
+        Row("Product", info.ProductName);
+        Row("Manufacturer", info.Manufacturer);
+        Row("Version", info.ProductVersion);
+        Row("MSI file", msi);
+        Row("ProductCode", $"`{info.ProductCode}`");
+        Row("UpgradeCode", $"`{info.UpgradeCode}`");
+        Row("PackageCode", $"`{info.PackageCode}`");
+        Row("Platform", info.Platform);
+        Row("Language (LCID)", info.ProductLanguage);
+        Row("SHA-256", $"`{info.Sha256}`");
+        if (!string.IsNullOrWhiteSpace(project.Product.Description))
+        {
+            Row("Description", project.Product.Description!);
+        }
+
+        Line();
+        Line("## Commands");
+        Line();
+        Line("Run from an elevated command prompt (per-machine installs need administrator rights).");
+        Line();
+        Line("```bat");
+        Line("rem Silent install");
+        Line($"msiexec /i \"{msi}\" /qn /norestart /l*v \"%TEMP%\\{Path.GetFileNameWithoutExtension(msi)}-install.log\"");
+        Line();
+        Line("rem Silent uninstall (by product code)");
+        Line($"msiexec /x {info.ProductCode} /qn /norestart /l*v \"%TEMP%\\{Path.GetFileNameWithoutExtension(msi)}-uninstall.log\"");
+        Line();
+        Line("rem Silent repair");
+        Line($"msiexec /fa {info.ProductCode} /qn /norestart /l*v \"%TEMP%\\{Path.GetFileNameWithoutExtension(msi)}-repair.log\"");
+        Line("```");
+        Line();
+        Line("Add `/l*v <file>` for a verbose log. Pass properties after the options, for example `INSTALLDIR=\"D:\\Apps\\Product\"`.");
+
+        Line();
+        Line("## Public properties");
+        Line();
+        Row("Property", "Default", "Description");
+        Row("---", "---", "---");
+        Row("INSTALLDIR", project.InstallDir, "Installation folder.");
+        foreach (var (name, value) in project.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            Row(name, value, "Project property.");
+        }
+
+        Line();
+        Line("## Exit codes");
+        Line();
+        Row("Code", "Meaning");
+        Row("---", "---");
+        Row("0", "Success.");
+        Row("1602", "The user cancelled the installation.");
+        Row("1603", "Fatal error during installation. Check the verbose log.");
+        Row("1618", "Another installation is already in progress. Retry later.");
+        Row("1638", "Another version of this product is already installed.");
+        Row("1641", "Success, a restart was started by the installer.");
+        Row("3010", "Success, a restart is required to finish.");
+
+        Line();
+        Line("## Intune");
+        Line();
+        Line("Use a Windows app (Win32) with the generated `.intunewin` file and these commands:");
+        Line();
+        Line($"- Install command: `msiexec /i \"{msi}\" /qn /norestart`");
+        Line($"- Uninstall command: `msiexec /x {info.ProductCode} /qn /norestart`");
+        Line();
+        Line("Detection rule: **MSI**");
+        Line();
+        Row("Field", "Value");
+        Row("---", "---");
+        Row("MSI product code", $"`{info.ProductCode}`");
+        Row("MSI product version check", $"Equals `{info.ProductVersion}` (or greater than or equal to)");
+
+        Line();
+        Line("## What is installed");
+        Line();
+        Line("### Install location");
+        Line();
+        Line($"`{project.InstallDir}`");
+        Line();
+        Line($"Install scope: {ScopeText(project.Scope)}");
+
+        Section(sb, "Services", project.Services.Select(s =>
+            $"`{s.Name}` ({s.DisplayName ?? s.Name}), executable `{s.Executable}`, account `{s.Account}`, start {s.Start}"));
+        Section(sb, "Registry", project.Registry.Select(r =>
+            $"`{r.Root.ToString().ToUpperInvariant()}\\{r.Key}` value `{r.Name ?? "(Default)"}` = `{r.Value}` ({r.Type})"));
+        Section(sb, "Environment variables", project.Environment.Select(e =>
+            $"`{e.Name}` {e.Action.ToString().ToLowerInvariant()} `{e.Value}` ({(e.System ? "machine" : "user")})"));
+        Section(sb, "Shortcuts", project.Shortcuts.Select(s =>
+            $"`{s.Name}` in {s.Location} pointing to `{s.Target}`"));
+
+        Line();
+        Line("## Upgrade behavior");
+        Line();
+        Line("- Major upgrade: a newer version with the same UpgradeCode replaces the installed one.");
+        Line(project.Upgrade.AllowDowngrade
+            ? "- Downgrades are allowed."
+            : "- Downgrades are blocked: installing an older version over a newer one fails.");
+        Line(project.Upgrade.AllowSameVersionUpgrade
+            ? "- Installing the same version again is treated as an upgrade."
+            : "- Installing the same version again is not treated as an upgrade; use repair instead.");
+
+        Line();
+        Line("## System requirements");
+        Line();
+        Line("- Operating system: Windows 10 or later.");
+        Line($"- Platform: {info.Platform}.");
+        Line("- Windows Installer 5.0 or later (included in Windows 10).");
+        return sb.ToString();
+    }
+
+    private static void Section(StringBuilder sb, string title, IEnumerable<string> items)
+    {
+        var list = items.ToList();
+        sb.Append("\n### ").Append(title).Append("\n\n");
+        if (list.Count == 0)
+        {
+            sb.Append("None.\n");
+            return;
+        }
+
+        foreach (var item in list)
+        {
+            sb.Append("- ").Append(item).Append('\n');
+        }
+    }
+
+    private static string ScopeText(InstallScope scope) => scope switch
+    {
+        InstallScope.PerMachine => "per-machine (all users, needs administrator rights).",
+        InstallScope.PerUser => "per-user (current user, no elevation).",
+        _ => "dual (per-user by default; add `ALLUSERS=1 MSIINSTALLPERUSER=` for all users).",
+    };
+
+    private static string Cell(string text) => text.Replace("|", "\\|", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+}
