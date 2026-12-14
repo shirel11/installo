@@ -18,47 +18,69 @@ With `--format json` the same data is printed as an array with `code`, `severity
 
 | Range | Area | Source |
 |---|---|---|
-| `INS1xxx` | Parsing and schema | the YAML parser |
+| `INS1xxx` | Parsing and schema (including `pages`, `prerequisites` and `bundle`) | the YAML parser |
 | `INS2xxx` | Identifiers and versions | reserved, no codes yet |
-| `INS3xxx` | MSI builder and permission lint | the package builder |
+| `INS3xxx` | MSI builder, permission lint, custom pages, setup.exe bundle | the package builder |
 | `INS4xxx` | Upgrade Guard | comparison with the previous MSI |
 | `INS5xxx` | Signing | signtool and the signing pipeline |
 | `INS6xxx` | Outputs | Intune, winget, deployment guide |
 | `INS7xxx` | Sandbox lifecycle test | `installo test` |
+| `INS8xxx` | Log analysis and installed product check | `installo log`, `installo doctor` |
 | `ICExx` | MSI validation | Microsoft's ICE rules |
 
 ## INS1xxx: parsing
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS1001` | Error | The text is not valid YAML (syntax error, duplicate key). |
-| `INS1002` | Error | A key is not part of the format. |
-| `INS1003` | Error | A required field is missing or empty. |
-| `INS1004` | Error | A value has the wrong shape (for example a list where text is expected). |
-| `INS1005` | Error | A value is not one of the allowed enum names. |
-| `INS1006` | Error | A value is not a valid GUID. |
-| `INS1007` | Error | A feature reference names a feature that is not declared. |
-| `INS1008` | Error | Two features share the same id. |
-| `INS1009` | Error | The product version is malformed or beyond MSI limits. |
-| `INS1010` | Error | product.upgradeCode is missing (message contains a fresh GUID). |
-| `INS1011` | Error | schemaVersion is not supported. |
-| `INS1012` | Error | A value is well-formed YAML but not acceptable (bad number, bad identifier). |
-| `INS1013` | Warning | The 4th version field is ignored by upgrades. |
-| `INS1014` | Error | signing.command does not contain the {file} placeholder. |
-| `INS1015` | Error | A literal secret was written where an environment variable name is required. |
-| `INS1016` | Error | The config edit format is not given and cannot be inferred from the file extension. |
-| `INS1017` | Error | A JSON pointer does not start with '/'. |
-| `INS1018` | Error | A firewall rule has neither a program nor a port. |
-| `INS1019` | Error | A firewall port is not a number, a range or a comma list. |
-| `INS1020` | Error | A firewall rule uses protocol any together with a port. |
-| `INS1021` | Error | Firewall profiles are not all or a comma list of domain, private, public. |
-| `INS1022` | Error | A permission entry does not have exactly one of path, registry or service. |
-| `INS1023` | Error | A permission right is not allowed for the target kind. |
-| `INS1024` | Error | A URL reservation url is not an http:// or https:// prefix ending in '/'. |
-| `INS1025` | Warning | Ui.logo is ignored because ui.style is none. |
-| `INS1026` | Warning | Outputs.winget is on without wingetInstallerUrl, the manifest gets a placeholder. |
-| `INS1027` | Error | A permission entry has both 'grant' and 'sddl'. |
-| `INS1028` | Error | A raw permission SDDL string cannot be parsed. |
+| <a id="ins1001"></a>`INS1001` | Error | The text is not valid YAML (syntax error, duplicate key). |
+| <a id="ins1002"></a>`INS1002` | Error | A key is not part of the format. |
+| <a id="ins1003"></a>`INS1003` | Error | A required field is missing or empty. |
+| <a id="ins1004"></a>`INS1004` | Error | A value has the wrong shape (for example a list where text is expected). |
+| <a id="ins1005"></a>`INS1005` | Error | A value is not one of the allowed enum names. |
+| <a id="ins1006"></a>`INS1006` | Error | A value is not a valid GUID. |
+| <a id="ins1007"></a>`INS1007` | Error | A feature reference names a feature that is not declared. |
+| <a id="ins1008"></a>`INS1008` | Error | Two features share the same id. |
+| <a id="ins1009"></a>`INS1009` | Error | The product version is malformed or beyond MSI limits. |
+| <a id="ins1010"></a>`INS1010` | Error | product.upgradeCode is missing (message contains a fresh GUID). |
+| <a id="ins1011"></a>`INS1011` | Error | schemaVersion is not supported. |
+| <a id="ins1012"></a>`INS1012` | Error | A value is well-formed YAML but not acceptable (bad number, bad identifier). |
+| <a id="ins1013"></a>`INS1013` | Warning | The 4th version field is ignored by upgrades. |
+| <a id="ins1014"></a>`INS1014` | Error | signing.command does not contain the {file} placeholder. |
+| <a id="ins1015"></a>`INS1015` | Error | A literal secret was written where an environment variable name is required. |
+| <a id="ins1016"></a>`INS1016` | Error | The config edit format is not given and cannot be inferred from the file extension. |
+| <a id="ins1017"></a>`INS1017` | Error | A JSON pointer does not start with '/'. |
+| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has neither a program nor a port. |
+| <a id="ins1019"></a>`INS1019` | Error | A firewall port is not a number, a range or a comma list. |
+| <a id="ins1020"></a>`INS1020` | Error | A firewall rule uses protocol any together with a port. |
+| <a id="ins1021"></a>`INS1021` | Error | Firewall profiles are not all or a comma list of domain, private, public. |
+| <a id="ins1022"></a>`INS1022` | Error | A permission entry does not have exactly one of path, registry or service. |
+| <a id="ins1023"></a>`INS1023` | Error | A permission right is not allowed for the target kind. |
+| <a id="ins1024"></a>`INS1024` | Error | A URL reservation url is not an http:// or https:// prefix ending in '/'. |
+| <a id="ins1025"></a>`INS1025` | Warning | Ui.logo is ignored because ui.style is none. |
+| <a id="ins1026"></a>`INS1026` | Warning | Outputs.winget is on without wingetInstallerUrl, the manifest gets a placeholder. |
+| <a id="ins1027"></a>`INS1027` | Error | A permission entry has both 'grant' and 'sddl'. |
+| <a id="ins1028"></a>`INS1028` | Error | A raw permission SDDL string cannot be parsed. |
+| <a id="ins1040"></a>`INS1040` | Error | A prerequisite id is not in the catalog. The message suggests the closest id and lists the valid ones. |
+| <a id="ins1041"></a>`INS1041` | Error | The same prerequisite is listed twice. |
+| <a id="ins1042"></a>`INS1042` | Error | `bundle.fileName` is not a plain file name ending in `.exe`. |
+| <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites`, so no `setup.exe` is built. |
+| <a id="ins1044"></a>`INS1044` | Error | A custom prerequisite is malformed: it needs exactly one of `source`, `url` (with `sha256`) or `driver`; `sha256` must be 64 hex digits; `url` must be https; `type` must be `exe`, `msi` or `msu`; `driver` must be an `.inf`; the exit codes must be numbers. |
+| <a id="ins1045"></a>`INS1045` | Error | A detect rule of a custom prerequisite is malformed (unknown kind, missing `key`, `minVersion` and `equals` together, an `msiProduct` rule without exactly one GUID, `all` and `any` together, and so on). |
+| <a id="ins1050"></a>`INS1050` | Error | A page id is not a valid identifier (letters, digits and `_`, at most 72 characters). |
+| <a id="ins1051"></a>`INS1051` | Error | Two pages share the same id. |
+| <a id="ins1052"></a>`INS1052` | Error | A field id is not a public property name (upper case letters, digits and `_`). |
+| <a id="ins1053"></a>`INS1053` | Error | Two fields share the same id. Field ids are property names and must be unique across all pages. |
+| <a id="ins1054"></a>`INS1054` | Error | A `choice` field has no options, duplicate options, an option with `|`, `[` or `]`, or a default that is not one of the options. |
+| <a id="ins1055"></a>`INS1055` | Error | A `number` field has `min` greater than `max`. |
+| <a id="ins1056"></a>`INS1056` | Error | A `pattern` is not a valid .NET regular expression. |
+| <a id="ins1057"></a>`INS1057` | Error | An action `run` is not one of `test-sql`, `test-port`, `test-http`, `test-path`. |
+| <a id="ins1058"></a>`INS1058` | Warning | A `password` field has a default value. It is ignored because it would be stored in the MSI in clear text. |
+| <a id="ins1059"></a>`INS1059` | Error | A `when` condition is not well formed (unbalanced quote or parenthesis, or it ends with an operator). |
+| <a id="ins1060"></a>`INS1060` | Error | A page has no fields. |
+| <a id="ins1061"></a>`INS1061` | Error | A default value does not fit the field type (for example a port outside 1 to 65535, or a checkbox default that is not true or false). |
+| <a id="ins1062"></a>`INS1062` | Warning | A field option (`options`, `min`, `max`) does not apply to the field type and is ignored. |
+
+Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
 ## INS2xxx: identifiers and versions
 
@@ -68,43 +90,64 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS3001` | Error | A file set source (file, folder or glob base) does not exist. |
-| `INS3002` | Error | A file set matched no files. |
-| `INS3003` | Error | Two items resolve to the same target path or name. |
-| `INS3004` | Error | The install directory template is not usable. |
-| `INS3005` | Error | A user property name is not a valid public property name, or collides with a reserved one. |
-| `INS3006` | Error | A shortcut, service, icon or working directory refers to something that is not installed. |
-| `INS3007` | Error | The version could not be read from an assembly or executable. |
-| `INS3008` | Error | A registry value does not fit its declared type. |
-| `INS3009` | Error | The registry value type cannot be written by Windows Installer (REG_QWORD). |
-| `INS3010` | Error | An environment variable definition is not valid. |
-| `INS3011` | Error | The cabinet could not be created. |
-| `INS3012` | Error | The MSI database could not be written. |
-| `INS3013` | Error | An icon file is missing or has an unsupported type. |
-| `INS3014` | Error | A file is larger than Windows Installer supports (2 GB minus one). |
-| `INS3015` | Warning | Text contains characters the database codepage cannot store. |
-| `INS3016` | Warning | A per-user package contains something that needs administrator rights. |
-| `INS3017` | Warning | A service password is stored in clear text in the MSI. |
-| `INS3018` | Info | the version read from a file was shortened to three fields. |
-| `INS3019` | Error | A file set target folder is not valid. |
-| `INS3020` | Error | The product identity (name, manufacturer, upgrade code, features) is not usable. |
-| `INS3021` | Warning | A value was longer than the MSI column allows and was shortened. |
-| `INS3022` | Error | A service definition is not valid. |
-| `INS3023` | Warning | A property with an empty value was not written. |
-| `INS3024` | Error | A source file could not be read. |
-| `INS3025` | Error | A shortcut definition is not valid. |
-| `INS3026` | Error | The Embedded UI handler DLL for the package platform was not found. |
-| `INS3027` | Warning | The modern UI is not available for this platform, so the classic dialogs are used. |
-| `INS3028` | Error | The native custom action DLL for the package platform was not found. |
-| `INS3029` | Error | The logo or license file is missing or not usable. |
-| `INS3030` | Error | A firewall rule, URL reservation, scheduled task or config edit is not valid. |
-| `INS3031` | Error | A permission entry is not valid or refers to something that is not packaged. |
-| `INS3032` | Warning | Everyone is granted full control. |
-| `INS3033` | Warning | Users can modify a Program Files folder that contains executables. |
-| `INS3034` | Warning | A service runs as LocalSystem from a folder that ordinary users can write to. |
-| `INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
-| `INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
-| `INS3099` | Error | Unexpected internal failure while building. |
+| <a id="ins3001"></a>`INS3001` | Error | A file set source (file, folder or glob base) does not exist. |
+| <a id="ins3002"></a>`INS3002` | Error | A file set matched no files. |
+| <a id="ins3003"></a>`INS3003` | Error | Two items resolve to the same target path or name. |
+| <a id="ins3004"></a>`INS3004` | Error | The install directory template is not usable. |
+| <a id="ins3005"></a>`INS3005` | Error | A user property name is not a valid public property name, or collides with a reserved one. |
+| <a id="ins3006"></a>`INS3006` | Error | A shortcut, service, icon or working directory refers to something that is not installed. |
+| <a id="ins3007"></a>`INS3007` | Error | The version could not be read from an assembly or executable. |
+| <a id="ins3008"></a>`INS3008` | Error | A registry value does not fit its declared type. |
+| <a id="ins3009"></a>`INS3009` | Error | The registry value type cannot be written by Windows Installer (REG_QWORD). |
+| <a id="ins3010"></a>`INS3010` | Error | An environment variable definition is not valid. |
+| <a id="ins3011"></a>`INS3011` | Error | The cabinet could not be created. |
+| <a id="ins3012"></a>`INS3012` | Error | The MSI database could not be written. |
+| <a id="ins3013"></a>`INS3013` | Error | An icon file is missing or has an unsupported type. |
+| <a id="ins3014"></a>`INS3014` | Error | A file is larger than Windows Installer supports (2 GB minus one). |
+| <a id="ins3015"></a>`INS3015` | Warning | Text contains characters the database codepage cannot store. |
+| <a id="ins3016"></a>`INS3016` | Warning | A per-user package contains something that needs administrator rights. |
+| <a id="ins3017"></a>`INS3017` | Warning | A service password is stored in clear text in the MSI. |
+| <a id="ins3018"></a>`INS3018` | Info | the version read from a file was shortened to three fields. |
+| <a id="ins3019"></a>`INS3019` | Error | A file set target folder is not valid. |
+| <a id="ins3020"></a>`INS3020` | Error | The product identity (name, manufacturer, upgrade code, features) is not usable. |
+| <a id="ins3021"></a>`INS3021` | Warning | A value was longer than the MSI column allows and was shortened. |
+| <a id="ins3022"></a>`INS3022` | Error | A service definition is not valid. |
+| <a id="ins3023"></a>`INS3023` | Warning | A property with an empty value was not written. |
+| <a id="ins3024"></a>`INS3024` | Error | A source file could not be read. |
+| <a id="ins3025"></a>`INS3025` | Error | A shortcut definition is not valid. |
+| <a id="ins3026"></a>`INS3026` | Error | The Embedded UI handler DLL for the package platform was not found. |
+| <a id="ins3027"></a>`INS3027` | Warning | The modern UI is not available for this platform, so the classic dialogs are used. |
+| <a id="ins3028"></a>`INS3028` | Error | The native custom action DLL for the package platform was not found. |
+| <a id="ins3029"></a>`INS3029` | Error | The logo or license file is missing or not usable. |
+| <a id="ins3030"></a>`INS3030` | Error | A firewall rule, URL reservation, scheduled task or config edit is not valid. |
+| <a id="ins3031"></a>`INS3031` | Error | A permission entry is not valid or refers to something that is not packaged. |
+| <a id="ins3032"></a>`INS3032` | Warning | Everyone is granted full control. |
+| <a id="ins3033"></a>`INS3033` | Warning | Users can modify a Program Files folder that contains executables. |
+| <a id="ins3034"></a>`INS3034` | Warning | A service runs as LocalSystem from a folder that ordinary users can write to. |
+| <a id="ins3035"></a>`INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
+| <a id="ins3036"></a>`INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
+| <a id="ins3040"></a>`INS3040` | Error | The native bootstrapper (`InstalloSetup.exe`) for the package platform was not found. Run `src\Native\Bootstrapper\build-native.ps1` or set `INSTALLO_BOOTSTRAPPER_DIR`. |
+| <a id="ins3041"></a>`INS3041` | Error | The bootstrapper stub is not a PE file, or is already signed. The payload must be appended before signing. |
+| <a id="ins3042"></a>`INS3042` | Error | A prerequisite id is not in the catalog (found while building; the parser reports the same mistake earlier as INS1040). |
+| <a id="ins3043"></a>`INS3043` | Error | A catalog prerequisite has no download for the project platform. |
+| <a id="ins3044"></a>`INS3044` | Error | Downloading a prerequisite payload failed (offline bundles download at build time). |
+| <a id="ins3045"></a>`INS3045` | Error | A downloaded payload does not match its pinned SHA-256. |
+| <a id="ins3046"></a>`INS3046` | Error | A downloaded payload without a pinned hash is not signed by an accepted publisher. |
+| <a id="ins3047"></a>`INS3047` | Error | The MSI to embed in `setup.exe` does not exist. |
+| <a id="ins3048"></a>`INS3048` | Error | Writing `setup.exe` failed. |
+| <a id="ins3049"></a>`INS3049` | Warning | A custom prerequisite has no `detect` rules, so setup.exe cannot tell whether it is installed or verify the install, and always installs it. |
+| <a id="ins3050"></a>`INS3050` | Error | A page or field cannot be used: its id is too long, is reserved by Windows Installer or Installo, or is also defined in `properties`. |
+| <a id="ins3051"></a>`INS3051` | Error | The fields of a page do not fit in the classic dialog. Split the page. |
+| <a id="ins3052"></a>`INS3052` | Error | The `when` conditions of the pages are too long to chain into the wizard navigation (a Windows Installer condition has at most 255 characters). |
+| <a id="ins3053"></a>`INS3053` | Warning | The pages are not shown (`ui.style: none`), or the test buttons are not shown (`ui.style: classic`, buttons run only in the modern UI). |
+| <a id="ins3054"></a>`INS3054` | Warning | The `arguments` of a page action refer to a `[PROPERTY]` that no field defines. |
+| <a id="ins3055"></a>`INS3055` | Error | The page definition for the modern UI (`pages.json`) could not be written. |
+| <a id="ins3060"></a>`INS3060` | Error | The `source` file of a custom prerequisite does not exist. |
+| <a id="ins3061"></a>`INS3061` | Error | A custom prerequisite has a `url` but no `sha256`. Pin the hash of the file. |
+| <a id="ins3062"></a>`INS3062` | Error | The `.inf` of a driver prerequisite does not exist. |
+| <a id="ins3063"></a>`INS3063` | Error | A driver prerequisite has no `.cat` catalog file next to the `.inf`. Windows refuses a driver package without a signed catalog. |
+| <a id="ins3064"></a>`INS3064` | Warning | The driver catalog is not Authenticode signed. The driver fails to install on machines with Secure Boot or driver signature enforcement. |
+| <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -112,25 +155,25 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS4001` | Error | The UpgradeCode changed. |
-| `INS4002` | Error | The version did not increase in its first three fields. |
-| `INS4003` | Error | Only the 4th version field changed. |
-| `INS4004` | Error | The ProductCode is the same although the version changed. |
-| `INS4005` | Error | The PackageCode is the same although the content differs. |
-| `INS4006` | Warning | The platform (summary Template) changed. |
-| `INS4007` | Error | The install scope changed. |
-| `INS4008` | Error | A component GUID now has a different KeyPath. |
-| `INS4009` | Error | A component GUID now installs to a different directory. |
-| `INS4010` | Warning or Error | The same target file belongs to a component with a different GUID. |
-| `INS4011` | Error | One component GUID is shared by two different components. |
-| `INS4012` | Error | A file version went down. |
-| `INS4013` | Warning | A versioned file changed but kept its version. |
-| `INS4014` | Warning | The default install directory changed. |
-| `INS4015` | Warning | A feature was removed or renamed. |
-| `INS4016` | Warning | A service was removed or renamed. |
-| `INS4017` | Warning | RemoveExistingProducts is missing. |
-| `INS4018` | Warning | RemoveExistingProducts runs after InstallFinalize. |
-| `INS4099` | Error | An MSI file could not be read. |
+| <a id="ins4001"></a>`INS4001` | Error | The UpgradeCode changed. |
+| <a id="ins4002"></a>`INS4002` | Error | The version did not increase in its first three fields. |
+| <a id="ins4003"></a>`INS4003` | Error | Only the 4th version field changed. |
+| <a id="ins4004"></a>`INS4004` | Error | The ProductCode is the same although the version changed. |
+| <a id="ins4005"></a>`INS4005` | Error | The PackageCode is the same although the content differs. |
+| <a id="ins4006"></a>`INS4006` | Warning | The platform (summary Template) changed. |
+| <a id="ins4007"></a>`INS4007` | Error | The install scope changed. |
+| <a id="ins4008"></a>`INS4008` | Error | A component GUID now has a different KeyPath. |
+| <a id="ins4009"></a>`INS4009` | Error | A component GUID now installs to a different directory. |
+| <a id="ins4010"></a>`INS4010` | Warning or Error | The same target file belongs to a component with a different GUID. |
+| <a id="ins4011"></a>`INS4011` | Error | One component GUID is shared by two different components. |
+| <a id="ins4012"></a>`INS4012` | Error | A file version went down. |
+| <a id="ins4013"></a>`INS4013` | Warning | A versioned file changed but kept its version. |
+| <a id="ins4014"></a>`INS4014` | Warning | The default install directory changed. |
+| <a id="ins4015"></a>`INS4015` | Warning | A feature was removed or renamed. |
+| <a id="ins4016"></a>`INS4016` | Warning | A service was removed or renamed. |
+| <a id="ins4017"></a>`INS4017` | Warning | RemoveExistingProducts is missing. |
+| <a id="ins4018"></a>`INS4018` | Warning | RemoveExistingProducts runs after InstallFinalize. |
+| <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
@@ -138,26 +181,46 @@ Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a wa
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS5001` | Error | `signtool.exe` was not found. Install the Windows SDK or set `INSTALLO_SIGNTOOL` to its full path. |
-| `INS5002` | Error | The signing options are invalid or incomplete: unknown provider, a missing field for the chosen provider, an unset environment variable for the PFX password, or the Artifact Signing dlib was not found. |
-| `INS5003` | Error | Signing failed. The tool output follows, with secrets removed. |
-| `INS5004` | Error | The timestamp server failed after all retries (3 attempts with growing delays). |
-| `INS5005` | Error | A file to sign was not found. |
-| `INS5101` | Warning | A PE file (`.exe`, `.dll`, `.sys`, `.ocx`) that will be packaged has no Authenticode signature. Sign it so AppLocker, WDAC and SmartScreen trust it. |
+| <a id="ins5001"></a>`INS5001` | Error | `signtool.exe` was not found. Install the Windows SDK or set `INSTALLO_SIGNTOOL` to its full path. |
+| <a id="ins5002"></a>`INS5002` | Error | The signing options are invalid or incomplete: unknown provider, a missing field for the chosen provider, an unset environment variable for the PFX password, or the Artifact Signing dlib was not found. |
+| <a id="ins5003"></a>`INS5003` | Error | Signing failed. The tool output follows, with secrets removed. |
+| <a id="ins5004"></a>`INS5004` | Error | The timestamp server failed after all retries (3 attempts with growing delays). |
+| <a id="ins5005"></a>`INS5005` | Error | A file to sign was not found. |
+| <a id="ins5101"></a>`INS5101` | Warning | A PE file (`.exe`, `.dll`, `.sys`, `.ocx`) that will be packaged has no Authenticode signature. Sign it so AppLocker, WDAC and SmartScreen trust it. |
 
 ## INS6xxx: outputs
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS6001` | Warning | `outputs.winget` is on but no installer URL is set, so the winget manifest contains a placeholder URL. Set `outputs.wingetInstallerUrl`. The parser reports the same situation earlier as INS1026. |
+| <a id="ins6001"></a>`INS6001` | Warning | `outputs.winget` is on but no installer URL is set, so the winget manifest contains a placeholder URL. Set `outputs.wingetInstallerUrl`. The parser reports the same situation earlier as INS1026. |
 
 ## INS7xxx: Sandbox lifecycle test
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS7001` | Error | A lifecycle step (baseline install, install, upgrade, repair or uninstall) failed. Exit codes 0 and 3010 (reboot required) count as success. The message names the step and its log file. |
-| `INS7002` | Error | The test script inside the Sandbox failed. |
-| `INS7003` | Warning | Something was left behind after uninstall that was not present before the first install (a file, a registry entry, a service and so on). |
+| <a id="ins7001"></a>`INS7001` | Error | A lifecycle step (baseline install, install, upgrade, repair or uninstall) failed. Exit codes 0 and 3010 (reboot required) count as success. The message names the step and its log file. |
+| <a id="ins7002"></a>`INS7002` | Error | The test script inside the Sandbox failed. |
+| <a id="ins7003"></a>`INS7003` | Warning | Something was left behind after uninstall that was not present before the first install (a file, a registry entry, a service and so on). |
+
+## INS8xxx: log analysis and installed product check
+
+These come from `installo log` and `installo doctor`, which inspect a finished install instead of a project. See the [CLI reference](cli.md#installo-log) and the [troubleshooting recipe](cookbook.md#troubleshoot-a-failed-install-with-installo-log).
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins8001"></a>`INS8001` | Error | `installo log`: the logged operation failed. The message names the failing action, the exit code and a suggested fix. |
+| <a id="ins8002"></a>`INS8002` | Warning | `installo log`: the log has no final result. It may be cut off or not a verbose log (use `msiexec /l*v`). |
+| <a id="ins8003"></a>`INS8003` | Warning | `installo log`: the operation succeeded but a restart is required (exit code 3010 is not a failure). |
+| <a id="ins8004"></a>`INS8004` | Warning | `installo log`: files were in use. Close the application or allow Restart Manager to restart it. |
+| <a id="ins8101"></a>`INS8101` | Error | `installo doctor`: no installed product matches the product code, UpgradeCode or name. Per-user products of other users are not visible. |
+| <a id="ins8102"></a>`INS8102` | Error | `installo doctor`: the install state is not `DEFAULT`, so the product is partly installed or advertised only. |
+| <a id="ins8103"></a>`INS8103` | Error | `installo doctor`: the cached MSI under `C:\Windows\Installer` is missing or not registered. Repair and uninstall fail until the original MSI is available. |
+| <a id="ins8104"></a>`INS8104` | Error | `installo doctor`: one or more components have a missing or broken key path. The next repair restores them. |
+| <a id="ins8105"></a>`INS8105` | Warning | `installo doctor`: a restart is pending (file rename operations, Component Based Servicing or Windows Update). Install and uninstall can fail until the machine restarts. |
+| <a id="ins8106"></a>`INS8106` | Warning | `installo doctor`: no Add/Remove Programs entry was found. |
+| <a id="ins8107"></a>`INS8107` | Info | `installo doctor`: other installed products share the UpgradeCode. Side-by-side versions usually mean a broken upgrade. |
+| <a id="ins8108"></a>`INS8108` | Info | `installo doctor`: more than one product matched the query; the first is inspected and the others are listed. |
+| <a id="ins8109"></a>`INS8109` | Warning | `installo doctor`: the cached package could not be read. |
 
 ## ICE codes
 
