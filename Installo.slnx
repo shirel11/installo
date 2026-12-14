@@ -6,6 +6,8 @@
     <Project Path="src/Installo.MsBuild/Host/Installo.MsBuild.Host.csproj" />
     <Project Path="src/Installo.MsBuild/Sdk/Installo.Sdk.csproj" />
     <Project Path="src/Installo.Server/Installo.Server.csproj" />
+    <Project Path="src/Installo.Updater/Installo.Updater.csproj" />
+    <Project Path="src/Installo.Updates/Installo.Updates.csproj" />
     <Project Path="src/hosts/desktop/Installo.Studio.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -14,6 +16,7 @@
     <Project Path="tests/Installo.MsBuild.Tests/Installo.MsBuild.Tests.csproj" />
     <Project Path="tests/Installo.Server.Tests/Installo.Server.Tests.csproj" />
     <Project Path="tests/Installo.Studio.Tests/Installo.Studio.Tests.csproj" />
+    <Project Path="tests/Installo.Updater.Tests/Installo.Updater.Tests.csproj" />
   </Folder>
 </Solution>
 

@@ -271,6 +271,9 @@
     "sql": {
       "$ref": "#/$defs/sql"
     },
+    "updates": {
+      "$ref": "#/$defs/updates"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -1294,6 +1297,18 @@
           "description": "Scripts, run in the order listed.",
           "items": { "$ref": "#/$defs/sqlScript" }
         }
+      }
+    },
+    "updates": {
+      "type": "object",
+      "description": "Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md.",
+      "additionalProperties": false,
+      "required": ["feed", "publicKey"],
+      "properties": {
+        "feed": { "type": "string", "pattern": "^https://", "description": "https address of the feed (JSON), for example https://example.com/acme/feed.json. The signature file is read from the same address plus .sig. Plain http is refused." },
+        "channel": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$", "default": "stable", "description": "Release channel the product follows. The feed must be for the same channel. Use one feed file per channel." },
+        "checkOnStart": { "type": "boolean", "default": true, "description": "Tell the application that it should ask the updater at start (stored in the updater configuration, read through the Installo.Updates library). The updater never starts by itself." },
+        "publicKey": { "type": "string", "description": "Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file." }
       }
     },
     "sqlConnection": {
