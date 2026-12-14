@@ -526,6 +526,7 @@ public static partial class RepackageConverter
             var comClasses = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             var hkcu = 0;
             var unknown = 0;
+            var qwords = new List<string>();
             var last = new Dictionary<(string, string, string), CapturedRegistryValue>();
             foreach (var r in capture.Registry)
             {
@@ -546,13 +547,19 @@ public static partial class RepackageConverter
                     continue;
                 }
 
+                if (string.Equals(r.Type, "QWORD", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The Registry table cannot write REG_QWORD, and binary would change the type the application reads.
+                    qwords.Add($"{r.Root}\\{key}" + (r.Name.Length == 0 ? "" : $" ({r.Name})"));
+                    continue;
+                }
+
                 var root = r.Root.ToUpperInvariant() switch { "HKLM" => RegistryRoot.Hklm, "HKCU" => RegistryRoot.Hkcu, _ => (RegistryRoot?)null };
                 var type = r.Type.ToUpperInvariant() switch
                 {
                     "STRING" => RegistryValueType.String,
                     "EXPANDSTRING" => RegistryValueType.ExpandString,
                     "DWORD" => RegistryValueType.Dword,
-                    "QWORD" => RegistryValueType.Qword,
                     "MULTISTRING" => RegistryValueType.MultiString,
                     "BINARY" => RegistryValueType.Binary,
                     _ => (RegistryValueType?)null,
@@ -591,6 +598,11 @@ public static partial class RepackageConverter
             if (unknown > 0)
             {
                 _log.Unmapped("Registry", $"{unknown} registry value(s) of a type or hive that Installo does not write (not HKLM or HKCU, or not a string, number or binary type).");
+            }
+
+            if (qwords.Count > 0)
+            {
+                _log.Unmapped("Registry", $"{qwords.Count} qword value(s), which Windows Installer cannot write, for example {qwords[0]}. Let the application create them, or use a custom action.");
             }
 
             if (hkcu > 0)
