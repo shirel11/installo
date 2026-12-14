@@ -1,0 +1,31 @@
+// Exported custom action entry points. Names are exported undecorated through Installo.CustomActions.def.
+#include "common.h"
+
+#define INSTALLO_EXPORT(name, call) \
+    extern "C" UINT __stdcall name(MSIHANDLE hInstall) { return call(hInstall); }
+
+INSTALLO_EXPORT(Installo_FirewallSchedule, installo::firewall::Schedule)
+INSTALLO_EXPORT(Installo_FirewallExecute, installo::firewall::Execute)
+INSTALLO_EXPORT(Installo_FirewallRollback, installo::firewall::Rollback)
+
+INSTALLO_EXPORT(Installo_ServiceRightSchedule, installo::serviceright::Schedule)
+INSTALLO_EXPORT(Installo_ServiceRightExecute, installo::serviceright::Execute)
+INSTALLO_EXPORT(Installo_ServiceRightRollback, installo::serviceright::Rollback)
+
+INSTALLO_EXPORT(Installo_UrlAclSchedule, installo::urlacl::Schedule)
+INSTALLO_EXPORT(Installo_UrlAclExecute, installo::urlacl::Execute)
+INSTALLO_EXPORT(Installo_UrlAclRollback, installo::urlacl::Rollback)
+
+INSTALLO_EXPORT(Installo_ScheduledTaskSchedule, installo::scheduledtask::Schedule)
+INSTALLO_EXPORT(Installo_ScheduledTaskExecute, installo::scheduledtask::Execute)
+INSTALLO_EXPORT(Installo_ScheduledTaskRollback, installo::scheduledtask::Rollback)
+
+INSTALLO_EXPORT(Installo_JsonEditSchedule, installo::jsonedit::Schedule)
+INSTALLO_EXPORT(Installo_JsonEditExecute, installo::jsonedit::Execute)
+INSTALLO_EXPORT(Installo_JsonEditRollback, installo::jsonedit::Rollback)
+
+INSTALLO_EXPORT(Installo_XmlEditSchedule, installo::xmledit::Schedule)
+INSTALLO_EXPORT(Installo_XmlEditExecute, installo::xmledit::Execute)
+INSTALLO_EXPORT(Installo_XmlEditRollback, installo::xmledit::Rollback)
+
+INSTALLO_EXPORT(Installo_Commit, installo::Commit)
