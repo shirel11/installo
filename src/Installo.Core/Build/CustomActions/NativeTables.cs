@@ -74,8 +74,8 @@ public static class NativeTables
     public static readonly TableDefinition UserCertificate = CertificateTable("InstalloUserCertificate");
 
     /// <summary>All custom tables.</summary>
-    // A property, not a field: Iis is declared below, so a field initializer would read it while still null.
-    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis];
+    // A property, not a field: Iis and Sql are declared below, so a field initializer would read them while still null.
+    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, Sql];
 
     // PasswordProperty is the NAME of a hidden property, read by the scheduler at first install; the table never holds a secret.
     private static TableDefinition CertificateTable(string name) => new(name,
@@ -107,7 +107,28 @@ public static class NativeTables
         Text("RecycleAt", 255, ColumnCategory.Text, nullable: true),
         Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
 
-    /// <summary>All custom tables.</summary>
+    /// <summary>
+    /// Table read by the SQL schedulers (one row per script, with its connection settings). Server, Database and User may hold <c>[PROPERTY]</c> references;
+    /// PasswordProperty is the NAME of a hidden property, the table never holds a password. The script is in the Binary table row named by Binary, or is the installed File.
+    /// </summary>
+    public static readonly TableDefinition Sql = new("InstalloSql",
+        Key("Sql"),
+        ComponentColumn(),
+        Text("Position", 8, ColumnCategory.Text),
+        Text("Connection", 72, ColumnCategory.Text),
+        Text("Server", 255, ColumnCategory.Formatted),
+        Text("Database", 255, ColumnCategory.Formatted),
+        Text("Auth", 8, ColumnCategory.Text, set: "Windows;Sql"),
+        Text("User", 255, ColumnCategory.Formatted, nullable: true),
+        Text("PasswordProperty", 72, ColumnCategory.Text, nullable: true),
+        Text("Encrypt", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("TrustServerCertificate", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("CreateDatabase", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("When", 32, ColumnCategory.Text),
+        Text("ContinueOnError", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Binary", 72, ColumnCategory.Text, nullable: true),
+        Text("File", 255, ColumnCategory.Formatted, nullable: true),
+        Text("Name", 255, ColumnCategory.Text));
 
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);

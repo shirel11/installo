@@ -98,6 +98,9 @@ public sealed record InstalloProject(
     /// <summary>ETW provider manifests and performance counters registered at install.</summary>
     public InstrumentationSpec Instrumentation { get; init; } = new();
 
+    /// <summary>SQL Server scripts run by the installer (ODBC).</summary>
+    public SqlSpec Sql { get; init; } = new();
+
     /// <summary>Merge modules (.msm) merged into the package.</summary>
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
     /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>

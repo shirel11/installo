@@ -36,6 +36,7 @@ internal sealed partial class PackagePlanner
         var (json, xml) = BuildConfigEdits();
         var certificates = BuildCertificates();
         var iis = BuildIis();
+        var sqlScripts = BuildSql();
         if (HasErrors)
         {
             return;
@@ -51,9 +52,10 @@ internal sealed partial class PackagePlanner
             XmlEdits = xml,
             Certificates = certificates,
             IisItems = iis,
+            SqlScripts = sqlScripts,
         };
 
-        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count == 0)
+        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count + sqlScripts.Count == 0)
         {
             return;
         }

@@ -185,4 +185,7 @@ public sealed record NativeCustomActionSpecs
     public IReadOnlyList<CertificateRowSpec> Certificates { get; init; } = [];
     /// <summary>IIS application pools, sites, applications and virtual directories.</summary>
     public IReadOnlyList<IisItemSpec> IisItems { get; init; } = [];
+
+    /// <summary>SQL Server scripts.</summary>
+    public IReadOnlyList<SqlScriptRowSpec> SqlScripts { get; init; } = [];
 }
