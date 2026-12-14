@@ -100,6 +100,7 @@ internal sealed partial class PackagePlanner
             BuildFeatures();
             BuildShortcuts();
             BuildRegistry();
+            BuildShell();
             BuildEnvironment();
             BuildServices();
             BuildNativeActions();

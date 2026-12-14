@@ -14,6 +14,7 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - **ICE validation** on every build (`darice.cub`), also as `installo validate`.
 - **Upgrade Guard** (`--baseline`, `upgrade.baseline`, `installo diff`) with `INS4xxx` codes and a Markdown report.
 - **Modern installer UI** (native Direct2D Embedded UI, light and dark, per-monitor DPI, right-to-left) with classic dialogs as fallback, English and Hebrew strings, a logo, a license page and "launch after install".
+- **Shell integration.** `fileAssociations` (ProgId, extensions, icon, extra verbs, Open with candidates and Default apps capabilities without touching the user's choice), `protocols` (`acme://`) and classic `contextMenu` entries for file types, folders and all files, written as Registry rows in the scope's hive (`INS1070` to `INS1076`, `INS3110` to `INS3113`).
 - **Native custom actions** with rollback: firewall rules, URL reservations, scheduled tasks, service logon rights and JSON or XML config edits.
 - **Permissions** on folders, registry keys and services: simple levels, detailed rights, raw SDDL, with lint warnings (`INS3032` to `INS3036`).
 - **Signing** with certificate store, PFX file, Azure Artifact Signing or a custom command; correct signing order and an unsigned binary scan.

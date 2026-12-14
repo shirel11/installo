@@ -80,6 +80,13 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1060"></a>`INS1060` | Error | A page has no fields. |
 | <a id="ins1061"></a>`INS1061` | Error | A default value does not fit the field type (for example a port outside 1 to 65535, or a checkbox default that is not true or false). |
 | <a id="ins1062"></a>`INS1062` | Warning | A field option (`options`, `min`, `max`) does not apply to the field type and is ignored. |
+| <a id="ins1070"></a>`INS1070` | Error | A file extension in `fileAssociations` or `contextMenu` does not start with a dot, or contains a space or one of `\ / : * ? " < > | [ ] %`. |
+| <a id="ins1071"></a>`INS1071` | Error | A `progId` is not 1 to 39 characters of letters, digits, `.`, `_` or `-` starting with a letter, or two associations use the same ProgId. |
+| <a id="ins1072"></a>`INS1072` | Error | A protocol `scheme` is not letters, digits, `+`, `-` or `.`, starting with a letter. |
+| <a id="ins1073"></a>`INS1073` | Error | A protocol `scheme` belongs to Windows or a browser (`http`, `https`, `file`, `ftp`, `mailto` and similar) and cannot be registered. |
+| <a id="ins1074"></a>`INS1074` | Error | A file association has no `extensions`, or a context menu entry has neither `on` nor `extensions`. |
+| <a id="ins1075"></a>`INS1075` | Error | An extension, scheme, verb or context menu id is defined more than once. |
+| <a id="ins1076"></a>`INS1076` | Error | A verb name or context menu `id` is not a valid key name (letters, digits, `.`, `_`, `-`), or a file association lists the verb `open` (use `program` and `arguments`). |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -155,6 +162,10 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
 | <a id="ins3101"></a>`INS3101` | Error | MSBuild integration: building MSI packages needs Windows (msi.dll and cabinet.dll). |
 | <a id="ins3102"></a>`INS3102` | Error | MSBuild integration: the packaged build host was not found or could not start (it needs the .NET 10 runtime). |
+| <a id="ins3110"></a>`INS3110` | Error | The `program` of a file association, protocol or context menu entry is not among the installed files. |
+| <a id="ins3111"></a>`INS3111` | Error | The `icon` of a file association, protocol or context menu entry is not among the installed files. |
+| <a id="ins3112"></a>`INS3112` | Error | A shell entry produces a registry key longer than 255 characters, or the derived ProgId is not valid. Set `progId` explicitly. |
+| <a id="ins3113"></a>`INS3113` | Error | Two shell entries write the same registry key (same ProgId, extension, scheme or menu id). |
 
 ## INS4xxx: Upgrade Guard
 
