@@ -1,0 +1,125 @@
+using System.Text.Json;
+using Installo.Cli.Sandbox;
+using Installo.Core.Diagnostics;
+using Installo.Core.Outputs;
+using Installo.Core.Parsing;
+
+namespace Installo.Cli;
+
+internal static partial class Commands
+{
+    private const int DefaultTimeoutMinutes = 15;
+    private const int MaxLeftoversShown = 50;
+
+    /// <summary>Runs the install, repair and uninstall lifecycle in Windows Sandbox and reports leftovers.</summary>
+    public static int Test(CommandContext ctx)
+    {
+        var arg = ctx.Args.Positionals.Count > 0 ? ctx.Args.Positionals[0] : ".";
+        string? msi = null;
+        string? baseline = ctx.Args.Get("baseline") is { } b ? Path.GetFullPath(b) : null;
+        if (arg.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            msi = Path.GetFullPath(arg);
+        else
+        {
+            if (!TryResolveYaml(ctx, arg, out var yaml))
+                return 1;
+            var parse = ProjectParser.ParseFile(yaml);
+            if (parse.HasErrors || parse.Project is not { } project)
+            {
+                ctx.Print(parse.Diagnostics.ToList());
+                ctx.Summary(ctx.Printer.Failure($"Test not started ({DiagnosticPrinter.Counts(parse.Diagnostics)})"));
+                return 1;
+            }
+
+            var yamlDir = Path.GetDirectoryName(yaml)!;
+            msi = DefaultMsiPath(project, yamlDir);
+            if (baseline is null && project.Upgrade.Baseline is { Length: > 0 } rel)
+                baseline = Path.GetFullPath(Path.Combine(yamlDir, rel));
+        }
+
+        foreach (var file in new[] { msi, baseline }.OfType<string>())
+        {
+            if (!File.Exists(file))
+            {
+                ctx.Err.WriteLine($"error: file not found: {ctx.Printer.RelativePath(file)}. Run 'installo build' first.");
+                return 1;
+            }
+        }
+
+        var minutes = DefaultTimeoutMinutes;
+        if (ctx.Args.Get("timeout") is { } t && (!int.TryParse(t, out minutes) || minutes <= 0))
+        {
+            ctx.Err.WriteLine("error: --timeout must be a positive number of minutes.");
+            return 1;
+        }
+
+        if (!SandboxRunner.IsAvailable())
+        {
+            ctx.Err.WriteLine($"error: {SandboxRunner.HowToEnable}");
+            return 1;
+        }
+
+        if (SandboxRunner.IsRunning())
+        {
+            ctx.Err.WriteLine("error: Windows Sandbox is already running. Only one Sandbox can run at a time, close it and try again.");
+            return 1;
+        }
+
+        var manufacturer = MsiInfo.Read(msi).Manufacturer;
+        var work = Path.Combine(Path.GetTempPath(), "installo-test-" + Guid.NewGuid().ToString("N")[..8]);
+        ctx.Progress($"Preparing {work}");
+        var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"));
+        ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
+        var result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
+        var logs = Path.Combine(work, "logs");
+        if (result is null)
+        {
+            ctx.Err.WriteLine($"error: timed out after {minutes} minutes without results. Logs so far: {logs}");
+            return 1;
+        }
+
+        return ReportTest(ctx, result, logs);
+    }
+
+    private static int ReportTest(CommandContext ctx, SandboxResult result, string logs)
+    {
+        var diagnostics = new List<Diagnostic>();
+        foreach (var step in result.Steps.Where(s => !s.Succeeded))
+            diagnostics.Add(new Diagnostic("INS7001", Severity.Error, $"Step '{step.Name}' failed with exit code {step.ExitCode}. See {Path.Combine(logs, step.Log)}."));
+        if (result.Error.Length > 0)
+            diagnostics.Add(new Diagnostic("INS7002", Severity.Error, $"The test script failed: {result.Error}"));
+        foreach (var item in result.Leftovers)
+            diagnostics.Add(new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}"));
+
+        if (ctx.Json)
+        {
+            var payload = new
+            {
+                success = result.Success,
+                logsFolder = logs,
+                steps = result.Steps.Select(s => new { name = s.Name, exitCode = s.ExitCode, succeeded = s.Succeeded, log = s.Log }),
+                leftovers = result.Leftovers,
+                error = result.Error,
+            };
+            ctx.Out.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            return result.Success ? 0 : 1;
+        }
+
+        ctx.Out.WriteLine($"{"Step",-18} {"Exit code",9}  Result");
+        foreach (var step in result.Steps)
+            ctx.Out.WriteLine($"{step.Name,-18} {step.ExitCode,9}  {(step.Succeeded ? "ok" : "FAILED")}");
+
+        foreach (var d in diagnostics.Where(d => d.Severity == Severity.Error))
+            ctx.Out.WriteLine(ctx.Printer.FormatText(d));
+        foreach (var d in diagnostics.Where(d => d.Severity == Severity.Warning).Take(MaxLeftoversShown))
+            ctx.Out.WriteLine(ctx.Printer.FormatText(d));
+        if (result.Leftovers.Count > MaxLeftoversShown)
+            ctx.Out.WriteLine($"... and {result.Leftovers.Count - MaxLeftoversShown} more leftovers (see results.json in the logs folder's parent).");
+
+        ctx.Out.WriteLine($"Logs: {logs}");
+        ctx.Out.WriteLine(result.Success
+            ? ctx.Printer.Success("Test passed: install, repair and uninstall succeeded and nothing was left behind.")
+            : ctx.Printer.Failure($"Test failed ({DiagnosticPrinter.Counts(diagnostics)})"));
+        return result.Success ? 0 : 1;
+    }
+}

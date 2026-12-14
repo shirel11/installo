@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-using Installo.Core.Build;
 using Installo.Core.Diagnostics;
 using Installo.Core.Parsing;
 using Installo.Core.Validation;
@@ -7,7 +5,7 @@ using Installo.Core.Validation;
 namespace Installo.Cli;
 
 /// <summary>Thin handlers for each command. Each returns the process exit code.</summary>
-internal static class Commands
+internal static partial class Commands
 {
     /// <summary>Prints the tool version.</summary>
     public static int Version(CommandContext ctx)
@@ -56,54 +54,6 @@ internal static class Commands
         return failed ? 1 : 0;
     }
 
-    /// <summary>Parses, builds and (unless disabled) validates.</summary>
-    public static int Build(CommandContext ctx)
-    {
-        if (!TryResolveYaml(ctx, out var yaml))
-            return 1;
-
-        var warnAsError = ctx.Args.Has("warnaserror");
-        var all = new List<Diagnostic>();
-        var parse = ProjectParser.ParseFile(yaml);
-        all.AddRange(parse.Diagnostics);
-
-        string? output = null;
-        if (!parse.HasErrors && parse.Project is { } project)
-        {
-            var yamlDir = Path.GetDirectoryName(yaml)!;
-            var msi = Path.GetFullPath(ctx.Args.Get("output") ?? Path.Combine(
-                yamlDir,
-                "out",
-                SafeFileName($"{project.Product.Name}-{project.Product.Version}-{project.Platform.ToString().ToLowerInvariant()}.msi")));
-            var intermediate = Path.GetFullPath(ctx.Args.Get("intermediate") ?? Path.Combine(yamlDir, "obj", "installo"));
-
-            try
-            {
-                var result = MsiBuilder.Build(project, new BuildOptions(msi, intermediate));
-                all.AddRange(result.Diagnostics);
-                if (result.Success && !HasErrors(all, false))
-                {
-                    output = result.OutputPath ?? msi;
-                    if (!ctx.Args.Has("no-validate"))
-                        all.AddRange(IceValidator.Validate(output));
-                }
-            }
-            catch (NotImplementedException ex)
-            {
-                ctx.Print(all);
-                ctx.Err.WriteLine($"error: not implemented yet: {ex.Message}");
-                return 1;
-            }
-        }
-
-        ctx.Print(all);
-        var failed = output is null || HasErrors(all, warnAsError);
-        ctx.Summary(failed
-            ? ctx.Printer.Failure($"Build failed ({DiagnosticPrinter.Counts(all, warnAsError)})")
-            : ctx.Printer.Success($"Build succeeded: {ctx.Printer.RelativePath(output!)} ({DiagnosticPrinter.Counts(all)})"));
-        return failed ? 1 : 0;
-    }
-
     /// <summary>Runs ICE validation on an existing MSI.</summary>
     public static int Validate(CommandContext ctx)
     {
@@ -132,16 +82,18 @@ internal static class Commands
         return failed ? 1 : 0;
     }
 
-    private static bool HasErrors(IEnumerable<Diagnostic> diagnostics, bool warningsAreErrors) =>
+    internal static bool HasErrors(IEnumerable<Diagnostic> diagnostics, bool warningsAreErrors) =>
         diagnostics.Any(d => d.Severity == Severity.Error || (warningsAreErrors && d.Severity == Severity.Warning));
 
-    private static string SafeFileName(string name) =>
+    internal static string SafeFileName(string name) =>
         string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
-    private static bool TryResolveYaml(CommandContext ctx, out string yaml)
+    private static bool TryResolveYaml(CommandContext ctx, out string yaml) =>
+        TryResolveYaml(ctx, ctx.Args.Positionals.Count > 0 ? ctx.Args.Positionals[0] : ".", out yaml);
+
+    private static bool TryResolveYaml(CommandContext ctx, string arg, out string yaml)
     {
         yaml = "";
-        var arg = ctx.Args.Positionals.Count > 0 ? ctx.Args.Positionals[0] : ".";
         var full = Path.GetFullPath(arg);
         if (Directory.Exists(full))
         {
