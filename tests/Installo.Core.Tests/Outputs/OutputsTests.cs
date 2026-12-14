@@ -91,7 +91,7 @@ public sealed class OutputsTests : BuildTestBase
         var msi = BuildMsi();
         var info = MsiInfo.Read(msi);
         var folder = Path.Combine(Root, "winget");
-        var result = WingetManifestWriter.Write(info, new WingetOptions(InstallerUrl: "https://example.org/a.msi", ShortDescription: "Desc"), folder);
+        var result = WingetManifestWriter.Write(info, new WingetOptions(InstallerUrl: "https://example.org/a.msi", ShortDescription: "Desc", UseRepoLayout: false), folder);
         Assert.Empty(result.Diagnostics);
         Assert.Equal(3, result.Files.Count);
 
@@ -115,11 +115,21 @@ public sealed class OutputsTests : BuildTestBase
     }
 
     [Fact]
+    public void Winget_repo_layout_is_default()
+    {
+        var info = MsiInfo.Read(BuildMsi());
+        var folder = Path.Combine(Root, "w3");
+        var result = WingetManifestWriter.Write(info, new WingetOptions(InstallerUrl: "https://example.org/a.msi"), folder);
+        var expected = Path.Combine(folder, "manifests", "t", "TestCo", "TestApp", "1.2.3");
+        Assert.All(result.Files, f => Assert.Equal(expected, Path.GetDirectoryName(f)));
+    }
+
+    [Fact]
     public void Winget_warns_when_url_missing()
     {
         var info = MsiInfo.Read(BuildMsi());
         var result = WingetManifestWriter.Write(info, new WingetOptions(), Path.Combine(Root, "w2"));
-        Assert.Contains(result.Diagnostics, d => d.Code == "INS5001" && d.Severity == Severity.Warning);
+        Assert.Contains(result.Diagnostics, d => d.Code == "INS6001" && d.Severity == Severity.Warning);
     }
 
     [Fact]
