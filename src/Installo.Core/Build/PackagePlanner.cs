@@ -98,6 +98,7 @@ internal sealed partial class PackagePlanner
         {
             CheckScopeWarnings();
             BuildDirectoriesAndFiles(files);
+            BuildMergeModules();
             BuildFonts();
             BuildFeatures();
             BuildShortcuts();
@@ -138,8 +139,10 @@ internal sealed partial class PackagePlanner
         var packageCode = DeterministicGuid.CreateMsiString(upgradeCode, $"package|{versionText}|{PlatformName}|{contentHash}");
 
         BuildProperties(productCode);
+        MergeModuleProperties();
         BuildIconRows();
         BuildSequences();
+        MergeModuleSequences();
         BuildMedia();
         CheckCodepage();
         if (HasErrors)
