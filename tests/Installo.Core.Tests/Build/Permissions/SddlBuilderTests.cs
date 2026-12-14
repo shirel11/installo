@@ -32,7 +32,7 @@ public sealed class SddlBuilderTests
     public void Folder_KeepsSystemAndAdministratorsAndInherits()
     {
         var sddl = SddlBuilder.Build(PermissionTarget.Path, true,
-            [new ResolvedGrant("BU", GrantLevel.Modify), new ResolvedGrant("BU", GrantLevel.Read), new ResolvedGrant("BA", GrantLevel.Read)]);
+            [new ResolvedGrant("BU", 0x1301bf), new ResolvedGrant("BU", 0x1200a9), new ResolvedGrant("BA", 0x1200a9)]);
         Assert.Equal("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)", sddl);
         AssertParses(sddl);
     }
@@ -40,7 +40,7 @@ public sealed class SddlBuilderTests
     [Fact]
     public void File_HasNoInheritanceFlags()
     {
-        var sddl = SddlBuilder.Build(PermissionTarget.Path, false, [new ResolvedGrant("BU", GrantLevel.Read), new ResolvedGrant("WD", GrantLevel.Full)]);
+        var sddl = SddlBuilder.Build(PermissionTarget.Path, false, [new ResolvedGrant("BU", 0x1200a9), new ResolvedGrant("WD", 0x1f01ff)]);
         Assert.Equal("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;BU)(A;;FA;;;WD)", sddl);
         AssertParses(sddl);
     }
@@ -48,7 +48,7 @@ public sealed class SddlBuilderTests
     [Fact]
     public void Registry_UsesKeyRights()
     {
-        var sddl = SddlBuilder.Build(PermissionTarget.Registry, true, [new ResolvedGrant("BU", GrantLevel.Read), new ResolvedGrant("LS", GrantLevel.Full)]);
+        var sddl = SddlBuilder.Build(PermissionTarget.Registry, true, [new ResolvedGrant("BU", 0x20019), new ResolvedGrant("LS", 0xf003f)]);
         Assert.Equal("D:(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;BU)(A;CI;KA;;;LS)", sddl);
         AssertParses(sddl);
     }
@@ -57,21 +57,11 @@ public sealed class SddlBuilderTests
     public void Service_StartStopAndFull()
     {
         var sddl = SddlBuilder.Build(PermissionTarget.Service, false,
-            [new ResolvedGrant("BU", GrantLevel.StartStop), new ResolvedGrant(SddlBuilder.ServiceSid("X"), GrantLevel.Full)]);
+            [new ResolvedGrant("BU", 0x201bd), new ResolvedGrant(SddlBuilder.ServiceSid("X"), PermissionRights.GenericAll)]);
         Assert.StartsWith("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWRPWPLOCRRC;;;BU)", sddl);
         Assert.Contains($"(A;;GA;;;{SddlBuilder.ServiceSid("X")})", sddl);
         AssertParses(sddl);
     }
-
-    [Theory]
-    [InlineData("read", "Read")]
-    [InlineData("MODIFY", "Modify")]
-    [InlineData("full", "Full")]
-    [InlineData("start-stop", "StartStop")]
-    public void ParseLevel(string text, string expected) => Assert.Equal(expected, SddlBuilder.ParseLevel(text)!.Value.ToString());
-
-    [Fact]
-    public void ParseLevel_RejectsUnknown() => Assert.Null(SddlBuilder.ParseLevel("owner"));
 
     private static void AssertParses(string sddl) => _ = new RawSecurityDescriptor(sddl);
 }

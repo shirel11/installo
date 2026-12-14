@@ -13,8 +13,14 @@ namespace Installo.Core.Build;
 /// is added, in the component of a file below the folder, or in a new dedicated component when the folder has no files, for example an
 /// empty <c>logs</c> folder); a registry key is <c>Registry</c> with the id of a Registry row of that key (a key row with its own component
 /// is added when the package does not write that key); a service is <c>ServiceInstall</c> with the id of its row.</para>
-/// <para>Warnings: Everyone with full control; Users, Everyone or Authenticated Users able to modify a Program Files folder that
-/// contains executables; a service running as LocalSystem from a folder that ordinary users can write to.</para>
+/// <para>Rights: each account lists simple levels (read, modify, full, start-stop) and/or detailed rights (genericRead, readData, setValue,
+/// serviceStart and so on, see <see cref="PermissionRights"/>); the masks are combined per account. A permission with <c>Sddl</c> is written
+/// as is: SYSTEM and Administrators are NOT added automatically in raw mode, and it cannot be combined with other permissions on the same object.</para>
+/// <para>Warnings: Everyone with full control (INS3032); Users, Everyone or Authenticated Users holding a right that allows tampering
+/// (genericAll, genericWrite, writeData, appendData, delete, changePermissions, takeOwnership, modify, full) on a Program Files folder that
+/// contains executables (INS3033); a service running as LocalSystem from a folder that ordinary users can write to (INS3034); changePermissions
+/// or takeOwnership (or full control) for Users, Everyone or Authenticated Users on any target (INS3035); a protected raw DACL without full
+/// control for SYSTEM or Administrators (INS3036).</para>
 /// </remarks>
 internal sealed partial class PackagePlanner
 {
@@ -23,7 +29,7 @@ internal sealed partial class PackagePlanner
     private readonly HashSet<string> _folderLocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _userWritablePaths = new(StringComparer.OrdinalIgnoreCase);
 
-    private sealed record LockEntry(string Table, string Object, PermissionTarget Target, bool Container, List<ResolvedGrant> Grants);
+    private sealed record LockEntry(string Table, string Object, PermissionTarget Target, bool Container, List<ResolvedGrant> Grants, string? RawSddl);
 
     private void BuildPermissions()
     {
@@ -33,6 +39,16 @@ internal sealed partial class PackagePlanner
             if (!TryResolveGrants(permission, out var grants))
             {
                 continue;
+            }
+
+            if (permission.Sddl is not null)
+            {
+                var lockout = SddlBuilder.LockoutRisk(permission.Target, permission.Sddl);
+                if (lockout is not null)
+                {
+                    Report(Severity.Warning, BuildCodes.PermissionRawSddlLockout,
+                        $"The raw SDDL for '{permission.Name}' is protected (D:P) and gives no full control to {lockout}. SYSTEM and Administrators are not added in raw mode, so servicing, repair and uninstall may fail.");
+                }
             }
 
             var locked = permission.Target switch
@@ -50,7 +66,13 @@ internal sealed partial class PackagePlanner
             var key = table + "|" + obj;
             if (!entries.TryGetValue(key, out var entry))
             {
-                entries[key] = entry = new LockEntry(table, obj, permission.Target, container, []);
+                entries[key] = entry = new LockEntry(table, obj, permission.Target, container, [], permission.Sddl);
+            }
+            else if (entry.RawSddl is not null || permission.Sddl is not null)
+            {
+                Report(Severity.Error, BuildCodes.InvalidPermission,
+                    $"The permission for '{permission.Name}' uses raw SDDL, which cannot be combined with another permission on the same object.");
+                continue;
             }
 
             entry.Grants.AddRange(grants);
@@ -60,7 +82,7 @@ internal sealed partial class PackagePlanner
         foreach (var entry in entries.Values)
         {
             _rows.Add(MsiTables.MsiLockPermissionsEx, Claim(_otherIds, $"perm_{entry.Table}_{entry.Object}"), entry.Object, entry.Table,
-                SddlBuilder.Build(entry.Target, entry.Container, entry.Grants), null);
+                entry.RawSddl ?? SddlBuilder.Build(entry.Target, entry.Container, entry.Grants), null);
         }
 
         WarnAboutSystemServices();
@@ -69,9 +91,23 @@ internal sealed partial class PackagePlanner
     private bool TryResolveGrants(PermissionSpec permission, out List<ResolvedGrant> grants)
     {
         grants = [];
-        var allowed = permission.Target == PermissionTarget.Service
-            ? new[] { GrantLevel.Read, GrantLevel.StartStop, GrantLevel.Full }
-            : [GrantLevel.Read, GrantLevel.Modify, GrantLevel.Full];
+        if (permission.Sddl is not null)
+        {
+            if (permission.Grants.Count > 0)
+            {
+                Report(Severity.Error, BuildCodes.InvalidPermission, $"The permission for '{permission.Name}' has both grants and raw SDDL. Use one or the other.");
+                return false;
+            }
+
+            if (SddlBuilder.ValidateRaw(permission.Sddl) is { } problem)
+            {
+                Report(Severity.Error, BuildCodes.InvalidPermission, $"The raw SDDL for '{permission.Name}' is not valid: {problem}");
+                return false;
+            }
+
+            return true;
+        }
+
         var ok = true;
         if (permission.Grants.Count == 0)
         {
@@ -79,18 +115,30 @@ internal sealed partial class PackagePlanner
             return false;
         }
 
-        foreach (var (account, text) in permission.Grants.OrderBy(g => g.Key, StringComparer.Ordinal))
+        foreach (var (account, rights) in permission.Grants.OrderBy(g => g.Key, StringComparer.Ordinal))
         {
-            var level = SddlBuilder.ParseLevel(text);
-            if (level is null || !allowed.Contains(level.Value) || string.IsNullOrWhiteSpace(account))
+            var mask = 0u;
+            var valid = !string.IsNullOrWhiteSpace(account) && rights.Count > 0;
+            foreach (var right in rights)
             {
-                var names = permission.Target == PermissionTarget.Service ? "read, start-stop or full" : "read, modify or full";
-                Report(Severity.Error, BuildCodes.InvalidPermission, $"The permission '{text}' for '{account}' on '{permission.Name}' is not valid: use {names}.");
+                if (PermissionRights.TryGetMask(permission.Target, right, out var m))
+                {
+                    mask |= m;
+                    continue;
+                }
+
+                valid = false;
+                Report(Severity.Error, BuildCodes.InvalidPermission,
+                    $"The permission '{right}' for '{account}' on '{permission.Name}' is not valid: use {PermissionRights.ValidRights(permission.Target)}.");
+            }
+
+            if (!valid)
+            {
                 ok = false;
                 continue;
             }
 
-            grants.Add(new ResolvedGrant(SddlBuilder.Trustee(account), level.Value));
+            grants.Add(new ResolvedGrant(SddlBuilder.Trustee(account), mask));
         }
 
         return ok;
@@ -223,7 +271,7 @@ internal sealed partial class PackagePlanner
 
     private void NoteWritable(string relative, List<ResolvedGrant> grants)
     {
-        if (grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && g.Level >= GrantLevel.Modify))
+        if (grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && PermissionRights.CanTamper(g.Mask)))
         {
             _userWritablePaths.Add(relative);
         }
@@ -233,13 +281,24 @@ internal sealed partial class PackagePlanner
 
     private void WarnAboutGrants(PermissionSpec permission, List<ResolvedGrant> grants)
     {
-        if (grants.Any(g => g.Trustee == "WD" && g.Level == GrantLevel.Full))
+        foreach (var grant in grants.Where(g => PermissionRights.IsFull(permission.Target, g.Mask)))
         {
-            Report(Severity.Warning, BuildCodes.PermissionEveryoneFull, $"'{permission.Name}' gives Everyone full control. Grant a specific account instead.");
+            if (grant.Trustee == "WD")
+            {
+                Report(Severity.Warning, BuildCodes.PermissionEveryoneFull, $"'{permission.Name}' gives Everyone full control. Grant a specific account instead.");
+                break;
+            }
+        }
+
+        foreach (var grant in grants.Where(g => g.Trustee is "BU" or "AU" or "WD" && PermissionRights.CanChangeSecurity(g.Mask)
+            && !(g.Trustee == "WD" && PermissionRights.IsFull(permission.Target, g.Mask))))
+        {
+            Report(Severity.Warning, BuildCodes.PermissionChangeSecurity,
+                $"'{permission.Name}' lets {TrusteeName(grant.Trustee)} change permissions or take ownership. Keep changePermissions and takeOwnership for administrators.");
         }
 
         if (permission.Target != PermissionTarget.Path || _layout.Root is not ("ProgramFilesFolder" or "ProgramFiles64Folder")
-            || !grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && g.Level >= GrantLevel.Modify))
+            || !grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && PermissionRights.CanTamper(g.Mask)))
         {
             return;
         }
@@ -257,9 +316,16 @@ internal sealed partial class PackagePlanner
         if (hasExecutables)
         {
             Report(Severity.Warning, BuildCodes.PermissionWritableProgramFiles,
-                $"'{permission.Name}' under Program Files contains executables and ordinary users can modify it. They could replace programs that run elevated. Keep it read-only for Users and put writable data in a separate folder.");
+                $"'{permission.Name}' under Program Files contains executables and ordinary users can write, delete or change permissions on it. They could replace programs that run elevated. Keep it read-only for Users and put writable data in a separate folder.");
         }
     }
+
+    private static string TrusteeName(string trustee) => trustee switch
+    {
+        "BU" => "Users",
+        "AU" => "Authenticated Users",
+        _ => "Everyone",
+    };
 
     private static bool IsExecutable(string fileName) => ExecutableExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
 
