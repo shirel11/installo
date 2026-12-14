@@ -1,0 +1,46 @@
+<Project>
+
+  <!--
+    Shared by the Installo.Build and Installo.Sdk packages. Stages the pieces both carry:
+      tools/task/Installo.MsBuild.dll          the netstandard2.0 MSBuild task
+      tools/host/**                            the published net10 build host (it runs Installo.Core)
+      tools/host/native/<x86|x64|arm64>/*      native assets in the layout the locators already search under <app base>\native\<platform>
+  -->
+  <PropertyGroup>
+    <InstalloNativeRoot Condition="'$(InstalloNativeRoot)' == ''">$(MSBuildThisFileDirectory)..\Native\</InstalloNativeRoot>
+    <InstalloHostPublishDir>$(MSBuildProjectDirectory)\obj\hostpub\</InstalloHostPublishDir>
+  </PropertyGroup>
+
+  <Target Name="_InstalloStagePackContent" BeforeTargets="_GetPackageFiles">
+    <!-- The task assembly (this project builds it itself; the Sdk project builds the task project first). -->
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Installo.MsBuild.csproj" Targets="Build" Properties="Configuration=$(Configuration)" Condition="'$(MSBuildProjectName)' != 'Installo.MsBuild'" />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Installo.MsBuild.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_InstalloTaskDll" />
+    </MSBuild>
+
+    <!-- The host: restore and publish in two calls with different global properties so the restore result is picked up. -->
+    <RemoveDir Directories="$(InstalloHostPublishDir)" />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Host\Installo.MsBuild.Host.csproj" Targets="Restore" Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())" />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Host\Installo.MsBuild.Host.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(InstalloHostPublishDir)" />
+
+    <ItemGroup>
+      <_InstalloHostFile Include="$(InstalloHostPublishDir)**\*" Exclude="$(InstalloHostPublishDir)**\*.pdb" />
+      <_InstalloNative Include="@(InstalloNativePlatform->'$(InstalloNativeRoot)CustomActions\bin\%(Identity)\Installo.CustomActions.dll')" Platform="%(InstalloNativePlatform.Identity)" />
+      <_InstalloNative Include="@(InstalloNativePlatform->'$(InstalloNativeRoot)EmbeddedUi\bin\%(Identity)\Release\InstalloEmbeddedUi.dll')" Platform="%(InstalloNativePlatform.Identity)" />
+      <_InstalloNative Include="@(InstalloNativePlatform->'$(InstalloNativeRoot)Bootstrapper\bin\%(Identity)\Release\InstalloSetup.exe')" Platform="%(InstalloNativePlatform.Identity)" />
+      <_InstalloNativeFound Include="@(_InstalloNative)" Condition="Exists('%(FullPath)')" />
+    </ItemGroup>
+    <Message Importance="high" Text="Installo native assets not found under $(InstalloNativeRoot): the package will not carry them (set InstalloNativeRoot, or build src\Native first)." Condition="'@(_InstalloNativeFound)' == ''" />
+
+    <ItemGroup>
+      <None Include="@(_InstalloTaskDll)" Pack="true" PackagePath="tools\task\" />
+      <None Include="@(_InstalloHostFile)" Pack="true" PackagePath="tools\host\%(_InstalloHostFile.RecursiveDir)" />
+      <None Include="@(_InstalloNativeFound)" Pack="true" PackagePath="tools\host\native\%(_InstalloNativeFound.Platform)\" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InstalloNativePlatform Include="x86;x64;arm64" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- Defaults for the Installo.Build package. Every property can be set in the project file or on the command line (-p:Name=value). -->
+  <PropertyGroup>
+    <_InstalloBuildPropsImported>true</_InstalloBuildPropsImported>
+    <!-- Path of installo.yaml, relative to the project. Empty = the package does nothing (apart from clean). -->
+    <InstalloProject Condition="'$(InstalloProject)' == ''"></InstalloProject>
+    <!-- Build the MSI automatically after "dotnet publish" (opt-in). -->
+    <InstalloBuildOnPublish Condition="'$(InstalloBuildOnPublish)' == ''">false</InstalloBuildOnPublish>
+    <InstalloSkipIce Condition="'$(InstalloSkipIce)' == ''">false</InstalloSkipIce>
+    <InstalloSign Condition="'$(InstalloSign)' == ''">true</InstalloSign>
+    <InstalloOutputs Condition="'$(InstalloOutputs)' == ''">true</InstalloOutputs>
+  </PropertyGroup>
+
+</Project>

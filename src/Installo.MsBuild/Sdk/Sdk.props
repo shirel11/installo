@@ -1,0 +1,36 @@
+<Project>
+
+  <!--
+    Installo.Sdk: a .installoproj is a project without compiled code. It is a Microsoft.NET.Sdk project with compilation switched off, so
+    restore, ProjectReference handling, configurations and "dotnet clean" work as usual. Defaults can be overridden in the project file.
+  -->
+  <PropertyGroup>
+    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">net10.0-windows</TargetFramework>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <UseAppHost>false</UseAppHost>
+    <SkipCopyBuildProduct>true</SkipCopyBuildProduct>
+    <CopyBuildOutputToOutputDirectory>false</CopyBuildOutputToOutputDirectory>
+    <CopyOutputSymbolsToOutputDirectory>false</CopyOutputSymbolsToOutputDirectory>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <ImplicitlyExpandNETStandardFacades>false</ImplicitlyExpandNETStandardFacades>
+    <DebugType>none</DebugType>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <SupportedOSPlatformVersion></SupportedOSPlatformVersion>
+    <IsPackable>false</IsPackable>
+    <InstalloProject Condition="'$(InstalloProject)' == ''">installo.yaml</InstalloProject>
+    <InstalloPublishRoot Condition="'$(InstalloPublishRoot)' == ''">$(MSBuildProjectDirectory)\obj\installo\publish\</InstalloPublishRoot>
+    <InstalloSourceRoot Condition="'$(InstalloSourceRoot)' == ''">$(InstalloPublishRoot)</InstalloSourceRoot>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="..\build\Installo.Build.Core.props" Condition="'$(_InstalloBuildPropsImported)' != 'true'" />
+
+</Project>

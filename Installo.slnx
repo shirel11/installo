@@ -2,11 +2,15 @@
   <Folder Name="/src/">
     <Project Path="src/Installo.Cli/Installo.Cli.csproj" />
     <Project Path="src/Installo.Core/Installo.Core.csproj" />
+    <Project Path="src/Installo.MsBuild/Installo.MsBuild.csproj" />
+    <Project Path="src/Installo.MsBuild/Host/Installo.MsBuild.Host.csproj" />
+    <Project Path="src/Installo.MsBuild/Sdk/Installo.Sdk.csproj" />
     <Project Path="src/Installo.Server/Installo.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Installo.Cli.Tests/Installo.Cli.Tests.csproj" />
     <Project Path="tests/Installo.Core.Tests/Installo.Core.Tests.csproj" />
+    <Project Path="tests/Installo.MsBuild.Tests/Installo.MsBuild.Tests.csproj" />
     <Project Path="tests/Installo.Server.Tests/Installo.Server.Tests.csproj" />
   </Folder>
 </Solution>

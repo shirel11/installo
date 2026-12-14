@@ -105,6 +105,9 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | `INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
 | `INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
 | `INS3099` | Error | Unexpected internal failure while building. |
+| `INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
+| `INS3101` | Error | MSBuild integration: building MSI packages needs Windows (msi.dll and cabinet.dll). |
+| `INS3102` | Error | MSBuild integration: the packaged build host was not found or could not start (it needs the .NET 10 runtime). |
 
 ## INS4xxx: Upgrade Guard
 
