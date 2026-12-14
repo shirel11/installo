@@ -57,6 +57,15 @@ Output variables (use a step `name`): `msiPath` and `outputsDir`.
 
 The extension is not published from this repository. To build the `.vsix` yourself:
 
+The PowerShell3 handler loads the `VstsTaskSdk` module from the task folder, so add it before packaging:
+
+```powershell
+Save-Module -Name VstsTaskSdk -Path ci\azure-devops\InstalloBuildV1\ps_modules
+# The handler wants ps_modules\VstsTaskSdk\VstsTaskSdk.psd1: move the files up out of the version folder.
+$m = "ci\azure-devops\InstalloBuildV1\ps_modules\VstsTaskSdk"
+Get-ChildItem $m -Directory | ForEach-Object { Move-Item "$($_.FullName)\*" $m; Remove-Item $_.FullName }
+```
+
 ```
 npm install -g tfx-cli
 cd ci/azure-devops
