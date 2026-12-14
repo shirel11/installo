@@ -40,8 +40,12 @@ internal static class SandboxFiles
     /// <param name="baselineFileName">File name of the older MSI to install first, or null.</param>
     /// <param name="manufacturer">Manufacturer, used to scope the registry snapshot.</param>
     /// <param name="keepOpen">True to leave the sandbox running after the script ends.</param>
-    public static string BuildScript(string msiFileName, string? baselineFileName, string manufacturer, bool keepOpen) =>
-        Template
+    /// <param name="modify">True to add the modify steps (remove the optional features, add them back); needs <c>modify.json</c>.</param>
+    /// <param name="rollback">True to add the rollback run (forced late failure); needs <c>rollback.mst</c>.</param>
+    public static string BuildScript(string msiFileName, string? baselineFileName, string manufacturer, bool keepOpen, bool modify = false, bool rollback = false) =>
+        Optional(Optional(Optional(Template.Replace("\r\n", "\n"), "@@MODIFYSTEPS@@", modify ? SandboxMatrix.ModifyScript : null),
+                "@@ROLLBACKSTEPS@@", rollback ? SandboxMatrix.RollbackScript : null),
+            "@@RESULTEXTRAS@@", modify || rollback ? SandboxMatrix.ResultScript(modify, rollback).TrimEnd('\n') : null)
             .Replace("@@MSI@@", Quote(msiFileName))
             .Replace("@@BASELINE@@", Quote(baselineFileName ?? ""))
             .Replace("@@MANUFACTURER@@", Quote(manufacturer))
@@ -50,6 +54,13 @@ internal static class SandboxFiles
             .Replace("@@EXPECT@@", SandboxExpect.ScriptFunctions)
             .Replace("@@PROPERTIES@@", SandboxProperties.ScriptFunctions)
             .Replace("\r\n", "\n");
+
+    /// <summary>Replaces a placeholder line (indentation included) by the text, or removes the whole line when the text is null.</summary>
+    private static string Optional(string template, string marker, string? text)
+    {
+        var line = template.Contains("    " + marker + "\n") ? "    " + marker + "\n" : marker + "\n";
+        return template.Replace(line, text is null ? "" : text + "\n");
+    }
 
     private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
 
@@ -146,6 +157,7 @@ internal static class SandboxFiles
                     }
                 }
             }
+            @@MODIFYSTEPS@@
             Invoke-Step -Name 'repair' -MsiArguments ('/fa "' + $msi + '"') -LogName 'repair.log'
             $repairOk = ($script:lastExit -eq 0) -or ($script:lastExit -eq 3010)
             Invoke-Expect -Phase 'repair' -Applies @('repair') -Negate $false -StepOk $repairOk
@@ -154,6 +166,7 @@ internal static class SandboxFiles
             Invoke-Expect -Phase 'uninstall' -Applies @() -Negate $true -StepOk $uninstallOk
             $final = Get-Snapshot
             $leftovers = @($final | Where-Object { -not $before.Contains($_) } | Sort-Object)
+            @@ROLLBACKSTEPS@@
         } catch {
             $fatal = $_.Exception.Message
         }
@@ -167,6 +180,7 @@ internal static class SandboxFiles
             assertions = [object[]]$assertionResults.ToArray()
             error = [string]$fatal
         }
+        @@RESULTEXTRAS@@
         $json = ConvertTo-Json -InputObject $result -Depth 5
         # Set-Content into the logs subfolder: WriteAllText and Move-Item onto the mapped folder root left an empty file.
         Set-Content -LiteralPath (Join-Path $root @@RESULT@@) -Value $json -Encoding UTF8

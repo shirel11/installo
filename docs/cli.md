@@ -141,7 +141,7 @@ The last argument is taken as the YAML when it is a folder or ends in `.yaml` or
 Runs the MSI lifecycle in Windows Sandbox: install, upgrade from a baseline (when given), repair and uninstall. It then lists files, registry entries and other items that were left behind after uninstall.
 
 ```
-installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>] [--property NAME=VALUE]...
+installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>] [--modify] [--rollback] [--property NAME=VALUE]...
 ```
 
 | Option | Description |
@@ -149,6 +149,8 @@ installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--t
 | `--baseline <old.msi>` | Install this version first, then upgrade. Default: `upgrade.baseline`. |
 | `--keep-open` | Leave the Sandbox window open after the run so you can inspect the machine. |
 | `--timeout <minutes>` | How long to wait for results. Default 15. |
+| `--modify` | After the install, remove the optional features (`msiexec /i <msi> REMOVE=<ids>`) and add them back (`ADDLOCAL=<ids>`). Needs a package with more than one feature and at least one that is not required; otherwise it is skipped with a warning. |
+| `--rollback` | Add a run that forces a failure late in the install and checks that the machine is clean afterwards (see [Testing](testing.md#modify-and-rollback)). |
 | `--property NAME=VALUE` | Pass an MSI public property to `msiexec` on the install (or upgrade) step. Repeat for more. `NAME` must be a public property: upper case letters, digits, `_` and `.`, starting with a letter or `_`, at most 72 characters. The value may contain anything. |
 
 Given a YAML file or folder, it tests the MSI at the default output path, so run `installo build` first. Needs Windows Sandbox (Windows Pro or Enterprise) and only one Sandbox can run at a time.
@@ -157,14 +159,15 @@ Everything is written under a temporary `installo-test-*` folder that the comman
 
 | File | Content |
 |---|---|
-| `install.log` (`upgrade.log` with a baseline), `baseline-install.log`, `repair.log`, `uninstall.log` | The verbose `msiexec` log of each step. Analyze one with [`installo log`](#installo-log). |
+| `install.log` (`upgrade.log` with a baseline), `baseline-install.log`, `modify-remove.log`, `modify-add.log`, `repair.log`, `uninstall.log`, `rollback.log` | The verbose `msiexec` log of each step. Analyze one with [`installo log`](#installo-log). |
 | `script.log` | A PowerShell transcript of the test script that ran inside the Sandbox. Read it first when a step is missing or the test reports INS7002. |
 | `results.json` | The steps with their exit codes and log names, the leftovers, the assertion results and any script error. This is what the command reads. |
+| `modify.json`, `rollback.mst` (next to the logs folder) | Written only with `--modify` and `--rollback`: the features to remove, and the transform that forces the failure. |
 | `expect.json` (next to the logs folder) | The `expect` assertions as data, written by the command and read by the script. Values from the YAML are never pasted into the script text. |
 
 Properties given with `--property` are added to the install, upgrade and baseline-install command lines as `NAME="value"` (double quotes inside the value are doubled). Repair and uninstall get none, because the installed product already has its properties. Example: `installo test --property PFX_PASSWORD=s3cret --property INSTALLLEVEL=3`. See [Testing](testing.md#passing-properties) for how the values are handled.
 
-With `--format json` the result (steps, exit codes, leftovers, assertions) is printed as JSON.
+With `--format json` the result (steps, exit codes, leftovers, assertions and, when used, the `modify` and `rollback` sections) is printed as JSON.
 
 Assertions from the project's `expect` list are evaluated inside the Sandbox and printed as PASS, FAIL, ERROR or SKIP lines with what was found. Any FAIL or ERROR (INS7010, INS7011) fails the test. See [Testing](testing.md) for the `expect` keys.
 
@@ -287,7 +290,7 @@ Prints `installo <version>`.
 | `1` | The command ran and found errors, or the arguments were wrong (unknown command or option, missing file, bad `--format`). Running `installo` with no arguments also prints the usage and returns 1. |
 | `2` | Unexpected failure inside the tool. The message is printed to stderr; add `--verbose` for the stack trace. Please report it. |
 
-`installo explain` returns 1 when the file is missing or not an MSI. `installo log` returns 1 for a failed or unknown result and `installo doctor` returns 1 when it found an error. `installo serve` has its own rules, described above. `installo test` also returns 1 when any lifecycle step fails, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
+`installo explain` returns 1 when the file is missing or not an MSI. `installo log` returns 1 for a failed or unknown result and `installo doctor` returns 1 when it found an error. `installo serve` has its own rules, described above. `installo test` also returns 1 when any lifecycle step fails (the `--rollback` step must end with exit code 1603), when files of removed features stay behind or the machine is not clean after the forced rollback, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
 
 ## Environment variables
 

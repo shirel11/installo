@@ -366,12 +366,16 @@ Patches (`installo patch`):
 
 | Code | Severity | Meaning |
 |---|---|---|
-| <a id="ins7001"></a>`INS7001` | Error | A lifecycle step (baseline install, install, upgrade, repair or uninstall) failed. Exit codes 0 and 3010 (reboot required) count as success. The message names the step and its log file. |
+| <a id="ins7001"></a>`INS7001` | Error | A lifecycle step (baseline install, install, upgrade, modify-remove, modify-add, repair, uninstall or rollback) failed. Exit codes 0 and 3010 (reboot required) count as success; the rollback step must end with 1603. The message names the step and its log file. |
 | <a id="ins7002"></a>`INS7002` | Error | The test script inside the Sandbox failed. |
 | <a id="ins7003"></a>`INS7003` | Warning | Something was left behind after uninstall that was not present before the first install (a file, a registry entry, a service and so on). |
 | <a id="ins7010"></a>`INS7010` | Error | An `expect` assertion did not hold. The message names the step, the assertion and what was found. After uninstall it means the thing is still there. The test fails. |
 | <a id="ins7011"></a>`INS7011` | Error | An `expect` assertion could not be evaluated, for example a `[Property]` that is not in the install log. The test fails. |
 | <a id="ins7012"></a>`INS7012` | Warning | An `expect` assertion was skipped: its step failed, or it is bound to `upgrade` and no baseline MSI was given. |
+| <a id="ins7020"></a>`INS7020` | Error | `installo test --modify`: a file that only the removed optional features install was still present after `REMOVE`. |
+| <a id="ins7021"></a>`INS7021` | Error | `installo test --modify`: a file that the remove step deleted was not brought back by `ADDLOCAL`. |
+| <a id="ins7022"></a>`INS7022` | Error | `installo test --rollback`: the forced failure did not run, so the rollback was not tested. Read `rollback.log`. |
+| <a id="ins7023"></a>`INS7023` | Error | `installo test --rollback`: something was left behind by the rolled back install (a file, a registry entry, a service and so on). |
 
 ## INS8xxx: log analysis and installed product check
 
