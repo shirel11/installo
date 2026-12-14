@@ -1,11 +1,14 @@
 // Installo bootstrapper (setup.exe): entry point, command line, elevation contract.
 //
 // Command line:  /quiet (/q)  /passive  /norestart  /log <file>  /layout <dir>  PROPERTY=value (passed to msiexec)
-// Internal:      /elevated /autostart /skip=<id,id>  (second, elevated instance started by the first one)
+// Internal:      /elevated /autostart /skip=<id,id> /logtoken <hex>  (second, elevated instance started by the first one)
+//                The elevated instance ignores /log: it writes its logs into a protected folder named by the token, and the unelevated first
+//                instance (which waits for it) copies them to the requested /log location as the user.
 // Developer:     /preview page=... (only in a build made with build-native.ps1 -Preview, see Preview.cpp)
 // Exit code:     the MSI exit code, or the first failing prerequisite's code; 3010 when only a restart is pending.
 #include "Common.h"
 
+#include <sddl.h>
 #include <shellapi.h>
 
 namespace bs
@@ -29,6 +32,71 @@ bool IsPropertyName(const std::wstring& s)
     }
 
     return true;
+}
+
+// The folder where the elevated instance leaves its logs for the unelevated parent: created here (CreateDirectory never reuses an existing
+// name), readable and deletable but not writable by the interactive user. Empty when it cannot be created: then there is no log hand-back.
+std::wstring CreateLogHandback(const std::wstring& token)
+{
+    const std::wstring dir = ElevatedLogDir(token);
+    if (dir.empty())
+    {
+        return {};
+    }
+
+    std::wstring sddl = LogDirSddl();
+    for (int pass = 0; pass < 2; pass++)
+    {
+        SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        {
+            return {};
+        }
+
+        const bool created = CreateDirectoryW(dir.c_str(), &sa) != 0;
+        const DWORD error = GetLastError();
+        LocalFree(sa.lpSecurityDescriptor);
+        if (created)
+        {
+            return dir;
+        }
+
+        if (error != ERROR_PRIVILEGE_NOT_HELD || sddl.find(L"S:") == std::wstring::npos)
+        {
+            return {};
+        }
+
+        sddl = sddl.substr(0, sddl.find(L"S:")); // no integrity label: the DACL alone (no write for the user) stays
+    }
+
+    return {};
+}
+
+// Runs in the unelevated parent after the elevated instance ended: moves the logs it left into the log the user asked for.
+void CollectElevatedLogs(const std::wstring& token)
+{
+    const std::wstring dir = ElevatedLogDir(token);
+    if (dir.empty())
+    {
+        return;
+    }
+
+    LogAppendFrom(dir + L"\\setup.log", L"log of the elevated instance");
+    const std::wstring msi = dir + L"\\msi.log";
+    if (GetFileAttributesW(msi.c_str()) != INVALID_FILE_ATTRIBUTES && !LogPath().empty())
+    {
+        const std::wstring target = DerivedMsiLogPath(LogPath());
+        if (CopyFileW(msi.c_str(), target.c_str(), FALSE))
+        {
+            Log(L"msiexec log: %s", target.c_str());
+        }
+        else
+        {
+            Log(L"cannot copy the msiexec log to %s (error %lu)", target.c_str(), GetLastError());
+        }
+    }
+
+    DeleteTree(dir);
 }
 
 std::vector<std::wstring> Split(const std::wstring& s, wchar_t sep)
@@ -97,6 +165,7 @@ Options ParseCommandLine()
         else if (flag && (name == L"?" || name == L"help" || name == L"h")) o.help = true;
         else if (flag && name == L"log" && i + 1 < argc) o.logFile = argv[++i];
         else if (flag && name == L"layout" && i + 1 < argc) o.layoutDir = argv[++i];
+        else if (flag && name == L"logtoken" && i + 1 < argc) o.logToken = argv[++i];
         else if (flag && name.compare(0, 5, L"skip=") == 0)
         {
             for (const auto& id : Split(arg.substr(arg.find(L'=') + 1), L','))
@@ -154,10 +223,19 @@ uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::functio
         }
     }
 
+    // Only the command line the user approves in the UAC prompt goes to the elevated instance. The one extra value is a random name for the
+    // folder where it leaves its logs; the elevated side creates that folder itself and ignores any /log path.
+    const std::wstring token = RandomHex(16);
+    if (token.empty())
+    {
+        Log(L"cannot start the elevated instance: no random number");
+        return kExitFailure;
+    }
+
     std::wstring params = tail + L" /elevated /autostart";
     if (!skip.empty()) params += L" /skip=" + skip;
-    if (!LogPath().empty()) params += L" /log \"" + LogPath() + L"\"";
-    Log(L"starting an elevated instance: %s", params.c_str());
+    params += L" /logtoken " + token;
+    Log(L"starting an elevated instance: %s", MaskCommandLine(params).c_str());
 
     const std::wstring self = SelfPath();
     SHELLEXECUTEINFOW sei{sizeof(sei)};
@@ -195,6 +273,7 @@ uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::functio
     GetExitCodeProcess(sei.hProcess, &code);
     CloseHandle(sei.hProcess);
     Log(L"elevated instance exit code %lu", code);
+    CollectElevatedLogs(token);
     return code;
 }
 
@@ -259,17 +338,43 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     Manifest& m = engine.manifest;
     SetLanguage(m.hebrew);
     const std::wstring base = SanitizeFileName(m.productName);
-    wchar_t temp[MAX_PATH + 2];
-    const DWORD tn = GetTempPathW(_countof(temp), temp);
-    const std::wstring defaultLog = std::wstring(temp, tn < _countof(temp) ? tn : 0) + base + L"-setup-" + Timestamp() + L".log";
-    LogOpen(options.logFile.empty() ? defaultLog : options.logFile);
-    if (options.logFile.empty())
+    const bool elevatedChild = options.elevated && IsElevated();
+    if (elevatedChild)
     {
+        // The unelevated side (same user, so it could point /log anywhere) does not choose where this process writes: the log goes into a folder
+        // this process creates, and the parent copies it to the requested /log location afterwards.
+        const std::wstring logDir = IsHexToken(options.logToken, 16, 64) ? CreateLogHandback(options.logToken) : std::wstring();
+        if (!logDir.empty())
+        {
+            LogOpen(logDir + L"\\setup.log");
+            engine.msiLogPath = logDir + L"\\msi.log";
+        }
+        else
+        {
+            LogOpen(L"");
+        }
+
         options.logFile = LogPath();
+    }
+    else
+    {
+        wchar_t temp[MAX_PATH + 2];
+        const DWORD tn = GetTempPathW(_countof(temp), temp);
+        const std::wstring defaultLog = std::wstring(temp, tn < _countof(temp) ? tn : 0) + base + L"-setup-" + Timestamp() + L".log";
+        LogOpen(options.logFile.empty() ? defaultLog : options.logFile);
+        if (options.logFile.empty() || options.logFile != LogPath())
+        {
+            options.logFile = LogPath();
+        }
     }
 
     Log(L"Installo setup for %s %s (%s), elevated=%d", m.productName.c_str(), m.productVersion.c_str(), m.platform.c_str(), IsElevated() ? 1 : 0);
-    Log(L"command line: %s", GetCommandLineW());
+    Log(L"command line: %s", MaskCommandLine(GetCommandLineW()).c_str()); // property values (passwords) are never logged
+    if (elevatedChild && engine.msiLogPath.empty())
+    {
+        Log(L"no log hand-back folder: the log of this instance is not kept");
+    }
+
     if (!options.error.empty())
     {
         Log(L"invalid command line: %s", options.error.c_str());

@@ -42,6 +42,7 @@ public sealed record BundleMsi(string Payload, string FileName, long Size, strin
 /// <param name="Kind"><c>exe</c>, <c>msi</c>, <c>msu</c> or <c>driver</c> (decides how the payload is run).</param>
 /// <param name="VerifyAfterReboot">Detection failing after a restart-required result is a warning plus a restart prompt, not an error.</param>
 /// <param name="Files">Driver only: every embedded entry of the driver folder (<see cref="Payload"/> is the .inf).</param>
+/// <param name="ExpectedProduct">Unpinned download: product family (<c>|</c> separated alternatives) the version resource must show, see <see cref="PrerequisiteEntry.ExpectedProduct"/>.</param>
 public sealed record BundlePrerequisite(
     string Id,
     string DisplayName,
@@ -59,7 +60,8 @@ public sealed record BundlePrerequisite(
     long Size,
     string Kind = "exe",
     bool VerifyAfterReboot = false,
-    IReadOnlyList<string>? Files = null);
+    IReadOnlyList<string>? Files = null,
+    string? ExpectedProduct = null);
 
 /// <summary>The manifest stored as <c>manifest.json</c> in the bundle container.</summary>
 /// <param name="Format">Container format version (1).</param>
