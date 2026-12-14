@@ -148,6 +148,9 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3063"></a>`INS3063` | Error | A driver prerequisite has no `.cat` catalog file next to the `.inf`. Windows refuses a driver package without a signed catalog. |
 | <a id="ins3064"></a>`INS3064` | Warning | The driver catalog is not Authenticode signed. The driver fails to install on machines with Secure Boot or driver signature enforcement. |
 | <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
+| <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
+| <a id="ins3101"></a>`INS3101` | Error | MSBuild integration: building MSI packages needs Windows (msi.dll and cabinet.dll). |
+| <a id="ins3102"></a>`INS3102` | Error | MSBuild integration: the packaged build host was not found or could not start (it needs the .NET 10 runtime). |
 
 ## INS4xxx: Upgrade Guard
 

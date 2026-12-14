@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The MSBuild task assembly. It targets netstandard2.0 so the same file loads in Visual Studio's MSBuild (.NET Framework)
+    and in "dotnet build" (.NET). It has no dependency on Installo.Core: it starts the packaged build host out of process
+    (tools/host/Installo.MsBuild.Host.exe, net10) and turns the host's diagnostics into MSBuild errors and warnings.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Installo.MsBuild</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Installo.MsBuild</RootNamespace>
+    <PackageId>Installo.Build</PackageId>
+    <Description>Builds MSI packages from installo.yaml during dotnet build / dotnet publish, without WiX.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageTags>msi;installer;msbuild;installo</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- A build-tooling package: no lib/ folder and no dependencies for the consumer. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="Host\**;Sdk\**" />
+    <None Remove="Host\**;Sdk\**" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build\Installo.Build.props;build\Installo.Build.Core.props;build\Installo.Build.targets;build\Installo.Build.Core.targets" Pack="true" PackagePath="build\" />
+    <None Include="buildTransitive\Installo.Build.props" Pack="true" PackagePath="buildTransitive\" />
+    <None Include="buildTransitive\Installo.Build.targets" Pack="true" PackagePath="buildTransitive\" />
+  </ItemGroup>
+
+  <Import Project="PackContent.targets" />
+
+</Project>

@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="Installo.Build.Core.props" Condition="'$(_InstalloBuildPropsImported)' != 'true'" />
+</Project>

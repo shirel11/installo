@@ -1,0 +1,156 @@
+<Project>
+
+  <!--
+    Installo.Build: builds an MSI from installo.yaml.
+      1. In an app project: set InstalloProject and InstalloBuildOnPublish=true; the MSI is built after "dotnet publish"
+         with the publish folder as the source root.
+      2. In a .installoproj (Sdk="Installo.Sdk"): ProjectReferences are published, then the MSI is built.
+    The work happens in the InstalloBuild task, which runs the packaged build host out of process (see tools/host).
+  -->
+  <PropertyGroup Condition="'$(_InstalloBuildTargetsImported)' != 'true'">
+    <_InstalloBuildTargetsImported>true</_InstalloBuildTargetsImported>
+    <_InstalloPackageRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</_InstalloPackageRoot>
+    <InstalloTaskAssembly Condition="'$(InstalloTaskAssembly)' == ''">$(_InstalloPackageRoot)tools\task\Installo.MsBuild.dll</InstalloTaskAssembly>
+    <InstalloHostDirectory Condition="'$(InstalloHostDirectory)' == ''">$(_InstalloPackageRoot)tools\host\</InstalloHostDirectory>
+  </PropertyGroup>
+
+  <UsingTask TaskName="Installo.MsBuild.InstalloBuild" AssemblyFile="$(InstalloTaskAssembly)" Condition="'$(_InstalloBuildTargetsImported)' == 'true'" />
+
+  <!-- Maps the platform to the runtime identifier used when a referenced project is published. -->
+  <PropertyGroup Condition="'$(InstalloRuntimeIdentifier)' == '' and '$(InstalloPlatform)' != ''">
+    <InstalloRuntimeIdentifier Condition="'$(InstalloPlatform)' == 'x86'">win-x86</InstalloRuntimeIdentifier>
+    <InstalloRuntimeIdentifier Condition="'$(InstalloPlatform)' == 'x64'">win-x64</InstalloRuntimeIdentifier>
+    <InstalloRuntimeIdentifier Condition="'$(InstalloPlatform)' == 'arm64'">win-arm64</InstalloRuntimeIdentifier>
+  </PropertyGroup>
+
+  <!-- Resolves every path and writes the file that carries the settings which are not files (version, flags, signing). -->
+  <Target Name="_InstalloPrepare">
+    <PropertyGroup>
+      <_InstalloYaml>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(InstalloProject)'))</_InstalloYaml>
+      <_InstalloWork>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'installo'))</_InstalloWork>
+      <_InstalloOutDir Condition="'$(InstalloOutputDirectory)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(InstalloOutputDirectory)'))</_InstalloOutDir>
+      <_InstalloOutDir Condition="'$(InstalloOutputDirectory)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'bin', '$(Configuration)'))</_InstalloOutDir>
+      <_InstalloRoot Condition="'$(InstalloSourceRoot)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(InstalloSourceRoot)'))</_InstalloRoot>
+      <_InstalloRoot Condition="'$(InstalloSourceRoot)' == '' and '$(InstalloDefaultSourceRoot)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(InstalloDefaultSourceRoot)'))</_InstalloRoot>
+      <_InstalloStamp>$(_InstalloWork)build.stamp</_InstalloStamp>
+      <_InstalloOutputsList>$(_InstalloWork)outputs.list</_InstalloOutputsList>
+      <_InstalloSettings>$(_InstalloWork)settings.txt</_InstalloSettings>
+      <_InstalloBaselineFull Condition="'$(InstalloBaseline)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(InstalloBaseline)'))</_InstalloBaselineFull>
+      <_InstalloTreatWarningsAsErrors>$(InstalloTreatWarningsAsErrors)</_InstalloTreatWarningsAsErrors>
+      <_InstalloTreatWarningsAsErrors Condition="'$(_InstalloTreatWarningsAsErrors)' == ''">$(TreatWarningsAsErrors)</_InstalloTreatWarningsAsErrors>
+      <_InstalloTreatWarningsAsErrors Condition="'$(_InstalloTreatWarningsAsErrors)' != 'true'">false</_InstalloTreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <MakeDir Directories="$(_InstalloWork)" />
+    <ItemGroup>
+      <_InstalloSettingLine Include="version=$(InstalloVersion)" />
+      <_InstalloSettingLine Include="projectVersion=$(Version)" />
+      <_InstalloSettingLine Include="root=$(_InstalloRoot)" />
+      <_InstalloSettingLine Include="outdir=$(_InstalloOutDir)" />
+      <_InstalloSettingLine Include="output=$(InstalloOutputPath)" />
+      <_InstalloSettingLine Include="skipIce=$(InstalloSkipIce)" />
+      <_InstalloSettingLine Include="sign=$(InstalloSign)" />
+      <_InstalloSettingLine Include="provider=$(InstalloSigningProvider)" />
+      <_InstalloSettingLine Include="thumbprint=$(InstalloCertificateThumbprint)" />
+      <_InstalloSettingLine Include="pfx=$(InstalloPfxFile)" />
+      <_InstalloSettingLine Include="pfxEnv=$(InstalloPfxPasswordEnvVar)" />
+      <_InstalloSettingLine Include="timestamp=$(InstalloTimestampUrl)" />
+      <_InstalloSettingLine Include="baseline=$(_InstalloBaselineFull)" />
+      <_InstalloSettingLine Include="outputs=$(InstalloOutputs)" />
+      <_InstalloSettingLine Include="warnAsError=$(_InstalloTreatWarningsAsErrors);$(InstalloWarningsAsErrors)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_InstalloSettings)" Lines="@(_InstalloSettingLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <!-- If a file the last build produced is gone, force a rebuild by removing the stamp. -->
+    <ReadLinesFromFile File="$(_InstalloOutputsList)" Condition="Exists('$(_InstalloOutputsList)')">
+      <Output TaskParameter="Lines" ItemName="_InstalloPrevOutput" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_InstalloPrevMissing Include="@(_InstalloPrevOutput)" Condition="!Exists('%(Identity)')" />
+    </ItemGroup>
+    <Delete Files="$(_InstalloStamp)" Condition="'@(_InstalloPrevMissing)' != ''" />
+
+    <ItemGroup>
+      <_InstalloInput Include="$(_InstalloYaml);$(_InstalloSettings);$(_InstalloBaselineFull)" />
+      <_InstalloInput Include="$(_InstalloRoot)**\*" Condition="'$(_InstalloRoot)' != '' and Exists('$(_InstalloRoot)')" />
+      <_InstalloInput Include="$(InstalloHostDirectory)**\*" />
+      <_InstalloInput Include="@(InstalloInput)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Runs only when an input is newer than the stamp. -->
+  <Target Name="_InstalloRunBuild" DependsOnTargets="_InstalloPrepare" Inputs="@(_InstalloInput)" Outputs="$(_InstalloStamp)">
+    <InstalloBuild
+        ProjectFile="$(_InstalloYaml)"
+        HostDirectory="$(InstalloHostDirectory)"
+        SourceRoot="$(_InstalloRoot)"
+        Version="$(InstalloVersion)"
+        DefaultVersion="$(Version)"
+        OutputPath="$(InstalloOutputPath)"
+        OutputDirectory="$(_InstalloOutDir)"
+        IntermediateDirectory="$(_InstalloWork)"
+        SkipIce="$(InstalloSkipIce)"
+        TreatWarningsAsErrors="$(_InstalloTreatWarningsAsErrors)"
+        WarningsAsErrors="$(InstalloWarningsAsErrors)"
+        Sign="$(InstalloSign)"
+        SigningProvider="$(InstalloSigningProvider)"
+        CertificateThumbprint="$(InstalloCertificateThumbprint)"
+        PfxFile="$(InstalloPfxFile)"
+        PfxPasswordEnvVar="$(InstalloPfxPasswordEnvVar)"
+        TimestampUrl="$(InstalloTimestampUrl)"
+        Baseline="$(_InstalloBaselineFull)"
+        WriteOutputs="$(InstalloOutputs)"
+        NativeDirectory="$(InstalloNativeDirectory)">
+      <Output TaskParameter="MsiPath" PropertyName="_InstalloBuiltMsi" />
+      <Output TaskParameter="BundlePath" PropertyName="_InstalloBuiltBundle" />
+      <Output TaskParameter="OutputFiles" ItemName="_InstalloBuiltFile" />
+    </InstalloBuild>
+
+    <!-- Only reached when the task succeeded: record what was written (for the skipped case and for clean), then set the stamp. -->
+    <ItemGroup>
+      <_InstalloWritten Include="$(_InstalloBuiltMsi);@(_InstalloBuiltFile)" />
+      <_InstalloWritten Include="$(_InstalloBuiltMsi).upgrade-report.md" Condition="Exists('$(_InstalloBuiltMsi).upgrade-report.md')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_InstalloOutputsList)" Lines="@(_InstalloWritten)" Overwrite="true" />
+    <WriteLinesToFile File="$(_InstalloStamp)" Lines="$([System.DateTime]::UtcNow.ToString('o'))" Overwrite="true" />
+  </Target>
+
+  <!-- Publishes the paths (built now or by a previous incremental run) as properties and items. -->
+  <Target Name="_InstalloReadOutputs" DependsOnTargets="_InstalloRunBuild">
+    <ReadLinesFromFile File="$(_InstalloOutputsList)">
+      <Output TaskParameter="Lines" ItemName="InstalloOutput" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <InstalloOutput Remove="@(InstalloOutput)" Condition="!Exists('%(Identity)')" />
+      <_InstalloMsiItem Include="@(InstalloOutput)" Condition="'%(Extension)' == '.msi'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <InstalloMsiPath>@(_InstalloMsiItem)</InstalloMsiPath>
+    </PropertyGroup>
+    <Message Importance="high" Text="Installo: $(InstalloMsiPath)" Condition="'$(InstalloMsiPath)' != ''" />
+  </Target>
+
+  <!-- The public entry point: builds the MSI (incrementally) and returns its files as @(InstalloOutput). -->
+  <Target Name="InstalloBuildPackage" DependsOnTargets="_InstalloReadOutputs" Returns="@(InstalloOutput)" />
+
+  <!-- App project mode: after dotnet publish, with the publish folder as the source root. -->
+  <Target Name="_InstalloSetPublishRoot">
+    <PropertyGroup>
+      <InstalloDefaultSourceRoot>$(PublishDir)</InstalloDefaultSourceRoot>
+    </PropertyGroup>
+  </Target>
+  <Target Name="_InstalloAfterPublish" AfterTargets="Publish" DependsOnTargets="_InstalloSetPublishRoot;InstalloBuildPackage"
+          Condition="'$(InstalloBuildOnPublish)' == 'true' and '$(InstalloProject)' != ''" />
+
+  <!-- Removes everything the last build wrote (dotnet clean / msbuild -t:Clean). -->
+  <Target Name="_InstalloClean" AfterTargets="Clean">
+    <PropertyGroup>
+      <_InstalloCleanWork>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'installo'))</_InstalloCleanWork>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_InstalloCleanWork)outputs.list" Condition="Exists('$(_InstalloCleanWork)outputs.list')">
+      <Output TaskParameter="Lines" ItemName="_InstalloCleanFile" />
+    </ReadLinesFromFile>
+    <Delete Files="@(_InstalloCleanFile);$(_InstalloCleanWork)outputs.list;$(_InstalloCleanWork)build.stamp;$(_InstalloCleanWork)settings.txt" />
+  </Target>
+
+</Project>
