@@ -525,7 +525,7 @@ One edit of a line in an INI file.
 | `value` | string | no | - | - | Value, or the tag for addTag and removeTag. May use formatted properties. Required for every action except remove. At most 255 characters, not empty. |
 | `action` | string | no | `"set"` | `set`, `addLine`, `addTag`, `remove`, `removeTag` | set writes the value and replaces an existing one; addLine writes it only when the key does not exist yet (keeps a value the user changed); addTag adds the value to the comma-separated list of the key; remove deletes the line; removeTag deletes one tag from the list. |
 | `folder` | string | no | `"installDir"` | `installDir`, `commonAppData`, `appData`, `localAppData`, `windows` | Folder that holds the file. appData and localAppData are the profile of the account that runs the installer. |
-| `removeOnUninstall` | boolean | no | `true` | - | For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled. |
+| `removeOnUninstall` | boolean | no | - | - | For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled. Default: true, except false for addLine (the line may have been there before the install). |
 | `feature` | string | no | - | - | Id of the owning feature. |
 
 No other keys are allowed.
