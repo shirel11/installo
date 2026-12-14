@@ -127,6 +127,7 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   firewall: "services",
   scheduledTasks: "services",
   iis: "services",
+  com: "services",
   ui: "experience",
   pages: "experience",
   prerequisites: "experience",
