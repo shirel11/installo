@@ -24,7 +24,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'mc.exe failed.' }
     & rc.exe /nologo /r /fo (Join-Path $work 'Provider.res') (Join-Path $work 'Provider.rc')
     if ($LASTEXITCODE -ne 0) { throw 'rc.exe failed.' }
-    & link.exe /nologo /dll /noentry /machine:$Machine /out:(Join-Path $here 'app\Provider.dll') (Join-Path $work 'Provider.res')
+    & link.exe /nologo /dll /noentry /machine:$Machine "/out:$(Join-Path $here 'app\Provider.dll')" (Join-Path $work 'Provider.res')
     if ($LASTEXITCODE -ne 0) { throw 'link.exe failed.' }
     Write-Host "Built $(Join-Path $here 'app\Provider.dll')"
 }
