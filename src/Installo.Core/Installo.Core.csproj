@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Bundle\prerequisites.json" LogicalName="Installo.Core.Bundle.prerequisites.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Installo.Core.Tests" />
   </ItemGroup>
 

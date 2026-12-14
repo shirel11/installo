@@ -1,0 +1,232 @@
+// Installo bootstrapper: small helpers and the log file.
+#include "Common.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cwctype>
+
+namespace bs
+{
+
+std::wstring Utf8ToWide(const std::string& s)
+{
+    if (s.empty())
+    {
+        return {};
+    }
+
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0)
+    {
+        return {};
+    }
+
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+std::string WideToUtf8(const std::wstring& s)
+{
+    if (s.empty())
+    {
+        return {};
+    }
+
+    const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0)
+    {
+        return {};
+    }
+
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+std::wstring Format(const wchar_t* fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    wchar_t buf[2048];
+    _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, fmt, args);
+    va_end(args);
+    return buf;
+}
+
+std::wstring Lower(std::wstring s)
+{
+    for (auto& c : s)
+    {
+        c = static_cast<wchar_t>(towlower(c));
+    }
+
+    return s;
+}
+
+bool EqualsNoCase(const std::wstring& a, const std::wstring& b)
+{
+    return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
+std::wstring SanitizeFileName(const std::wstring& s)
+{
+    std::wstring out;
+    for (wchar_t c : s)
+    {
+        out.push_back(c < 32 || wcschr(L"<>:\"/\\|?* ", c) ? L'_' : c);
+    }
+
+    return out.empty() ? L"setup" : out;
+}
+
+std::wstring HexOf(const unsigned char* data, size_t size)
+{
+    static const wchar_t digits[] = L"0123456789abcdef";
+    std::wstring s;
+    for (size_t i = 0; i < size; i++)
+    {
+        s.push_back(digits[data[i] >> 4]);
+        s.push_back(digits[data[i] & 15]);
+    }
+
+    return s;
+}
+
+bool HexToBytes(const std::wstring& hex, std::vector<unsigned char>& out)
+{
+    out.clear();
+    if (hex.size() % 2 != 0)
+    {
+        return false;
+    }
+
+    auto nibble = [](wchar_t c) -> int
+    {
+        if (c >= L'0' && c <= L'9') return c - L'0';
+        if (c >= L'a' && c <= L'f') return c - L'a' + 10;
+        if (c >= L'A' && c <= L'F') return c - L'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < hex.size(); i += 2)
+    {
+        const int hi = nibble(hex[i]), lo = nibble(hex[i + 1]);
+        if (hi < 0 || lo < 0)
+        {
+            return false;
+        }
+
+        out.push_back(static_cast<unsigned char>(hi * 16 + lo));
+    }
+
+    return true;
+}
+
+std::wstring SelfPath()
+{
+    std::wstring path(512, L'\0');
+    for (;;)
+    {
+        const DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (n == 0)
+        {
+            return {};
+        }
+
+        if (n < path.size())
+        {
+            path.resize(n);
+            return path;
+        }
+
+        path.resize(path.size() * 2);
+    }
+}
+
+std::wstring DirOf(const std::wstring& path)
+{
+    const size_t at = path.find_last_of(L"\\/");
+    return at == std::wstring::npos ? std::wstring() : path.substr(0, at);
+}
+
+std::wstring Timestamp()
+{
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    return Format(L"%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+}
+
+bool IsElevated()
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        return false;
+    }
+
+    TOKEN_ELEVATION e{};
+    DWORD size = 0;
+    const bool ok = GetTokenInformation(token, TokenElevation, &e, sizeof(e), &size) && e.TokenIsElevated;
+    CloseHandle(token);
+    return ok;
+}
+
+std::wstring FormatBytes(uint64_t bytes)
+{
+    if (bytes >= 1024ull * 1024 * 1024)
+    {
+        return Format(L"%.1f GB", static_cast<double>(bytes) / (1024.0 * 1024 * 1024));
+    }
+
+    if (bytes >= 1024ull * 1024)
+    {
+        return Format(L"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024));
+    }
+
+    return Format(L"%.0f KB", static_cast<double>(bytes) / 1024.0);
+}
+
+// ---------------------------------------------------------------- log
+
+namespace
+{
+HANDLE g_log = INVALID_HANDLE_VALUE;
+std::mutex g_logLock;
+std::wstring g_logPath;
+} // namespace
+
+void LogOpen(const std::wstring& path)
+{
+    g_logPath = path;
+    g_log = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_log != INVALID_HANDLE_VALUE && GetFileSize(g_log, nullptr) == 0)
+    {
+        const unsigned char bom[] = {0xEF, 0xBB, 0xBF};
+        DWORD written = 0;
+        WriteFile(g_log, bom, sizeof(bom), &written, nullptr);
+    }
+}
+
+const std::wstring& LogPath() { return g_logPath; }
+
+void Log(const wchar_t* fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    wchar_t buf[4096];
+    _vsnwprintf_s(buf, _countof(buf), _TRUNCATE, fmt, args);
+    va_end(args);
+
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    const std::wstring line = Format(L"[%02u:%02u:%02u.%03u] ", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds) + buf + L"\r\n";
+    std::lock_guard<std::mutex> g(g_logLock);
+    if (g_log != INVALID_HANDLE_VALUE)
+    {
+        const std::string utf8 = WideToUtf8(line);
+        DWORD written = 0;
+        WriteFile(g_log, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
+    }
+}
+
+} // namespace bs
