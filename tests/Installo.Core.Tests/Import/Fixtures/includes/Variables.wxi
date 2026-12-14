@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include>
+  <?define ProductName = "Tiny Tool" ?>
+  <?define Company = "Northwind" ?>
+  <?define Version = "2.0.0" ?>
+  <?define UpgradeCode = "5C9A7E31-2B64-4D18-B3F0-8A1E6D4C7B52" ?>
+  <?define SourceRoot = "..\build" ?>
+</Include>

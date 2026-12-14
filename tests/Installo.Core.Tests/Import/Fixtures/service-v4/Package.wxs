@@ -1,0 +1,39 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:http="http://wixtoolset.org/schemas/v4/wxs/http">
+  <Package Name="Fabrikam Agent" Manufacturer="Fabrikam" Version="1.4.0" UpgradeCode="0D3E5B87-91C4-4F2A-8A6B-7E1C2D9F4A33" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="Newer version installed." AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="!(bind.Property.Manufacturer)\Agent" />
+    </StandardDirectory>
+    <Feature Id="Main" Title="Agent" Level="1">
+      <ComponentGroupRef Id="ServiceParts" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="ServiceParts" Directory="INSTALLFOLDER">
+      <Component Id="ServiceExe" Bitness="always64">
+        <File Id="AgentExe" Source="publish\Agent.exe" KeyPath="yes" />
+        <ServiceInstall Id="AgentSvc" Name="FabrikamAgent" DisplayName="Fabrikam Agent" Description="Syncs data" Start="auto" Type="ownProcess" ErrorControl="normal" Account="NT AUTHORITY\LocalService" />
+        <ServiceControl Id="AgentCtl" Name="FabrikamAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <util:ServiceConfig ServiceName="FabrikamAgent" DelayedAutoStart="yes" FirstFailureActionType="restart" />
+        <fw:FirewallException Id="AgentFw" Name="Fabrikam Agent" Port="8080" Protocol="tcp" Scope="localSubnet" Profile="domain" />
+        <http:UrlReservation Id="AgentUrl" Url="http://+:8080/agent/">
+          <http:UrlAce SecurityPrincipal="NT AUTHORITY\LocalService" Rights="all" />
+        </http:UrlReservation>
+      </Component>
+      <Component Id="LogsFolder">
+        <CreateFolder>
+          <util:PermissionEx User="Users" GenericRead="yes" GenericWrite="yes" Delete="yes" />
+        </CreateFolder>
+      </Component>
+      <Component Id="Settings">
+        <File Id="SettingsJson" Source="publish\appsettings.json" KeyPath="yes" />
+        <util:XmlFile Id="SetLevel" Action="setValue" File="[#SettingsJson]" ElementPath="/Logging/LogLevel" Name="Default" Value="Warning" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

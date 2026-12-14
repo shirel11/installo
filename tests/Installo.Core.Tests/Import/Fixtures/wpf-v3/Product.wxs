@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Contoso Notes" Language="1033" Version="3.2.1.0" Manufacturer="Contoso Ltd" UpgradeCode="6A1F0C52-7B38-4D5E-9E41-3C2B8D7A9F10">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPHELPLINK" Value="https://contoso.example/notes/help" />
+    <Property Id="LOG_LEVEL" Value="Info" />
+    <Icon Id="app.ico" SourceFile="assets\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="CompanyFolder" Name="Contoso">
+          <Directory Id="INSTALLFOLDER" Name="Notes">
+            <Directory Id="PluginsFolder" Name="plugins" />
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="ProductFeature" Title="Contoso Notes" Level="1">
+      <ComponentGroupRef Id="AppComponents" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="AppRegistry" />
+    </Feature>
+
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="StartShortcut" Name="Contoso Notes" Target="[#NotesExe]" WorkingDirectory="INSTALLFOLDER" Description="Take notes" />
+        <RegistryValue Root="HKCU" Key="Software\Contoso\Notes" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="*">
+        <Shortcut Id="DeskShortcut" Name="Contoso Notes" Target="[#NotesExe]" />
+        <RegistryValue Root="HKCU" Key="Software\Contoso\Notes" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="AppRegistry" Guid="*">
+        <RegistryKey Root="HKLM" Key="Software\Contoso\Notes">
+          <RegistryValue Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Name="Telemetry" Type="integer" Value="0" />
+        </RegistryKey>
+        <Environment Id="NotesHome" Name="NOTES_HOME" Value="[INSTALLFOLDER]" Action="set" System="yes" Part="all" />
+      </Component>
+    </DirectoryRef>
+  </Product>
+
+  <Fragment>
+    <ComponentGroup Id="AppComponents" Directory="INSTALLFOLDER">
+      <Component Id="NotesExeComp" Guid="*">
+        <File Id="NotesExe" Source="$(var.Notes.TargetDir)Notes.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="NotesDll" Guid="*">
+        <File Id="NotesCoreDll" Source="$(var.Notes.TargetDir)Notes.Core.dll" />
+      </Component>
+      <Component Id="PluginSpell" Guid="*" Directory="PluginsFolder">
+        <File Id="SpellDll" Source="$(var.Notes.TargetDir)plugins\Spell.dll" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

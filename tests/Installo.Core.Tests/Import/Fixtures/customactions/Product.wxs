@@ -1,0 +1,21 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Adventure" Manufacturer="AW" Version="1.0.0" UpgradeCode="1F2E3D4C-5B6A-4798-8A9B-0C1D2E3F4A5B">
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Adventure" />
+    </StandardDirectory>
+    <Binary Id="HelperDll" SourceFile="helper.dll" />
+    <CustomAction Id="OpenPort" Directory="INSTALLFOLDER" ExeCommand="netsh advfirewall firewall add rule name=Adv dir=in action=allow protocol=tcp localport=9000" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="InitData" BinaryRef="HelperDll" DllEntry="InitData" Execute="immediate" Return="check" />
+    <CustomAction Id="SetUp" Property="MYPROP" Value="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="OpenPort" After="InstallFiles" Condition="NOT Installed" />
+      <Custom Action="InitData" Before="InstallFinalize" />
+    </InstallExecuteSequence>
+    <Launch Condition="Installed OR VersionNT64" Message="64-bit Windows is required." />
+    <Feature Id="Main" Level="1">
+      <Component Directory="INSTALLFOLDER">
+        <File Source="adv.exe" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

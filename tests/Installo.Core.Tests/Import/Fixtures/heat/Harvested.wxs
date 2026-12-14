@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Harvested" Language="1033" Version="1.0.0" Manufacturer="Heat Co" UpgradeCode="9B8A7C6D-5E4F-4A3B-8C2D-1E0F9A8B7C6D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder">
+        <Directory Id="INSTALLFOLDER" Name="Harvested" />
+      </Directory>
+    </Directory>
+    <Feature Id="F" Title="All" Level="1"><ComponentGroupRef Id="HarvestedFiles" /></Feature>
+  </Product>
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Directory Id="dir_assets" Name="assets" />
+      <Directory Id="dir_lib" Name="lib" />
+    </DirectoryRef>
+  </Fragment>
+  <Fragment>
+    <ComponentGroup Id="HarvestedFiles">
+      <Component Id="cmp_a1" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a1" KeyPath="yes" Source="$(var.HarvestDir)\a1.dll" /></Component>
+      <Component Id="cmp_a2" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a2" KeyPath="yes" Source="$(var.HarvestDir)\a2.dll" /></Component>
+      <Component Id="cmp_a3" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a3" KeyPath="yes" Source="$(var.HarvestDir)\a3.dll" /></Component>
+      <Component Id="cmp_a4" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a4" KeyPath="yes" Source="$(var.HarvestDir)\a4.dll" /></Component>
+      <Component Id="cmp_a5" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a5" KeyPath="yes" Source="$(var.HarvestDir)\a5.dll" /></Component>
+      <Component Id="cmp_a6" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a6" KeyPath="yes" Source="$(var.HarvestDir)\a6.dll" /></Component>
+      <Component Id="cmp_a7" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a7" KeyPath="yes" Source="$(var.HarvestDir)\a7.dll" /></Component>
+      <Component Id="cmp_a8" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a8" KeyPath="yes" Source="$(var.HarvestDir)\a8.dll" /></Component>
+      <Component Id="cmp_a9" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a9" KeyPath="yes" Source="$(var.HarvestDir)\a9.dll" /></Component>
+      <Component Id="cmp_a10" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a10" KeyPath="yes" Source="$(var.HarvestDir)\a10.dll" /></Component>
+      <Component Id="cmp_a11" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a11" KeyPath="yes" Source="$(var.HarvestDir)\a11.dll" /></Component>
+      <Component Id="cmp_a12" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a12" KeyPath="yes" Source="$(var.HarvestDir)\a12.dll" /></Component>
+      <Component Id="cmp_a13" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a13" KeyPath="yes" Source="$(var.HarvestDir)\a13.dll" /></Component>
+      <Component Id="cmp_a14" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a14" KeyPath="yes" Source="$(var.HarvestDir)\a14.dll" /></Component>
+      <Component Id="cmp_a15" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a15" KeyPath="yes" Source="$(var.HarvestDir)\a15.dll" /></Component>
+      <Component Id="cmp_a16" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a16" KeyPath="yes" Source="$(var.HarvestDir)\a16.dll" /></Component>
+      <Component Id="cmp_a17" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a17" KeyPath="yes" Source="$(var.HarvestDir)\a17.dll" /></Component>
+      <Component Id="cmp_a18" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a18" KeyPath="yes" Source="$(var.HarvestDir)\a18.dll" /></Component>
+      <Component Id="cmp_a19" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a19" KeyPath="yes" Source="$(var.HarvestDir)\a19.dll" /></Component>
+      <Component Id="cmp_a20" Directory="INSTALLFOLDER" Guid="*"><File Id="fil_a20" KeyPath="yes" Source="$(var.HarvestDir)\a20.dll" /></Component>
+      <Component Id="cmp_b1" Directory="dir_assets" Guid="*"><File Id="fil_b1" KeyPath="yes" Source="$(var.HarvestDir)\assets\b1.png" /></Component>
+      <Component Id="cmp_b2" Directory="dir_assets" Guid="*"><File Id="fil_b2" KeyPath="yes" Source="$(var.HarvestDir)\assets\b2.png" /></Component>
+      <Component Id="cmp_b3" Directory="dir_assets" Guid="*"><File Id="fil_b3" KeyPath="yes" Source="$(var.HarvestDir)\assets\b3.png" /></Component>
+      <Component Id="cmp_b4" Directory="dir_assets" Guid="*"><File Id="fil_b4" KeyPath="yes" Source="$(var.HarvestDir)\assets\b4.png" /></Component>
+      <Component Id="cmp_b5" Directory="dir_assets" Guid="*"><File Id="fil_b5" KeyPath="yes" Source="$(var.HarvestDir)\assets\b5.png" /></Component>
+      <Component Id="cmp_b6" Directory="dir_assets" Guid="*"><File Id="fil_b6" KeyPath="yes" Source="$(var.HarvestDir)\assets\b6.png" /></Component>
+      <Component Id="cmp_b7" Directory="dir_assets" Guid="*"><File Id="fil_b7" KeyPath="yes" Source="$(var.HarvestDir)\assets\b7.png" /></Component>
+      <Component Id="cmp_b8" Directory="dir_assets" Guid="*"><File Id="fil_b8" KeyPath="yes" Source="$(var.HarvestDir)\assets\b8.png" /></Component>
+      <Component Id="cmp_b9" Directory="dir_assets" Guid="*"><File Id="fil_b9" KeyPath="yes" Source="$(var.HarvestDir)\assets\b9.png" /></Component>
+      <Component Id="cmp_b10" Directory="dir_assets" Guid="*"><File Id="fil_b10" KeyPath="yes" Source="$(var.HarvestDir)\assets\b10.png" /></Component>
+      <Component Id="cmp_b11" Directory="dir_assets" Guid="*"><File Id="fil_b11" KeyPath="yes" Source="$(var.HarvestDir)\assets\b11.png" /></Component>
+      <Component Id="cmp_b12" Directory="dir_assets" Guid="*"><File Id="fil_b12" KeyPath="yes" Source="$(var.HarvestDir)\assets\b12.png" /></Component>
+      <Component Id="cmp_b13" Directory="dir_assets" Guid="*"><File Id="fil_b13" KeyPath="yes" Source="$(var.HarvestDir)\assets\b13.png" /></Component>
+      <Component Id="cmp_b14" Directory="dir_assets" Guid="*"><File Id="fil_b14" KeyPath="yes" Source="$(var.HarvestDir)\assets\b14.png" /></Component>
+      <Component Id="cmp_b15" Directory="dir_assets" Guid="*"><File Id="fil_b15" KeyPath="yes" Source="$(var.HarvestDir)\assets\b15.png" /></Component>
+      <Component Id="cmp_b16" Directory="dir_assets" Guid="*"><File Id="fil_b16" KeyPath="yes" Source="$(var.HarvestDir)\assets\b16.png" /></Component>
+      <Component Id="cmp_b17" Directory="dir_assets" Guid="*"><File Id="fil_b17" KeyPath="yes" Source="$(var.HarvestDir)\assets\b17.png" /></Component>
+      <Component Id="cmp_b18" Directory="dir_assets" Guid="*"><File Id="fil_b18" KeyPath="yes" Source="$(var.HarvestDir)\assets\b18.png" /></Component>
+      <Component Id="cmp_b19" Directory="dir_assets" Guid="*"><File Id="fil_b19" KeyPath="yes" Source="$(var.HarvestDir)\assets\b19.png" /></Component>
+      <Component Id="cmp_b20" Directory="dir_assets" Guid="*"><File Id="fil_b20" KeyPath="yes" Source="$(var.HarvestDir)\assets\b20.png" /></Component>
+      <Component Id="cmp_c1" Directory="dir_lib" Guid="*"><File Id="fil_c1" KeyPath="yes" Source="$(var.HarvestDir)\lib\c1.dll" /></Component>
+      <Component Id="cmp_c2" Directory="dir_lib" Guid="*"><File Id="fil_c2" KeyPath="yes" Source="$(var.HarvestDir)\lib\c2.dll" /></Component>
+      <Component Id="cmp_c3" Directory="dir_lib" Guid="*"><File Id="fil_c3" KeyPath="yes" Source="$(var.HarvestDir)\lib\c3.dll" /></Component>
+      <Component Id="cmp_c4" Directory="dir_lib" Guid="*"><File Id="fil_c4" KeyPath="yes" Source="$(var.HarvestDir)\lib\c4.dll" /></Component>
+      <Component Id="cmp_c5" Directory="dir_lib" Guid="*"><File Id="fil_c5" KeyPath="yes" Source="$(var.HarvestDir)\lib\c5.dll" /></Component>
+      <Component Id="cmp_c6" Directory="dir_lib" Guid="*"><File Id="fil_c6" KeyPath="yes" Source="$(var.HarvestDir)\lib\c6.dll" /></Component>
+      <Component Id="cmp_c7" Directory="dir_lib" Guid="*"><File Id="fil_c7" KeyPath="yes" Source="$(var.HarvestDir)\lib\c7.dll" /></Component>
+      <Component Id="cmp_c8" Directory="dir_lib" Guid="*"><File Id="fil_c8" KeyPath="yes" Source="$(var.HarvestDir)\lib\c8.dll" /></Component>
+      <Component Id="cmp_c9" Directory="dir_lib" Guid="*"><File Id="fil_c9" KeyPath="yes" Source="$(var.HarvestDir)\lib\c9.dll" /></Component>
+      <Component Id="cmp_c10" Directory="dir_lib" Guid="*"><File Id="fil_c10" KeyPath="yes" Source="$(var.HarvestDir)\lib\c10.dll" /></Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
