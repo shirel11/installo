@@ -27,7 +27,8 @@ public static partial class ProjectParser
         var value = map.String("value", allowEmpty: true);
         var action = map.Enum("action", IniAction.Set);
         var folder = map.Enum("folder", IniFolder.InstallDir);
-        var removeOnUninstall = map.Bool("removeOnUninstall", true);
+        // addLine writes only when the key is missing, so uninstall cannot tell our line from one the user had: keep it by default.
+        var removeOnUninstall = map.Bool("removeOnUninstall", action != IniAction.AddLine);
         var feature = CheckFeature(ctx, map, featureIds);
         var ok = file is not null && section is not null && key is not null;
 

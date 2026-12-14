@@ -918,8 +918,7 @@
         },
         "removeOnUninstall": {
           "type": "boolean",
-          "description": "For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled.",
-          "default": true
+          "description": "For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled. Default: true, except false for addLine (the line may have been there before the install)."
         },
         "feature": {
           "type": "string",
