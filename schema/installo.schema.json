@@ -255,6 +255,9 @@
     "com": {
       "$ref": "#/$defs/com"
     },
+    "instrumentation": {
+      "$ref": "#/$defs/instrumentation"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -1041,6 +1044,46 @@
           "type": "string",
           "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed."
         }
+      }
+    },
+    "instrumentation": {
+      "type": "object",
+      "description": "ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",
+      "additionalProperties": false,
+      "properties": {
+        "etwManifests": {
+          "type": "array",
+          "description": "ETW provider manifests: wevtutil.exe im at install, wevtutil.exe um at uninstall.",
+          "items": { "$ref": "#/$defs/etwManifest" }
+        },
+        "perfCounters": {
+          "type": "array",
+          "description": "Performance counter manifests: lodctr.exe /m at install, unlodctr.exe /m at uninstall.",
+          "items": { "$ref": "#/$defs/perfCounterManifest" }
+        }
+      }
+    },
+    "etwManifest": {
+      "type": "object",
+      "description": "An ETW provider manifest.",
+      "additionalProperties": false,
+      "required": ["manifest"],
+      "properties": {
+        "manifest": { "type": "string", "description": "Installed manifest (.man or .xml), relative to the install folder (it must be one of the installed files)." },
+        "resourceFile": { "type": "string", "description": "Installed resource DLL with the message table (.dll or .exe), passed to wevtutil as /rf and /mf. Omit it to use the resourceFileName and messageFileName written in the manifest, which must then be the full paths of the installed file." },
+        "feature": { "type": "string", "description": "Id of a feature: registered only when it is installed locally, unregistered when it is removed." },
+        "duringUpgrade": { "type": "boolean", "default": false, "description": "Also unregister when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set)." }
+      }
+    },
+    "perfCounterManifest": {
+      "type": "object",
+      "description": "A performance counter manifest.",
+      "additionalProperties": false,
+      "required": ["manifest"],
+      "properties": {
+        "manifest": { "type": "string", "description": "Installed manifest (.man or .xml) with a counters section, relative to the install folder (it must be one of the installed files). The install folder is passed to lodctr as the folder of the counter DLL." },
+        "feature": { "type": "string", "description": "Id of a feature: registered only when it is installed locally, unregistered when it is removed." },
+        "duringUpgrade": { "type": "boolean", "default": false, "description": "Also unregister when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set)." }
       }
     },
     "com": {

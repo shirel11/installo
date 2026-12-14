@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Instrumentation sample: registers an ETW provider with wevtutil. Run build-resources.ps1 first (it builds app\Provider.dll),
+# then install in Windows Sandbox (the package is per-machine) and follow README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Instrumentation Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 2B8D4F16-9C3A-4E70-8A5D-7F1E6C0B3A94
+  description: Registers an ETW provider at install and removes it at uninstall.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+instrumentation:
+  etwManifests:
+    # wevtutil im "<folder>\Provider.man" /rf:"<folder>\Provider.dll" /mf:"<folder>\Provider.dll"
+    - manifest: Provider.man
+      resourceFile: Provider.dll
+
+# Checked by `installo test` in Windows Sandbox: the publisher key of the provider guid exists after install and is gone after uninstall.
+expect:
+  - registry: HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{6F1C3E7A-2B84-4D95-A3C1-8E5B0D7F9A42}

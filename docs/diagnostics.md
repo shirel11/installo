@@ -128,6 +128,9 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1146"></a>`INS1146` | Error | A COM interface has no `typeLib`, or its `name` contains a control character. |
 | <a id="ins1147"></a>`INS1147` | Error | The `type` of a COM class does not fit its file (`inprocServer32` needs `.dll` or `.ocx`, `localServer32` needs `.exe`), or it cannot be derived from the extension. |
 | <a id="ins1148"></a>`INS1148` | Error | `threadingModel` is set for a `localServer32` class, which has none. |
+| <a id="ins1150"></a>`INS1150` | Error | An `instrumentation` `manifest` or `resourceFile` is not a relative path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
+| <a id="ins1151"></a>`INS1151` | Error | An `instrumentation` `manifest` is not a `.man` or `.xml` file, or a `resourceFile` is not a `.dll` or `.exe` file. |
+| <a id="ins1152"></a>`INS1152` | Error | The same manifest is listed twice in `etwManifests` or twice in `perfCounters`. |
 | <a id="ins1133"></a>`INS1133` | Error | A `variables` or `profiles` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a reserved name (`git.*`, `env:*`) or a value that is not text. |
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
@@ -238,6 +241,10 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3162"></a>`INS3162` | Error | Too many scripts: at most 90 uninstall and 180 install or repair actions fit the sequence numbers Installo reserves for them. |
 | <a id="ins3170"></a>`INS3170` | Error | The `file` of a COM class or type library is not among the installed files. |
 | <a id="ins3171"></a>`INS3171` | Error | A ProgId or version independent ProgId is registered by more than one COM class. |
+| <a id="ins3180"></a>`INS3180` | Error | An `instrumentation` manifest is not among the installed files. |
+| <a id="ins3181"></a>`INS3181` | Error | The `resourceFile` of an ETW manifest is not among the installed files. |
+| <a id="ins3182"></a>`INS3182` | Error | The command line of an `instrumentation` item is longer than the 255 characters the CustomAction table allows. |
+| <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
 
 ## INS4xxx: Upgrade Guard
 
@@ -284,6 +291,9 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4162"></a>`INS4162` | Warning | A script runs as LocalSystem (no `impersonate`) in a per-user package, which has no administrator rights. |
 | <a id="ins4170"></a>`INS4170` | Info | A per-user (or dual-purpose) package registers COM under `HKCU\Software\Classes`: only the installing user can create the objects; services and other users do not see them. |
 | <a id="ins4171"></a>`INS4171` | Info | A .NET COM class is registered through `mscoree.dll` with a CodeBase: the type must be COM visible and `assembly` and `class` must match the assembly. |
+| <a id="ins4180"></a>`INS4180` | Info | An ETW manifest has no `resourceFile`, so `wevtutil` uses the `resourceFileName` and `messageFileName` written in the manifest: they must be the full paths of the installed file. |
+| <a id="ins4181"></a>`INS4181` | Info | Performance counters are registered machine-wide with `lodctr.exe`; the counter DLL must stay in the install folder while they are registered. |
+| <a id="ins4182"></a>`INS4182` | Warning | `instrumentation` is registered by LocalSystem commands that need administrator rights, but the package is per-user. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
