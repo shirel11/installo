@@ -252,8 +252,8 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     {
         var actions = Query(msi, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`", 4);
         Assert.Contains(actions, a => a[0] == $"Installo{feature}Schedule" && a[1] == "1" && a[2] == NativeCustomActions.BinaryName);
-        Assert.Contains(actions, a => a[0] == $"Installo{feature}Exec" && a[1] == "3073");
-        Assert.Contains(actions, a => a[0] == $"Installo{feature}Rollback" && a[1] == "3329");
+        Assert.Contains(actions, a => a[0] == $"Installo{feature}Exec" && a[1] == "11265");
+        Assert.Contains(actions, a => a[0] == $"Installo{feature}Rollback" && a[1] == "11521");
         Assert.Contains(actions, a => a[0] == NativeCustomActions.CommitAction);
         var sequence = Query(msi, "SELECT `Action`, `Condition`, `Sequence` FROM `InstallExecuteSequence`", 3);
         Assert.Contains(sequence, s => s[0] == $"Installo{feature}Schedule" && s[1] is null);
@@ -318,7 +318,7 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     [NativeCaFact]
     public void ScheduledTask_ReadsTheXmlFile()
     {
-        const string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Actions><Exec><Command>[INSTALLDIR]Tool.exe</Command></Exec></Actions></Task>";
+        const string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Actions><Exec><Command>C:\\Program Files\\Acme\\Tool.exe</Command></Exec></Actions></Task>";
         WriteProjectFile(@"tasks\updater.xml", xml);
         var project = NewProject(p => p with { ScheduledTasks = [new ScheduledTaskModel(@"Acme\Updater", @"tasks\updater.xml")] });
         var msi = BuildOk(project).OutputPath!;

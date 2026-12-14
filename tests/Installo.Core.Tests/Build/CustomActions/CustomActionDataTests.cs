@@ -30,7 +30,7 @@ public class CustomActionDataTests
     [InlineData("\t")]
     [InlineData("")]
     [InlineData("=")]
-    [InlineData("\u0000nul\u0001ctrl\u001dgs\u001bsep")]
+    [InlineData("tab\there\r\nand=equals;semi|bar")]
     public void RoundTripsTrickyValues(string value)
     {
         var records = new[] { Rec(("First", "x"), ("Value", value), ("Last", value)), Rec(("Value", value)) };

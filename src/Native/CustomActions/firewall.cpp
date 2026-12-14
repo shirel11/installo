@@ -2,8 +2,10 @@
 // Table InstalloFirewall: Rule, Component_, Name, Description, Program, Port, Protocol (TCP|UDP|Any),
 // Direction (In|Out), Action (Allow|Block), Profiles ("All" or a comma list of Domain,Private,Public), RemoteAddresses.
 // Port applies to local ports for inbound rules and to remote ports for outbound rules.
+// Every rule the package adds gets the grouping "Installo <ProductCode>", and only rules with that grouping are ever changed or removed.
+// A rule with the same name that has no such grouping (somebody else's) is left alone: install adds the package rule next to it and logs it.
+// Remove deletes by name, so when a foreign rule shares the name the package rule is not removed (that could delete the wrong one); it is logged.
 // Rollback: an added rule is removed. A rule removed on uninstall is added again from the same definition.
-// A pre-existing rule with the same name is replaced and is not restored on rollback.
 #include "common.h"
 
 #include <netfw.h>
@@ -33,19 +35,73 @@ ComPtr<INetFwRules> OpenRules(ComPtr<INetFwPolicy2>& policy) {
     return rules;
 }
 
-bool RuleExists(INetFwRules* rules, const std::wstring& name) {
-    ComPtr<INetFwRule> rule;
-    return SUCCEEDED(rules->Item(Bstr(name), &rule)) && rule != nullptr;
+std::wstring GroupingOf(const Record& r) {
+    return L"Installo " + r.Require(L"ProductCode");
 }
 
-void RemoveRule(INetFwRules* rules, const std::wstring& name) {
-    // Remove deletes one rule per call; loop in case duplicates exist (bounded).
-    for (int i = 0; i < 32 && RuleExists(rules, name); ++i) {
+struct NameMatches {
+    int owned = 0;
+    int foreign = 0;
+};
+
+// Counts the rules called name: ours (grouping equals grouping) and somebody else's.
+NameMatches CountRules(INetFwRules* rules, const std::wstring& name, const std::wstring& grouping) {
+    NameMatches result;
+    ComPtr<IUnknown> unknown;
+    if (FAILED(rules->get__NewEnum(&unknown)) || unknown == nullptr) {
+        FailHr(L"Could not list the firewall rules", E_FAIL);
+    }
+
+    ComPtr<IEnumVARIANT> enumerator;
+    if (FAILED(unknown.As(&enumerator))) {
+        FailHr(L"Could not list the firewall rules", E_FAIL);
+    }
+
+    VARIANT item;
+    VariantInit(&item);
+    ULONG fetched = 0;
+    while (enumerator->Next(1, &item, &fetched) == S_OK && fetched == 1) {
+        ComPtr<INetFwRule> rule;
+        if (item.vt == VT_DISPATCH && item.pdispVal != nullptr && SUCCEEDED(item.pdispVal->QueryInterface(IID_PPV_ARGS(&rule)))) {
+            BSTR text = nullptr;
+            if (SUCCEEDED(rule->get_Name(&text)) && EqualsIgnoreCase(TakeBstr(text), name)) {
+                BSTR group = nullptr;
+                const std::wstring current = SUCCEEDED(rule->get_Grouping(&group)) ? TakeBstr(group) : L"";
+                if (current == grouping) {
+                    ++result.owned;
+                } else {
+                    ++result.foreign;
+                }
+            }
+        }
+
+        VariantClear(&item);
+    }
+
+    return result;
+}
+
+// Removes our rule called name. Returns false (and removes nothing) when there is none, or when a foreign rule shares the name.
+bool RemoveOwnedRule(MSIHANDLE h, INetFwRules* rules, const std::wstring& name, const std::wstring& grouping) {
+    const NameMatches matches = CountRules(rules, name, grouping);
+    if (matches.owned == 0) {
+        return false;
+    }
+
+    if (matches.foreign > 0) {
+        LogInfo(h, L"firewall rule '" + name + L"' shares its name with a rule of another owner; the package rule is left in place.");
+        return false;
+    }
+
+    // Remove deletes one rule per call; loop in case duplicates of ours exist (bounded).
+    for (int i = 0; i < 32 && CountRules(rules, name, grouping).owned > 0; ++i) {
         const HRESULT hr = rules->Remove(Bstr(name));
         if (FAILED(hr)) {
             FailHr(L"Could not remove the firewall rule '" + name + L"'", hr);
         }
     }
+
+    return true;
 }
 
 long ParseProfiles(const std::wstring& text) {
@@ -117,6 +173,7 @@ void AddRule(INetFwRules* rules, const Record& r) {
     }
 
     rule->put_Name(Bstr(name));
+    rule->put_Grouping(Bstr(GroupingOf(r)));
     if (!r.Get(L"Description").empty()) {
         rule->put_Description(Bstr(r.Get(L"Description")));
     }
@@ -159,19 +216,33 @@ void Apply(MSIHANDLE h, const Record& r) {
     ComPtr<INetFwPolicy2> policy;
     ComPtr<INetFwRules> rules = OpenRules(policy);
     const std::wstring name = r.Require(L"Name");
+    const std::wstring grouping = GroupingOf(r);
     const std::wstring state = journal::PathFor(r, L"state");
     if (r.Get(L"Op") == L"remove") {
-        if (RuleExists(rules.Get(), name)) {
+        const NameMatches matches = CountRules(rules.Get(), name, grouping);
+        if (matches.owned > 0 && matches.foreign == 0) {
             journal::Write(state, "removed");
-            RemoveRule(rules.Get(), name);
+            RemoveOwnedRule(h, rules.Get(), name, grouping);
             LogInfo(h, L"firewall rule removed: " + name);
+        } else if (matches.owned > 0) {
+            LogInfo(h, L"firewall rule '" + name + L"' shares its name with a rule of another owner; it is left in place.");
         }
 
         return;
     }
 
+    const NameMatches matches = CountRules(rules.Get(), name, grouping);
+    if (matches.foreign > 0) {
+        LogInfo(h, L"a firewall rule named '" + name + L"' that this package did not create exists; it is left alone and the package rule is added next to it.");
+    }
+
+    if (matches.owned > 0 && matches.foreign > 0) {
+        LogInfo(h, L"firewall rule already present: " + name);  // cannot replace by name without risking the foreign rule
+        return;
+    }
+
     journal::Write(state, "added");
-    RemoveRule(rules.Get(), name);  // replace instead of duplicating on repair
+    RemoveOwnedRule(h, rules.Get(), name, grouping);  // replace our own rule instead of duplicating it on repair
     AddRule(rules.Get(), r);
     LogInfo(h, L"firewall rule added: " + name);
 }
@@ -187,7 +258,7 @@ void Undo(MSIHANDLE h, const Record& r) {
     ComPtr<INetFwRules> rules = OpenRules(policy);
     const std::wstring name = r.Require(L"Name");
     if (state == "added") {
-        RemoveRule(rules.Get(), name);
+        RemoveOwnedRule(h, rules.Get(), name, GroupingOf(r));
         LogInfo(h, L"rollback: firewall rule removed: " + name);
     } else if (state == "removed") {
         AddRule(rules.Get(), r);

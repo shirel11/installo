@@ -285,10 +285,21 @@ private:
                 case 't': out += '\t'; break;
                 case 'u': {
                     unsigned long cp = ReadHex4();
-                    if (cp >= 0xD800 && cp <= 0xDBFF && i_ + 1 < s_.size() && s_[i_] == '\\' && s_[i_ + 1] == 'u') {
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        // A high surrogate must be followed by a \u low surrogate.
+                        if (i_ + 1 >= s_.size() || s_[i_] != '\\' || s_[i_ + 1] != 'u') {
+                            Invalid(s_, i_ - 1, "unpaired surrogate in a \\u escape");
+                        }
+
                         i_ += 2;
                         const unsigned long low = ReadHex4();
+                        if (low < 0xDC00 || low > 0xDFFF) {
+                            Invalid(s_, i_ - 1, "unpaired surrogate in a \\u escape");
+                        }
+
                         cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        Invalid(s_, i_ - 1, "unpaired surrogate in a \\u escape");
                     }
 
                     AppendUtf8(out, cp);
@@ -619,17 +630,32 @@ void Apply(MSIHANDLE h, const Record& r) {
     }
 
     const std::wstring file = r.Require(L"File");
-    const std::wstring pointer = r.Require(L"Pointer");
-    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        FailWin32(L"The JSON file '" + file + L"' does not exist", GetLastError());
-    }
+    EditFile(file, r.Require(L"Pointer"), ToUtf8(r.Get(L"ValueType")), ToUtf8(r.Get(L"Value")), journal::PathFor(r, L"bak"), true);
+    LogInfo(h, L"JSON value set in '" + file + L"' at " + r.Get(L"Pointer"));
+}
 
+void Undo(MSIHANDLE h, const Record& r) {
     const std::wstring backup = journal::PathFor(r, L"bak");
-    if (CopyFileW(file.c_str(), backup.c_str(), FALSE) == FALSE) {
-        FailWin32(L"Could not back up '" + file + L"'", GetLastError());
+    std::string original;
+    if (!journal::Read(backup, original)) {
+        return;
     }
 
-    const std::string bytes = ReadAllBytes(file);
+    // Restore through a verified handle: the target must pass the same checks as for the edit.
+    const std::wstring file = r.Require(L"File");
+    VerifiedFile::Open(file, true).Replace(original);
+    LogInfo(h, L"rollback: restored '" + file + L"'");
+}
+
+}  // namespace
+
+void EditFile(const std::wstring& file, const std::wstring& pointer, const std::string& valueType, const std::string& value,
+              const std::wstring& backup, bool requireProtectedFolder) {
+    // One handle for check, backup, read and write: the file cannot be swapped for a link in between.
+    const VerifiedFile target = VerifiedFile::Open(file, requireProtectedFolder);
+    const std::string bytes = target.ReadAll();
+    WriteAllBytes(backup, bytes);
+
     bool utf16 = false;
     bool utf8Bom = false;
     std::string text;
@@ -648,7 +674,7 @@ void Apply(MSIHANDLE h, const Record& r) {
 
     std::string updated;
     try {
-        updated = SetValue(text, ToUtf8(pointer), ToUtf8(r.Get(L"ValueType")), ToUtf8(r.Get(L"Value")));
+        updated = SetValue(text, ToUtf8(pointer), valueType, value);
     } catch (const Error& e) {
         Fail(L"'" + file + L"': " + e.message);
     }
@@ -662,27 +688,9 @@ void Apply(MSIHANDLE h, const Record& r) {
             output = (utf8Bom ? std::string("\xEF\xBB\xBF", 3) : std::string()) + updated;
         }
 
-        WriteAllBytes(file, output);
+        target.Replace(output);
     }
-
-    LogInfo(h, L"JSON value set in '" + file + L"' at " + pointer);
 }
-
-void Undo(MSIHANDLE h, const Record& r) {
-    const std::wstring backup = journal::PathFor(r, L"bak");
-    if (!journal::Exists(backup)) {
-        return;
-    }
-
-    const std::wstring file = r.Require(L"File");
-    if (CopyFileW(backup.c_str(), file.c_str(), FALSE) == FALSE) {
-        FailWin32(L"Could not restore '" + file + L"' from its backup", GetLastError());
-    }
-
-    LogInfo(h, L"rollback: restored '" + file + L"'");
-}
-
-}  // namespace
 
 UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{

@@ -1,0 +1,418 @@
+// Self test of the custom action logic. Console program, never shipped. It touches only files below a fresh folder in %TEMP% (no registry,
+// no firewall, no services, no installs) and is run by tests/Installo.Core.Tests/Build/CustomActions/NativeCustomActionsSelfTests.cs.
+// Built by build-native.ps1 into bin\<x86|x64>\CustomActionsSelfTest.exe (project: CustomActionsSelfTest.vcxproj).
+// Manual build from a VS developer prompt in the parent folder:
+//   cl /nologo /EHsc /std:c++17 /W4 /DUNICODE /D_UNICODE selftest\SelfTest.cpp common.cpp safefile.cpp propstore.cpp jsonedit.cpp xmledit.cpp
+//      /link msi.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib
+#include "../common.h"
+
+#include <sddl.h>
+#include <shlobj.h>
+
+#include <cstdio>
+#include <string>
+
+using namespace installo;
+
+static int failures = 0;
+
+static void Report(bool ok, const char* name) {
+    if (!ok) {
+        std::printf("FAIL %s\n", name);
+        ++failures;
+    }
+}
+
+template <typename Fn>
+static bool Throws(Fn fn) {
+    try {
+        fn();
+    } catch (const Error&) {
+        return true;
+    }
+
+    return false;
+}
+
+template <typename Fn>
+static bool ThrowsText(Fn fn, const wchar_t* part) {
+    try {
+        fn();
+    } catch (const Error& e) {
+        return e.message.find(part) != std::wstring::npos;
+    }
+
+    return false;
+}
+
+// ---------------------------------------------------------------- JSON text editing
+
+static void Expect(const char* name, const std::string& text, const char* pointer, const char* type, const char* value, const std::string& expected) {
+    try {
+        const std::string actual = jsonedit::SetValue(text, pointer, type, value);
+        if (actual != expected) {
+            std::printf("FAIL %s\n--- expected\n%s\n--- actual\n%s\n", name, expected.c_str(), actual.c_str());
+            ++failures;
+        }
+    } catch (const Error& e) {
+        std::printf("FAIL %s: unexpected error %ls\n", name, e.message.c_str());
+        ++failures;
+    }
+}
+
+static void ExpectError(const char* name, const std::string& text, const char* pointer, const char* type, const char* value) {
+    try {
+        jsonedit::SetValue(text, pointer, type, value);
+        std::printf("FAIL %s: expected an error\n", name);
+        ++failures;
+    } catch (const Error&) {
+    }
+}
+
+static void JsonTests() {
+    const std::string pretty = "{\n  // comment\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Information\",\n    }\n  },\n  \"Port\": 80\n}\n";
+    Expect("replace string keeps comments", pretty, "/Logging/LogLevel/Default", "String", "Debug",
+           "{\n  // comment\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Debug\",\n    }\n  },\n  \"Port\": 80\n}\n");
+    Expect("replace number", pretty, "/Port", "Number", "8080",
+           "{\n  // comment\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Information\",\n    }\n  },\n  \"Port\": 8080\n}\n");
+    Expect("add member after trailing comma", pretty, "/Logging/LogLevel/System", "String", "Warning",
+           "{\n  // comment\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Information\",\n      \"System\": \"Warning\"\n    }\n  },\n  \"Port\": 80\n}\n");
+    Expect("add member to root", pretty, "/Name", "String", "A \"b\"",
+           "{\n  // comment\n  \"Logging\": {\n    \"LogLevel\": {\n      \"Default\": \"Information\",\n    }\n  },\n  \"Port\": 80,\n  \"Name\": \"A \\\"b\\\"\"\n}\n");
+    Expect("create nested objects", "{\n  \"A\": 1\n}", "/B/C", "Boolean", "TRUE", "{\n  \"A\": 1,\n  \"B\": {\n    \"C\": true\n  }\n}");
+    Expect("compact add", "{\"A\":1}", "/B", "Number", "2", "{\"A\":1,\"B\":2}");
+    Expect("compact nested", "{\"A\":1}", "/B/C", "Null", "", "{\"A\":1,\"B\":{\"C\":null}}");
+    Expect("empty object pretty", "{\n}\n", "/A", "String", "x", "{\n  \"A\": \"x\"\n}\n");
+    Expect("crlf preserved", "{\r\n  \"A\": 1\r\n}", "/B", "Number", "2", "{\r\n  \"A\": 1,\r\n  \"B\": 2\r\n}");
+    Expect("array index", "{\"L\":[1,2,3]}", "/L/1", "Number", "9", "{\"L\":[1,9,3]}");
+    Expect("array append", "{\"L\":[1,2]}", "/L/-", "Number", "3", "{\"L\":[1,2,3]}");
+    Expect("json value", "{\"A\":1}", "/A", "Json", " {\"x\": [1,2]} ", "{\"A\":{\"x\": [1,2]}}");
+    Expect("escaped pointer", "{\"a/b\":1,\"c~d\":2}", "/a~1b", "Number", "5", "{\"a/b\":5,\"c~d\":2}");
+    Expect("unicode escape key", "{\"\\u0041\":1}", "/A", "Number", "2", "{\"\\u0041\":2}");
+    Expect("surrogate pair is accepted", "{\"A\":\"\\ud83d\\ude00\"}", "/B", "Number", "2", "{\"A\":\"\\ud83d\\ude00\",\"B\":2}");
+    Expect("tab indent", "{\n\t\"A\": 1\n}", "/B", "Number", "2", "{\n\t\"A\": 1,\n\t\"B\": 2\n}");
+    ExpectError("bad number", pretty, "/Port", "Number", "abc");
+    ExpectError("bad json", "{\"A\":", "/A", "String", "x");
+    ExpectError("through scalar", pretty, "/Port/x", "String", "x");
+    ExpectError("array out of range", "{\"L\":[1]}", "/L/5", "Number", "1");
+    ExpectError("pointer without slash", pretty, "Port", "Number", "1");
+    // L6: unpaired surrogates are rejected (a lone low surrogate used to underflow).
+    ExpectError("lone high surrogate", "{\"A\":\"\\ud800\"}", "/B", "Number", "1");
+    ExpectError("lone high surrogate before text", "{\"A\":\"\\ud800x\"}", "/B", "Number", "1");
+    ExpectError("lone low surrogate", "{\"A\":\"\\udc00\"}", "/B", "Number", "1");
+    ExpectError("high surrogate then non low surrogate", "{\"A\":\"\\ud800\\u0041\"}", "/B", "Number", "1");
+    ExpectError("surrogate in a json value", "{\"A\":1}", "/A", "Json", "\"\\udfff\"");
+}
+
+// ---------------------------------------------------------------- CustomActionData
+
+static void DataTests() {
+    const std::wstring us(1, kFieldSeparator);
+    const std::wstring rs(1, kRecordSeparator);
+
+    // C1: a repeated key is an error (a later duplicate used to win).
+    Report(Throws([&] { ParseData(L"Op=install" + us + L"Token=A" + us + L"Token=B"); }), "ParseData rejects a duplicate key");
+    Report(!Throws([&] { ParseData(L"Op=install" + us + L"Token=A" + rs + L"Op=remove" + us + L"Token=B"); }), "ParseData allows the same key in different records");
+    {
+        const auto records = ParseData(L"A=1=2" + us + L"B=" + rs + L"C=3");
+        Report(records.size() == 2 && records[0].Get(L"A") == L"1=2" && records[0].Has(L"B") && records[1].Get(L"C") == L"3", "ParseData splits at the first equals sign");
+    }
+
+    // EncodeData enforces the same rules as the C# encoder, and more.
+    Record ok;
+    ok.Set(L"Key", L"a\tb\r\nc [x] {y} \"z\" \\");
+    Report(!Throws([&] { EncodeData({ok}); }), "EncodeData allows tab, CR, LF and punctuation");
+    for (const wchar_t bad : {kFieldSeparator, kRecordSeparator, L'\x01', L'\x08', L'\x1B', L'\0'}) {
+        Record r;
+        r.Set(L"Key", std::wstring(L"x") + bad + L"y");
+        Report(Throws([&] { EncodeData({r}); }), "EncodeData rejects a control character in a value");
+    }
+
+    Record badKey;
+    badKey.Set(L"a=b", L"v");
+    Report(Throws([&] { EncodeData({badKey}); }), "EncodeData rejects '=' in a key");
+    Record separatorKey;
+    separatorKey.Set(std::wstring(L"a") + kRecordSeparator, L"v");
+    Report(Throws([&] { EncodeData({separatorKey}); }), "EncodeData rejects a separator in a key");
+
+    Report(IsSafeText(L"plain\ttext\r\n"), "IsSafeText accepts tab CR LF");
+    Report(!IsSafeText(std::wstring(1, L'\x1F')) && !IsSafeText(std::wstring(1, L'\x1E')) && !IsSafeText(std::wstring(L"a\x0b")), "IsSafeText rejects control characters");
+
+    // An injected "Token" through a value cannot survive: the whole text is rejected before it is encoded.
+    Record injected;
+    injected.Set(L"Value", L"x" + us + L"Token=..\\..\\Users\\me\\p");
+    Report(Throws([&] { EncodeData({injected}); }), "a value that tries to add a key is rejected");
+}
+
+// ---------------------------------------------------------------- Token, Idx, records, journal paths
+
+static Record GoodRecord() {
+    Record r;
+    r.Set(L"Op", L"install");
+    r.Set(L"Token", L"0123456789ABCDEF0123456789ABCDEF");
+    r.Set(L"Idx", L"3");
+    r.Set(L"ProductCode", L"{01234567-89AB-CDEF-0123-456789ABCDEF}");
+    r.Set(L"Mode", L"install");
+    return r;
+}
+
+static void IdentityTests() {
+    Report(IsValidToken(L"0123456789ABCDEF0123456789ABCDEF"), "valid token");
+    Report(!IsValidToken(L"0123456789abcdef0123456789abcdef"), "lower case token is rejected");
+    Report(!IsValidToken(L"..\\..\\Users\\me\\p"), "path as token is rejected");
+    Report(!IsValidToken(L"0123456789ABCDEF0123456789ABCDE"), "short token is rejected");
+    Report(!IsValidToken(L"0123456789ABCDEF0123456789ABCDEFG"), "long token is rejected");
+    Report(IsValidIdx(L"0") && IsValidIdx(L"123456789"), "valid idx");
+    Report(!IsValidIdx(L"") && !IsValidIdx(L"1234567890") && !IsValidIdx(L"1a") && !IsValidIdx(L"-1") && !IsValidIdx(L"..\\x"), "invalid idx");
+    Report(IsPropertyName(L"HTTP_PORT") && IsPropertyName(L"a.b_9") && !IsPropertyName(L"9a") && !IsPropertyName(L"") && !IsPropertyName(L"a b") && !IsPropertyName(L"#File"),
+           "property names");
+    Report(IsProductCode(L"{01234567-89AB-CDEF-0123-456789abcdef}") && !IsProductCode(L"01234567-89AB-CDEF-0123-456789ABCDEF") && !IsProductCode(L"{x}"), "product code");
+
+    Report(!Throws([] { ValidateRecord(GoodRecord()); }), "a good record is accepted");
+    for (const wchar_t* key : {L"Op", L"Token", L"Idx", L"ProductCode", L"Mode"}) {
+        Record r = GoodRecord();
+        r.Set(key, L"bad value");
+        Report(Throws([&] { ValidateRecord(r); }), "a record with a bad value is rejected");
+    }
+
+    Record missing;
+    Report(Throws([&] { ValidateRecord(missing); }), "an empty record is rejected");
+
+    // Journal paths are built only from validated parts and stay inside the folder.
+    const std::wstring dir = L"C:\\JournalTest\\Journal";
+    const std::wstring good = journal::PathIn(dir, L"0123456789ABCDEF0123456789ABCDEF", L"3", L"bak");
+    Report(good == dir + L"\\0123456789ABCDEF0123456789ABCDEF.3.bak", "journal path of validated parts");
+    Report(Throws([&] { journal::PathIn(dir, L"..\\..\\Users\\me\\p", L"3", L"bak"); }), "journal path rejects a traversal token");
+    Report(Throws([&] { journal::PathIn(dir, L"0123456789ABCDEF0123456789ABCDEF", L"..\\3", L"bak"); }), "journal path rejects a traversal idx");
+    Report(Throws([&] { journal::PathIn(dir, L"0123456789ABCDEF0123456789ABCDEF", L"3", L"..\\bak"); }), "journal path rejects a traversal extension");
+    Report(Throws([&] { journal::PathIn(dir, L"0123456789ABCDEF0123456789ABCDEF", L"3", L""); }), "journal path rejects an empty extension");
+}
+
+// ---------------------------------------------------------------- Templates and expansion
+
+static void TemplateTests() {
+    std::set<std::wstring> refs;
+    bool needsFormat = false;
+    std::wstring text = ScanTemplate(L"Level=[LOG_LEVEL];Dir=[INSTALLDIR]x", refs, needsFormat);
+    Report(refs.size() == 2 && refs.count(L"LOG_LEVEL") == 1 && refs.count(L"INSTALLDIR") == 1 && !needsFormat, "property references are collected");
+    Report(text == std::wstring(L"Level=") + kRefOpen + L"LOG_LEVEL" + kRefClose + L";Dir=" + kRefOpen + L"INSTALLDIR" + kRefClose + L"x", "property references become markers");
+
+    refs.clear();
+    text = ScanTemplate(L"{\"a\":[1,2],\"b\":[\"x\"]}", refs, needsFormat);
+    Report(refs.empty() && needsFormat && text.find(L"[\\[]") != std::wstring::npos, "JSON brackets are escaped, not treated as references");
+
+    refs.clear();
+    text = ScanTemplate(L"[#File1] and [$Comp] and [%TEMP] and [\\[]", refs, needsFormat);
+    Report(refs.empty() && needsFormat && text == L"[#File1] and [$Comp] and [%TEMP] and [\\[]", "file, component, environment and escape references are kept for formatting");
+
+    refs.clear();
+    text = ScanTemplate(L"//add[@key='Port']/@value", refs, needsFormat);
+    Report(refs.empty() && needsFormat, "an XPath in a value column is escaped");
+
+    // Expansion: install mode takes the values carried with the record.
+    Record record = GoodRecord();
+    record.Set(L"Value", L"v=" + std::wstring(1, kRefOpen) + L"A" + kRefClose + L"/" + kRefOpen + L"B" + kRefClose);
+    record.Set(L"P.A", L"one");
+    record.Set(L"P.B", L"[A] {x} [#F]");
+    record.Set(L"Name", L"literal [A]");
+    Record expanded;
+    std::wstring reason;
+    Report(ExpandRecord(record, nullptr, expanded, reason) && expanded.Get(L"Value") == L"v=one/[A] {x} [#F]", "install mode expands from the carried values, once");
+    Report(expanded.Get(L"Name") == L"literal [A]" && !expanded.Has(L"P.A"), "literal columns are untouched and P. keys are dropped");
+
+    // Maintenance ignores the carried (attacker controlled) values and uses the saved ones.
+    Record maintenance = record;
+    maintenance.Set(L"Mode", L"maintenance");
+    maintenance.Set(L"P.A", L"EVIL");
+    std::map<std::wstring, std::wstring> saved{{L"A", L"saved-a"}, {L"B", L"saved-b"}};
+    Report(ExpandRecord(maintenance, &saved, expanded, reason) && expanded.Get(L"Value") == L"v=saved-a/saved-b", "maintenance mode uses the saved values");
+    Report(!ExpandRecord(maintenance, nullptr, expanded, reason) && !reason.empty(), "maintenance without saved values fails");
+    std::map<std::wstring, std::wstring> partial{{L"A", L"x"}};
+    Report(!ExpandRecord(maintenance, &partial, expanded, reason), "maintenance with a missing value fails");
+    std::map<std::wstring, std::wstring> unsafe{{L"A", L"x"}, {L"B", std::wstring(L"y") + kFieldSeparator + L"Token=z"}};
+    Report(!ExpandRecord(maintenance, &unsafe, expanded, reason), "a saved value with a control character is refused");
+
+    Record broken = GoodRecord();
+    broken.Set(L"Value", std::wstring(1, kRefOpen) + L"NoClose");
+    Report(!ExpandRecord(broken, nullptr, expanded, reason), "an unterminated reference fails");
+}
+
+// ---------------------------------------------------------------- Files: links, hard links, folder permissions
+
+static std::wstring MakeTempFolder() {
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, temp);
+    GUID guid{};
+    CoCreateGuid(&guid);
+    wchar_t name[64]{};
+    StringFromGUID2(guid, name, 64);
+    std::wstring dir = std::wstring(temp) + L"installo-selftest-" + (name + 1);
+    dir.pop_back();  // the closing brace
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+static void WriteText(const std::wstring& path, const std::string& text) {
+    WriteAllBytes(path, text);
+}
+
+static void RunHidden(const std::wstring& commandLine) {
+    std::wstring mutableLine = commandLine;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION info{};
+    if (CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &info) != FALSE) {
+        WaitForSingleObject(info.hProcess, 30000);
+        CloseHandle(info.hProcess);
+        CloseHandle(info.hThread);
+    }
+}
+
+static bool OpensWith(const std::wstring& path, bool requireProtectedFolder) {
+    try {
+        VerifiedFile::Open(path, requireProtectedFolder);
+        return true;
+    } catch (const Error&) {
+        return false;
+    }
+}
+
+static void FileTests() {
+    const std::wstring root = MakeTempFolder();
+    const std::wstring real = root + L"\\real";
+    const std::wstring file = real + L"\\app.json";
+    CreateDirectoryW(real.c_str(), nullptr);
+    WriteText(file, "{\"A\":1}");
+
+    // A normal file in a folder only the owner can write is accepted, and read and replace go through the handle.
+    Report(OpensWith(file, true), "a normal file in a protected folder is accepted");
+    {
+        const VerifiedFile verified = VerifiedFile::Open(file, true);
+        Report(verified.ReadAll() == "{\"A\":1}", "ReadAll reads through the handle");
+        verified.Replace("{\"A\":22}");
+        Report(verified.ReadAll() == "{\"A\":22}", "Replace writes through the handle");
+        verified.Replace("{}");
+        Report(verified.ReadAll() == "{}", "Replace truncates (SetEndOfFile)");
+    }
+    Report(ReadAllBytes(file) == "{}", "the file has the replaced content");
+
+    // Relative and device paths are refused.
+    Report(!OpensWith(L"app.json", true), "a relative path is refused");
+    Report(!OpensWith(L"\\\\localhost\\c$\\Windows\\win.ini", false), "a UNC path is refused");
+    Report(!OpensWith(real + L"\\missing.json", true), "a missing file is refused");
+
+    // H1: a junction on a path component is refused.
+    const std::wstring junction = root + L"\\junction";
+    RunHidden(L"cmd.exe /c mklink /J \"" + junction + L"\" \"" + real + L"\"");
+    if (GetFileAttributesW(junction.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::printf("FAIL could not create a junction for the test\n");
+        ++failures;
+    } else {
+        Report(!OpensWith(junction + L"\\app.json", false), "a file behind a junction is refused");
+        Report(ThrowsText([&] { VerifiedFile::Open(junction + L"\\app.json", false); }, L"link"), "the junction message mentions a link");
+        const std::wstring backup = root + L"\\junction.bak";
+        Report(Throws([&] { jsonedit::EditFile(junction + L"\\app.json", L"/A", "Number", "5", backup, false); }), "the JSON edit refuses a junction");
+        Report(ReadAllBytes(file) == "{}", "the target of the junction was not changed");
+    }
+
+    // H1: a file with a second hard link is refused (editing it would also change the other name).
+    const std::wstring linked = real + L"\\linked.json";
+    const std::wstring other = root + L"\\other.json";
+    WriteText(linked, "{\"B\":1}");
+    if (CreateHardLinkW(other.c_str(), linked.c_str(), nullptr) == FALSE) {
+        std::printf("FAIL could not create a hard link for the test\n");
+        ++failures;
+    } else {
+        Report(!OpensWith(linked, false), "a file with two hard links is refused");
+        Report(ThrowsText([&] { VerifiedFile::Open(linked, false); }, L"hard link"), "the hard link message says so");
+        Report(Throws([&] { jsonedit::EditFile(linked, L"/B", "Number", "9", root + L"\\hl.bak", false); }), "the JSON edit refuses a hard linked file");
+        Report(ReadAllBytes(other) == "{\"B\":1}", "the other name of the hard link was not changed");
+    }
+
+    // The edit itself: the backup holds the original bytes, the file the new value.
+    const std::wstring editable = real + L"\\edit.json";
+    const std::wstring editBackup = root + L"\\edit.bak";
+    WriteText(editable, "{\n  \"Port\": 80\n}\n");
+    jsonedit::EditFile(editable, L"/Port", "Number", "8080", editBackup, true);
+    Report(ReadAllBytes(editable) == "{\n  \"Port\": 8080\n}\n", "JSON edit through a verified handle");
+    Report(ReadAllBytes(editBackup) == "{\n  \"Port\": 80\n}\n", "JSON edit saved the original bytes");
+
+    // XML edit through a verified handle. The XPath brackets survive (it is a literal column).
+    const std::wstring xmlFile = real + L"\\app.config";
+    const std::wstring xmlBackup = root + L"\\xml.bak";
+    WriteText(xmlFile, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration><appSettings><add key=\"Port\" value=\"80\"/><add key=\"Other\" value=\"x\"/></appSettings></configuration>");
+    xmledit::EditFile(xmlFile, L"//add[@key='Port']/@value", L"9000", L"", xmlBackup, true);
+    const std::string edited = ReadAllBytes(xmlFile);
+    Report(edited.find("key=\"Port\" value=\"9000\"") != std::string::npos && edited.find("key=\"Other\" value=\"x\"") != std::string::npos,
+           "XPath with brackets edits only the selected node");
+    Report(ReadAllBytes(xmlBackup).find("value=\"80\"") != std::string::npos, "XML edit saved the original bytes");
+    Report(Throws([&] { xmledit::EditFile(junction + L"\\app.config", L"//add/@value", L"1", L"", root + L"\\x2.bak", false); }), "the XML edit refuses a junction");
+
+    // XML hardening: a DTD is refused, and a missing node is an error.
+    std::string output;
+    Report(Throws([&] {
+        xmledit::EditBytes("<!DOCTYPE a [<!ENTITY e \"x\">]><a>&e;</a>", L"/a", L"v", L"", output);
+    }), "a DOCTYPE is refused");
+    Report(Throws([&] { xmledit::EditBytes("<a><b/></a>", L"/a/c", L"v", L"", output); }), "an XPath that matches nothing is an error");
+    Report(xmledit::EditBytes("<a xmlns=\"urn:x\"><b>1</b></a>", L"/p:a/p:b", L"2", L"p=urn:x", output) == 1 && output.find(">2<") != std::string::npos, "namespaces work");
+
+    // H1: folder permissions. A folder that grants Users write is refused for an elevated edit; an owner only folder is accepted.
+    const std::wstring openFolder = root + L"\\usersWrite";
+    const wchar_t* usersSddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;BU)";
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(usersSddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        CreateDirectoryW(openFolder.c_str(), &attributes);
+        LocalFree(descriptor);
+        WriteText(openFolder + L"\\app.json", "{\"A\":1}");
+        Report(IsFolderWritableByUsers(openFolder), "a folder with Users full control is reported as writable");
+        Report(!OpensWith(openFolder + L"\\app.json", true), "a file in a Users-writable folder is refused");
+        Report(OpensWith(openFolder + L"\\app.json", false), "the folder check can be switched off for tests");
+    } else {
+        std::printf("FAIL could not build a security descriptor for the test\n");
+        ++failures;
+    }
+
+    const wchar_t* readOnlySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;WD)";
+    const std::wstring readFolder = root + L"\\usersRead";
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(readOnlySddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        CreateDirectoryW(readFolder.c_str(), &attributes);
+        LocalFree(descriptor);
+        Report(!IsFolderWritableByUsers(readFolder), "read and execute for Users and Everyone is not writable");
+    }
+
+    const wchar_t* modifySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1301bf;;;AU)";
+    const std::wstring modifyFolder = root + L"\\authModify";
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(modifySddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        CreateDirectoryW(modifyFolder.c_str(), &attributes);
+        LocalFree(descriptor);
+        Report(IsFolderWritableByUsers(modifyFolder), "modify for Authenticated Users is writable");
+    }
+
+    // Clean up (remove the link first so the junction target is not followed).
+    RemoveDirectoryW(junction.c_str());
+    for (const std::wstring& dir : {openFolder, readFolder, modifyFolder}) {
+        DeleteFileW((dir + L"\\app.json").c_str());
+        RemoveDirectoryW(dir.c_str());
+    }
+
+    for (const wchar_t* name : {L"\\real\\app.json", L"\\real\\linked.json", L"\\real\\edit.json", L"\\real\\app.config", L"\\other.json", L"\\edit.bak", L"\\xml.bak"}) {
+        DeleteFileW((root + name).c_str());
+    }
+
+    RemoveDirectoryW(real.c_str());
+    RemoveDirectoryW(root.c_str());
+}
+
+int main() {
+    ComScope com;
+    JsonTests();
+    DataTests();
+    IdentityTests();
+    TemplateTests();
+    FileTests();
+    std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
+    return failures == 0 ? 0 : 1;
+}

@@ -4,8 +4,11 @@ namespace Installo.Core.Build.CustomActions;
 
 /// <summary>
 /// The custom tables the native schedulers read (one per feature). Column names are part of the contract with the C++
-/// code in <c>src/Native/CustomActions</c>: the schedulers select the columns by name and hand each value, run through
-/// <c>MsiFormatRecord</c>, to the deferred action under the same key.
+/// code in <c>src/Native/CustomActions</c>: the schedulers select the columns by name and hand each value to the deferred action under the
+/// same key. Only the "formatted" columns (Value, Description, RemoteAddresses, Url, Account) may hold <c>[PROPERTY]</c> references; the
+/// deferred action resolves them (from the values saved at first install when a standard user repairs the product). File and Program take
+/// only a <c>[#FileKey]</c> reference. All other columns are copied unchanged, so a property can never alter a name, an XPath, a JSON
+/// pointer, task XML or an SDDL string.
 /// </summary>
 public static class NativeTables
 {
@@ -13,7 +16,7 @@ public static class NativeTables
     public static readonly TableDefinition Firewall = new("InstalloFirewall",
         Key("Rule"),
         ComponentColumn(),
-        Text("Name", 255, ColumnCategory.Formatted),
+        Text("Name", 255, ColumnCategory.Text),
         Text("Description", 255, ColumnCategory.Formatted, nullable: true),
         Text("Program", 255, ColumnCategory.Formatted, nullable: true),
         Text("Port", 255, ColumnCategory.Text, nullable: true),
@@ -37,21 +40,21 @@ public static class NativeTables
         Text("Url", 255, ColumnCategory.Formatted),
         Text("Account", 255, ColumnCategory.Formatted, nullable: true),
         Text("Rights", 16, ColumnCategory.Text, set: "Listen;Delegate;Both"),
-        LongText("Sddl", ColumnCategory.Formatted, nullable: true));
+        LongText("Sddl", ColumnCategory.Text, nullable: true));
 
     /// <summary>Table read by the scheduled task scheduler.</summary>
     public static readonly TableDefinition ScheduledTask = new("InstalloScheduledTask",
         Key("ScheduledTask"),
         ComponentColumn(),
-        Text("TaskPath", 255, ColumnCategory.Formatted),
-        LongText("Definition", ColumnCategory.Formatted));
+        Text("TaskPath", 255, ColumnCategory.Text),
+        LongText("Definition", ColumnCategory.Text));
 
     /// <summary>Table read by the JSON edit scheduler.</summary>
     public static readonly TableDefinition JsonEdit = new("InstalloJsonEdit",
         Key("JsonEdit"),
         ComponentColumn(),
         Text("File", 255, ColumnCategory.Formatted),
-        Text("Pointer", 255, ColumnCategory.Formatted),
+        Text("Pointer", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
         Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"));
 
@@ -60,9 +63,9 @@ public static class NativeTables
         Key("XmlEdit"),
         ComponentColumn(),
         Text("File", 255, ColumnCategory.Formatted),
-        Text("XPath", 255, ColumnCategory.Formatted),
+        Text("XPath", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("Namespaces", 255, ColumnCategory.Formatted, nullable: true));
+        Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
 
     /// <summary>All custom tables.</summary>
     public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit];

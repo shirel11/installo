@@ -5,6 +5,8 @@
   Output: src\Native\CustomActions\bin\<x86|x64|arm64>\Installo.CustomActions.dll
   Uses MSBuild from the newest Visual Studio with the C++ workload (found through vswhere).
   Platforms whose C++ toolset is not installed are skipped with a message. Use -Configuration Debug for debug builds.
+  It also builds the self test (selftest\CustomActionsSelfTest.vcxproj) into the same folder as CustomActionsSelfTest.exe. It is not shipped;
+  tests/Installo.Core.Tests/Build/CustomActions/NativeCustomActionsSelfTests.cs runs it.
 #>
 param(
     [ValidateSet('Release', 'Debug')][string]$Configuration = 'Release',
@@ -20,6 +22,7 @@ $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.
 if (-not $vs) { throw 'No Visual Studio with the C++ build tools was found.' }
 $msbuild = Join-Path $vs 'MSBuild\Current\Bin\MSBuild.exe'
 $project = Join-Path $here 'Installo.CustomActions.vcxproj'
+$selfTest = Join-Path $here 'selftest\CustomActionsSelfTest.vcxproj'
 
 $failed = $false
 foreach ($platform in $Platforms) {
@@ -32,6 +35,9 @@ foreach ($platform in $Platforms) {
 
     Write-Host "Building $Configuration|$platform"
     & $msbuild $project /nologo /v:m /m "/p:Configuration=$Configuration" "/p:Platform=$platform"
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+    Write-Host "Building the self test for $Configuration|$platform"
+    & $msbuild $selfTest /nologo /v:m /m "/p:Configuration=$Configuration" "/p:Platform=$platform"
     if ($LASTEXITCODE -ne 0) { $failed = $true }
 }
 
