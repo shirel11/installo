@@ -150,6 +150,38 @@ public sealed class PipelineTests : IDisposable
     }
 
     [Fact]
+    public void Script_results_block_runs_on_windows_powershell()
+    {
+        // The results block once threw on PowerShell 5.1 and left an empty results.json inside the sandbox.
+        var script = SandboxFiles.BuildScript("App.msi", "", "Test Co", keepOpen: false);
+        var start = script.IndexOf("$result = ", StringComparison.Ordinal);
+        var end = script.IndexOf("Set-Content", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start);
+        Directory.CreateDirectory(_dir);
+        var probe = Path.Combine(_dir, "probe.ps1");
+        File.WriteAllText(probe, """
+            $ErrorActionPreference = 'Stop'
+            $steps = New-Object System.Collections.Generic.List[object]
+            $steps.Add([pscustomobject]@{ name = 'install'; exitCode = 0; log = 'install.log' })
+            $installed = @('file:a', 'file:b')
+            $leftovers = @()
+            $fatal = ''
+
+            """ + script[start..end] + "\n$json\n");
+        using var ps = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            $"-NoProfile -ExecutionPolicy Bypass -File \"{probe}\"") { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var output = ps.StandardOutput.ReadToEnd();
+        var error = ps.StandardError.ReadToEnd();
+        ps.WaitForExit();
+
+        Assert.True(ps.ExitCode == 0, error);
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal(2, doc.RootElement.GetProperty("installedCount").GetInt32());
+        Assert.Equal("install", doc.RootElement.GetProperty("steps")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
     public void Signing_spec_maps_pfx_path_and_env_var_name_only()
     {
         var spec = new SigningSpec("pfxFile", PfxFile: @"certs\code.pfx", PfxPasswordEnv: "PFX_PASSWORD", TimestampUrl: "http://ts.example");
