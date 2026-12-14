@@ -36,5 +36,8 @@ INSTALLO_EXPORT(Installo_UserCertificateSchedule, installo::usercertificate::Sch
 INSTALLO_EXPORT(Installo_UserCertificateExecute, installo::usercertificate::Execute)
 INSTALLO_EXPORT(Installo_UserCertificateRollback, installo::usercertificate::Rollback)
 INSTALLO_EXPORT(Installo_UserCertificateCommit, installo::usercertificate::Commit)
+INSTALLO_EXPORT(Installo_IisSchedule, installo::iis::Schedule)
+INSTALLO_EXPORT(Installo_IisExecute, installo::iis::Execute)
+INSTALLO_EXPORT(Installo_IisRollback, installo::iis::Rollback)
 
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)

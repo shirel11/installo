@@ -36,7 +36,7 @@ public sealed record NativeCustomActionPlan(IReadOnlyList<TableRows> Tables)
 /// sets the CustomActionData properties), a deferred rollback action and a deferred execute action (both
 /// no-impersonate, so they run as SYSTEM). One shared commit action deletes the rollback journals after a successful install.
 /// </remarks>
-public static class NativeCustomActions
+public static partial class NativeCustomActions
 {
     /// <summary>File name of the DLL.</summary>
     public const string DllFileName = "Installo.CustomActions.dll";
@@ -102,11 +102,13 @@ public static class NativeCustomActions
     private static readonly Feature JsonEdit = new("JsonEdit", NativeTables.JsonEdit, 5740);
     private static readonly Feature XmlEdit = new("XmlEdit", NativeTables.XmlEdit, 5745);
     private static readonly Feature ScheduledTask = new("ScheduledTask", NativeTables.ScheduledTask, 5950);
+    private static readonly Feature Iis = new("Iis", NativeTables.Iis, 5760);
 
     private static readonly Feature Certificate = new("Certificate", NativeTables.Certificate, 5760);
     private static readonly Feature UserCertificate = new("UserCertificate", NativeTables.UserCertificate, 5770, User: true);
 
     private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, ScheduledTask];
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, ScheduledTask, Iis];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
@@ -181,6 +183,7 @@ public static class NativeCustomActions
             (Certificate, [.. specs.Certificates.Where(c => !c.CurrentUser).Select(c => c.ToRow())]),
             (UserCertificate, [.. specs.Certificates.Where(c => c.CurrentUser).Select(c => c.ToRow())]),
             (ScheduledTask, [.. specs.ScheduledTasks.Select(Row)]),
+            (Iis, [.. specs.IisItems.Select(Row)]),
         };
         rowsByFeature.RemoveAll(f => f.Rows.Count == 0);
         if (rowsByFeature.Count == 0)
@@ -236,7 +239,7 @@ public static class NativeCustomActions
     //   path:     a file path; only one [#FileKey] reference is allowed.
     //   literal:  copied unchanged, a [PROPERTY] there would never be replaced, so it is an error.
     /// <summary>Columns whose <c>[PROPERTY]</c> references are expanded by the deferred action (the C++ side lists the same names in <c>KindOf</c>).</summary>
-    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url"];
+    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url", "PhysicalPath", "Bindings"];
 
     /// <summary>Columns that hold a path: plain text or one <c>[#FileKey]</c> reference.</summary>
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
@@ -309,6 +312,7 @@ public static class NativeCustomActions
             Literal("certificate", s.Id, "PasswordProperty", s.PasswordProperty);
         }
 
+        ValidateIis(specs, problems);
         return problems;
     }
 

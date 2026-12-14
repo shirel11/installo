@@ -24,4 +24,7 @@ EXPORTS
     Installo_UserCertificateExecute
     Installo_UserCertificateRollback
     Installo_UserCertificateCommit
+    Installo_IisSchedule
+    Installo_IisExecute
+    Installo_IisRollback
     Installo_Commit
