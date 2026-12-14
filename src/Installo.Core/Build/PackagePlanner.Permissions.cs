@@ -129,6 +129,13 @@ internal sealed partial class PackagePlanner
         {
             var mask = 0u;
             var valid = !string.IsNullOrWhiteSpace(account) && rights.Count > 0;
+            if (account.Contains('['))
+            {
+                Report(Severity.Error, BuildCodes.InvalidPermission,
+                    $"The grant account '{account}' on '{permission.Name}' contains '[': property references are not supported in permission accounts (a property value must never decide who gets access).");
+                valid = false;
+            }
+
             foreach (var right in rights)
             {
                 if (PermissionRights.TryGetMask(permission.Target, right, out var m))

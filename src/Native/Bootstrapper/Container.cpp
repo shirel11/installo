@@ -73,7 +73,7 @@ bool Container::Open(const std::wstring& exePath, std::wstring& error)
         return false;
     }
 
-    if (!IsRunningImage(file_, error))
+    if (!IsRunningImage(file_, error, IsElevated()))
     {
         return false;
     }

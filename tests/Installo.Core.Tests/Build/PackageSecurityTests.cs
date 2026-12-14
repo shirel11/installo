@@ -72,6 +72,15 @@ public sealed class PackageSecurityTests : BuildTestBase
         Assert.Contains(Errors(Build(project)), d => d.Code == BuildCodes.NativeReferenceNotExpanded && d.Message.Contains("Name"));
     }
 
+    [Fact]
+    public void EnvironmentReferenceInANativeValue_IsAnError()
+    {
+        var problems = NativeCustomActions.Validate(new NativeCustomActionSpecs { JsonEdits = [new("J", "C", "f", "/a", @"[%TEMP]\x")] });
+
+        var problem = Assert.Single(problems);
+        Assert.Contains("environment reference", problem);
+    }
+
     // ---------------------------------------------------------------- M1: hidden properties and action types
 
     [NativeCaFact]
@@ -115,6 +124,21 @@ public sealed class PackageSecurityTests : BuildTestBase
         var project = NewProject(p => p with
         {
             Permissions = [new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string>(), "D:(A;OICI;FA;;;SY)(A;OICI;FA;;;[ACCOUNT])")],
+        });
+
+        var error = Assert.Single(Errors(Build(project)));
+
+        Assert.Equal(BuildCodes.InvalidPermission, error.Code);
+        Assert.Contains("property references are not supported", error.Message);
+    }
+
+    [Fact]
+    public void GrantAccount_WithAPropertyReference_IsAnError()
+    {
+        var project = NewProject(p => p with
+        {
+            Permissions = [new PermissionSpec(PermissionTarget.Path, "data",
+                new Dictionary<string, IReadOnlyList<string>> { ["[APP_ADMINS]"] = ["full"] })],
         });
 
         var error = Assert.Single(Errors(Build(project)));

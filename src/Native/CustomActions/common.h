@@ -65,7 +65,7 @@ bool IsValidIdx(const std::wstring& idx);
 bool IsPropertyName(const std::wstring& name);
 // "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" (hex digits of either case).
 bool IsProductCode(const std::wstring& code);
-// Fails unless Op, Token, Idx, ProductCode and Mode are present and well formed.
+// Fails unless Op (install, remove or save), Token, Idx, ProductCode and Mode are present and well formed.
 void ValidateRecord(const Record& record);
 
 // Prepares the text of a "Value" column: [NAME] property references become U+E000 NAME U+E001 markers (names are added to refs); other MSI
@@ -75,8 +75,10 @@ std::wstring ScanTemplate(const std::wstring& raw, std::set<std::wstring>& refs,
 
 // Replaces the property references of a template record by their values: from the "P.<NAME>" keys of the record in install mode, from the
 // saved values (maintenance is a repair, modify or removal of an installed product) otherwise. Returns false and sets reason when a value is
-// missing. The result has no "P." keys and no references. Pure function, exposed for tests.
-bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstring>* saved, Record& expanded, std::wstring& reason);
+// missing. In maintenance a name that is not in the saved values takes the authored default carried in the record as "D.<NAME>" (never the live
+// value) and is added to filled when given. The result has no "P." or "D." keys and no references. Pure function, exposed for tests.
+bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstring>* saved, Record& expanded, std::wstring& reason,
+                  std::map<std::wstring, std::wstring>* filled = nullptr);
 
 // Logging. Every message gets the prefix "Installo: ".
 void LogInfo(MSIHANDLE h, const std::wstring& message);
@@ -119,8 +121,8 @@ private:
     std::wstring path_;
 };
 
-// True when the DACL of the folder gives write, modify or full control to Users, Everyone, Authenticated Users or Interactive
-// (or the folder has no DACL). Fails when the DACL cannot be read.
+// True when the DACL of the folder gives write, modify or full control to any trustee other than SYSTEM, Administrators and TrustedInstaller
+// (CREATOR OWNER and OWNER RIGHTS count only when the owner is not one of those), or the folder has no DACL. Fails when the DACL cannot be read.
 bool IsFolderWritableByUsers(const std::wstring& folder);
 
 // Settings saved at first install under HKLM\SOFTWARE\Installo\Products\<ProductCode>\Properties (administrators and SYSTEM only).

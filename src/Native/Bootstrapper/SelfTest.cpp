@@ -347,6 +347,11 @@ void LogMasking()
     // a property named like a secret and a plain one are both masked (names only are logged)
     const std::wstring plain = MaskCommandLine(L"setup.exe INSTALLDIR=C:\\Program\" \"Files");
     CHECK(Has(plain, L"INSTALLDIR=***") && !Has(plain, L"Program"));
+    // "PROP= value": the value after a bare "NAME=" is masked too, a following switch is not
+    const std::wstring spaced = MaskCommandLine(L"setup.exe PASSWORD= Secret2 /quiet");
+    CHECK(!Has(spaced, L"Secret2") && Has(spaced, L"PASSWORD=***") && Has(spaced, L"/quiet"));
+    const std::wstring spacedQuoted = MaskCommandLine(L"setup.exe TOKEN= \"two words\" X=1");
+    CHECK(!Has(spacedQuoted, L"two words") && !Has(spacedQuoted, L"words") && Has(spacedQuoted, L"X=***"));
 }
 
 // Number of ACEs and the type and mask of the first ACE of the SACL of an SDDL string.
@@ -567,6 +572,14 @@ void RunningImage()
     CHECK(!IsRunningImage(h, error) && !error.empty());   // another file (a planted copy at the old path) is refused
     CloseHandle(h);
     CHECK(!IsRunningImage(INVALID_HANDLE_VALUE, error));
+    // The identity lookup fails (no such device path): open in a normal run, refused in the elevated child.
+    HANDLE again = CreateFileW(SelfPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    error.clear();
+    CHECK(IsRunningImage(again, error, false, L"\\Device\\NoSuchVolume\\x.exe"));
+    CHECK(!IsRunningImage(again, error, true, L"\\Device\\NoSuchVolume\\x.exe") && !error.empty());
+    error.clear();
+    CHECK(!IsRunningImage(again, error, true, L"") && !error.empty());
+    CloseHandle(again);
     DeleteTree(dir);
 }
 
