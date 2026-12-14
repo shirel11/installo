@@ -232,6 +232,19 @@ Exit codes of `setup.exe`:
 | `20701` | A prerequisite installer reported success, but its detection rules still do not find it afterwards (see `verifyAfterReboot` in the cookbook). This code is specific to Installo. |
 | other | The exit code of the first prerequisite that failed, or the `msiexec` exit code. |
 
+### `installo transform` and `installo patch`
+
+Transforms (MST) and patches (MSP) for IT admins. Full guide: [it-admins.md](it-admins.md).
+
+```
+installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>]... [--from <edited.msi>]
+                   [--applies-to exact|family|any] [--no-ice] [--cub <path>]
+installo transform show <custom.mst> --msi <product.msi>
+installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]
+               [--display-name <t>] [--description <t>] [--classification <c>] [--more-info-url <u>] [--patchwiz <path>]
+installo patch show <update.msp>
+```
+
 ### `installo version`
 
 Prints `installo <version>`.
