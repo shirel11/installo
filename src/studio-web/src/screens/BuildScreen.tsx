@@ -3,6 +3,7 @@ import { Add16Regular, Delete16Regular } from "@fluentui/react-icons";
 import { Advanced, Grid, Screen, Section } from "../components/layout";
 import { FieldShell, SelectField, TextField } from "../components/fields";
 import { useStore, useStudio, useT } from "../state/context";
+import { AdmxSection, GuidePdfOutput, MsixOutput } from "./system/outputsExtra";
 import { ExpectSection } from "./system/expect";
 import { BoolField, KeyNameField, MapEditor, SecretNameField, isObj, text, useSystemStyles } from "./system/parts";
 
@@ -121,6 +122,8 @@ function OutputsSection() {
         <BoolField path={["outputs", "psadt"]} label={t("out.psadt")} helpKey="help.outputs.psadt" />
         <BoolField path={["outputs", "answers"]} label={t("out.answers")} helpKey="help.outputs.answers" />
       </Grid>
+      <GuidePdfOutput />
+      <MsixOutput />
       {winget && (
         <>
           <Grid>
@@ -144,6 +147,7 @@ function OutputsSection() {
           />
         </Grid>
       )}
+      <AdmxSection />
     </Section>
   );
 }

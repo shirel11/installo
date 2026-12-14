@@ -7,6 +7,7 @@ import { composeEdits, type TextEdit, type YamlDoc } from "../doc/yamlDoc";
 import type { FileRule } from "../doc/model";
 import { RpcFailure } from "../host/client";
 import { useStore, useStudio, useT } from "../state/context";
+import { MergeModulesSection } from "./system/instrumentation";
 import { findBuildOutput, isFolderSource, normSource, normTarget, type ResolveResult } from "./autoDetect";
 
 const useStyles = makeStyles({
@@ -269,6 +270,7 @@ export function FilesScreen() {
 
       {files.length === 0 && <p>{t("files.empty")}</p>}
       {files.map((f) => <RuleEditor key={f.index} rule={f} total={files.length} root={root} />)}
+      <MergeModulesSection />
     </Screen>
   );
 }
