@@ -5,3 +5,6 @@ obj/
 TestResults/
 out/
 .claude/
+
+# Built by samples/instrumentation/build-resources.ps1
+samples/instrumentation/app/Provider.dll
