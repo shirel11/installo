@@ -120,22 +120,9 @@ internal static class Commands
             return 1;
         }
 
-        IReadOnlyList<Diagnostic> diagnostics;
-        try
-        {
-            diagnostics = IceValidator.Validate(msi, ctx.Args.Get("cub"));
-        }
-        catch (NotImplementedException ex)
-        {
-            ctx.Err.WriteLine($"error: not implemented yet: {ex.Message}");
-            return 1;
-        }
-
-        var suppressed = (ctx.Args.Get("suppress") ?? "")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => new Regex($@"\b{Regex.Escape(s)}\b", RegexOptions.IgnoreCase))
-            .ToList();
-        var shown = diagnostics.Where(d => !suppressed.Any(r => r.IsMatch(d.Message) || r.IsMatch(d.Code))).ToList();
+        var suppress = (ctx.Args.Get("suppress") ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var shown = IceValidator.Validate(msi, ctx.Args.Get("cub"), includeInfo: false, suppress);
 
         ctx.Print(shown);
         var failed = HasErrors(shown, false);
