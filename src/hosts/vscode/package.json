@@ -1,0 +1,238 @@
+{
+  "name": "installo-vscode",
+  "displayName": "Installo",
+  "description": "Edit installo.yaml with diagnostics, hover, completion and the Installo Studio visual editor. Build, validate, diff and test MSI packages.",
+  "version": "0.1.0",
+  "publisher": "installo",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/installo/installo.git",
+    "directory": "src/hosts/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "msi",
+    "installer",
+    "installo",
+    "yaml",
+    "windows"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/installo.yaml",
+    "workspaceContains:**/*.installo.yaml",
+    "onLanguage:yaml"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "installo.studio",
+        "displayName": "Installo Studio",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "installo.yaml"
+          },
+          {
+            "filenamePattern": "*.installo.yaml"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "installo.build",
+        "title": "Build",
+        "category": "Installo",
+        "icon": "$(package)"
+      },
+      {
+        "command": "installo.validate",
+        "title": "Validate MSI",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.diff",
+        "title": "Diff against baseline",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.test",
+        "title": "Test in Sandbox",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.preview",
+        "title": "Preview installer page",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.newProject",
+        "title": "New Installo project",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.restartServer",
+        "title": "Restart language server",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.showOutput",
+        "title": "Show output",
+        "category": "Installo"
+      },
+      {
+        "command": "installo.openStudio",
+        "title": "Open with Installo Studio",
+        "category": "Installo",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "installo.openAsText",
+        "title": "Open as text",
+        "category": "Installo",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "installo.openStudio",
+          "when": "resourceFilename == installo.yaml || resourceFilename =~ /\\.installo\\.yaml$/",
+          "group": "navigation@1"
+        },
+        {
+          "command": "installo.openAsText",
+          "when": "activeCustomEditorId == installo.studio",
+          "group": "navigation@1"
+        },
+        {
+          "command": "installo.build",
+          "when": "resourceFilename == installo.yaml || resourceFilename =~ /\\.installo\\.yaml$/ || activeCustomEditorId == installo.studio",
+          "group": "navigation@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "installo.openStudio",
+          "when": "resourceFilename == installo.yaml || resourceFilename =~ /\\.installo\\.yaml$/",
+          "group": "navigation@50"
+        },
+        {
+          "command": "installo.build",
+          "when": "resourceFilename == installo.yaml || resourceFilename =~ /\\.installo\\.yaml$/",
+          "group": "navigation@51"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Installo",
+      "properties": {
+        "installo.serverPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `installo` executable (or to `installo.dll`, which is run with `dotnet`). When empty, `installo` is looked up on PATH, then the repository build output is used."
+        },
+        "installo.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the JSON-RPC traffic between VS Code and `installo serve`."
+        }
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "installo",
+        "required": [
+          "task"
+        ],
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": [
+              "build"
+            ],
+            "description": "The Installo task to run."
+          },
+          "project": {
+            "type": "string",
+            "description": "Path to the installo.yaml file or its folder, relative to the workspace folder."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra arguments for `installo build`."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "installo",
+        "owner": "installo",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+)\\((\\d+),(\\d+)\\):\\s+(error|warning|info)\\s+(INS\\d+):\\s+(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    ],
+    "yamlValidation": [
+      {
+        "fileMatch": [
+          "installo.yaml",
+          "*.installo.yaml"
+        ],
+        "url": "./generated/schema/installo.schema.json"
+      }
+    ]
+  },
+  "scripts": {
+    "copy-assets": "node scripts/copy-assets.mjs",
+    "typecheck": "tsc --noEmit",
+    "bundle": "node esbuild.mjs",
+    "compile": "npm run typecheck && npm run copy-assets && npm run bundle",
+    "watch": "node esbuild.mjs --watch",
+    "test:unit": "node --test \"out/test/unit/*.test.js\"",
+    "test:integration": "node out/test/integration/runTest.js",
+    "test": "npm run compile && npm run test:unit && npm run test:integration",
+    "vscode:prepublish": "npm run typecheck && npm run copy-assets && node esbuild.mjs --production",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/mocha": "10.0.10",
+    "@types/node": "22.19.1",
+    "@types/vscode": "1.90.0",
+    "@vscode/test-electron": "2.5.2",
+    "@vscode/vsce": "3.7.1",
+    "esbuild": "0.25.12",
+    "mocha": "11.7.5",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  }
+}
