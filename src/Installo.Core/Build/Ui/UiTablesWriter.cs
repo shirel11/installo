@@ -53,7 +53,7 @@ public static class UiTablesWriter
         WriteErrors(db);
         WriteActionText(db);
         WriteBinaries(db, options, rtl);
-        WriteLaunchAction(db);
+        WriteLaunchAction(db, options);
         foreach (DialogSpec dialog in dialogs)
         {
             WriteDialog(db, dialog, rtl);
@@ -223,11 +223,18 @@ public static class UiTablesWriter
         Insert(db, MsiTables.Binary, name, new FileInfo(path));
     }
 
-    /// <summary>Custom action that starts <c>[INSTALLO_LAUNCH_TARGET]</c> and does not wait for it (type 50 + continue + async).</summary>
-    private static void WriteLaunchAction(MsiDatabase db)
+    /// <summary>Custom action that starts the launch target and does not wait for it (type 50 + continue + async, or type 34 when the target is a formatted command line).</summary>
+    private static void WriteLaunchAction(MsiDatabase db, UiOptions options)
     {
         db.Execute("DELETE FROM `CustomAction` WHERE `Action` = ?", DialogCatalog.LaunchAction);
-        Insert(db, MsiTables.CustomAction, DialogCatalog.LaunchAction, 242, "INSTALLO_LAUNCH_TARGET", null, null);
+        if (options.LaunchTarget is null)
+        {
+            Insert(db, MsiTables.CustomAction, DialogCatalog.LaunchAction, 242, "INSTALLO_LAUNCH_TARGET", null, null);
+            return;
+        }
+
+        // Type 34 + continue + async: the target is formatted when it runs, so [#FileKey] is the path the user chose.
+        Insert(db, MsiTables.CustomAction, DialogCatalog.LaunchAction, 226, options.InstallDirProperty, options.LaunchTarget, null);
     }
 
     private static void WriteSequence(MsiDatabase db)
