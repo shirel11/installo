@@ -55,6 +55,15 @@ public sealed record InstalloProject(
     /// <summary>Permission grants.</summary>
     public IReadOnlyList<PermissionSpec> Permissions { get; init; } = [];
 
+    /// <summary>Prerequisites installed by the bootstrapper.</summary>
+    public IReadOnlyList<PrerequisiteSpec> Prerequisites { get; init; } = [];
+
+    /// <summary>Bootstrapper settings.</summary>
+    public BundleSpec Bundle { get; init; } = new();
+
+    /// <summary>Custom wizard pages.</summary>
+    public IReadOnlyList<PageSpec> Pages { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
