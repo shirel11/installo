@@ -128,6 +128,7 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   scheduledTasks: "services",
   iis: "services",
   com: "services",
+  instrumentation: "services",
   ui: "experience",
   pages: "experience",
   prerequisites: "experience",
