@@ -1,0 +1,10 @@
+product:
+  name: Tail Comments
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF
+files:
+  - source: app/
+  - source: docs/ # last item has a comment
+    # an indented comment after the last item
+# comment at column zero

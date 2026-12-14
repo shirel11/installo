@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../schema/installo.schema.json
+---
+product:
+  name: Markers
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: 99999999-9999-9999-9999-999999999999
+files:
+  - source: app/
+...

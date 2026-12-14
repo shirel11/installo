@@ -1,0 +1,13 @@
+product:
+    name: Wide Indent
+    manufacturer: Acme
+    version: 1.0.0
+    upgradeCode: 66666666-6666-6666-6666-666666666666
+files:
+    -   source: app/
+        target: bin
+    -   source: docs/
+shortcuts:
+    -   name: Run
+        target: app.exe
+        location: desktop
