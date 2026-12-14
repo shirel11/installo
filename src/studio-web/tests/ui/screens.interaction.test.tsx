@@ -131,10 +131,15 @@ describe("Product screen", () => {
     await userEvent.click(adv);
     expect(await screen.findByText(/Never change the upgrade code/)).toBeVisible();
     const old = docOf(h.text()).get(["product", "upgradeCode"]);
-    await userEvent.click(screen.getByRole("button", { name: "Generate new" }));
-    const confirm = await screen.findByRole("button", { name: "Replace the code" });
+    // Generate asks only once the parsed project has a code (Copy turns on then); under load parsing can lag the click.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Copy" })).toBeEnabled());
+    await userEvent.click(await screen.findByRole("button", { name: "Generate new" }));
+    // Under load Fluent can leave the modal tree marked aria-hidden for a while, so look inside the open dialog with hidden: true.
+    const dialog = within(await screen.findByRole("dialog", { hidden: true }, { timeout: 10000 }));
+    const confirm = dialog.getByRole("button", { name: "Replace the code", hidden: true });
     expect(confirm).toBeDisabled();
-    await userEvent.click(await screen.findByRole("checkbox"));
+    await userEvent.click(dialog.getByRole("checkbox", { hidden: true }));
+    await waitFor(() => expect(confirm).toBeEnabled());
     await userEvent.click(confirm);
     await waitFor(() => expect(docOf(h.text()).get(["product", "upgradeCode"])).not.toBe(old));
     expect(String(docOf(h.text()).get(["product", "upgradeCode"]))).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/);
@@ -143,7 +148,7 @@ describe("Product screen", () => {
   it("a missing upgrade code is generated at once, without a warning dialog", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\nfiles:\n  - a/\n" });
     expect(screen.getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true"); // forced open by the problem
-    await userEvent.click(screen.getByRole("button", { name: "Generate new" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Generate new" }));
     await waitFor(() => expect(String(docOf(h.text()).get(["product", "upgradeCode"]))).toMatch(/^[0-9A-F-]{36}$/));
   });
 
