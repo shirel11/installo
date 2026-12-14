@@ -364,7 +364,7 @@ internal sealed partial class PackagePlanner
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var service in _project.Services.OrderBy(s => s.Name, StringComparer.Ordinal))
         {
-            if (service.Name.Length is 0 or > 256 || service.Name.IndexOfAny(['\\', '/', '[', ']']) >= 0)
+            if (service.Name.Length is 0 or > 256 || ServiceNameWithoutInstanceToken(service.Name).IndexOfAny(['\\', '/', '[', ']']) >= 0)
             {
                 Report(Severity.Error, BuildCodes.InvalidService, $"The service name '{service.Name}' is not valid: use 1 to 256 characters without \\ / [ ].");
                 continue;

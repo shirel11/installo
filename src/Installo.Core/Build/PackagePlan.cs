@@ -41,6 +41,34 @@ internal sealed class PackagePlan
     /// <summary>Fixed create and save time (SOURCE_DATE_EPOCH or a constant).</summary>
     public required DateTime Timestamp { get; init; }
 
+    /// <summary>The instance property (for example INSTANCEID), or null when the package has no instances.</summary>
+    public string? InstanceProperty { get; init; }
+
+    /// <summary>Instance transforms to embed, in the order of the YAML list.</summary>
+    public IReadOnlyList<InstanceTransformPlan> Instances { get; init; } = [];
+
     /// <summary>Wizard dialogs to write, or null for a package without UI tables.</summary>
     public Ui.UiOptions? Ui { get; init; }
 }
+
+/// <summary>A Directory row whose DefaultDir an instance transform changes.</summary>
+/// <param name="Directory">Directory table key.</param>
+/// <param name="DefaultDir">New DefaultDir (<c>short|long</c> name).</param>
+internal sealed record InstanceDirectory(string Directory, string DefaultDir);
+
+/// <summary>What one embedded instance transform changes. All values are decided by the planner; the writer only applies them.</summary>
+/// <param name="Id">Instance id (value of the instance property).</param>
+/// <param name="StorageName">Name of the substorage in the MSI (<c>id.mst</c>).</param>
+/// <param name="ProductCode">New ProductCode.</param>
+/// <param name="UpgradeCode">New UpgradeCode, so a major upgrade of one instance never removes another.</param>
+/// <param name="ProductName">New ProductName.</param>
+/// <param name="Directories">Install folder rows to rename.</param>
+/// <param name="MenuFolder">New Start menu folder name (<c>short|long</c>), or null to keep it.</param>
+internal sealed record InstanceTransformPlan(
+    string Id,
+    string StorageName,
+    string ProductCode,
+    string UpgradeCode,
+    string ProductName,
+    IReadOnlyList<InstanceDirectory> Directories,
+    string? MenuFolder);

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Instances sample: one MSI, three side by side installs (the default instance and two extra instances).
+# Per-machine package: install it in Windows Sandbox or a test VM and follow README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Instances Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 5D2E8B47-1A6C-4F93-B0E5-3C9A7D1F4E68
+  description: Can be installed several times on one machine.
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles]\\[Manufacturer]\\[ProductName]"
+
+files:
+  - source: app/
+
+registry:
+  # [INSTANCEID] is empty in the default instance and the instance id in the others.
+  - root: HKLM
+    key: Software\Installo Samples\Instances Demo\[INSTANCEID]
+    name: InstalledBy
+    value: installo
+    type: string
+
+instances:
+  property: INSTANCEID
+  list:
+    - id: Instance2
+      productName: Installo Instances Demo 2
+    - id: Test
+      productName: Installo Instances Demo (test)
+      installDir: "[ProgramFiles]\\[Manufacturer]\\[ProductName] Test"

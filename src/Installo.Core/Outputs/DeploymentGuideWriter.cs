@@ -68,6 +68,8 @@ public static class DeploymentGuideWriter
         Line();
         Line("Add `/l*v <file>` for a verbose log. Pass properties after the options, for example `INSTALLDIR=\"D:\\Apps\\Product\"`.");
 
+        InstanceSection(project, info, msi, Line);
+
         Line();
         Line("## Public properties");
         Line();
@@ -143,6 +145,81 @@ public static class DeploymentGuideWriter
         Line($"- Platform: {info.Platform}.");
         Line("- Windows Installer 5.0 or later (included in Windows 10).");
         return sb.ToString();
+    }
+
+    /// <summary>How to install, maintain and remove each extra instance. The instance product codes are read from the embedded transforms.</summary>
+    private static void InstanceSection(InstalloProject project, MsiInfo info, string msi, Action<string> line)
+    {
+        if (project.Instances.IsEmpty)
+        {
+            return;
+        }
+
+        var property = project.Instances.Property;
+        line("");
+        line("## Multiple instances");
+        line("");
+        line($"The package can be installed several times side by side. The default instance is installed as shown above. Each extra instance is an embedded transform that sets `{property}`, a different ProductCode and UpgradeCode, and its own component GUIDs, so instances do not share files or reference counts.");
+        line("");
+        line("| Instance | Transform | ProductCode | Product name |");
+        line("| --- | --- | --- | --- |");
+        foreach (var instance in project.Instances.List)
+        {
+            var code = InstanceProductCode(info.Path, instance.TransformName);
+            line($"| {Cell(instance.Id)} | `{instance.TransformName}` | {(code is null ? "(see the transform)" : "`" + code + "`")} | {Cell(instance.ProductName ?? info.ProductName)} |");
+        }
+
+        var first = project.Instances.List[0];
+        var firstCode = InstanceProductCode(info.Path, first.TransformName) ?? "{instance product code}";
+        line("");
+        line("```bat");
+        line($"rem Install instance {first.Id} (MSINEWINSTANCE=1 makes it a new product instead of a repair or upgrade of the default instance)");
+        line($"msiexec /i \"{msi}\" /qn /norestart MSINEWINSTANCE=1 TRANSFORMS=:{first.TransformName}");
+        line("");
+        line("rem Repair or remove an instance: use its own ProductCode, without the transform");
+        line($"msiexec /fa {firstCode} /qn /norestart");
+        line($"msiexec /x {firstCode} /qn /norestart");
+        line("");
+        line("rem Upgrade an instance with a newer MSI: pass the same transform, without MSINEWINSTANCE");
+        line($"msiexec /i \"{msi}\" /qn /norestart TRANSFORMS=:{first.TransformName}");
+        line("```");
+        line("");
+        line("Windows Installer remembers the transform of each instance, so /x and /fa need only the instance ProductCode. Names that must differ per instance (service names, registry keys) can use `[" + property + "]`.");
+    }
+
+    private static string? InstanceProductCode(string msiPath, string transformName)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "installo-guide-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(work);
+            var copy = Transforms.TransformInspector.ApplyToCopy(msiPath, ":" + transformName, work);
+            using var db = Msi.MsiDatabase.OpenReadOnly(copy);
+            foreach (var record in db.Query("SELECT `Value` FROM `Property` WHERE `Property` = 'ProductCode'"))
+            {
+                using (record)
+                {
+                    return record.GetString(1);
+                }
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (ex is Msi.MsiException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Scratch folder in the temp directory; harmless.
+            }
+        }
     }
 
     private static void Section(StringBuilder sb, string title, IEnumerable<string> items)
