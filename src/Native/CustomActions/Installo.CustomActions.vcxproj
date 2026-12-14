@@ -61,7 +61,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>Installo.CustomActions.def</ModuleDefinitionFile>
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
-      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;odbc32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Link Condition="'$(Configuration)'=='Release'">
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
@@ -79,6 +79,7 @@
     <ClCompile Include="safefile.cpp" />
     <ClCompile Include="scheduledtask.cpp" />
     <ClCompile Include="serviceright.cpp" />
+    <ClCompile Include="sql.cpp" />
     <ClCompile Include="urlacl.cpp" />
     <ClCompile Include="xmledit.cpp" />
   </ItemGroup>

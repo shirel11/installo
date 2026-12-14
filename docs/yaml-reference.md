@@ -56,6 +56,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`com`](#top-level-keys) | object ([com](#com)) | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | [`instrumentation`](#top-level-keys) | object ([instrumentation](#instrumentation)) | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | [`instances`](#top-level-keys) | object ([instances](#instances)) | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
+| [`sql`](#top-level-keys) | object ([sql](#sql)) | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -102,6 +103,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `com` | object ([com](#com)) | no | - | - | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | `instrumentation` | object ([instrumentation](#instrumentation)) | no | - | - | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | `instances` | object ([instances](#instances)) | no | - | - | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
+| `sql` | object ([sql](#sql)) | no | - | - | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -1069,5 +1071,55 @@ One extra instance.
 | `id` | string | yes | - | pattern `^[A-Za-z][A-Za-z0-9_]{0,19}$` | Instance id (1 to 20 letters, digits or underscore, starting with a letter). It is the value of the instance property and names the transform id.mst. |
 | `productName` | string | no | - | - | Product name of the instance (Add or remove programs, Start menu folder, [ProductName] in installDir). Default: the product name. |
 | `installDir` | string | no | - | - | Install directory template of the instance. It must start with the same folder and have the same number of subfolders as the top level installDir. Default: the top level installDir (with the instance product name). |
+
+No other keys are allowed.
+
+## sql
+
+Used by: `sql`.
+
+SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `connections` | list of object ([sqlConnection](#sqlconnection)) | no | - | - | SQL Server connections that scripts refer to by id. |
+| `scripts` | list of object ([sqlScript](#sqlscript)) | no | - | - | Scripts, run in the order listed. |
+
+No other keys are allowed.
+
+## sqlConnection
+
+Used by: `sql.connections`.
+
+A SQL Server connection.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Za-z][A-Za-z0-9_]{0,39}$` | Id that scripts use in their connection key (a letter followed by letters, digits and underscore, at most 40 characters). |
+| `server` | string | yes | - | - | Server name or address, for example [DB_SERVER], .\SQLEXPRESS or tcp:db.example.com,1433. [PROPERTY] references are expanded at install time; the values are saved with the other install settings, so a repair or uninstall uses the same server. |
+| `database` | string | yes | - | - | Database the scripts run in. [PROPERTY] references are expanded at install time. |
+| `auth` | string | no | `"windows"` | `windows`, `sql` | windows: the installer service account connects (LocalSystem, which is the computer account on the network). sql: a SQL login given by userProperty and passwordProperty. |
+| `userProperty` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]*$` | auth: sql only. NAME of the public property that holds the login name, for example DB_USER (not the name itself and not in brackets). |
+| `passwordProperty` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]*$` | auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties. |
+| `encrypt` | boolean | no | `true` | - | Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused. |
+| `trustServerCertificate` | boolean | no | `false` | - | Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server. |
+| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows. |
+
+No other keys are allowed.
+
+## sqlScript
+
+Used by: `sql.scripts`.
+
+A SQL script.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `connection` | string | yes | - | - | Id of a connection under sql.connections. |
+| `file` | string | no | - | - | A .sql file next to the YAML file (path relative to it). It is stored inside the MSI (Binary table), so it need not be installed and cannot be changed after the install. Use this or installedFile. |
+| `installedFile` | string | no | - | - | A .sql file that the package installs (path relative to the install folder, one of the installed files). It is read when the script runs, and refused when it is in a folder that ordinary users can write to. Use this or file. |
+| `when` | list of string | no | `install` | items: `install`, `uninstall`, `repair` | When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted. |
+| `continueOnError` | boolean | no | `false` | - | Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given. |
+| `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature. |
 
 No other keys are allowed.

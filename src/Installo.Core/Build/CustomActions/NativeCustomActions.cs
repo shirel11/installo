@@ -107,7 +107,12 @@ public static partial class NativeCustomActions
     private static readonly Feature Certificate = new("Certificate", NativeTables.Certificate, 5760);
     private static readonly Feature UserCertificate = new("UserCertificate", NativeTables.UserCertificate, 5770, User: true);
 
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask];
+    // SQL scripts: both features read the same table. The install and repair scripts run after InstallFiles and before InstallServices (so the
+    // database exists when a service starts); the uninstall scripts run before RemoveFiles (3500), so an installed script file is still on disk.
+    private static readonly Feature Sql = new("Sql", NativeTables.Sql, 5790);
+    private static readonly Feature SqlRemove = new("SqlRemove", NativeTables.Sql, 3450);
+
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask, Sql, SqlRemove];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
@@ -184,6 +189,19 @@ public static partial class NativeCustomActions
             (ScheduledTask, [.. specs.ScheduledTasks.Select(Row)]),
             (Iis, [.. specs.IisItems.Select(Row)]),
         };
+
+        // One table serves two features: install and repair scripts, and uninstall scripts (which run earlier in the sequence).
+        List<object?[]> sqlRows = [.. specs.SqlScripts.Select(Row)];
+        if (specs.SqlScripts.Any(s => s.Phases.Contains("install") || s.Phases.Contains("repair")))
+        {
+            rowsByFeature.Add((Sql, sqlRows));
+        }
+
+        if (specs.SqlScripts.Any(s => s.Phases.Contains("uninstall")))
+        {
+            rowsByFeature.Add((SqlRemove, sqlRows));
+        }
+
         rowsByFeature.RemoveAll(f => f.Rows.Count == 0);
         if (rowsByFeature.Count == 0)
         {
@@ -223,11 +241,11 @@ public static partial class NativeCustomActions
 
         var tables = new List<TableRows>
         {
-            new(MsiTables.Binary, [[BinaryName, dll]], false),
+            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile })], false),
             new(MsiTables.CustomAction, customActions, false),
             new(MsiTables.InstallExecuteSequence, sequence, false),
         };
-        tables.AddRange(rowsByFeature.Select(f => new TableRows(f.Feature.Table, f.Rows, true)));
+        tables.AddRange(rowsByFeature.DistinctBy(f => f.Feature.Table.Name).Select(f => new TableRows(f.Feature.Table, f.Rows, true)));
         return new NativeCustomActionPlan(tables);
     }
 
@@ -238,7 +256,7 @@ public static partial class NativeCustomActions
     //   path:     a file path; only one [#FileKey] reference is allowed.
     //   literal:  copied unchanged, a [PROPERTY] there would never be replaced, so it is an error.
     /// <summary>Columns whose <c>[PROPERTY]</c> references are expanded by the deferred action (the C++ side lists the same names in <c>KindOf</c>).</summary>
-    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url", "PhysicalPath", "Bindings"];
+    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url", "PhysicalPath", "Bindings", "Server", "Database", "User"];
 
     /// <summary>Columns that hold a path: plain text or one <c>[#FileKey]</c> reference.</summary>
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
@@ -312,6 +330,18 @@ public static partial class NativeCustomActions
         }
 
         ValidateIis(specs, problems);
+        foreach (var s in specs.SqlScripts)
+        {
+            Literal("SQL script", s.Id, "Connection", s.Connection);
+            Expanded("SQL script", s.Id, "Server", s.Server);
+            Expanded("SQL script", s.Id, "Database", s.Database);
+            Expanded("SQL script", s.Id, "User", s.User);
+            Literal("SQL script", s.Id, "PasswordProperty", s.PasswordProperty);
+            Literal("SQL script", s.Id, "Binary", s.BinaryName);
+            Path("SQL script", s.Id, "File", s.InstalledFile);
+            Literal("SQL script", s.Id, "Name", s.Name);
+        }
+
         return problems;
     }
 
@@ -486,6 +516,17 @@ public static partial class NativeCustomActions
         }
 
         return [s.Id, s.Component, s.File, s.XPath, s.Value, s.Namespaces];
+    }
+
+    private static object?[] Row(SqlScriptRowSpec s)
+    {
+        Check(s.Id, s.Component, "SQL script");
+        if (s.BinaryName is not null && !IsIdentifier(s.BinaryName))
+        {
+            throw Invalid(s.Id, $"has the binary name '{s.BinaryName}', which is not a valid MSI identifier");
+        }
+
+        return s.ToRow();
     }
 
     private static void Check(string id, string component, string what)

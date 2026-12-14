@@ -177,6 +177,8 @@ struct ScheduleSpec {
     const wchar_t* execProperty;        // CustomActionData property of the deferred action
     const wchar_t* rollbackProperty;    // CustomActionData property of the rollback action
     bool installOnly;                   // true: never schedule removal on uninstall
+    bool removeOnly = false;            // true: schedule only removals (no install items, no "save" record)
+    bool phases = false;                // true: records get "Phase": install, repair, uninstall or upgrade (removal while a major upgrade replaces the product)
 };
 
 UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec);
@@ -260,6 +262,33 @@ std::wstring TimeSpanFromMinutes(unsigned minutes);
 // Puts records in execution order: save record first, then pools, sites, applications, virtual directories (reversed for removals). Exposed for tests.
 void OrderRecords(std::vector<Record>& records);
 }  // namespace iis
+namespace sql {
+// SQL Server scripts through ODBC (sql.cpp). Install and repair scripts run after InstallFiles, see sqlremove for uninstall scripts.
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+// Splits a script into batches at lines that contain only GO (any case, surrounding white space allowed), like sqlcmd. A GO inside a block
+// comment, a string, a bracketed or a double quoted identifier is not a separator. Empty batches are dropped. Exposed for tests.
+std::vector<std::wstring> SplitBatches(const std::wstring& script);
+// Text of a script file: UTF-8 or UTF-16 with a byte order mark, else UTF-8 when valid, else the ANSI code page. Exposed for tests.
+std::wstring DecodeScript(const std::string& bytes);
+// The preferred installed ODBC driver ("ODBC Driver 18 for SQL Server", then 17, then "SQL Server"), or an empty string. Exposed for tests.
+std::wstring ChooseDriver(const std::vector<std::wstring>& installed);
+// Connection string for the record. The password is added only when includeSecret is true and the record carries one. Exposed for tests.
+std::wstring ConnectionString(const Record& record, const std::wstring& driver, const std::wstring& database, bool includeSecret);
+// True when the comma separated list of phases ("install,uninstall") contains the phase. Exposed for tests.
+bool WhenIncludes(const std::wstring& when, const std::wstring& phase);
+// Drops items whose When does not include their Phase, puts the "save" record first and the items in Position order. Exposed for tests.
+std::vector<Record> FilterAndOrder(const std::vector<Record>& records);
+// Copy without the script text, the password and the generic "Password" key: this is what a rollback script may contain. Exposed for tests.
+std::vector<Record> StripForRollback(const std::vector<Record>& records);
+}  // namespace sql
+namespace sqlremove {
+// Uninstall scripts: scheduled before RemoveFiles; same table, execute and rollback logic as sql.
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+}  // namespace sqlremove
 UINT Commit(MSIHANDLE h);
 
 }  // namespace installo

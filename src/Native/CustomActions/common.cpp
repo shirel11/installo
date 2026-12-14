@@ -83,7 +83,7 @@ std::wstring FormatField(MSIHANDLE h, const std::wstring& text) {
 enum class ColumnKind { Literal, Value, FileRef };
 
 ColumnKind KindOf(const std::wstring& column) {
-    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings"}) {
+    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings", L"Server", L"Database", L"User"}) {
         if (column == name) {
             return ColumnKind::Value;
         }
@@ -980,8 +980,23 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
                 op = L"remove";
             }
 
-            if (op == nullptr) {
+            if (op == nullptr || (spec.removeOnly && std::wstring(op) != L"remove")) {
                 continue;
+            }
+
+            if (spec.phases) {
+                // Phase: what is happening to the component. A removal of a component that is not installed is not an uninstall, and a removal while a
+                // major upgrade replaces the product is an "upgrade" (scripts that run on uninstall do not run then).
+                const bool present = installed == INSTALLSTATE_LOCAL || installed == INSTALLSTATE_SOURCE;
+                if (std::wstring(op) == L"remove") {
+                    if (!present) {
+                        continue;
+                    }
+
+                    record.Set(L"Phase", GetProperty(h, L"UPGRADINGPRODUCTCODE").empty() ? L"uninstall" : L"upgrade");
+                } else {
+                    record.Set(L"Phase", present ? L"repair" : L"install");
+                }
             }
 
             // A secret (the PFX password): the table names a public property; its value is read now (first install only) and carried as
@@ -1015,7 +1030,7 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
 
         // First install: the deferred action itself saves the install-time values (a commit action does not run when rollback is disabled,
         // and the rollback action deletes them again). Op "save" carries them; it is not an item and has no journal.
-        if (!maintenance && !allReferenced.empty()) {
+        if (!maintenance && !allReferenced.empty() && !spec.removeOnly) {
             Record save;
             save.Set(L"Op", L"save");
             save.Set(L"Token", token);

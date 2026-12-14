@@ -40,4 +40,11 @@ INSTALLO_EXPORT(Installo_IisSchedule, installo::iis::Schedule)
 INSTALLO_EXPORT(Installo_IisExecute, installo::iis::Execute)
 INSTALLO_EXPORT(Installo_IisRollback, installo::iis::Rollback)
 
+INSTALLO_EXPORT(Installo_SqlSchedule, installo::sql::Schedule)
+INSTALLO_EXPORT(Installo_SqlExecute, installo::sql::Execute)
+INSTALLO_EXPORT(Installo_SqlRollback, installo::sql::Rollback)
+INSTALLO_EXPORT(Installo_SqlRemoveSchedule, installo::sqlremove::Schedule)
+INSTALLO_EXPORT(Installo_SqlRemoveExecute, installo::sqlremove::Execute)
+INSTALLO_EXPORT(Installo_SqlRemoveRollback, installo::sqlremove::Rollback)
+
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)
