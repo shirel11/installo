@@ -195,7 +195,8 @@ describe("Files screen", () => {
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "exclude"])).toEqual(["*.pdb", "*.log"]));
     await userEvent.click(screen.getByRole("button", { name: "Remove the exclusion *.pdb" }));
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "exclude"])).toEqual(["*.log"]));
-    expect(await screen.findByText(/needs the Installo language server/)).toBeInTheDocument();
+    // The dev host now answers installo/resolveFiles, so the live list is shown instead of the "unavailable" note.
+    await waitFor(() => expect(screen.queryByText(/needs the Installo language server/)).toBeNull());
   });
 
   it("a shorthand rule becomes a full rule when a target is set", async () => {
@@ -245,22 +246,21 @@ describe("Shortcuts screen", () => {
 });
 
 describe("Start screen and wizard", () => {
-  it("creates a real project in four steps", async () => {
+  it("creates a real project from a template through the onboarding wizard", async () => {
     const h = await renderStudio({ text: "" });
     await userEvent.click(screen.getByRole("button", { name: /Use the template Desktop app/ }));
-    const folder = screen.getByRole("textbox", { name: /Folder with the built app/ });
+    const folder = screen.getByRole("textbox", { name: /Build output folder/ });
     await userEvent.clear(folder);
     await userEvent.type(folder, "out/AcmeTool/publish");
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("textbox", { name: /Product name/ })).toHaveValue("Acme Tool");
     await userEvent.type(screen.getByRole("textbox", { name: /Manufacturer/ }), "Acme Ltd");
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await userEvent.click(screen.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(docOf(h.text()).get(["product", "name"])).toBe("Acme Tool"));
     const js = docOf(h.text()).toJS() as { files: Array<{ source: string }>; shortcuts: unknown[]; scope: string };
     expect(js.files[0]!.source).toBe("out/AcmeTool/publish/");
-    expect(js.shortcuts).toHaveLength(1);
+    expect(js.shortcuts).toHaveLength(2);
     expect(js.scope).toBe("perMachine");
     expect(h.store.getState().problems.filter((p) => p.severity === "error")).toEqual([]);
     expect(h.store.getState().screen).toBe("product");
