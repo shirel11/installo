@@ -105,4 +105,12 @@ public static class ParseCodes
     public const string MalformedVariableReference = "INS1135";
     /// <summary>A <c>${env:NAME}</c> reference names an environment variable that is not set.</summary>
     public const string EnvironmentVariableNotSet = "INS1136";
+    /// <summary>An ADMX policy name is not a valid id (letters, digits, underscore; no double underscore).</summary>
+    public const string InvalidAdmxName = "INS1137";
+    /// <summary>Two ADMX policies have the same name.</summary>
+    public const string DuplicateAdmxName = "INS1138";
+    /// <summary>An ADMX section has no policies, or an enum policy has no items, or items are given for another type.</summary>
+    public const string InvalidAdmxShape = "INS1139";
+    /// <summary>An ADMX registry location is not valid (hive, key or value name).</summary>
+    public const string InvalidAdmxRegistry = "INS1140";
 }

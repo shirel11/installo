@@ -23,4 +23,10 @@ public static class ExtraOutputCodes
 
     /// <summary>Info: a secret property is left empty in the answer file.</summary>
     public const string AnswersSecretProperty = "INS6320";
+
+    /// <summary>Warning: an ADMX policy writes outside the Group Policy keys, so the value stays after the policy is removed.</summary>
+    public const string AdmxKeyOutsidePolicies = "INS6330";
+
+    /// <summary>Info: the PDF deployment guide was not written because the text has characters the standard PDF fonts cannot show.</summary>
+    public const string GuidePdfUnsupportedText = "INS6340";
 }

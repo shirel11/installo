@@ -135,6 +135,10 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
 | <a id="ins1136"></a>`INS1136` | Error | A `${env:NAME}` reference names an environment variable that is not set. |
+| <a id="ins1137"></a>`INS1137` | Error | An `outputs.admx` policy name is not a valid id: use letters, digits and underscores, start with a letter or underscore, no double underscore. |
+| <a id="ins1138"></a>`INS1138` | Error | Two `outputs.admx` policies have the same name. |
+| <a id="ins1139"></a>`INS1139` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
+| <a id="ins1140"></a>`INS1140` | Error | An `outputs.admx` registry location is invalid: the hive is not HKLM, HKCU or both, or a key is empty, starts or ends with a backslash, or has a double backslash. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -314,7 +318,7 @@ Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a wa
 |---|---|---|
 | <a id="ins6001"></a>`INS6001` | Warning | `outputs.winget` is on but no installer URL is set, so the winget manifest contains a placeholder URL. Set `outputs.wingetInstallerUrl`. The parser reports the same situation earlier as INS1026. |
 
-SBOM, PSADT template and answer file (`outputs.sbom`, `outputs.psadt`, `outputs.answers`):
+SBOM, PSADT template, answer file, ADMX templates and PDF guide (`outputs.sbom`, `outputs.psadt`, `outputs.answers`, `outputs.admx`, `outputs.guide.pdf`):
 
 | Code | Severity | Meaning |
 |---|---|---|
@@ -325,6 +329,8 @@ SBOM, PSADT template and answer file (`outputs.sbom`, `outputs.psadt`, `outputs.
 | <a id="ins6310"></a>`INS6310` | Warning | The MSI could not be copied into the PSADT `Files` folder. Copy it by hand. |
 | <a id="ins6311"></a>`INS6311` | Info | A secret property is not set by the PSADT script; supply it from a secure source. |
 | <a id="ins6320"></a>`INS6320` | Info | A secret property is left empty in the answer file; set an environment variable with its name or pass it on the command line. |
+| <a id="ins6330"></a>`INS6330` | Warning | An `outputs.admx` policy writes to a key outside `Software\Policies` (or `Software\Microsoft\Windows\CurrentVersion\Policies`). Windows does not remove such a value when the policy is removed. |
+| <a id="ins6340"></a>`INS6340` | Info | The PDF deployment guide (`outputs.guide.pdf`, `--pdf`) was not written because the text has a character the standard PDF fonts cannot show (for example Hebrew). The Markdown guide has the full text. |
 
 Transforms (`installo transform`):
 

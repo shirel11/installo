@@ -15,7 +15,7 @@ public static class Program
           installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
                          [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
           installo diff <old.msi> <new.msi> [--report <md>]
-          installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
+          installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers] [--pdf]
                          [--profile <name>] [--var name=value]...
                          [--profile <name>] [--var name=value]...
           installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
@@ -183,6 +183,7 @@ public static class Program
                 flags["--sbom"] = "sbom";
                 flags["--psadt"] = "psadt";
                 flags["--answers"] = "answers";
+                flags["--pdf"] = "pdf";
                 values["-o"] = "output";
                 values["--output"] = "output";
                 break;
