@@ -140,8 +140,19 @@ internal sealed partial class PackagePlanner
             Author = _project.Product.Manufacturer,
             Comments = _project.Product.Description,
             Timestamp = Timestamp(),
+            Ui = new Ui.UiOptions(
+                _project.Product.Name,
+                LicenseRtfPath: LicenseRtf(),
+                ShowFeatureDialog: _project.Features.Count > 1,
+                Language: _project.Product.Language),
         };
     }
+
+    // ponytail: only .rtf licenses are shown for now; Markdown to RTF conversion comes with the license feature.
+    private string? LicenseRtf() =>
+        _project.Product.License is { } license && license.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFullPath(Path.Combine(_project.ProjectDirectory, license))
+            : null;
 
     private string TemplatePlatform => _project.Platform switch
     {

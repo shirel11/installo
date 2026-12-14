@@ -42,6 +42,9 @@ internal sealed class DialogSpec
 
     public string? CancelControl { get; set; }
 
+    /// <summary>Forces Control_First (ICE20 requires ErrorDlg to start at its ErrorText control).</summary>
+    public string? FirstControlOverride { get; set; }
+
     public List<ControlSpec> Controls { get; } = [];
 
     public List<EventSpec> Events { get; } = [];
@@ -56,7 +59,7 @@ internal sealed class DialogSpec
     public List<(string Property, string Value)> CheckBoxes { get; } = [];
 
     /// <summary>The control that gets focus first: the first non-button control, else the default button.</summary>
-    public string? FirstControl =>
+    public string? FirstControl => FirstControlOverride ??
         (Controls.FirstOrDefault(c => c.Tab && c.Type != "PushButton")
          ?? Controls.FirstOrDefault(c => c.Tab && c.Id == DefaultControl)
          ?? Controls.FirstOrDefault(c => c.Tab))?.Id;

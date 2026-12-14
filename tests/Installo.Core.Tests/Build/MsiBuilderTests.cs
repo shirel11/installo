@@ -169,7 +169,8 @@ public sealed class MsiBuilderTests : BuildTestBase
         var ui = Query(msi, "SELECT `Action`, `Sequence` FROM `InstallUISequence`", 2).ToDictionary(r => r[0]!, r => int.Parse(r[1]!));
         Assert.Contains("FindRelatedProducts", ui.Keys);
         Assert.Contains("ExecuteAction", ui.Keys);
-        Assert.DoesNotContain(ui.Keys, a => a.EndsWith("Dlg", StringComparison.Ordinal));
+        Assert.Contains("WelcomeDlg", ui.Keys);
+        Assert.True(ui["ProgressDlg"] < ui["ExecuteAction"]);
         Assert.DoesNotContain("RemoveExistingProducts", ui.Keys);
 
         foreach (var table in new[] { "AdminExecuteSequence", "AdminUISequence", "AdvtExecuteSequence" })

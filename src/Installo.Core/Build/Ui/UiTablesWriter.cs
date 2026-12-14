@@ -82,6 +82,8 @@ public static class UiTablesWriter
         yield return MsiTables.ControlEvent;
         yield return MsiTables.ControlCondition;
         yield return MsiTables.EventMapping;
+        yield return MsiTables.ListBox; // ICE20: FilesInUse needs the table even when empty.
+        yield return MsiTables.AdminUISequence;
         yield return MsiTables.RadioButton;
         yield return MsiTables.CheckBox;
     }
@@ -252,6 +254,13 @@ public static class UiTablesWriter
         {
             db.Execute("DELETE FROM `InstallUISequence` WHERE `Action` = ?", action);
             Insert(db, MsiTables.InstallUISequence, action, condition, sequence);
+        }
+
+        // ICE20: the admin UI sequence must show the same exit dialogs.
+        foreach (var (action, condition, sequence) in rows.Where(r => r.Sequence < 0))
+        {
+            db.Execute("DELETE FROM `AdminUISequence` WHERE `Action` = ?", action);
+            Insert(db, MsiTables.AdminUISequence, action, condition, sequence);
         }
     }
 
