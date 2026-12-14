@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Templates\*.yaml" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Installo.Core\Installo.Core.csproj" />
     <ProjectReference Include="..\Installo.Server\Installo.Server.csproj" />
   </ItemGroup>

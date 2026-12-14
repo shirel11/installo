@@ -10,7 +10,8 @@ public static class Program
         installo - build MSI packages from YAML
 
         Usage:
-          installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
+          installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--template <t>] [--exe <file>] [--force]
+          installo init --list-templates
           installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
                          [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
           installo diff <old.msi> <new.msi> [--report <md>]
@@ -150,6 +151,9 @@ public static class Program
                 values["--name"] = "name";
                 values["--manufacturer"] = "manufacturer";
                 values["--dir"] = "dir";
+                values["--template"] = "template";
+                values["--exe"] = "exe";
+                flags["--list-templates"] = "list-templates";
                 flags["--force"] = "force";
                 break;
             case "build":
