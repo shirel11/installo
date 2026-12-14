@@ -17,6 +17,7 @@ public static class Program
           installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
           installo sign <file...> [<installo.yaml or folder>]
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
+                         [--property NAME=VALUE]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>]
           installo import wix|msi <input> [-o <installo.yaml>]
@@ -180,6 +181,7 @@ public static class Program
             case "test":
                 values["--baseline"] = "baseline";
                 values["--timeout"] = "timeout";
+                values["--property"] = "property";
                 flags["--keep-open"] = "keep-open";
                 break;
             case "validate":

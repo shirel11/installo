@@ -48,6 +48,7 @@ internal static class SandboxFiles
             .Replace("@@KEEPOPEN@@", keepOpen ? "$true" : "$false")
             .Replace("@@RESULT@@", Quote(ResultName))
             .Replace("@@EXPECT@@", SandboxExpect.ScriptFunctions)
+            .Replace("@@PROPERTIES@@", SandboxProperties.ScriptFunctions)
             .Replace("\r\n", "\n");
 
     private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
@@ -114,17 +115,23 @@ internal static class SandboxFiles
 
         @@EXPECT@@
 
+        @@PROPERTIES@@
+
         $installed = @()
         $leftovers = @()
         try {
             $msi = Join-Path $root $msiName
+            # Public properties for install and upgrade only. Read once, then delete the file: values can be secrets.
+            $propertiesPath = Join-Path $root 'properties.json'
+            $propArgs = Get-PropertyArguments $propertiesPath
+            Remove-Item -LiteralPath $propertiesPath -Force -ErrorAction SilentlyContinue
             $before = Get-Snapshot
             if ($baselineName) {
-                Invoke-Step -Name 'baseline-install' -MsiArguments ('/i "' + (Join-Path $root $baselineName) + '"') -LogName 'baseline-install.log'
+                Invoke-Step -Name 'baseline-install' -MsiArguments ('/i "' + (Join-Path $root $baselineName) + '"' + $propArgs) -LogName 'baseline-install.log'
             }
             $installName = 'install'
             if ($baselineName) { $installName = 'upgrade' }
-            Invoke-Step -Name $installName -MsiArguments ('/i "' + $msi + '"') -LogName ($installName + '.log')
+            Invoke-Step -Name $installName -MsiArguments ('/i "' + $msi + '"' + $propArgs) -LogName ($installName + '.log')
             $installOk = ($script:lastExit -eq 0) -or ($script:lastExit -eq 3010)
             if ($installOk) { Read-LogProperties (Join-Path $logs ($installName + '.log')) }
             $afterInstall = Get-Snapshot

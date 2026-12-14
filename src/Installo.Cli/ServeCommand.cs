@@ -47,8 +47,21 @@ internal static class ServeHooks
         var manufacturer = MsiInfo.Read(request.MsiPath).Manufacturer;
         var work = Path.Combine(Path.GetTempPath(), "installo-test-" + Guid.NewGuid().ToString("N")[..8]);
         progress.Report("Preparing " + work);
+        try
+        {
+            return RunPrepared(request, progress, cancellationToken, work, manufacturer);
+        }
+        finally
+        {
+            // Property values can be secrets: never leave them in the host temp folder.
+            SandboxProperties.Delete(work);
+        }
+    }
+
+    private static SandboxTestResult RunPrepared(SandboxTestRequest request, IProgress<string> progress, CancellationToken cancellationToken, string work, string manufacturer)
+    {
         var wsb = SandboxRunner.Prepare(work, request.MsiPath, request.BaselinePath, manufacturer, request.KeepOpen,
-            request.Expect, request.Platform, request.Scope);
+            request.Expect, request.Platform, request.Scope, request.Properties);
         progress.Report($"Starting Windows Sandbox, waiting up to {request.TimeoutMinutes} minutes");
 
         using var started = Process.Start(new ProcessStartInfo(SandboxRunner.ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });

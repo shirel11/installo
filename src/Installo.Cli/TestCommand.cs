@@ -58,6 +58,12 @@ internal static partial class Commands
             return 1;
         }
 
+        if (SandboxProperties.Parse(ctx.Args.GetAll("property"), out var properties) is { } propertyError)
+        {
+            ctx.Err.WriteLine($"error: {propertyError}");
+            return 1;
+        }
+
         if (!SandboxRunner.IsAvailable())
         {
             ctx.Err.WriteLine($"error: {SandboxRunner.HowToEnable}");
@@ -73,11 +79,22 @@ internal static partial class Commands
         var manufacturer = MsiInfo.Read(msi).Manufacturer;
         var work = Path.Combine(Path.GetTempPath(), "installo-test-" + Guid.NewGuid().ToString("N")[..8]);
         ctx.Progress($"Preparing {work}");
-        var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"),
-            project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine);
-        ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
-        var result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
-        var logs = Path.Combine(work, "logs");
+        string logs;
+        SandboxResult? result;
+        try
+        {
+            var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"),
+                project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine, properties);
+            ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
+            result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
+            logs = Path.Combine(work, "logs");
+        }
+        finally
+        {
+            // Property values can be secrets: never leave them in the host temp folder.
+            SandboxProperties.Delete(work);
+        }
+
         if (result is null)
         {
             ctx.Err.WriteLine($"error: timed out after {minutes} minutes without results. Logs so far: {logs}");
