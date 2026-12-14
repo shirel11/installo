@@ -1,0 +1,436 @@
+using System.Globalization;
+using Installo.Core.Diagnostics;
+using Installo.Core.Ids;
+using Installo.Core.Model;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+namespace Installo.Core.Parsing;
+
+/// <summary>Reads an Installo YAML file into an <see cref="InstalloProject"/> with line-numbered diagnostics.</summary>
+/// <remarks>User mistakes never throw; they are collected as diagnostics and parsing continues.</remarks>
+public static class ProjectParser
+{
+    /// <summary>Value of <c>product.version</c> that asks the build to read the version from the main assembly.</summary>
+    public const string FromAssembly = "from-assembly";
+
+    /// <summary>Reads and parses a file.</summary>
+    public static ParseResult ParseFile(string path) => Parse(File.ReadAllText(path), path);
+
+    /// <summary>Parses YAML text. <paramref name="filePath"/> is used for diagnostics and to resolve relative paths.</summary>
+    public static ParseResult Parse(string yamlText, string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(yamlText);
+        ArgumentException.ThrowIfNullOrEmpty(filePath);
+
+        var ctx = new ParseContext(filePath);
+        var stream = new YamlStream();
+        try
+        {
+            stream.Load(new StringReader(yamlText));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // YamlDotNet reports some malformed input (for example unclosed flow collections) with non-Yaml exceptions.
+            var mark = ex is YamlException yaml ? yaml.Start : new Mark(0, 1, 1);
+            ctx.Add(ParseCodes.YamlSyntax, Severity.Error, "YAML syntax error: " + ex.Message, mark);
+            return new ParseResult(null, ctx.Diagnostics);
+        }
+
+        if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root)
+        {
+            var mark = stream.Documents.Count == 0 ? new Mark(1, 1, 1) : stream.Documents[0].RootNode.Start;
+            ctx.Add(ParseCodes.WrongType, Severity.Error, "The file must contain a mapping with 'product' and 'files' at the top level.", mark);
+            return new ParseResult(null, ctx.Diagnostics);
+        }
+
+        var project = ReadProject(ctx, root, filePath);
+        var hasErrors = ctx.Diagnostics.Any(d => d.Severity == Severity.Error);
+        return new ParseResult(hasErrors ? null : project, ctx.Diagnostics);
+    }
+
+    private static InstalloProject ReadProject(ParseContext ctx, YamlMappingNode root, string filePath)
+    {
+        var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
+            "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties");
+
+        var schemaVersion = ReadSchemaVersion(ctx, map);
+        var scope = map.Enum("scope", InstallScope.PerMachine);
+        var platform = map.Enum("platform", Platform.X64);
+        var installDir = map.String("installDir") ?? InstalloProject.DefaultInstallDir;
+
+        var productMap = map.Map("product");
+        var product = productMap is null
+            ? MissingProduct(map)
+            : ReadProduct(ctx, new MapReader(ctx, productMap, "product", "name", "manufacturer", "version", "upgradeCode",
+                "description", "icon", "license", "helpUrl", "supportUrl", "language"));
+
+        var features = ReadFeatures(ctx, map.Seq("features"));
+        var featureIds = features.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+
+        var files = new List<FileSet>();
+        var filesNode = map.Seq("files");
+        if (filesNode is not null)
+        {
+            foreach (var item in filesNode.Children)
+            {
+                if (ReadFileSet(ctx, item, featureIds) is { } fs)
+                {
+                    files.Add(fs);
+                }
+            }
+        }
+
+        var filesMissing = filesNode is null ? map.Get("files") is null : filesNode.Children.Count == 0;
+        if (filesMissing)
+        {
+            ctx.Error(ParseCodes.MissingField, "At least one file set is required in 'files'.", map.Get("files") ?? root);
+        }
+
+        var shortcuts = ReadList(map.Seq("shortcuts"), n => ReadShortcut(ctx, n));
+        var registry = ReadList(map.Seq("registry"), n => ReadRegistry(ctx, n, featureIds));
+        var environment = ReadList(map.Seq("environment"), n => ReadEnvironment(ctx, n, scope));
+        var services = ReadList(map.Seq("services"), n => ReadService(ctx, n));
+        var upgrade = ReadUpgrade(ctx, map.Map("upgrade"));
+        var properties = ReadProperties(ctx, map.Map("properties"));
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
+        return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
+            environment, services, features, upgrade, properties, directory);
+    }
+
+    private static int ReadSchemaVersion(ParseContext ctx, MapReader map)
+    {
+        var version = map.Int("schemaVersion", InstalloProject.CurrentSchemaVersion);
+        if (version != InstalloProject.CurrentSchemaVersion)
+        {
+            ctx.Error(ParseCodes.UnsupportedSchema,
+                $"Unsupported schemaVersion {version}. This version of Installo understands schemaVersion {InstalloProject.CurrentSchemaVersion}.",
+                map.Get("schemaVersion")!);
+        }
+
+        return version;
+    }
+
+    private static ProductInfo MissingProduct(MapReader root)
+    {
+        if (root.Get("product") is null)
+        {
+            root.Missing("product");
+        }
+
+        return new ProductInfo("", "", default, Guid.Empty);
+    }
+
+    private static ProductInfo ReadProduct(ParseContext ctx, MapReader map)
+    {
+        var name = map.String("name", required: true) ?? "";
+        var manufacturer = map.String("manufacturer", required: true) ?? "";
+
+        var version = default(MsiVersion);
+        var fromAssembly = false;
+        var versionText = map.String("version", required: true);
+        if (versionText is not null)
+        {
+            var node = map.Get("version")!;
+            if (string.Equals(versionText, FromAssembly, StringComparison.OrdinalIgnoreCase))
+            {
+                fromAssembly = true;
+            }
+            else if (MsiVersion.TryParse(versionText, out version, out var error))
+            {
+                if (version.RevisionWarning is { } warning)
+                {
+                    ctx.Warning(ParseCodes.RevisionIgnored, warning, node);
+                }
+            }
+            else
+            {
+                ctx.Error(ParseCodes.InvalidVersion, error!, node);
+            }
+        }
+
+        var upgradeCode = Guid.Empty;
+        var codeNode = map.Get("upgradeCode");
+        var codeText = map.String("upgradeCode");
+        if (codeText is not null)
+        {
+            if (!Guid.TryParse(codeText, out upgradeCode) || upgradeCode == Guid.Empty)
+            {
+                upgradeCode = Guid.Empty;
+                ctx.Error(ParseCodes.InvalidGuid,
+                    $"'product.upgradeCode' value '{codeText}' is not a valid GUID. Example: {Guid.NewGuid().ToString().ToUpperInvariant()}",
+                    codeNode!);
+            }
+        }
+        else if (codeNode is null)
+        {
+            ctx.Error(ParseCodes.MissingUpgradeCode,
+                $"Missing required field 'product.upgradeCode'. Generate it once and never change it; you can paste this: upgradeCode: {Guid.NewGuid().ToString().ToUpperInvariant()}",
+                map.Node);
+        }
+
+        return new ProductInfo(
+            name,
+            manufacturer,
+            version,
+            upgradeCode,
+            map.String("description"),
+            map.String("icon"),
+            map.String("license"),
+            map.String("helpUrl"),
+            map.String("supportUrl"),
+            map.Int("language", 1033),
+            fromAssembly);
+    }
+
+    private static IReadOnlyList<FeatureSpec> ReadFeatures(ParseContext ctx, YamlSequenceNode? seq)
+    {
+        var features = new List<FeatureSpec>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (seq is not null)
+        {
+            foreach (var item in seq.Children)
+            {
+                if (item is not YamlMappingNode node)
+                {
+                    ctx.Error(ParseCodes.WrongType, "Each feature must be a mapping with at least an 'id'.", item);
+                    continue;
+                }
+
+                var map = new MapReader(ctx, node, "features[]", "id", "title", "description", "default", "required");
+                var id = map.String("id", required: true);
+                if (id is null)
+                {
+                    continue;
+                }
+
+                var idNode = map.Get("id")!;
+                if (!MsiIdentifier.IsValid(id))
+                {
+                    ctx.Error(ParseCodes.InvalidValue,
+                        $"Feature id '{id}' is not a valid identifier. Use letters, digits, '_' or '.', starting with a letter or '_' (max {MsiIdentifier.MaxLength} characters).",
+                        idNode);
+                    continue;
+                }
+
+                if (!seen.Add(id))
+                {
+                    ctx.Error(ParseCodes.DuplicateFeature, $"Duplicate feature id '{id}'. Feature ids must be unique.", idNode);
+                    continue;
+                }
+
+                features.Add(new FeatureSpec(id, map.String("title") ?? id, map.String("description"),
+                    map.Bool("default", true), map.Bool("required", false)));
+            }
+        }
+
+        if (features.Count == 0 && seen.Count == 0)
+        {
+            features.Add(new FeatureSpec(FeatureSpec.ImplicitId, FeatureSpec.ImplicitId, null, true, true));
+        }
+
+        return features;
+    }
+
+    private static string? CheckFeature(ParseContext ctx, MapReader map, ISet<string> featureIds)
+    {
+        var feature = map.String("feature");
+        if (feature is not null && !featureIds.Contains(feature))
+        {
+            var hint = EditDistance.Closest(feature, featureIds);
+            var suggestion = hint is null ? "" : $" Did you mean '{hint}'?";
+            ctx.Error(ParseCodes.UnknownFeature,
+                $"Unknown feature '{feature}'.{suggestion} Declared features: {string.Join(", ", featureIds)}.", map.Get("feature")!);
+        }
+
+        return feature;
+    }
+
+    private static FileSet? ReadFileSet(ParseContext ctx, YamlNode item, ISet<string> featureIds)
+    {
+        if (item is YamlScalarNode { Value: { Length: > 0 } shorthand })
+        {
+            return new FileSet(shorthand, "", []);
+        }
+
+        if (item is not YamlMappingNode node)
+        {
+            ctx.Error(ParseCodes.WrongType, "Each entry in 'files' must be a mapping with a 'source' (or just the source path as text).", item);
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "files[]", "source", "target", "exclude", "feature");
+        var source = map.String("source", required: true);
+        var target = map.String("target") ?? "";
+        var exclude = map.StringList("exclude");
+        var feature = CheckFeature(ctx, map, featureIds);
+        return source is null ? null : new FileSet(source, target, exclude, feature);
+    }
+
+    private static ShortcutSpec? ReadShortcut(ParseContext ctx, YamlNode item)
+    {
+        if (!AsMap(ctx, item, "shortcuts", out var node))
+        {
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "shortcuts[]", "name", "target", "location", "arguments", "description", "icon", "workingDirectory");
+        var name = map.String("name", required: true);
+        var target = map.String("target", required: true);
+        var location = map.Enum("location", ShortcutLocation.StartMenu);
+        var spec = new ShortcutSpec(name ?? "", target ?? "", location, map.String("arguments"), map.String("description"),
+            map.String("icon"), map.String("workingDirectory"));
+        return name is null || target is null ? null : spec;
+    }
+
+    private static RegistrySpec? ReadRegistry(ParseContext ctx, YamlNode item, ISet<string> featureIds)
+    {
+        if (!AsMap(ctx, item, "registry", out var node))
+        {
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "registry[]", "root", "key", "name", "value", "type", "feature");
+        if (map.Get("root") is null)
+        {
+            map.Missing("root");
+        }
+
+        var root = map.Enum("root", RegistryRoot.Hklm);
+        var key = map.String("key", required: true);
+        var name = map.String("name");
+        var value = map.String("value", allowEmpty: true);
+        if (map.Get("value") is null)
+        {
+            map.Missing("value");
+        }
+
+        var type = map.Enum("type", RegistryValueType.String);
+        var feature = CheckFeature(ctx, map, featureIds);
+        if (value is not null && map.Get("value") is { } valueNode)
+        {
+            ValidateRegistryValue(ctx, type, value, valueNode);
+        }
+
+        return key is null || value is null ? null : new RegistrySpec(root, key, name, value, type, feature);
+    }
+
+    private static void ValidateRegistryValue(ParseContext ctx, RegistryValueType type, string value, YamlNode node)
+    {
+        var ok = type switch
+        {
+            RegistryValueType.Dword => uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _),
+            RegistryValueType.Qword => ulong.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out _),
+            RegistryValueType.Binary => value.Length % 2 == 0 && value.All(Uri.IsHexDigit),
+            _ => true,
+        };
+
+        if (!ok)
+        {
+            var expected = type switch
+            {
+                RegistryValueType.Dword => "an unsigned 32-bit number",
+                RegistryValueType.Qword => "an unsigned 64-bit number",
+                _ => "an even-length hex string such as 0A1B",
+            };
+            ctx.Error(ParseCodes.InvalidValue, $"Registry value '{value}' is not valid for type '{MapReader.Display(type)}': expected {expected}.", node);
+        }
+    }
+
+    private static EnvironmentSpec? ReadEnvironment(ParseContext ctx, YamlNode item, InstallScope scope)
+    {
+        if (!AsMap(ctx, item, "environment", out var node))
+        {
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "environment[]", "name", "value", "action", "system");
+        var name = map.String("name", required: true);
+        var value = map.String("value", required: true);
+        var action = map.Enum("action", EnvironmentAction.Set);
+        var system = map.Bool("system", scope != InstallScope.PerUser);
+        return name is null || value is null ? null : new EnvironmentSpec(name, value, action, system);
+    }
+
+    private static ServiceSpec? ReadService(ParseContext ctx, YamlNode item)
+    {
+        if (!AsMap(ctx, item, "services", out var node))
+        {
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "services[]", "name", "displayName", "description", "executable", "arguments",
+            "account", "password", "start", "dependencies");
+        var name = map.String("name", required: true);
+        var executable = map.String("executable", required: true);
+        var spec = new ServiceSpec(name ?? "", map.String("displayName"), map.String("description"), executable ?? "",
+            map.String("arguments"), map.String("account") ?? ServiceSpec.DefaultAccount, map.String("password"),
+            map.Enum("start", ServiceStart.Auto), map.StringList("dependencies"));
+        return name is null || executable is null ? null : spec;
+    }
+
+    private static UpgradeSpec ReadUpgrade(ParseContext ctx, YamlMappingNode? node)
+    {
+        if (node is null)
+        {
+            return new UpgradeSpec();
+        }
+
+        var map = new MapReader(ctx, node, "upgrade", "allowDowngrade", "allowSameVersionUpgrade");
+        return new UpgradeSpec(map.Bool("allowDowngrade", false), map.Bool("allowSameVersionUpgrade", false));
+    }
+
+    private static IReadOnlyDictionary<string, string> ReadProperties(ParseContext ctx, YamlMappingNode? node)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (node is null)
+        {
+            return result;
+        }
+
+        foreach (var (k, v) in node.Children)
+        {
+            if (k is YamlScalarNode { Value: { Length: > 0 } key } && v is YamlScalarNode value)
+            {
+                result[key] = value.Value ?? "";
+            }
+            else
+            {
+                ctx.Error(ParseCodes.WrongType, "Each entry in 'properties' must be 'NAME: text value'.", k);
+            }
+        }
+
+        return result;
+    }
+
+    private static bool AsMap(ParseContext ctx, YamlNode item, string section, out YamlMappingNode node)
+    {
+        if (item is YamlMappingNode map)
+        {
+            node = map;
+            return true;
+        }
+
+        ctx.Error(ParseCodes.WrongType, $"Each entry in '{section}' must be a mapping (key: value pairs).", item);
+        node = null!;
+        return false;
+    }
+
+    private static List<T> ReadList<T>(YamlSequenceNode? seq, Func<YamlNode, T?> read) where T : class
+    {
+        var list = new List<T>();
+        if (seq is not null)
+        {
+            foreach (var item in seq.Children)
+            {
+                if (read(item) is { } value)
+                {
+                    list.Add(value);
+                }
+            }
+        }
+
+        return list;
+    }
+}
