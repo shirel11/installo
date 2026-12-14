@@ -1,0 +1,78 @@
+name: Bug report
+description: Something does not work as documented, or a built MSI misbehaves.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please do not paste secrets, certificates, passwords or private keys.
+        Security problems go to a private report, see SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: yaml
+    attributes:
+      label: Minimal installo.yaml
+      description: The smallest project file that shows the problem. Remove anything private.
+      render: yaml
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Output of `installo version`
+      placeholder: installo 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where does it fail
+      options:
+        - installo build (YAML, parsing or lint)
+        - installo build (ICE validation)
+        - installo build (Upgrade Guard, diff)
+        - installo build (signing)
+        - installo outputs (Intune, winget, guide)
+        - installo test (Windows Sandbox)
+        - Installing, repairing or uninstalling the MSI
+        - Modern installer UI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command output
+      description: |
+        Run the failing command again with `--verbose` and paste the output, for example
+        `installo build --verbose`. Use `--format json` if you want to attach machine readable diagnostics.
+        Include the diagnostic codes (INS1234 or ICE03).
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        For install problems, create a verbose Windows Installer log and attach it as a file (drag it into this box):
+        `msiexec /i YourProduct.msi /l*v install.log`.
+        For `installo test`, attach the files from the logs folder that the command prints.
+        Check the log for personal data (user names, machine names) before you attach it.
+      placeholder: Drag log files here.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows edition and build, .NET SDK version (`dotnet --version`), architecture (x64 or ARM64), and whether you run in CI.
+      render: text
+    validations:
+      required: true
