@@ -101,6 +101,9 @@ public sealed record InstalloProject(
     /// <summary>SQL Server scripts run by the installer (ODBC).</summary>
     public SqlSpec Sql { get; init; } = new();
 
+    /// <summary>Built-in updates: the updater and its signed feed settings, or null for a product without updates.</summary>
+    public UpdatesSpec? Updates { get; init; }
+
     /// <summary>Merge modules (.msm) merged into the package.</summary>
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
     /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>

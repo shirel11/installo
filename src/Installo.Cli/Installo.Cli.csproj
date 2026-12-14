@@ -23,7 +23,16 @@
   <ItemGroup>
     <ProjectReference Include="..\Installo.Core\Installo.Core.csproj" />
     <ProjectReference Include="..\Installo.Server\Installo.Server.csproj" />
+    <ProjectReference Include="..\Installo.Updater\Installo.Updater.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <!-- The updater that products with updates get is copied next to the tool, into the updater folder (found by UpdaterLocator). -->
+  <Target Name="CopyUpdater" AfterTargets="Build">
+    <ItemGroup>
+      <UpdaterFiles Include="..\Installo.Updater\bin\$(Configuration)\$(TargetFramework)\**\*" Exclude="..\Installo.Updater\bin\$(Configuration)\$(TargetFramework)\**\*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(UpdaterFiles)" DestinationFiles="@(UpdaterFiles->'$(OutDir)updater\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
 

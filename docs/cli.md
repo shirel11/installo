@@ -258,6 +258,29 @@ It prints the product, version, manufacturer, ProductCode and UpgradeCode, wheth
 
 Exit code `0` when the MSI was read, `1` when the file is missing or is not a readable MSI.
 
+### `installo feed`
+
+Writes and signs the update feed for a built MSI. Full guide: [updates.md](updates.md).
+
+```
+installo feed <msi> --url <https msi url> (--key-env <NAME> | --key-file <pem>) [--channel stable] [--product <name>] [--version <v>]
+              [--notes <text> | --notes-file <file>] [--minimum-version <v>] [--rollback] [-o|--output <feed.json>]
+```
+
+| Option | Description |
+|---|---|
+| `--url` | **Required.** The https address where the MSI will be published. `http` is refused. |
+| `--key-env` | Name of an environment variable that holds the PEM **private** key (ECDSA P-256 or RSA, 2048 bits or more). Use this in CI. |
+| `--key-file` | Path of a PEM private key file. Exactly one of `--key-env` and `--key-file` is required. The key is never stored, copied or printed. |
+| `--channel` | Channel written to the feed (default `stable`). |
+| `--product`, `--version` | Default to the product name and version of the MSI. |
+| `--notes`, `--notes-file` | Release notes (text, or the text of a file). |
+| `--minimum-version` | Lowest installed version that may update directly. |
+| `--rollback` | Allow this release to replace a newer installed version. |
+| `-o`, `--output` | Feed file to write. Default: `feed.json` next to the MSI. The signature goes to the same name plus `.sig`. |
+
+The SHA-256 and the size are computed from the MSI. Exit code `0` on success, `1` on any error (nothing is written then).
+
 ### `installo serve`
 
 Runs the language and automation server that [Installo Studio](STUDIO.md) and editor extensions use.
