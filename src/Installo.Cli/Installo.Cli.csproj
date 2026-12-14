@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Installo.Core\Installo.Core.csproj" />
+    <ProjectReference Include="..\Installo.Server\Installo.Server.csproj" />
   </ItemGroup>
 
 </Project>
+
