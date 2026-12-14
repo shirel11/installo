@@ -107,7 +107,8 @@ export type Topic = "start" | "product" | "files" | "shortcuts" | "registry" | "
 
 export const TOPICS: readonly Topic[] = ["start", "product", "files", "shortcuts", "registry", "services", "experience", "behavior", "build"];
 
-const TOPIC_OF_KEY: Record<string, Topic> = {
+/** Every top-level key of installo.schema.json belongs to exactly one topic (a test keeps this in step with the schema). */
+export const TOPIC_OF_KEY: Record<string, Topic> = {
   $schema: "product",
   schemaVersion: "product",
   product: "product",
@@ -117,24 +118,34 @@ const TOPIC_OF_KEY: Record<string, Topic> = {
   files: "files",
   features: "files",
   shortcuts: "shortcuts",
+  fileAssociations: "shortcuts",
+  protocols: "shortcuts",
+  contextMenu: "shortcuts",
   registry: "registry",
   environment: "registry",
   services: "services",
+  firewall: "services",
+  scheduledTasks: "services",
+  iis: "services",
   ui: "experience",
   pages: "experience",
   prerequisites: "experience",
   bundle: "experience",
-  firewall: "services",
+  upgrade: "behavior",
+  properties: "behavior",
   urlReservations: "behavior",
-  scheduledTasks: "services",
   configEdits: "behavior",
   permissions: "behavior",
   fonts: "behavior",
   certificates: "behavior",
-  properties: "behavior",
+  iniFiles: "behavior",
+  eventLogs: "behavior",
+  scripts: "behavior",
   signing: "build",
   outputs: "build",
-  upgrade: "build",
+  variables: "build",
+  profiles: "build",
+  expect: "build",
 };
 
 /** Which screen owns a path. Paths outside the known keys go to Product. */

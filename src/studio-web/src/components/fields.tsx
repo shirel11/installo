@@ -1,6 +1,6 @@
 import { Button, Field, Input, Popover, PopoverSurface, PopoverTrigger, Select, Textarea, makeStyles, tokens } from "@fluentui/react-components";
 import { Info16Regular } from "@fluentui/react-icons";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PathSegment } from "../doc/yamlDoc";
 import type { StringKey } from "../i18n";
 import { fieldInfo } from "../schema";
@@ -135,8 +135,7 @@ export function TextField(props: CommonProps & { placeholder?: string; multiline
   const { path, ltr, placeholder, multiline, contentAfter, required } = props;
   const styles = useStyles();
   const d = useDraft(path, !required);
-  const id = useId();
-  const shared = { id, value: d.draft, onBlur: d.onBlur, placeholder, dir: ltr ? ("ltr" as const) : undefined };
+  const shared = { value: d.draft, onBlur: d.onBlur, placeholder, dir: ltr ? ("ltr" as const) : undefined };
   return (
     <FieldShell {...props} message={d.message}>
       {multiline ? (
