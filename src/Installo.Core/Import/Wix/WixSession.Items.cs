@@ -24,7 +24,7 @@ internal sealed partial class WixSession
         ["AppId"] = "Write the DCOM keys with 'registry:' entries.",
         ["Verb"] = "Write the shell verb keys with 'registry:' entries under HKCR.",
         ["Font"] = "Fonts are not installed by Installo; copy the font from your application on first run.",
-        ["IniFile"] = "Use 'configEdits:' for JSON and XML files; INI files have no equivalent.",
+        ["IniFile"] = "Use 'iniFiles:' for INI files, or 'configEdits:' for JSON and XML files.",
         ["CopyFile"] = "Ship the file at both locations, or copy it from your application on first run.",
         ["MoveFile"] = "Do the move from your application on first run.",
         ["ODBCDriver"] = "ODBC registration has no equivalent; register it from your application.",

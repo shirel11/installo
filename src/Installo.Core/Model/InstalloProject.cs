@@ -83,6 +83,12 @@ public sealed record InstalloProject(
     /// <summary>IIS application pools, sites and applications (per-machine only).</summary>
     public IisSpec Iis { get; init; } = new();
 
+    /// <summary>INI file edits.</summary>
+    public IReadOnlyList<IniEditSpec> IniFiles { get; init; } = [];
+
+    /// <summary>Event Log sources.</summary>
+    public IReadOnlyList<EventLogSpec> EventLogs { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
