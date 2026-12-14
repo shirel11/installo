@@ -26,6 +26,8 @@ import { StartScreen } from "../screens/StartScreen";
 import { ProductScreen } from "../screens/ProductScreen";
 import { FilesScreen } from "../screens/FilesScreen";
 import { ShortcutsScreen } from "../screens/ShortcutsScreen";
+import { RegistryScreen } from "../screens/RegistryScreen";
+import { ServicesScreen } from "../screens/ServicesScreen";
 import { ExperienceScreen } from "../screens/ExperienceScreen";
 import { SummaryScreen } from "../screens/SummaryScreen";
 
@@ -172,6 +174,10 @@ function ScreenSwitch() {
       return <FilesScreen />;
     case "shortcuts":
       return <ShortcutsScreen />;
+    case "registry":
+      return <RegistryScreen />;
+    case "services":
+      return <ServicesScreen />;
     case "experience":
       return <ExperienceScreen />;
     default:
