@@ -237,6 +237,30 @@ public sealed partial class InstalloServer
             throw new RpcException(RpcErrors.InvalidParams, "timeoutMinutes must be positive.");
         }
 
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (p.TryGetProperty("properties", out var props) && props.ValueKind != JsonValueKind.Null)
+        {
+            if (props.ValueKind != JsonValueKind.Object)
+            {
+                throw new RpcException(RpcErrors.InvalidParams, "properties must be an object of NAME to string value.");
+            }
+
+            foreach (var prop in props.EnumerateObject())
+            {
+                if (!Installo.Core.Ids.MsiPropertyName.IsValidPublic(prop.Name))
+                {
+                    throw new RpcException(RpcErrors.InvalidParams, Installo.Core.Ids.MsiPropertyName.Describe(prop.Name));
+                }
+
+                if (prop.Value.ValueKind != JsonValueKind.String)
+                {
+                    throw new RpcException(RpcErrors.InvalidParams, $"The value of property {prop.Name} must be a string.");
+                }
+
+                properties[prop.Name] = prop.Value.GetString()!;
+            }
+        }
+
         const int total = 4;
         var step = 0;
         await SendProgressAsync(id, "test", ++step, total, "Preparing the Sandbox test").ConfigureAwait(false);
@@ -249,6 +273,7 @@ public sealed partial class InstalloServer
                 Expect = tested?.Expect ?? [],
                 Platform = tested?.Platform ?? Platform.X64,
                 Scope = tested?.Scope ?? InstallScope.PerMachine,
+                Properties = properties,
             }, progress, ct), ct).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)

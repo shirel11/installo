@@ -448,6 +448,36 @@ public sealed class OperationTests : IDisposable
     }
 
     [Fact]
+    public async Task Test_passes_properties_to_the_sandbox_host_and_rejects_bad_ones()
+    {
+        var msi = BuildMsi("t2", "1.0.0");
+        SandboxTestRequest? seen = null;
+        var hooks = new ServerHooks
+        {
+            RunSandboxTest = (request, _, _) =>
+            {
+                seen = request;
+                return new SandboxTestResult(true, @"C:\logs", [new SandboxTestStep("install", 0, true, "install.log")], [], "");
+            },
+        };
+        await using var client = new TestClient(new ServerOptions { Hooks = hooks });
+        await client.InitializeAsync();
+
+        var ok = await client.RequestAsync("installo/test", "{\"msi\":" + Json(msi) + ",\"properties\":{\"PFX_PASSWORD\":\"p\\\"w d\",\"EMPTY\":\"\"}}");
+        Assert.True(TestClient.Result(ok).GetProperty("success").GetBoolean());
+        Assert.Equal("p\"w d", seen!.Properties["PFX_PASSWORD"]);
+        Assert.Equal("", seen.Properties["EMPTY"]);
+
+        foreach (var bad in new[] { """{"lower":"x"}""", """{"A":1}""", "[]" })
+        {
+            seen = null;
+            var response = await client.RequestAsync("installo/test", "{\"msi\":" + Json(msi) + ",\"properties\":" + bad + "}");
+            Assert.Equal(-32602, response.GetProperty("error").GetProperty("code").GetInt32());
+            Assert.Null(seen);
+        }
+    }
+
+    [Fact]
     public async Task A_sandbox_that_cannot_start_is_reported_with_its_reason()
     {
         var msi = BuildMsi("t3", "1.0.0");

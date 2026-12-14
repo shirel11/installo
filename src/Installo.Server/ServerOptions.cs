@@ -31,6 +31,9 @@ public sealed record SandboxTestRequest(string MsiPath, string? BaselinePath, in
 
     /// <summary>Scope of the project, used to resolve <c>[ProgramFiles]</c> in assertions.</summary>
     public InstallScope Scope { get; init; } = InstallScope.PerMachine;
+
+    /// <summary>MSI public properties (upper case names) for the install and upgrade steps; values can be secrets and are never echoed.</summary>
+    public IReadOnlyDictionary<string, string> Properties { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>One lifecycle step of the Sandbox test.</summary>
