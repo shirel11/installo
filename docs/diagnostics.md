@@ -135,10 +135,10 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
 | <a id="ins1136"></a>`INS1136` | Error | A `${env:NAME}` reference names an environment variable that is not set. |
-| <a id="ins1137"></a>`INS1137` | Error | An `outputs.admx` policy name is not a valid id: use letters, digits and underscores, start with a letter or underscore, no double underscore. |
-| <a id="ins1138"></a>`INS1138` | Error | Two `outputs.admx` policies have the same name. |
-| <a id="ins1139"></a>`INS1139` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
-| <a id="ins1140"></a>`INS1140` | Error | An `outputs.admx` registry location is invalid: the hive is not HKLM, HKCU or both, or a key is empty, starts or ends with a backslash, or has a double backslash. |
+| <a id="ins1190"></a>`INS1190` | Error | An `outputs.admx` policy name is not a valid id: use letters, digits and underscores, start with a letter or underscore, no double underscore. |
+| <a id="ins1191"></a>`INS1191` | Error | Two `outputs.admx` policies have the same name. |
+| <a id="ins1192"></a>`INS1192` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
+| <a id="ins1193"></a>`INS1193` | Error | An `outputs.admx` registry location is invalid: the hive is not HKLM, HKCU or both, or a key is empty, starts or ends with a backslash, or has a double backslash. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
