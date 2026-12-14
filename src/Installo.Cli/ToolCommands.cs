@@ -86,7 +86,15 @@ internal static partial class Commands
 
         var folder = Path.GetFullPath(ctx.Args.Get("output") ?? Path.Combine(Path.GetDirectoryName(msi)!, "outputs"));
         ctx.Progress($"Writing outputs for {Path.GetFileName(msi)}");
-        var result = OutputsRunner.Write(project, msi, folder, spec with { Intune = true, Winget = true, Guide = true });
+        var result = OutputsRunner.Write(project, msi, folder, spec with
+        {
+            Intune = true,
+            Winget = true,
+            Guide = true,
+            Sbom = spec.Sbom || ctx.Args.Has("sbom"),
+            Psadt = spec.Psadt || ctx.Args.Has("psadt"),
+            Answers = spec.Answers || ctx.Args.Has("answers"),
+        });
         all.AddRange(result.Diagnostics);
 
         ctx.Print(all);

@@ -57,7 +57,33 @@ public sealed record OutputsSpec(
     bool Winget = false,
     string? WingetPackageId = null,
     string? WingetInstallerUrl = null,
-    bool Guide = true);
+    bool Guide = true)
+{
+    /// <summary>Write a software bill of materials (see <see cref="SbomFormat"/>).</summary>
+    public bool Sbom { get; init; }
+
+    /// <summary>SBOM format: CycloneDX 1.5 JSON (default), SPDX 2.3 JSON, or both.</summary>
+    public SbomFormat SbomFormat { get; init; } = SbomFormat.CycloneDx;
+
+    /// <summary>Write a PSAppDeployToolkit v4 template folder.</summary>
+    public bool Psadt { get; init; }
+
+    /// <summary>Write an answer file listing every public property, plus a script that passes it to msiexec.</summary>
+    public bool Answers { get; init; }
+}
+
+/// <summary>SBOM file format (YAML <c>outputs.sbomFormat</c>).</summary>
+public enum SbomFormat
+{
+    /// <summary>CycloneDX 1.5 JSON.</summary>
+    CycloneDx,
+
+    /// <summary>SPDX 2.3 JSON.</summary>
+    Spdx,
+
+    /// <summary>Both files.</summary>
+    Both,
+}
 
 /// <summary>A Windows Firewall rule added on install and removed on uninstall (YAML <c>firewall:</c>).</summary>
 /// <param name="Name">Rule display name.</param>
