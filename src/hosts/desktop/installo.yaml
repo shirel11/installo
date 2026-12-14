@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../../../schema/installo.schema.json
+# Installo Studio packaged by Installo itself (dogfooding).
+#
+# Build:
+#   dotnet publish src/hosts/desktop -c Release -o src/hosts/desktop/out/publish
+#   dotnet run --project src/Installo.Cli -- build src/hosts/desktop/installo.yaml --no-sign
+#
+# The app is published framework-dependent (about 5 MB instead of 150 MB or more self-contained). The .NET desktop
+# runtime and the WebView2 runtime are installed by setup.exe before the MSI, only when they are missing.
+# dotnet publish also puts the installo CLI in the "cli" subfolder, where Studio finds its language server.
+schemaVersion: 1
+
+product:
+  name: Installo Studio
+  manufacturer: Installo
+  version: 0.1.0
+  upgradeCode: 6C0E5B7A-2F41-4D8E-9A53-B1D7C3E48F26
+  description: Visual editor for installo.yaml projects. Builds MSI packages without WiX.
+  icon: Assets/installo-studio.ico
+  helpUrl: https://github.com/installo/installo
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Installo\\Installo Studio"
+
+files:
+  - source: out/publish/
+    exclude: ["*.pdb", "*.xml"]
+
+shortcuts:
+  - name: Installo Studio
+    target: Installo Studio.exe
+    location: startMenu
+    description: Edit installo.yaml projects and build MSI packages.
+
+# File association. Studio is offered in "Open with" for YAML files and for double clicks on the ProgId; it does not
+# take over .yaml (Windows only knows the last extension, so .installo.yaml cannot have its own default handler).
+registry:
+  - root: HKMU
+    key: Software\Classes\Installo.Project
+    value: Installo project
+  - root: HKMU
+    key: Software\Classes\Installo.Project
+    name: FriendlyTypeName
+    value: Installo project
+  - root: HKMU
+    key: Software\Classes\Installo.Project\DefaultIcon
+    value: '[INSTALLDIR]Installo Studio.exe,0'
+  - root: HKMU
+    key: Software\Classes\Installo.Project\shell\open\command
+    value: '"[INSTALLDIR]Installo Studio.exe" "%1"'
+  - root: HKMU
+    key: Software\Classes\.yaml\OpenWithProgids
+    name: Installo.Project
+    value: ""
+
+ui:
+  style: modern
+  launchAfterInstall: Installo Studio.exe
+
+prerequisites:
+  - dotnet-desktop-10
+  - webview2
