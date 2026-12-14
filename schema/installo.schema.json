@@ -114,9 +114,68 @@
       "items": {
         "$ref": "#/$defs/permission"
       }
+    },
+    "pages": {
+      "type": "array",
+      "description": "Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property.",
+      "items": { "$ref": "#/$defs/page" }
     }
   },
   "$defs": {
+    "page": {
+      "type": "object",
+      "description": "A custom wizard page built from fields.",
+      "additionalProperties": false,
+      "required": ["id", "title", "fields"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,71}$", "description": "Page id (identifier, unique)." },
+        "title": { "type": "string", "minLength": 1, "description": "Page title." },
+        "description": { "type": "string", "description": "Text under the title." },
+        "when": { "type": "string", "minLength": 1, "description": "MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = \"SQL\"." },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/pageField" }
+        },
+        "actions": {
+          "type": "array",
+          "description": "Buttons that run a built-in check (modern UI only).",
+          "items": { "$ref": "#/$defs/pageAction" }
+        }
+      }
+    },
+    "pageField": {
+      "type": "object",
+      "description": "One input. Its value is stored in the public property named by id.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,71}$", "description": "Public property name (upper case), unique across all pages." },
+        "label": { "type": "string", "description": "Label next to the input. Defaults to the id." },
+        "type": {
+          "enum": ["text", "password", "number", "port", "path", "choice", "checkbox", "url", "email"],
+          "default": "text"
+        },
+        "default": { "type": ["string", "number", "boolean"], "description": "Initial value. Ignored for password. For a checkbox use true or false." },
+        "required": { "type": "boolean", "default": false, "description": "The page cannot continue while the field is empty." },
+        "when": { "type": "string", "minLength": 1, "description": "MSI condition. The field is shown only when it holds, for example DB_AUTH = \"SQL\"." },
+        "options": { "type": "array", "items": { "type": ["string", "number"] }, "minItems": 1, "description": "Values of a choice field (radio buttons up to 4, otherwise a list)." },
+        "pattern": { "type": "string", "description": ".NET regular expression the value must match (modern UI only)." },
+        "min": { "type": "integer", "minimum": 0, "description": "Minimum of a number field (modern UI only)." },
+        "max": { "type": "integer", "minimum": 0, "description": "Maximum of a number field (modern UI only)." },
+        "hint": { "type": "string", "description": "Help text under the input (modern UI only)." }
+      }
+    },
+    "pageAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "run"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "description": "Button text." },
+        "run": { "enum": ["test-sql", "test-port", "test-http", "test-path"], "description": "Built-in check to run." },
+        "arguments": { "type": "string", "description": "Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]." }
+      }
+    },
     "product": {
       "type": "object",
       "description": "Product identity and metadata.",

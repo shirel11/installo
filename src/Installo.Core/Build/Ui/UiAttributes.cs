@@ -27,6 +27,8 @@ internal static class UiAttributes
 
     // Control specific.
     public const int Transparent = 0x10000;
+    public const int ComboList = 0x20000;   // ComboBox: drop-down list only
+    public const int PasswordInput = 0x200000; // Edit: show bullets
     public const int NoPrefix = 0x20000;
     public const int ProgressBlocks = 0x10000;
     public const int Sorted = 0x10000;

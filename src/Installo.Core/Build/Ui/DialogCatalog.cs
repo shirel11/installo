@@ -1,3 +1,4 @@
+using Installo.Core.Model;
 using static Installo.Core.Build.Ui.UiAttributes;
 
 namespace Installo.Core.Build.Ui;
@@ -6,7 +7,7 @@ namespace Installo.Core.Build.Ui;
 /// Describes every dialog of the wizard (layout, controls, events) for one language and one set of options.
 /// Layout grid: 370x270 dialog units, banner 370x44, bottom line at y 234, buttons at y 243 (56x17), 20 unit margins.
 /// </summary>
-internal sealed class DialogCatalog
+internal sealed partial class DialogCatalog
 {
     public const string BannerBinary = "InstalloBanner";
     public const string ImageBinary = "InstalloDialog";
@@ -27,6 +28,7 @@ internal sealed class DialogCatalog
     private readonly bool _installDir;
     private readonly bool _features;
     private readonly List<string> _pages = [];
+    private readonly IReadOnlyList<PageSpec> _customPages;
 
     public DialogCatalog(UiOptions options, bool showFeatures)
     {
@@ -35,6 +37,7 @@ internal sealed class DialogCatalog
         _license = options.LicenseRtfPath is not null;
         _installDir = options.ShowInstallDirDialog;
         _features = showFeatures;
+        _customPages = options.Pages ?? [];
 
         _pages.Add("WelcomeDlg");
         if (_license)
@@ -52,6 +55,7 @@ internal sealed class DialogCatalog
             _pages.Add("CustomizeDlg");
         }
 
+        _pages.AddRange(_customPages.Select(PageDialogName));
         _pages.Add("VerifyReadyDlg");
     }
 
@@ -78,6 +82,7 @@ internal sealed class DialogCatalog
             all.Add(Customize());
         }
 
+        all.AddRange(_customPages.Select(CustomPage));
         all.Add(Verify("VerifyReadyDlg", "VerifyReadyTitle", "VerifyReadyDesc", "VerifyReadyText", "Install", DlgStandard | DlgTrackDiskSpace));
         all.Add(Verify("VerifyRepairDlg", "VerifyRepairTitle", "VerifyRepairDesc", "VerifyRepairText", "Repair", DlgStandard));
         all.Add(Verify("VerifyRemoveDlg", "VerifyRemoveTitle", "VerifyRemoveDesc", "VerifyRemoveText", "Remove", DlgStandard));
@@ -181,7 +186,7 @@ internal sealed class DialogCatalog
         d.Condition("Description", "Show", "NOT INSTALLO_OLDER_FOUND");
         d.Condition("Description", "Hide", "INSTALLO_OLDER_FOUND");
         Navigation(d, back: false);
-        d.Event("Next", "NewDialog", NextPage("WelcomeDlg"));
+        Route(d, "Next", "WelcomeDlg", 1);
         return d;
     }
 
@@ -193,7 +198,7 @@ internal sealed class DialogCatalog
         d.CheckBoxes.Add(("LicenseAccepted", "1"));
         Navigation(d);
         d.Event("Back", "NewDialog", Previous("LicenseDlg"));
-        d.Event("Next", "NewDialog", NextPage("LicenseDlg"));
+        Route(d, "Next", "LicenseDlg", 1);
         d.Condition("Next", "Disable", "LicenseAccepted <> \"1\"");
         d.Condition("Next", "Enable", "LicenseAccepted = \"1\"");
         return d;
@@ -213,7 +218,7 @@ internal sealed class DialogCatalog
         d.Event("DiskUsage", "SpawnDialog", "DiskCostDlg");
         d.Event("Back", "NewDialog", Previous("InstallDirDlg"));
         d.Event("Next", "SetTargetPath", "[" + dir + "]", null, 1);
-        d.Event("Next", "NewDialog", NextPage("InstallDirDlg"), null, 2);
+        Route(d, "Next", "InstallDirDlg", 1, null, 2);
         return d;
     }
 
@@ -240,7 +245,7 @@ internal sealed class DialogCatalog
         d.Condition("Browse", "Hide", "Installed");
         d.Event("Back", "NewDialog", "MaintenanceTypeDlg", "Installed");
         d.Event("Back", "NewDialog", Previous("CustomizeDlg"), "NOT Installed");
-        d.Event("Next", "NewDialog", NextPage("CustomizeDlg"));
+        Route(d, "Next", "CustomizeDlg", 1);
         return d;
     }
 
@@ -264,7 +269,7 @@ internal sealed class DialogCatalog
 
         if (install)
         {
-            d.Event("Back", "NewDialog", Previous(name), "NOT Installed");
+            Route(d, "Back", name, -1, "NOT Installed");
             d.Event("Back", "NewDialog", _features ? "CustomizeDlg" : "MaintenanceTypeDlg", "Installed");
         }
         else

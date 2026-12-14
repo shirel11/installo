@@ -356,6 +356,52 @@ std::wstring DefaultInstallDir(MSIHANDLE h, const Config& cfg, bool perMachine)
     return dir;
 }
 
+/// Reads pages.json (custom wizard pages) and takes the snapshots the pages need while the installer handle is valid:
+/// the current value of every field (a value passed on the command line or the default from the Property table), the
+/// properties that conditions refer to, and the result of feature conditions such as "&Server=3".
+void LoadPages(MSIHANDLE h, const std::wstring& res, Config& cfg)
+{
+    pages::Model model;
+    if (!pages::ParseModel(ReadFileBytes(res + L"pages.json"), model) || model.Empty())
+    {
+        return; // unreadable definition: the wizard continues without the custom pages
+    }
+
+    std::set<std::wstring> identifiers, atoms;
+    for (const auto& page : model.pages)
+    {
+        pages::CollectCondition(page.when, identifiers, atoms);
+        for (const auto& field : page.fields)
+        {
+            pages::CollectCondition(field.when, identifiers, atoms);
+            model.props[field.id] = GetProp(h, field.id.c_str());
+        }
+    }
+
+    for (const auto& name : identifiers)
+    {
+        if (model.props.find(name) == model.props.end())
+        {
+            model.props[name] = GetProp(h, name.c_str());
+        }
+    }
+
+    if (!atoms.empty() && GetProp(h, L"CostingComplete") != L"1")
+    {
+        // feature states exist only after costing; see DefaultInstallDir for why it can run here
+        MsiDoActionW(h, L"CostInitialize");
+        MsiDoActionW(h, L"FileCost");
+        MsiDoActionW(h, L"CostFinalize");
+    }
+
+    for (const auto& atom : atoms)
+    {
+        model.atoms[atom] = MsiEvaluateConditionW(h, atom.c_str()) == MSICONDITION_TRUE;
+    }
+
+    cfg.pageModel = std::move(model);
+}
+
 // ---------------------------------------------------------------- Initialize
 
 struct InitCtx
@@ -458,6 +504,10 @@ int DoInitialize(MSIHANDLE h, LPCWSTR resourcePath, LPDWORD level)
         cfg.oldVersion = FindOlderVersion(h, cfg.productVersion);
         cfg.oldVersionKnown = !cfg.oldVersion.empty();
         cfg.installDir = DefaultInstallDir(h, cfg, perMachine);
+        if (FileExists(res + L"pages.json"))
+        {
+            LoadPages(h, res, cfg);
+        }
     }
 
     if (!UiStart(cfg))
@@ -494,6 +544,11 @@ int DoInitialize(MSIHANDLE h, LPCWSTR resourcePath, LPDWORD level)
                 }
 
                 MsiSetPropertyW(h, L"INSTALLDIR", dir.c_str());
+            }
+
+            for (const auto& property : choice.properties)
+            {
+                MsiSetPropertyW(h, property.first.c_str(), property.second.c_str()); // an empty value removes the property
             }
         }
         else if (cfg.flow == Flow::Maintenance)
