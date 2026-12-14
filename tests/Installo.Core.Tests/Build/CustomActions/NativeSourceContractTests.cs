@@ -59,6 +59,7 @@ public partial class NativeSourceContractTests
                 ScheduledTasks = [new("T", "C", "\\a", "<Task/>")],
                 JsonEdits = [new("J", "C", "f", "/a", "v")],
                 XmlEdits = [new("X", "C", "f", "/a", "v")],
+                IisItems = [new IisItemSpec("I", "C", IisItemKind.Site, "s") { PhysicalPath = "x", Bindings = "http|*|80||||0" }],
             },
             new FileInfo(typeof(NativeSourceContractTests).Assembly.Location));
         var actionNames = plan.Find("CustomAction")!.Rows.Select(r => (string)r[0]!).ToHashSet();

@@ -180,4 +180,7 @@ public sealed record NativeCustomActionSpecs
 
     /// <summary>XML edits.</summary>
     public IReadOnlyList<XmlEditSpec> XmlEdits { get; init; } = [];
+
+    /// <summary>IIS application pools, sites, applications and virtual directories.</summary>
+    public IReadOnlyList<IisItemSpec> IisItems { get; init; } = [];
 }

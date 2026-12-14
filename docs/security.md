@@ -55,6 +55,7 @@ The native custom actions behind `configEdits`, `firewall`, `urlReservations`, `
 | `urlReservations` | `Url`, `Account` | `Sddl` |
 | service logon right | `Account` | |
 | `scheduledTasks` | | `TaskPath`, `Definition` (task XML) |
+| `iis` | `PhysicalPath` (always `[INSTALLDIR]` plus a packaged folder), `Bindings` (port, host and certificate thumbprint), `Account` | `Name`, `Path`, `AppPool`, the pool settings, `PasswordProperty` (the property name, never the password) |
 
 `Url` and `Account` stay expandable because a package legitimately builds them from properties (`http://+:[HTTP_PORT]/`, `[SERVICEACCOUNT]`); the saved values keep a repair from changing them. A literal `[` or `]` in an XPath, a JSON pointer, raw JSON or task XML is just text (`//add[@key='Port']/@value` works). Property references are never expanded inside task XML, so a property value cannot add elements to a task or change its principal. Other MSI references (`[#FileKey]`, `[$Component]`) still work in `Value`. Environment references (`[%NAME]`) are an error (INS3037) and stay literal text in the native action: they would be resolved again, live, during a repair started by a standard user.
 
@@ -71,6 +72,8 @@ The native custom actions behind `configEdits`, `firewall`, `urlReservations`, `
 **Firewall rules** the package adds carry the group `Installo <ProductCode>`. Only rules with that group are replaced or removed. A rule with the same name but another owner is never touched: install adds the package rule next to it and logs this. The firewall API removes by name, so when a foreign rule shares the name, uninstall and rollback first rename the package rule to a unique temporary name and remove that name, so the package rule never outlives the product and the foreign rule is never deleted.
 
 **Scheduled tasks** are registered with the security descriptor `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: only SYSTEM and Administrators can change or delete them. Give the principal enough rights in the XML itself.
+
+**IIS objects** (`iis`, see [IIS hosting](iis.md)) are written through the IIS configuration API in process, never through a command line. The package records what it created in a protected registry value (SYSTEM and Administrators only) and removes only those objects; something that existed before the install makes the install fail unless `existing: reuse` is set, and is never removed. Bindings are checked again when they run (a property value that adds a separator changes the field count and is refused, a certificate thumbprint must be found in the computer store). The password of an account identity is the only secret in the feature: it is read from a hidden, secure property at the first install only, travels in the data of the one deferred action that creates the pool, and is not saved for repairs, not part of the rollback data and never logged (the properties are in `MsiHiddenProperties` and the actions hide their target).
 
 **The service logon right is not revoked on uninstall.** A user account that runs a service gets "Log on as a service" at install. The right may be shared with other services, so it stays. Rollback removes it only when this install added it. Remove it in the local security policy when you no longer need it.
 

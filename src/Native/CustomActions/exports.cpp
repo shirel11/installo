@@ -28,4 +28,8 @@ INSTALLO_EXPORT(Installo_XmlEditSchedule, installo::xmledit::Schedule)
 INSTALLO_EXPORT(Installo_XmlEditExecute, installo::xmledit::Execute)
 INSTALLO_EXPORT(Installo_XmlEditRollback, installo::xmledit::Rollback)
 
+INSTALLO_EXPORT(Installo_IisSchedule, installo::iis::Schedule)
+INSTALLO_EXPORT(Installo_IisExecute, installo::iis::Execute)
+INSTALLO_EXPORT(Installo_IisRollback, installo::iis::Rollback)
+
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)

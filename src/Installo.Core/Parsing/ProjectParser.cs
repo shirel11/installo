@@ -54,7 +54,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle");
+            "pages", "prerequisites", "bundle", "iis");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -106,6 +106,7 @@ public static partial class ProjectParser
         var pages = ReadPages(ctx, map.Seq("pages"));
         var prerequisites = ReadPrerequisites(ctx, map.Seq("prerequisites"));
         var bundle = ReadBundle(ctx, map.Map("bundle"), prerequisites.Count);
+        var iis = ReadIis(ctx, map.Map("iis"), featureIds);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -122,6 +123,7 @@ public static partial class ProjectParser
             Pages = pages,
             Prerequisites = prerequisites,
             Bundle = bundle,
+            Iis = iis,
         };
     }
 

@@ -17,4 +17,7 @@ EXPORTS
     Installo_XmlEditSchedule
     Installo_XmlEditExecute
     Installo_XmlEditRollback
+    Installo_IisSchedule
+    Installo_IisExecute
+    Installo_IisRollback
     Installo_Commit
