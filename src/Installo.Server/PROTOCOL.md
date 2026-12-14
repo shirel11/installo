@@ -196,7 +196,10 @@ findings, `report` is the markdown report of `installo diff`.
 
 Runs the install, repair and uninstall lifecycle in Windows Sandbox. Params: project source (the MSI is the default
 build output of that project) or `{ "msi": "..." }`, plus optional `baseline`, `timeoutMinutes` (default 15) and
-`keepOpen`. Progress notifications have `operation: "test"` and 4 steps. Result:
+`keepOpen` and `properties`, an object of MSI public property names (upper case, for example `PFX_PASSWORD`) to string
+values that are passed to the install (and baseline install) step only. Invalid names or non-string values give
+`-32602`. Values may be secrets: they are not echoed, and the host deletes its copy when the run ends; see
+[Testing](../../docs/testing.md#passing-properties). Progress notifications have `operation: "test"` and 4 steps. Result:
 
 ```json
 { "started": true, "success": false, "logsFolder": "C:\\Temp\\installo-test-ab12cd34\\logs",

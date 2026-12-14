@@ -61,6 +61,15 @@ Each entry has exactly one of these keys. The other keys in the table belong to 
 
 Text values may contain `[INSTALLDIR]`, `[ProgramFiles64Folder]`, `[CommonAppDataFolder]` and any other property of the installed product, written the same way as in `installDir`. `[ProgramFiles]` follows the project's platform and scope. `[%NAME]` reads an environment variable of the Sandbox. The values come from the verbose log of the install step, so they are what the installer really used. A property that is not in the log makes the assertion fail with INS7011.
 
+## Passing properties
+
+`installo test --property NAME=VALUE` (repeatable) passes MSI public properties to the install step, and to the baseline install when you test an upgrade. Use it for installers that need input, for example `--property PFX_PASSWORD=...` or `--property SERVICE_ACCOUNT=...`. Repair and uninstall do not get them.
+
+- `NAME` must be an upper case public property name. The value can be anything, including quotes and spaces.
+- The values are never pasted into the PowerShell script. The command writes them to `properties.json` next to `run.ps1`, the script reads it and builds `NAME="value"` for `msiexec` (double quotes in a value are doubled), then deletes its copy. The command deletes the file from the host work folder when the run ends, whether it passed or failed. Values are not printed and are not in `results.json`.
+- The verbose `msiexec` logs in the `logs` folder show properties that are not listed in `MsiHiddenProperties`. Add secret properties to `MsiHiddenProperties` in your project, or delete the logs folder after the run.
+- `installo serve` accepts the same data as an optional `properties` object in `installo/test`.
+
 ## Good to know
 
 - The assertions run as the Sandbox user with administrator rights. Networking in the Sandbox is off, but `localhost` works.
