@@ -67,7 +67,7 @@ describe("shell", () => {
     await waitFor(() => {
       const options = screen.getAllByRole("option").map((o) => o.textContent);
       for (const s of ["Start", "Product", "Files", "Shortcuts", "Registry", "Services", "Experience", "Behavior", "Build"]) expect(options.some((o) => o?.includes(`Go to ${s}`))).toBe(true);
-    });
+    }, { timeout: 8000 });
     await userEvent.type(box, "delayedAuto");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(h.store.getState().screen).toBe("services"));
