@@ -1,0 +1,231 @@
+# Installo server protocol
+
+`installo serve` is the backend of Installo Studio and of any editor extension. One process serves one editor.
+
+- **Transport:** JSON-RPC 2.0 over stdin and stdout, with LSP `Content-Length` framing.
+  Each message is `Content-Length: <bytes>\r\n\r\n` followed by that many bytes of UTF-8 JSON.
+  A `Content-Type` header is accepted and ignored.
+- **stdout carries only the protocol.** Logs go to stderr.
+- **Lifetime:** the server stops on `exit`, or when stdin closes (exit code 0). `exit` without a prior
+  `shutdown` returns exit code 1, as the LSP specification asks.
+- **Positions:** zero-based `line` and `character`, where `character` counts UTF-16 code units. The server
+  announces `positionEncoding: "utf-16"`. Lines end with LF, CRLF or a lone CR. A position past the end of a line
+  means the end of that line.
+- **Paths and URIs:** documents are identified by `file:` URIs. Operations also accept plain absolute paths.
+- **Casing:** JSON property names are camelCase and enums are camelCase strings.
+
+## Versioning
+
+The protocol version is `major.minor` (`InstalloServer.ProtocolVersion`, currently `1.0`).
+
+- A new optional field or method bumps the minor version. A removed or changed one bumps the major version.
+- The client states its version in `initialize` (`initializationOptions.protocolVersion`) or in `installo/version`.
+  A different **major** version is refused with error `-32001` (`VersionMismatch`). The error `data` holds
+  `serverProtocolVersion` and `clientProtocolVersion`. A different minor version is accepted.
+- `installo/version` works at any time, also before `initialize`.
+
+## Errors
+
+Every failure becomes a JSON-RPC error response, so a bad request never stops the server.
+
+| Code | Meaning |
+|---|---|
+| -32700 | The message was not valid JSON (the response has `id: null`) |
+| -32600 | Not a valid request (not an object, bad `id`), or the server is shutting down |
+| -32601 | Unknown method |
+| -32602 | Invalid or missing parameters (including a file that does not exist) |
+| -32603 | Unexpected failure inside a handler |
+| -32002 | Request before `initialize` |
+| -32001 | Protocol major version mismatch |
+| -32800 | The request was cancelled with `$/cancelRequest` (or superseded, for `installo/preview`) |
+| -32010 | The operation could not run for a reason the user can fix. `message` is readable, `data.reason` is a stable key |
+
+Known `data.reason` values: `previewDllMissing`, `previewExportMissing`, `previewTimeout`, `previewNoImage`,
+`testUnavailable`, `testFailedToRun`, `msiMissing`.
+
+Notifications with unknown names are ignored. Requests run concurrently, except that notifications (text changes)
+are applied in order before the next message is read.
+
+## Cancellation
+
+`$/cancelRequest` with `{ "id": <request id> }` cancels a running request. The request answers with error `-32800`.
+`installo/build` checks for cancellation between steps (a running step, such as the MSI write, completes first).
+`installo/test` stops waiting for the Sandbox.
+
+## Diagnostic object
+
+Results of `installo/*` methods use this shape. LSP methods use the standard LSP `Diagnostic`.
+
+```json
+{
+  "code": "INS1006",
+  "severity": "error",
+  "message": "...",
+  "file": "C:\\proj\\installo.yaml",
+  "line": 6,
+  "column": 16,
+  "range": { "start": { "line": 5, "character": 15 }, "end": { "line": 5, "character": 25 } },
+  "href": "https://github.com/installo/installo/blob/main/docs/diagnostics.md#ins1006"
+}
+```
+
+`severity` is `error`, `warning` or `info`. `line` and `column` are 1-based, as in the CLI output. `range` is the
+zero-based UTF-16 LSP range and is present when the text of the document is known. `file`, `line`, `column` and
+`range` are absent for diagnostics without a location (for example ICE findings).
+
+## LSP subset
+
+### `initialize`
+
+Result: `capabilities` with `positionEncoding: "utf-16"`, `textDocumentSync` (open/close, full sync, save),
+`hoverProvider`, `completionProvider` (trigger characters `:`, space, `/`, `\`, `-`) and
+`documentSymbolProvider`; `serverInfo { name, version }`; and `installo { protocolVersion }`.
+Optional `initializationOptions.protocolVersion` is checked as described under Versioning.
+
+### `initialized`, `shutdown`, `exit`
+
+As in LSP. `shutdown` answers `null`. After `shutdown` every other request fails with `-32600`.
+
+### `textDocument/didOpen`, `didChange`, `didClose`, `didSave`
+
+Full text sync (`change: 1`). Incremental changes (with `range`) are also applied if a client sends them.
+The server keeps the text of open documents. `installo/model`, `installo/build` and `installo/test` use that text
+(unsaved edits included) when you pass the `uri` of an open document.
+
+### `textDocument/publishDiagnostics` (server to client)
+
+Sent after `didOpen` and `didSave` at once, and after `didChange` once the document has been quiet for 250 ms
+(later edits cancel the pending run). The list holds:
+
+- parser diagnostics (`INS1xxx`) with their line and column,
+- fast lint findings: the source file problems found by resolving the `files:` entries (missing folders, empty globs).
+  Nothing is written and no binary is opened.
+
+Each LSP diagnostic has `range` (the token that starts at the reported position), `severity`
+(error 1, warning 2, information 3), `code` (`INS1002`), `source` (`installo`), `message`, and
+`codeDescription.href` pointing to `docs/diagnostics.md#ins1002` in the repository. `didClose` publishes an empty list.
+
+### `textDocument/hover`
+
+Hover on a key shows the description, type, allowed values and default from `schema/installo.schema.json`
+(embedded in the server), for example `product.upgradeCode`. Hover on an enum value also shows `Value <x>` with the
+description of that value when the schema has one (`x-enumDescriptions` or `const` branches). Result: `Hover` or `null`.
+
+### `textDocument/completion`
+
+Result: `CompletionList` (`isIncomplete: false`). Items come from the text before the cursor:
+
+- **Keys:** the properties valid in the mapping at the cursor, without keys that are already present. Inside an item
+  of `services:` that offers `account`, `start`, and so on. Directly under a sequence key the items insert `- key: `.
+  Required keys sort first.
+- **Values:** the enum values of the key (`start: ` offers `auto`, `delayedAuto`, ...) and `true` and `false` for booleans.
+- **Feature ids:** for `feature` and `features`, the `id` values of the `features:` list.
+- **Files and folders:** for `source`, `target`, `program`, `file`, `icon`, `license`, `logo`, `baseline` and
+  `pfxFile`, the entries of the folder named by the typed value, relative to the folder of the YAML file
+  (folders end with `/`, at most 200 entries).
+
+Completion works on half typed text because it reads the structure by indentation, not with the YAML parser.
+
+### `textDocument/documentSymbol`
+
+Result: hierarchical `DocumentSymbol[]`. Top-level keys (`product`, `files`, `services`, ...) are the roots.
+Their children are the items of a sequence (named by `name`, `id`, `source`, ... of the item) or the fields of a
+mapping. `range` covers the whole section.
+
+## Installo methods
+
+Operations that take a project accept `uri` (a document URI; the text of the open document is used when there is
+one) or `path` (a file, or a folder that contains `installo.yaml`), and optionally `text` to override the content.
+Relative paths inside the YAML resolve against the folder of the YAML file.
+
+### `installo/version`
+
+Params: `{ "protocolVersion": "1.0" }` (optional). Result:
+`{ "protocolVersion": "1.0", "serverVersion": "...", "name": "installo-server" }`.
+A different major version fails with `-32001`.
+
+### `installo/model`
+
+Params: project source. Result:
+
+```json
+{ "ok": true, "path": "C:\\proj\\installo.yaml", "model": { "...": "the parsed InstalloProject" }, "diagnostics": [] }
+```
+
+`model` is absent when parsing produced errors. `ok` is true when there is a model and no error diagnostic.
+The model has the same property names as the C# record (`product`, `platform`, `scope`, `installDir`, `files`,
+`shortcuts`, `registry`, `environment`, `services`, `features`, `upgrade`, `properties`, `ui`, `signing`,
+`outputs`, `firewall`, `permissions`, ...) in camelCase, with enums as camelCase strings.
+
+### `installo/build`
+
+Runs the same pipeline as `installo build`: parse, signing options, sign or scan binaries, build, ICE, Upgrade Guard,
+sign the MSI, outputs. Stops at the first step with errors.
+
+Params: project source, plus optional `output`, `intermediate`, `baseline` (paths), and booleans `noValidate`,
+`noSign`, `noOutputs`, `warnAsError`.
+
+Progress: before each of the 8 steps the server sends the notification `installo/progress`:
+
+```json
+{ "requestId": 7, "operation": "build", "step": 4, "total": 8, "message": "Building Acme-1.5.0-x64.msi" }
+```
+
+Result:
+
+```json
+{ "success": true, "msiPath": "C:\\proj\\out\\Acme-1.5.0-x64.msi", "upgradeReportPath": null,
+  "outputs": [], "diagnostics": [] }
+```
+
+`success` is false (and `msiPath` absent) when any step produced errors; the diagnostics say why. A failed build
+is a normal result, not a JSON-RPC error. Builds run one at a time. Cancellable.
+
+### `installo/validate`
+
+Params: `{ "msi": "...", "cub": "...", "suppress": ["ICE03"], "includeInfo": false }` (all but `msi` optional).
+Result: `{ "success": true, "diagnostics": [] }` with the ICE findings.
+
+### `installo/diff`
+
+Params: `{ "previous": "old.msi", "current": "new.msi" }`. Result:
+`{ "success": true, "diagnostics": [], "report": "# Upgrade report\n..." }`. The diagnostics are the Upgrade Guard
+findings, `report` is the markdown report of `installo diff`.
+
+### `installo/test`
+
+Runs the install, repair and uninstall lifecycle in Windows Sandbox. Params: project source (the MSI is the default
+build output of that project) or `{ "msi": "..." }`, plus optional `baseline`, `timeoutMinutes` (default 15) and
+`keepOpen`. Progress notifications have `operation: "test"` and 4 steps. Result:
+
+```json
+{ "started": true, "success": false, "logsFolder": "C:\\Temp\\installo-test-ab12cd34\\logs",
+  "steps": [ { "name": "install", "exitCode": 0, "succeeded": true, "log": "install.log" } ],
+  "leftovers": [], "error": "", "diagnostics": [] }
+```
+
+Diagnostics: `INS7001` failed step, `INS7002` script failure, `INS7003` leftover after uninstall. When the YAML has
+parse errors the result is `{ "started": false, "success": false, "diagnostics": [...] }`.
+Error `-32010` when Sandbox is not installed, is already running, the MSI is missing, or the wait timed out.
+Cancellable (the server stops waiting; the Sandbox window is left to the user).
+
+### `installo/preview`
+
+Renders one page of the embedded installer UI to PNG with the developer preview build of `InstalloEmbeddedUi.dll`,
+in a separate `rundll32` process (a crash of the DLL cannot take the server down).
+
+Params: `{ "page": "welcome", "lang": "en", "dark": false, "scale": 1.0, "platform": "x64", "percent": 42,
+"upgradeFromOld": false, "shield": false }`.
+`page` is one of `welcome`, `license`, `folder`, `ready`, `maint`, `progress`, `ok`, `fail`, `cancel`.
+`lang` is `en` or `he`. Only `page` and `lang` are required.
+
+Result: `{ "mimeType": "image/png", "png": "<base64>", "width": 640, "height": 480, "cached": false }`.
+
+- Results are cached by a hash of all inputs and of the DLL file (path, size, write time).
+- A request waits 150 ms before it starts; a newer request with the same inputs replaces it and the older one
+  answers `-32800`. Up to two renders run at the same time.
+- A render that takes more than 10 seconds is killed (`-32010`, `data.reason` `previewTimeout`).
+- If the DLL is not built, or was built without the preview export, the error `-32010` explains it and says to run
+  `src\Native\EmbeddedUi\build-native.ps1 -Preview`.
+- The DLL is searched in the same places as the build (`INSTALLO_EMBEDDED_UI_DIR`, next to the tool, the repository
+  `src\Native\EmbeddedUi\bin` folder).
