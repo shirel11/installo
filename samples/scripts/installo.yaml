@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Scripts sample: a PowerShell script runs after install and another before uninstall.
+# Install it in Windows Sandbox (it is per-machine), then follow README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Scripts Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 5C7E2B90-3D14-4F86-A0B7-9E1C6D2A4F38
+  description: Runs PowerShell scripts during install and uninstall.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+properties:
+  DEMO_MESSAGE: hello from Installo
+
+scripts:
+  # After the files are copied. Runs as LocalSystem (the default).
+  - run: install.ps1
+    arguments: -Message "[DEMO_MESSAGE]" -Version [ProductVersion]
+    when: [install, repair]
+  # Before the files are removed. Skipped when a major upgrade removes this version (duringUpgrade: false).
+  - run: uninstall.ps1
+    when: uninstall
+
+# Checked by `installo test` in Windows Sandbox. The file written by install.ps1 must be gone again after uninstall.
+expect:
+  - file: C:\ProgramData\InstalloScriptsDemo\ran.txt

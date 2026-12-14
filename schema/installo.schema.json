@@ -157,6 +157,13 @@
         "$ref": "#/$defs/eventLog"
       }
     },
+    "scripts": {
+      "type": "array",
+      "description": "PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone.",
+      "items": {
+        "$ref": "#/$defs/script"
+      }
+    },
     "certificates": {
       "type": "array",
       "description": "Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI.",
@@ -963,6 +970,67 @@
           "description": "Id of the owning feature."
         }
       }
+    },
+    "script": {
+      "type": "object",
+      "description": "A script or executable to run at install, uninstall or repair.",
+      "additionalProperties": false,
+      "required": [
+        "run"
+      ],
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "Installed file to run, relative to the install folder (it must be one of the installed files): .ps1 (Windows PowerShell with -NoProfile -NonInteractive -ExecutionPolicy Bypass -File), .exe (run directly), .cmd or .bat (cmd.exe /c)."
+        },
+        "arguments": {
+          "type": "string",
+          "description": "Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters."
+        },
+        "when": {
+          "description": "When it runs: install, uninstall or repair, one value or a list. Default: install. Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",
+          "oneOf": [
+            { "$ref": "#/$defs/scriptPhase" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/scriptPhase" }
+            }
+          ],
+          "default": "install"
+        },
+        "ignoreExitCode": {
+          "type": "boolean",
+          "description": "A non-zero exit code does not fail the install (custom action type 64).",
+          "default": false
+        },
+        "impersonate": {
+          "type": "boolean",
+          "description": "Run as the installing user instead of LocalSystem.",
+          "default": false
+        },
+        "duringUpgrade": {
+          "type": "boolean",
+          "description": "For uninstall scripts: also run when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set).",
+          "default": false
+        },
+        "condition": {
+          "type": "string",
+          "description": "Extra MSI condition, combined with the condition of the phase using AND."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed."
+        }
+      }
+    },
+    "scriptPhase": {
+      "enum": [
+        "install",
+        "uninstall",
+        "repair"
+      ]
     },
     "certificate": {
       "type": "object",
