@@ -26,6 +26,7 @@ import { StartScreen } from "../screens/StartScreen";
 import { ProductScreen } from "../screens/ProductScreen";
 import { FilesScreen } from "../screens/FilesScreen";
 import { ShortcutsScreen } from "../screens/ShortcutsScreen";
+import { ExperienceScreen } from "../screens/ExperienceScreen";
 import { SummaryScreen } from "../screens/SummaryScreen";
 
 const useStyles = makeStyles({
@@ -171,6 +172,8 @@ function ScreenSwitch() {
       return <FilesScreen />;
     case "shortcuts":
       return <ShortcutsScreen />;
+    case "experience":
+      return <ExperienceScreen />;
     default:
       return <SummaryScreen topic={screen} />;
   }
