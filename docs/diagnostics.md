@@ -25,7 +25,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | `INS5xxx` | Signing | signtool and the signing pipeline |
 | `INS6xxx` | Outputs | Intune, winget, deployment guide, SBOM, PSADT, answer file |
 | `INS7xxx` | Sandbox lifecycle test | `installo test` |
-| `INS8xxx` | Log analysis and installed product check | `installo log`, `installo doctor` |
+| `INS8xxx` | Log analysis, installed product check and MSI explanation | `installo log`, `installo doctor`, `installo explain` |
 | `ICExx` | MSI validation | Microsoft's ICE rules |
 
 ## INS1xxx: parsing
@@ -392,6 +392,9 @@ These come from `installo log` and `installo doctor`, which inspect a finished i
 | <a id="ins8107"></a>`INS8107` | Info | `installo doctor`: other installed products share the UpgradeCode. Side-by-side versions usually mean a broken upgrade. |
 | <a id="ins8108"></a>`INS8108` | Info | `installo doctor`: more than one product matched the query; the first is inspected and the others are listed. |
 | <a id="ins8109"></a>`INS8109` | Warning | `installo doctor`: the cached package could not be read. |
+| <a id="ins8201"></a>`INS8201` | Info | `installo explain`: custom actions run code as SYSTEM (deferred, no impersonation). Review them before deploying. |
+| <a id="ins8202"></a>`INS8202` | Info | `installo explain`: the MSI is not digitally signed. |
+| <a id="ins8203"></a>`INS8203` | Info | `installo explain`: the package can request a restart (ScheduleReboot, ForceReboot or a REBOOT default). |
 
 ## ICE codes
 
