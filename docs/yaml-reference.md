@@ -44,6 +44,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
+| [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -83,6 +84,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
+| `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -546,6 +548,33 @@ An Event Log source.
 | `feature` | string | no | - | - | Id of the owning feature. |
 
 No other keys are allowed.
+
+## script
+
+Used by: `scripts`.
+
+A script or executable to run at install, uninstall or repair.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `run` | string | yes | - | - | Installed file to run, relative to the install folder (it must be one of the installed files): .ps1 (Windows PowerShell with -NoProfile -NonInteractive -ExecutionPolicy Bypass -File), .exe (run directly), .cmd or .bat (cmd.exe /c). |
+| `arguments` | string | no | - | - | Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters. |
+| `when` | [scriptPhase](#scriptphase) or list of [scriptPhase](#scriptphase) | no | `"install"` | see [scriptPhase](#scriptphase); at least 1 item(s); items: see [scriptPhase](#scriptphase) | When it runs: install, uninstall or repair, one value or a list. Default: install. Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
+| `ignoreExitCode` | boolean | no | `false` | - | A non-zero exit code does not fail the install (custom action type 64). |
+| `impersonate` | boolean | no | `false` | - | Run as the installing user instead of LocalSystem. |
+| `duringUpgrade` | boolean | no | `false` | - | For uninstall scripts: also run when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set). |
+| `condition` | string | no | - | - | Extra MSI condition, combined with the condition of the phase using AND. |
+| `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. |
+
+No other keys are allowed.
+
+## scriptPhase
+
+Used by: `scripts.when`.
+
+Allowed values:
+
+`install`, `uninstall`, `repair`
 
 ## certificate
 
