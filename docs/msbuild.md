@@ -69,6 +69,8 @@ Set these in the project file or on the command line (`-p:Name=value`).
 | `InstalloOutputPath` | none | Full MSI path. Overrides `InstalloOutputDirectory`. |
 | `InstalloSkipIce` | `false` | Skip ICE validation. |
 | `InstalloOutputs` | `true` | Write the Intune, winget and guide outputs the YAML asks for. |
+| `InstalloProfile` | none | Build profile: a name under `profiles` in the YAML. See [profiles](profiles.md). |
+| `InstalloVariables` | none | Variable values that win over the profile, as `name=value` items separated by `;`. |
 | `InstalloBaseline` | none | Previous release MSI for the Upgrade Guard. Overrides `upgrade.baseline`. |
 | `InstalloSign` | `true` | `false` turns signing off even when the YAML has a `signing` section. |
 | `InstalloSigningProvider` | YAML | `certificateStore`, `pfxFile`, `azureArtifactSigning` or `command`. |

@@ -69,7 +69,9 @@ internal static partial class Commands
         {
             if (!TryResolveYaml(ctx, ctx.Args.Positionals[1], out var yaml))
                 return 1;
-            var parse = ProjectParser.ParseFile(yaml);
+            if (!TryParseOptions(ctx, out var parseOptions))
+                return 1;
+            var parse = ProjectParser.ParseFile(yaml, parseOptions);
             all.AddRange(parse.Diagnostics);
             if (parse.HasErrors || parse.Project is null)
             {
@@ -128,8 +130,10 @@ internal static partial class Commands
         if (!TryResolveYaml(ctx, yamlArg, out var yaml))
             return 1;
 
+        if (!TryParseOptions(ctx, out var parseOptions))
+            return 1;
         var all = new List<Diagnostic>();
-        var parse = ProjectParser.ParseFile(yaml);
+        var parse = ProjectParser.ParseFile(yaml, parseOptions);
         all.AddRange(parse.Diagnostics);
         if (!parse.HasErrors && parse.Project is { } project)
         {

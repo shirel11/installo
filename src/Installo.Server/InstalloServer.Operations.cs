@@ -117,6 +117,7 @@ public sealed partial class InstalloServer
             WriteOutputs = !p.GetBool("noOutputs"),
             WarningsAsErrors = p.GetBool("warnAsError"),
             BaselinePath = p.GetString("baseline"),
+            Profile = p.GetString("profile"),
             CancellationToken = ct,
             Progress = line =>
             {
@@ -360,7 +361,7 @@ public sealed partial class InstalloServer
         try
         {
             var source = ResolveProject(p);
-            var parse = ProjectParser.Parse(source.Text, source.YamlPath);
+            var parse = ProjectParser.Parse(source.Text, source.YamlPath, ParseOptions.ForEditor);
             if (parse.Project is not { } project)
             {
                 var first = parse.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
