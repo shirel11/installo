@@ -12,9 +12,12 @@ public static class ExtraOutputsWriter
     /// <summary>Folder name of the answer file below the outputs folder.</summary>
     public const string AnswersFolderName = "answers";
 
+    /// <summary>Folder name of the Group Policy templates below the outputs folder.</summary>
+    public const string AdmxFolderName = "admx";
+
     /// <summary>
-    /// Writes the enabled extra outputs into <paramref name="folder"/>: the SBOM file(s) next to the MSI outputs, the PSADT template in
-    /// <c>psadt</c> and the answer file in <c>answers</c>. Does nothing when none is enabled.
+    /// Writes the enabled extra outputs into <paramref name="folder"/>: the SBOM file(s) and the PDF guide next to the MSI outputs, the PSADT
+    /// template in <c>psadt</c>, the answer file in <c>answers</c> and the ADMX/ADML templates in <c>admx</c>. Does nothing when none is enabled.
     /// </summary>
     /// <param name="project">The project the MSI was built from.</param>
     /// <param name="info">Facts of the finished MSI.</param>
@@ -38,6 +41,10 @@ public static class ExtraOutputsWriter
             Add(PsadtTemplateWriter.Write(project, info, Path.Combine(folder, PsadtFolderName)));
         if (spec.Answers)
             Add(AnswerFileWriter.Write(project, info, Path.Combine(folder, AnswersFolderName)));
+        if (spec.GuidePdf)
+            Add(DeploymentGuidePdfWriter.Write(project, info, Path.Combine(folder, Path.GetFileNameWithoutExtension(info.Path) + "-deployment-guide.pdf")));
+        if (spec.Admx is { } admx)
+            Add(AdmxWriter.Write(project, admx, Path.Combine(folder, AdmxFolderName)));
         return new OutputsResult(files, diagnostics);
     }
 }

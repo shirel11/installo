@@ -70,6 +70,12 @@ public sealed record OutputsSpec(
 
     /// <summary>Write an answer file listing every public property, plus a script that passes it to msiexec.</summary>
     public bool Answers { get; init; }
+
+    /// <summary>Also write the deployment guide as a PDF next to the Markdown guide (YAML <c>outputs.guide.pdf</c>).</summary>
+    public bool GuidePdf { get; init; }
+
+    /// <summary>Group Policy templates (ADMX and ADML) for the application's own settings; null writes none.</summary>
+    public AdmxSpec? Admx { get; init; }
 }
 
 /// <summary>SBOM file format (YAML <c>outputs.sbomFormat</c>).</summary>
