@@ -29,6 +29,8 @@ import { ShortcutsScreen } from "../screens/ShortcutsScreen";
 import { RegistryScreen } from "../screens/RegistryScreen";
 import { ServicesScreen } from "../screens/ServicesScreen";
 import { ExperienceScreen } from "../screens/ExperienceScreen";
+import { BehaviorScreen } from "../screens/BehaviorScreen";
+import { BuildScreen } from "../screens/BuildScreen";
 import { SummaryScreen } from "../screens/SummaryScreen";
 
 const useStyles = makeStyles({
@@ -180,6 +182,10 @@ function ScreenSwitch() {
       return <ServicesScreen />;
     case "experience":
       return <ExperienceScreen />;
+    case "behavior":
+      return <BehaviorScreen />;
+    case "build":
+      return <BuildScreen />;
     default:
       return <SummaryScreen topic={screen} />;
   }
