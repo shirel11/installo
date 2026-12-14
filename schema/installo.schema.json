@@ -151,6 +151,13 @@
         "$ref": "#/$defs/permission"
       }
     },
+    "mergeModules": {
+      "type": "array",
+      "description": "Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported.",
+      "items": {
+        "$ref": "#/$defs/mergeModule"
+      }
+    },
     "fonts": {
       "type": "array",
       "description": "Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages.",
@@ -999,6 +1006,36 @@
         "feature": {
           "type": "string",
           "description": "Id of the owning feature."
+        }
+      }
+    },
+    "mergeModule": {
+      "type": "object",
+      "description": "A merge module (.msm) to merge into the package.",
+      "additionalProperties": false,
+      "required": [
+        "file"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "\\.[mM][sS][mM]$",
+          "description": "The .msm file, relative to the YAML file."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the feature that installs the module components. The first feature (the main feature) when omitted."
+        },
+        "directory": {
+          "type": "string",
+          "description": "Where the module root folder goes: INSTALLDIR (default) or a folder path below it, for example shared\\lib."
+        },
+        "language": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0,
+          "description": "Language id (LCID) the module must have. 0 accepts the module language."
         }
       }
     },

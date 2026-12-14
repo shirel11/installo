@@ -93,6 +93,21 @@ public static partial class MsiBuilder
                 }
             }
 
+            foreach (var scratchDirectory in planner?.TemporaryDirectories ?? [])
+            {
+                try
+                {
+                    if (Directory.Exists(scratchDirectory))
+                    {
+                        Directory.Delete(scratchDirectory, recursive: true);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Scratch folder stays in the intermediate folder; harmless.
+                }
+            }
+
             if (temporary is not null)
             {
                 try
