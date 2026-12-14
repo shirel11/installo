@@ -72,7 +72,7 @@ internal sealed partial class PackagePlanner
 
             _rows.Add(MsiTables.Component, componentId, ComponentGuid("font|" + (perUser ? "user|" : "machine|") + font.FileName), userFolder, attributes, null, keyPath);
             var size = new FileInfo(font.Path).Length;
-            _rows.Add(MsiTables.File, key, componentId, Fit(shortName, 255, $"The font file name '{font.FileName}'"), (int)size, null, null, 0, _cabinetFiles.Count + 1);
+            _rows.Add(MsiTables.File, key, componentId, Fit(shortName, 255, $"The font file name '{font.FileName}'"), (int)size, null, null, 0, AllocateSequence(key));
             _rows.Add(MsiTables.FeatureComponents, font.Feature, componentId);
             _cabinetFiles.Add(new CabEntry(font.Path, key));
             AddFontHash(font.Path, key);
