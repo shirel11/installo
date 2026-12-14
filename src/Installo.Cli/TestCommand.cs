@@ -35,6 +35,8 @@ internal static partial class Commands
             msi = DefaultMsiPath(project, yamlDir);
             if (baseline is null && project.Upgrade.Baseline is { Length: > 0 } rel)
                 baseline = Path.GetFullPath(Path.Combine(yamlDir, rel));
+            if (File.Exists(msi) && File.GetLastWriteTimeUtc(msi) < File.GetLastWriteTimeUtc(yaml))
+                ctx.Err.WriteLine($"warning: {ctx.Printer.RelativePath(msi)} is older than {ctx.Printer.RelativePath(yaml)}. Run 'installo build' first to test the current project.");
         }
 
         foreach (var file in new[] { msi, baseline }.OfType<string>())
