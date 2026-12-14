@@ -9,7 +9,8 @@ namespace Installo.Server.Tests;
 /// <summary>A minimal LSP style client that talks to an in-process <see cref="InstalloServer"/> over a pair of anonymous pipes.</summary>
 internal sealed class TestClient : IAsyncDisposable
 {
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    // Hang detector only: ICE alone takes about 20 s and slows down when test projects run in parallel.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(120);
     private readonly AnonymousPipeServerStream _toServer = new(PipeDirection.Out, HandleInheritability.None);
     private readonly AnonymousPipeServerStream _fromServer = new(PipeDirection.In, HandleInheritability.None);
     private readonly AnonymousPipeClientStream _serverInput;
