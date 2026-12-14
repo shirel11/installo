@@ -10,12 +10,14 @@ namespace Installo.Core.Outputs;
 /// <param name="License">License name or SPDX id; <c>Proprietary</c> when null.</param>
 /// <param name="ShortDescription">One line description; the product name when null.</param>
 /// <param name="Locale">Locale of the default locale manifest.</param>
+/// <param name="UseRepoLayout">Write into the winget-pkgs tree <c>manifests/&lt;letter&gt;/&lt;Publisher&gt;/&lt;Package&gt;/&lt;Version&gt;/</c> below the output folder.</param>
 public sealed record WingetOptions(
     string? PackageIdentifier = null,
     string? InstallerUrl = null,
     string? License = null,
     string? ShortDescription = null,
-    string Locale = "en-US");
+    string Locale = "en-US",
+    bool UseRepoLayout = true);
 
 /// <summary>Result of writing the winget manifest.</summary>
 /// <param name="Files">Written files.</param>
@@ -29,7 +31,7 @@ public static partial class WingetManifestWriter
     public const string ManifestVersion = "1.9.0";
 
     /// <summary>Diagnostic code for a missing installer URL.</summary>
-    public const string MissingUrlCode = "INS5001";
+    public const string MissingUrlCode = "INS6001";
 
     /// <summary>Placeholder written when no installer URL is given.</summary>
     public const string PlaceholderUrl = "https://example.com/REPLACE-WITH-DOWNLOAD-URL.msi";
@@ -45,6 +47,15 @@ public static partial class WingetManifestWriter
             url = PlaceholderUrl;
             diagnostics.Add(new Diagnostic(MissingUrlCode, Severity.Warning,
                 "No installer URL was given for the winget manifest; a placeholder was written. Set the winget installer URL before submitting the manifest."));
+        }
+
+        if (options.UseRepoLayout)
+        {
+            // winget-pkgs: manifests/<first letter lowercase>/<Publisher>/<Package>/<Version>/ (id segments split on '.').
+            var segments = id.Split('.');
+            outputFolder = Path.Combine(
+                new[] { outputFolder, "manifests", char.ToLowerInvariant(id[0]).ToString() }
+                    .Concat(segments).Append(info.ProductVersion).ToArray());
         }
 
         Directory.CreateDirectory(outputFolder);
