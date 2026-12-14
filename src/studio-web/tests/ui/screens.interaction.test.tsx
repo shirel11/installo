@@ -131,7 +131,7 @@ describe("Product screen", () => {
     await userEvent.click(screen.getByRole("button", { name: "Generate new" }));
     const confirm = await screen.findByRole("button", { name: "Replace the code" });
     expect(confirm).toBeDisabled();
-    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(await screen.findByRole("checkbox"));
     await userEvent.click(confirm);
     await waitFor(() => expect(docOf(h.text()).get(["product", "upgradeCode"])).not.toBe(old));
     expect(String(docOf(h.text()).get(["product", "upgradeCode"]))).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/);
