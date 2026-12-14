@@ -258,6 +258,8 @@ internal sealed partial class PackagePlanner
             _rows.Has(MsiTables.ServiceInstall) || _rows.Has(MsiTables.ServiceControl),
         "LaunchConditions" => _rows.Has(MsiTables.LaunchCondition),
         "RegisterFonts" or "UnregisterFonts" => _rows.Has(MsiTables.Font),
+        "WriteIniValues" => _rows.Has(MsiTables.IniFile),
+        "RemoveIniValues" => _rows.Has(MsiTables.RemoveIniFile),
         _ when action.EndsWith("Dlg", StringComparison.Ordinal) => false,
         _ => !TableDependentActions.Contains(action),
     };

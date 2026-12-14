@@ -279,6 +279,48 @@ certificates:
 - `LocalMachine\Root` raises a warning (INS4120): the machine will trust everything that certificate issues.
 - Repair without the password skips PFX files. `CurrentUser\Root` shows a Windows confirmation, so the install is not silent.
 
+## INI files and Event Log sources
+
+```yaml
+scope: perMachine
+iniFiles:
+  - file: app.ini                 # in the install folder (folder: installDir, the default)
+    section: Database
+    key: Server
+    value: "[DB_SERVER]"          # formatted properties work, so the user's choice ends up in the file
+  - file: app.ini
+    section: Database
+    key: Timeout
+    value: "30"
+    action: addLine               # only when the key is missing, a changed value is kept
+  - file: app.ini
+    section: Plugins
+    key: Enabled
+    value: core
+    action: addTag                # adds "core" to the comma-separated list
+  - file: Acme\shared.ini
+    folder: commonAppData         # installDir | commonAppData | appData | localAppData | windows
+    section: Main
+    key: Mode
+    value: fast
+    removeOnUninstall: false
+  - { file: app.ini, section: Database, key: Legacy, action: remove }
+
+eventLogs:
+  - source: Acme.Service
+    messageFile: bin\Acme.Messages.dll    # installed file, or %SystemRoot%\..., or "dotnet"
+    categoryCount: 3
+  - source: Acme.Worker
+    log: Acme                              # custom log
+    messageFile: dotnet                    # .NET EventLogMessages.dll (Framework64 for x64 and arm64)
+```
+
+- **INI actions:** `set` writes the value and replaces an existing one. `addLine` writes it only when the key does not exist. `addTag` adds the value to the comma-separated list of the key. `remove` deletes the line (no `value`). `removeTag` deletes one tag. They map to the standard `IniFile` and `RemoveIniFile` tables, run by the WriteIniValues and RemoveIniValues actions.
+- **Uninstall:** a written line or tag is removed again unless `removeOnUninstall: false`. For `addLine` that also removes a line the user had before the install, so use `false` when the file is the user's. The INI file itself is never deleted.
+- Values are at most 255 characters and cannot be empty (INS3152, INS1111). `windows` (win.ini) is shared by every program (INS4150). `appData` and `localAppData` are the profile of the account that runs the installer (INS4151).
+- **Event sources** are Registry rows under `HKLM\SYSTEM\CurrentControlSet\Services\EventLog\<log>\<source>` with `EventMessageFile` and `TypesSupported` (error, warning and information), plus `CategoryCount` and `CategoryMessageFile` when `categoryCount` is set. Per-machine packages only (INS3151). Uninstall removes the source key, never the log.
+- **Custom logs** need no extra rows: Windows creates the log when the Event Log service next reads the new source key, so the first events can be lost until the service or the machine restarts (INS4153). Installo never deletes a log, so events written to a custom log survive an uninstall. The first 8 characters of a log name must differ from every other log. `Security` is reserved (INS1115), and built-in logs such as `System` raise INS4152.
+
 ## Scheduled task
 
 Register a task from a Task Scheduler XML file. Export one from Task Scheduler, or write it by hand.

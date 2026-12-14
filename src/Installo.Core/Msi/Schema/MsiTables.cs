@@ -308,6 +308,17 @@ public static class MsiTables
         Col("Action", ColumnType.Short, 0, null, set: "0;1;3"),
         Col("Component_", ColumnType.Char, 72, ColumnCategory.Identifier, keyTable: "Component", keyColumn: 1));
 
+    /// <summary>The <c>RemoveIniFile</c> table.</summary>
+    public static readonly TableDefinition RemoveIniFile = new("RemoveIniFile",
+        Col("RemoveIniFile", ColumnType.Char, 72, ColumnCategory.Identifier, pk: true),
+        Col("FileName", ColumnType.Char, 255, ColumnCategory.Filename, localizable: true),
+        Col("DirProperty", ColumnType.Char, 72, ColumnCategory.Identifier, nullable: true),
+        Col("Section", ColumnType.Char, 96, ColumnCategory.Formatted, localizable: true),
+        Col("Key", ColumnType.Char, 128, ColumnCategory.Formatted, localizable: true),
+        Col("Value", ColumnType.Char, 255, ColumnCategory.Formatted, nullable: true, localizable: true),
+        Col("Action", ColumnType.Short, 0, null, set: "2;4"),
+        Col("Component_", ColumnType.Char, 72, ColumnCategory.Identifier, keyTable: "Component", keyColumn: 1));
+
     /// <summary>The <c>ProgId</c> table.</summary>
     public static readonly TableDefinition ProgId = new("ProgId",
         Col("ProgId", ColumnType.Char, 255, ColumnCategory.Text, pk: true),
@@ -615,6 +626,7 @@ public static class MsiTables
         DrLocator,
         IniLocator,
         IniFile,
+        RemoveIniFile,
         ProgId,
         Extension,
         Verb,

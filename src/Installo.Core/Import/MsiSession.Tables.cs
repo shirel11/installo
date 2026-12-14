@@ -19,7 +19,7 @@ internal sealed partial class MsiSession
         ["TypeLib"] = "Register the type library from your application.",
         ["MIME"] = "Write MIME keys with 'registry:' entries.",
         ["Font"] = "Fonts are not installed by Installo.",
-        ["IniFile"] = "No equivalent; use 'configEdits:' for JSON and XML files.",
+        ["IniFile"] = "Use 'iniFiles:' for INI files, or 'configEdits:' for JSON and XML files.",
         ["CopyFile"] = "Ship the file at both locations.",
         ["MoveFile"] = "No equivalent.",
         ["DuplicateFile"] = "Ship the file at both locations.",

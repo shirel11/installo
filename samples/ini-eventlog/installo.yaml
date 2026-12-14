@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# INI edits and Event Log sources sample. Install it in Windows Sandbox (it is per-machine), then follow README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Ini Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 9D4B6E21-7A35-4C08-B1F2-3E5A8C0D6F17
+  description: Writes INI values and registers event sources.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+properties:
+  DB_SERVER: localhost
+
+iniFiles:
+  # In the install folder. The file does not exist before the install, so Windows Installer creates it.
+  - { file: demo.ini, section: Database, key: Server, value: "[DB_SERVER]" }
+  - { file: demo.ini, section: Database, key: Timeout, value: "30", action: addLine }
+  - { file: demo.ini, section: Plugins, key: Enabled, value: core, action: addTag }
+  - { file: demo.ini, section: Plugins, key: Enabled, value: extra, action: addTag }
+  # In ProgramData. Create the file by hand before installing (see README.md); the user's own lines must survive.
+  - { file: InstalloIniDemo\shared.ini, folder: commonAppData, section: Main, key: Mode, value: fast, action: addLine, removeOnUninstall: false }
+  - { file: InstalloIniDemo\shared.ini, folder: commonAppData, section: Main, key: Legacy, action: remove }
+
+eventLogs:
+  # Application log, message texts from the .NET Framework.
+  - source: InstalloIniDemo
+    messageFile: dotnet
+    categoryCount: 2
+  # A custom log (created by Windows after the Event Log service restarts).
+  - source: InstalloIniDemo.Worker
+    log: InstalloIniDemoLog
+    messageFile: '%SystemRoot%\System32\EventCreate.exe'

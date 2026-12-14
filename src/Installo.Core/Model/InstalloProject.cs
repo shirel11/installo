@@ -81,6 +81,12 @@ public sealed record InstalloProject(
     /// <summary>Certificates added to Windows certificate stores.</summary>
     public IReadOnlyList<CertificateSpec> Certificates { get; init; } = [];
 
+    /// <summary>INI file edits.</summary>
+    public IReadOnlyList<IniEditSpec> IniFiles { get; init; } = [];
+
+    /// <summary>Event Log sources.</summary>
+    public IReadOnlyList<EventLogSpec> EventLogs { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
