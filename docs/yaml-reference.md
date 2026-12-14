@@ -42,6 +42,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
+| [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
+| [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -78,6 +80,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
+| `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
+| `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -496,6 +500,42 @@ A font file to install.
 |---|---|---|---|---|---|
 | `file` | string | yes | - | - | Font file relative to the YAML file: .ttf, .otf or .ttc. The file name (not the extension) may contain * or ? to match several fonts in one folder. |
 | `title` | string | no | - | - | Font title used for the registration. Read from the font file when omitted. Not allowed with a wildcard in file. |
+| `feature` | string | no | - | - | Id of the owning feature. |
+
+No other keys are allowed.
+
+## iniFile
+
+Used by: `iniFiles`.
+
+One edit of a line in an INI file.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `file` | string | yes | - | - | INI file name relative to the folder (see folder), for example app.ini or config\app.ini. No drive and no '..'. |
+| `section` | string | yes | - | - | Section name without brackets. May use formatted properties. At most 96 characters. |
+| `key` | string | yes | - | - | Key name. May use formatted properties. At most 128 characters. |
+| `value` | string | no | - | - | Value, or the tag for addTag and removeTag. May use formatted properties. Required for every action except remove. At most 255 characters, not empty. |
+| `action` | string | no | `"set"` | `set`, `addLine`, `addTag`, `remove`, `removeTag` | set writes the value and replaces an existing one; addLine writes it only when the key does not exist yet (keeps a value the user changed); addTag adds the value to the comma-separated list of the key; remove deletes the line; removeTag deletes one tag from the list. |
+| `folder` | string | no | `"installDir"` | `installDir`, `commonAppData`, `appData`, `localAppData`, `windows` | Folder that holds the file. appData and localAppData are the profile of the account that runs the installer. |
+| `removeOnUninstall` | boolean | no | `true` | - | For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled. |
+| `feature` | string | no | - | - | Id of the owning feature. |
+
+No other keys are allowed.
+
+## eventLog
+
+Used by: `eventLogs`.
+
+An Event Log source.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `source` | string | yes | - | - | Event source name: at most 254 characters, no backslash. |
+| `log` | string | no | `"Application"` | - | Log the source writes to: Application or a custom log name (created by Windows after the Event Log service restarts; its first 8 characters must be unique). Security is reserved. |
+| `messageFile` | string | yes | - | - | Message file: an installed .dll or .exe relative to the install folder, a literal path such as %SystemRoot%\System32\EventCreate.exe, or the word dotnet for the .NET Framework EventLogMessages.dll. |
+| `categoryCount` | integer | no | - | - | Number of event categories (1 to 65535). |
+| `categoryMessageFile` | string | no | - | - | File with the category texts (same forms as messageFile). Defaults to messageFile. Needs categoryCount. |
 | `feature` | string | no | - | - | Id of the owning feature. |
 
 No other keys are allowed.
