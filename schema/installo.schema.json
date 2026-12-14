@@ -136,6 +136,20 @@
         "$ref": "#/$defs/permission"
       }
     },
+    "fonts": {
+      "type": "array",
+      "description": "Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages.",
+      "items": {
+        "$ref": "#/$defs/font"
+      }
+    },
+    "certificates": {
+      "type": "array",
+      "description": "Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI.",
+      "items": {
+        "$ref": "#/$defs/certificate"
+      }
+    },
     "pages": {
       "type": "array",
       "description": "Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property.",
@@ -702,6 +716,71 @@
         "background"
       ],
       "description": "allFiles: every file. folders: folders. background: the empty space inside an open folder."
+    },
+    "font": {
+      "type": "object",
+      "description": "A font file to install.",
+      "additionalProperties": false,
+      "required": [
+        "file"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Font file relative to the YAML file: .ttf, .otf or .ttc. The file name (not the extension) may contain * or ? to match several fonts in one folder."
+        },
+        "title": {
+          "type": "string",
+          "description": "Font title used for the registration. Read from the font file when omitted. Not allowed with a wildcard in file."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the owning feature."
+        }
+      }
+    },
+    "certificate": {
+      "type": "object",
+      "description": "A certificate to add to a Windows certificate store. Adding to LocalMachine needs a per-machine package; LocalMachine\\Root gives a security warning at build time.",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "store"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "Certificate file relative to the YAML file: .cer, .crt, .pem or .der (public certificate), or .pfx or .p12 (certificate with private key)."
+        },
+        "store": {
+          "enum": [
+            "root",
+            "ca",
+            "my",
+            "trustedPeople",
+            "trustedPublisher"
+          ],
+          "description": "Store: root (Trusted Root Certification Authorities), ca (Intermediate CAs), my (Personal), trustedPeople, trustedPublisher."
+        },
+        "location": {
+          "enum": [
+            "localMachine",
+            "currentUser"
+          ],
+          "default": "localMachine",
+          "description": "localMachine (needs a per-machine package, runs as SYSTEM) or currentUser (the user who runs the installer)."
+        },
+        "passwordProperty": {
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_.]*$",
+          "default": "CERT_PASSWORD",
+          "description": "PFX only: name of the public property that holds the PFX password at install time (msiexec /i app.msi CERT_PASSWORD=...). The password is never written to the YAML file, the MSI or the log."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the owning feature."
+        }
+      }
     },
     "urlReservation": {
       "type": "object",

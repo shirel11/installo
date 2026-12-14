@@ -4,13 +4,17 @@
 // Manual build from a VS developer prompt in the parent folder:
 //   cl /nologo /EHsc /std:c++17 /W4 /DUNICODE /D_UNICODE selftest\SelfTest.cpp common.cpp safefile.cpp propstore.cpp jsonedit.cpp xmledit.cpp
 //      /link msi.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib
+#include "../certificate.h"
 #include "../common.h"
 
 #include <sddl.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <cstdio>
 #include <string>
+
+#pragma comment(lib, "crypt32.lib")
 
 using namespace installo;
 
@@ -461,6 +465,88 @@ static void FileTests() {
     RemoveDirectoryW(root.c_str());
 }
 
+// ---------------------------------------------------------------- certificates (in-memory stores only, nothing is installed)
+
+// cerPath: a DER or PEM-free DER certificate file; pfxPath and password: a PFX with a test key. Both are made by the C# test at run time.
+static void CertificateTests(const std::wstring& cerPath, const std::wstring& pfxPath, const std::wstring& password) {
+    // Base64 and store names.
+    const std::string bytes("\x01\x02\xFF\x00\x7F abc", 9);
+    Report(certificate::DecodeBase64(certificate::EncodeBase64(bytes)) == bytes, "certificate: base64 round trip");
+    Report(Throws([] { certificate::DecodeBase64(L"@@@@"); }), "certificate: invalid base64 is refused");
+    Report(Throws([] { certificate::DecodeBase64(L""); }), "certificate: empty data is refused");
+    for (const wchar_t* name : {L"Root", L"CA", L"My", L"TrustedPeople", L"TrustedPublisher", L"root", L"MY"}) {
+        Report(certificate::IsStoreName(name), "certificate: known store name accepted");
+    }
+
+    for (const wchar_t* name : {L"", L"Disallowed", L"AuthRoot", L"Root\\x", L"..\\My", L"Trusted People"}) {
+        Report(!certificate::IsStoreName(name), "certificate: unknown store name refused");
+    }
+
+    // Marker text.
+    const std::wstring thumbA(40, L'A');
+    const std::wstring thumbB = L"0123456789abcdef0123456789ABCDEF01234567";
+    certificate::Marker marker;
+    Report(certificate::ParseMarker(L"root|Pfx|" + thumbA + L"," + thumbB, marker), "certificate: marker parses");
+    Report(marker.store == L"Root" && marker.kind == L"Pfx" && marker.thumbprints.size() == 2, "certificate: marker fields");
+    Report(certificate::FormatMarker(marker) == L"Root|Pfx|" + thumbA + L"," + thumbB, "certificate: marker format round trip");
+    for (const wchar_t* bad : {L"", L"Root|Cer", L"Nowhere|Cer|", L"Root|Exe|", L"Root|Cer|XYZ", L"Root|Cer|AB|CD", L"Root|Cer|AB"}) {
+        certificate::Marker ignored;
+        Report(!certificate::ParseMarker(bad, ignored), "certificate: malformed marker refused");
+    }
+
+    // The password never reaches the rollback data.
+    Record one;
+    one.Set(L"Op", L"install");
+    one.Set(L"Password", L"s3cr=et");
+    one.Set(L"Data", L"AAAA");
+    Record two;
+    two.Set(L"Op", L"remove");
+    const std::wstring stripped = certificate::StripSecrets(EncodeData({one, two}));
+    Report(stripped.find(L"s3cr") == std::wstring::npos && stripped.find(L"Password") == std::wstring::npos, "certificate: password is removed from the data");
+    const std::vector<Record> back = ParseData(stripped);
+    Report(back.size() == 2 && back[0].Get(L"Data") == L"AAAA" && back[1].Get(L"Op") == L"remove", "certificate: other keys survive StripSecrets");
+
+    // Add and remove on an in-memory store.
+    HCERTSTORE memory = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, nullptr);
+    Report(memory != nullptr, "certificate: memory store opens");
+    if (memory == nullptr) {
+        return;
+    }
+
+    if (!cerPath.empty()) {
+        const std::string der = ReadAllBytes(cerPath);
+        std::wstring thumbprint;
+        Report(certificate::AddCertificate(memory, der, thumbprint), "certificate: first add adds");
+        Report(thumbprint.size() == 40 && thumbprint == certificate::ThumbprintOf(der), "certificate: thumbprint is 40 hex digits");
+        std::wstring again;
+        Report(!certificate::AddCertificate(memory, der, again) && again == thumbprint, "certificate: second add finds the certificate and adds nothing");
+        Report(certificate::HasCertificate(memory, thumbprint), "certificate: HasCertificate finds it");
+        std::string removed;
+        Report(certificate::RemoveCertificate(memory, thumbprint, false, removed) && removed == der, "certificate: remove returns the encoding");
+        Report(!certificate::HasCertificate(memory, thumbprint), "certificate: removed certificate is gone");
+        Report(!certificate::RemoveCertificate(memory, thumbprint, false, removed), "certificate: removing a missing certificate does nothing");
+        Report(Throws([] { std::wstring t; certificate::ThumbprintOf("not a certificate"); }), "certificate: garbage is not a certificate");
+    }
+
+    if (!pfxPath.empty()) {
+        const std::string pfx = ReadAllBytes(pfxPath);
+        Report(ThrowsText([&] { certificate::ImportPfx(memory, pfx, L"wrong password", false, false); }, L"not correct"), "certificate: wrong PFX password is reported");
+        const std::vector<std::wstring> added = certificate::ImportPfx(memory, pfx, password, false, false);
+        Report(!added.empty(), "certificate: PFX import adds certificates");
+        for (const std::wstring& thumbprint : added) {
+            Report(certificate::HasCertificate(memory, thumbprint), "certificate: imported certificate is in the store");
+        }
+
+        Report(certificate::ImportPfx(memory, pfx, password, false, false).empty(), "certificate: a second PFX import adds nothing");
+        std::string der;
+        for (const std::wstring& thumbprint : added) {
+            Report(certificate::RemoveCertificate(memory, thumbprint, false, der), "certificate: imported certificate is removed");
+        }
+    }
+
+    CertCloseStore(memory, 0);
+}
+
 int main() {
     ComScope com;
     JsonTests();
@@ -468,6 +554,29 @@ int main() {
     IdentityTests();
     TemplateTests();
     FileTests();
+
+    // Optional inputs for the certificate tests: --cer <file> --pfx <file> --password <text>.
+    std::wstring cer;
+    std::wstring pfx;
+    std::wstring password;
+    int count = 0;
+    LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
+    for (int i = 1; args != nullptr && i + 1 < count; ++i) {
+        const std::wstring flag = args[i];
+        if (flag == L"--cer") {
+            cer = args[++i];
+        } else if (flag == L"--pfx") {
+            pfx = args[++i];
+        } else if (flag == L"--password") {
+            password = args[++i];
+        }
+    }
+
+    if (args != nullptr) {
+        LocalFree(args);
+    }
+
+    CertificateTests(cer, pfx, password);
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -54,7 +54,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -103,6 +103,8 @@ public static partial class ProjectParser
         var scheduledTasks = ReadList(map.Seq("scheduledTasks"), n => ReadScheduledTask(ctx, n));
         var configEdits = ReadList(map.Seq("configEdits"), n => ReadConfigEdit(ctx, n));
         var permissions = ReadList(map.Seq("permissions"), n => ReadPermission(ctx, n));
+        var fonts = ReadList(map.Seq("fonts"), n => ReadFont(ctx, n, featureIds));
+        var certificates = ReadList(map.Seq("certificates"), n => ReadCertificate(ctx, n, featureIds));
         var pages = ReadPages(ctx, map.Seq("pages"));
         var prerequisites = ReadPrerequisites(ctx, map.Seq("prerequisites"));
         var bundle = ReadBundle(ctx, map.Map("bundle"), prerequisites.Count);
@@ -130,6 +132,8 @@ public static partial class ProjectParser
             Protocols = protocols,
             ContextMenu = contextMenu,
             Expect = expect,
+            Fonts = fonts,
+            Certificates = certificates,
         };
     }
 

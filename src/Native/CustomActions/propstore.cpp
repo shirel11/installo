@@ -106,12 +106,12 @@ bool Read(const std::wstring& productCode, std::map<std::wstring, std::wstring>&
     return true;
 }
 
-void Write(const std::wstring& productCode, const std::map<std::wstring, std::wstring>& values) {
-    KeySecurity security;
-    const std::wstring path = ProductPath(productCode) + L"\\Properties";
+namespace {
 
-    // Create every level with the protected DACL (a level that already exists keeps its own). Only the last handle is kept open.
-    Key leaf;
+// Creates every level of a key below HKLM with the protected DACL (a level that already exists keeps its own), re-applies the protected DACL
+// to the last level and leaves it open in leaf.
+void CreateProtected(const std::wstring& path, Key& leaf) {
+    KeySecurity security;
     std::wstring prefix;
     const std::vector<std::wstring> parts = Split(path, L'\\');
     for (size_t i = 0; i < parts.size(); ++i) {
@@ -131,7 +131,13 @@ void Write(const std::wstring& productCode, const std::map<std::wstring, std::ws
     if (secured != ERROR_SUCCESS) {
         FailWin32(L"Could not protect the saved install settings", static_cast<DWORD>(secured));
     }
+}
 
+}  // namespace
+
+void Write(const std::wstring& productCode, const std::map<std::wstring, std::wstring>& values) {
+    Key leaf;
+    CreateProtected(ProductPath(productCode) + L"\\Properties", leaf);
     for (const auto& pair : values) {
         const LONG rc = RegSetValueExW(leaf.get(), pair.first.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(pair.second.c_str()),
                                        static_cast<DWORD>((pair.second.size() + 1) * sizeof(wchar_t)));
@@ -139,6 +145,79 @@ void Write(const std::wstring& productCode, const std::map<std::wstring, std::ws
             FailWin32(L"Could not save the install settings", static_cast<DWORD>(rc));
         }
     }
+}
+
+bool ReadValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name, std::wstring& value) {
+    Key key;
+    const LONG rc = RegOpenKeyExW(HKEY_LOCAL_MACHINE, (ProductPath(productCode) + L"\\" + subKey).c_str(), 0, KEY_READ | KEY_WOW64_64KEY, key.out());
+    if (rc == ERROR_FILE_NOT_FOUND || rc == ERROR_PATH_NOT_FOUND) {
+        return false;
+    }
+
+    if (rc != ERROR_SUCCESS) {
+        FailWin32(L"Could not read the state saved at install time", static_cast<DWORD>(rc));
+    }
+
+    DWORD type = 0;
+    DWORD size = 0;
+    LONG status = RegQueryValueExW(key.get(), name.c_str(), nullptr, &type, nullptr, &size);
+    if (status == ERROR_FILE_NOT_FOUND) {
+        return false;
+    }
+
+    if (status != ERROR_SUCCESS || type != REG_SZ) {
+        FailWin32(L"Could not read the state saved at install time", static_cast<DWORD>(status == ERROR_SUCCESS ? ERROR_INVALID_DATA : status));
+    }
+
+    std::vector<wchar_t> data(size / sizeof(wchar_t) + 2, L'\0');
+    DWORD dataSize = size;
+    status = RegQueryValueExW(key.get(), name.c_str(), nullptr, &type, reinterpret_cast<BYTE*>(data.data()), &dataSize);
+    if (status != ERROR_SUCCESS) {
+        FailWin32(L"Could not read the state saved at install time", static_cast<DWORD>(status));
+    }
+
+    value = data.data();
+    return true;
+}
+
+void WriteValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name, const std::wstring& value) {
+    Key leaf;
+    CreateProtected(ProductPath(productCode) + L"\\" + subKey, leaf);
+    const LONG rc = RegSetValueExW(leaf.get(), name.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+                                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    if (rc != ERROR_SUCCESS) {
+        FailWin32(L"Could not save the install state", static_cast<DWORD>(rc));
+    }
+}
+
+void DeleteValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name) {
+    const std::wstring path = ProductPath(productCode) + L"\\" + subKey;
+    {
+        Key key;
+        const LONG open = RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, key.out());
+        if (open == ERROR_FILE_NOT_FOUND || open == ERROR_PATH_NOT_FOUND) {
+            return;
+        }
+
+        if (open != ERROR_SUCCESS) {
+            FailWin32(L"Could not remove the saved install state", static_cast<DWORD>(open));
+        }
+
+        const LONG del = RegDeleteValueW(key.get(), name.c_str());
+        if (del != ERROR_SUCCESS && del != ERROR_FILE_NOT_FOUND) {
+            FailWin32(L"Could not remove the saved install state", static_cast<DWORD>(del));
+        }
+
+        // Keep the sub key while it still holds other values (RegDeleteKeyEx would delete those with it).
+        DWORD values = 0;
+        DWORD subKeys = 0;
+        if (RegQueryInfoKeyW(key.get(), nullptr, nullptr, nullptr, &subKeys, nullptr, nullptr, &values, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS ||
+            values != 0 || subKeys != 0) {
+            return;
+        }
+    }
+
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), KEY_WOW64_64KEY, 0);
 }
 
 void Purge(const std::wstring& productCode) {

@@ -180,4 +180,7 @@ public sealed record NativeCustomActionSpecs
 
     /// <summary>XML edits.</summary>
     public IReadOnlyList<XmlEditSpec> XmlEdits { get; init; } = [];
+
+    /// <summary>Certificates (LocalMachine and CurrentUser stores).</summary>
+    public IReadOnlyList<CertificateRowSpec> Certificates { get; init; } = [];
 }

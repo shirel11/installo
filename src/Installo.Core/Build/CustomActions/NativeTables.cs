@@ -67,8 +67,24 @@ public static class NativeTables
         LongText("Value", ColumnCategory.Formatted, nullable: true),
         Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
 
+    /// <summary>Table read by the LocalMachine certificate scheduler (runs as SYSTEM).</summary>
+    public static readonly TableDefinition Certificate = CertificateTable("InstalloCertificate");
+
+    /// <summary>Table read by the CurrentUser certificate scheduler (runs as the installing user).</summary>
+    public static readonly TableDefinition UserCertificate = CertificateTable("InstalloUserCertificate");
+
     /// <summary>All custom tables.</summary>
-    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit];
+    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate];
+
+    // PasswordProperty is the NAME of a hidden property, read by the scheduler at first install; the table never holds a secret.
+    private static TableDefinition CertificateTable(string name) => new(name,
+        Key("Certificate"),
+        ComponentColumn(),
+        Text("Store", 16, ColumnCategory.Text, set: "Root;CA;My;TrustedPeople;TrustedPublisher"),
+        Text("Kind", 8, ColumnCategory.Text, set: "Cer;Pfx"),
+        Text("Name", 255, ColumnCategory.Text),
+        LongText("Data", ColumnCategory.Text),
+        Text("PasswordProperty", 72, ColumnCategory.Text, nullable: true));
 
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);
