@@ -96,6 +96,7 @@ internal static partial class Commands
             Sbom = spec.Sbom || ctx.Args.Has("sbom"),
             Psadt = spec.Psadt || ctx.Args.Has("psadt"),
             Answers = spec.Answers || ctx.Args.Has("answers"),
+            GuidePdf = spec.GuidePdf || ctx.Args.Has("pdf"),
         });
         all.AddRange(result.Diagnostics);
 

@@ -330,11 +330,67 @@ Extra deployment outputs.
 | `winget` | boolean | no | `false` | - | Write winget manifests. Set wingetInstallerUrl too, otherwise the manifest gets a placeholder. |
 | `wingetPackageId` | string | no | - | - | Override for the winget PackageIdentifier, for example Acme.Agent. |
 | `wingetInstallerUrl` | string | no | - | - | Public download URL of the MSI for the winget manifest. |
-| `guide` | boolean | no | `true` | - | Write the Markdown IT deployment guide. |
+| `guide` | boolean or object | no | `true` | - | Write the Markdown IT deployment guide. Use true or false, or a mapping to also write a PDF of the same guide. The PDF uses standard fonts and is skipped (INS6340) when the text has characters they cannot show, such as Hebrew. |
 | `sbom` | boolean | no | `false` | - | Write a software bill of materials (SBOM): the product, every installed file with SHA-256 and version, the prerequisites, and the NuGet libraries listed in installed .deps.json files. Deterministic; set SOURCE_DATE_EPOCH to add a timestamp. |
 | `sbomFormat` | string | no | `"cycloneDx"` | `cycloneDx`, `spdx`, `both` | SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both. |
 | `psadt` | boolean | no | `false` | - | Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself. |
 | `answers` | boolean | no | `false` | - | Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty. |
+| `admx` | object | no | - | - | Write Group Policy templates (admx\&lt;Product>.admx and admx\en-US\&lt;Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\Policies\&lt;Manufacturer>\&lt;Product> unless a key is given. |
+
+No other keys are allowed.
+
+### outputs.guide
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `pdf` | boolean | no | `false` | - | Also write the guide as a PDF (&lt;msi name>-deployment-guide.pdf). |
+
+No other keys are allowed.
+
+### outputs.admx
+
+Write Group Policy templates (admx\&lt;Product>.admx and admx\en-US\&lt;Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\Policies\&lt;Manufacturer>\&lt;Product> unless a key is given.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `policies` | list of object ([admxPolicy](#admxpolicy)) | yes | - | at least 1 item(s) | The policies. |
+| `category` | string | no | - | - | Category name in the Group Policy editor. Default: the product name. |
+| `key` | string | no | - | - | Registry key (below the hive) for policies without their own key. Default: Software\Policies\&lt;Manufacturer>\&lt;Product>. Keys outside Software\Policies give a warning (INS6330). |
+
+No other keys are allowed.
+
+## admxPolicy
+
+Used by: `outputs.admx.policies`.
+
+One Group Policy setting of the application (outputs.admx.policies).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | pattern `^[A-Za-z_][A-Za-z0-9_]*$` | Policy id: letters, digits and underscores, starting with a letter or underscore, no double underscore. Unique in the file. |
+| `registry` | string | yes | - | `HKLM`, `HKCU`, `both` | Hive: HKLM is a computer policy, HKCU a user policy, both is available for computers and users. |
+| `key` | string | no | - | - | Registry key below the hive. Default: the admx key, or Software\Policies\&lt;Manufacturer>\&lt;Product>. |
+| `value` | string | yes | - | min length 1 | Registry value name. |
+| `type` | string | no | `"boolean"` | `boolean`, `text`, `number`, `enum` | boolean writes 1 (enabled) or 0 (disabled) as a DWORD; text writes a string; number writes a DWORD; enum writes the value of the chosen item. |
+| `displayName` | string | no | - | - | Name shown in the Group Policy editor. Default: name. |
+| `explain` | string | no | - | - | Help text shown in the Group Policy editor. |
+| `default` | string | no | - | - | Default shown in the editor (text and number policies). |
+| `min` | integer | no | - | - | Smallest allowed number (number policies). |
+| `max` | integer | no | - | - | Largest allowed number (number policies). |
+| `items` | list of object ([admxEnumItem](#admxenumitem)) | no | - | - | Choices of an enum policy. |
+
+No other keys are allowed.
+
+## admxEnumItem
+
+Used by: `outputs.admx.policies.items`.
+
+One choice of an enum policy.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | - | Text shown in the list. |
+| `value` | string or integer | yes | - | - | Value written to the registry. A whole number is written as a DWORD, anything else as a string. |
 
 No other keys are allowed.
 

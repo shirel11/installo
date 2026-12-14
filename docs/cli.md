@@ -60,7 +60,7 @@ Runs the full pipeline and stops at the first step that produced errors:
 5. ICE validation.
 6. Upgrade Guard, when a baseline is known.
 7. Sign the MSI.
-8. Build `setup.exe` when the project has `prerequisites` (it embeds the signed MSI, so it comes after step 7, and it is signed last), then write outputs (Intune, winget, guide, and the SBOM, PSADT template and answer file when enabled), after signing so hashes match the signed file.
+8. Build `setup.exe` when the project has `prerequisites` (it embeds the signed MSI, so it comes after step 7, and it is signed last), then write outputs (Intune, winget, guide, and the PDF guide, SBOM, PSADT template, answer file and ADMX templates when enabled), after signing so hashes match the signed file.
 
 ```
 installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
@@ -111,10 +111,10 @@ installo diff <old.msi> <new.msi> [--report <md>]
 
 ### `installo outputs`
 
-Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. These three are always written by this command. The SBOM, the PSADT template and the answer file are written when `outputs:` in the YAML enables them, or when you pass the matching flag.
+Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. These three are always written by this command. The PDF guide, the SBOM, the PSADT template and the answer file are written when `outputs:` in the YAML enables them, or when you pass the matching flag. The ADMX/ADML templates (`outputs.admx`) are written when the YAML has them.
 
 ```
-installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
+installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers] [--pdf]
 ```
 
 | Option | Description |
@@ -123,6 +123,7 @@ installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] 
 | `--sbom` | Also write the SBOM (`outputs.sbomFormat` decides the format). |
 | `--psadt` | Also write the PSAppDeployToolkit v4 template. |
 | `--answers` | Also write the answer file and the install scripts. |
+| `--pdf` | Also write the deployment guide as a PDF (`outputs.guide.pdf`). Skipped with INS6340 when the text has non-Latin characters. |
 
 Pass the YAML to get the description, the winget package id and the installer URL from `outputs:`. Without it, a minimal project is rebuilt from the facts stored in the MSI.
 
