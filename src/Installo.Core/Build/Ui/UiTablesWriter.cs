@@ -42,7 +42,7 @@ public static class UiTablesWriter
         var dialogs = catalog.Build();
 
         bool validation = db.TableExists(MsiTables.Validation.Name);
-        foreach (TableDefinition table in RequiredTables(options))
+        foreach (TableDefinition table in RequiredTables(options, dialogs.Any(d => d.ComboItems.Count > 0)))
         {
             EnsureTable(db, table, validation);
         }
@@ -62,7 +62,7 @@ public static class UiTablesWriter
         WriteSequence(db);
     }
 
-    private static IEnumerable<TableDefinition> RequiredTables(UiOptions options)
+    private static IEnumerable<TableDefinition> RequiredTables(UiOptions options, bool comboBoxes)
     {
         yield return MsiTables.Property;
         yield return MsiTables.Binary;
@@ -86,6 +86,10 @@ public static class UiTablesWriter
         yield return MsiTables.AdminUISequence;
         yield return MsiTables.RadioButton;
         yield return MsiTables.CheckBox;
+        if (comboBoxes)
+        {
+            yield return MsiTables.ComboBox;
+        }
     }
 
     private static void EnsureTable(MsiDatabase db, TableDefinition table, bool validation)
@@ -322,6 +326,11 @@ public static class UiTablesWriter
         {
             int x = rtl ? r.GroupWidth - r.X - r.Width : r.X;
             Insert(db, MsiTables.RadioButton, r.Property, r.Order, r.Value, x, r.Y, r.Width, r.Height, r.Text, null);
+        }
+
+        foreach (var (property, order, value, text) in d.ComboItems)
+        {
+            Insert(db, MsiTables.ComboBox, property, order, value, text);
         }
 
         foreach (var (property, value) in d.CheckBoxes)

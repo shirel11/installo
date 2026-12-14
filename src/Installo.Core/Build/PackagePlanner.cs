@@ -104,6 +104,7 @@ internal sealed partial class PackagePlanner
             BuildServices();
             BuildNativeActions();
             BuildPermissions();
+            BuildPages();
             BuildUi();
             BuildUpgrade();
             RegisterProductIcon();
