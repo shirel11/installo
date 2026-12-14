@@ -1,0 +1,20 @@
+EXPORTS
+    Installo_FirewallSchedule
+    Installo_FirewallExecute
+    Installo_FirewallRollback
+    Installo_ServiceRightSchedule
+    Installo_ServiceRightExecute
+    Installo_ServiceRightRollback
+    Installo_UrlAclSchedule
+    Installo_UrlAclExecute
+    Installo_UrlAclRollback
+    Installo_ScheduledTaskSchedule
+    Installo_ScheduledTaskExecute
+    Installo_ScheduledTaskRollback
+    Installo_JsonEditSchedule
+    Installo_JsonEditExecute
+    Installo_JsonEditRollback
+    Installo_XmlEditSchedule
+    Installo_XmlEditExecute
+    Installo_XmlEditRollback
+    Installo_Commit
