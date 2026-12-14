@@ -111,6 +111,11 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1115"></a>`INS1115` | Error | `eventLogs[].log` is invalid or reserved by Windows (`Security`, `AppEvent`, `SecEvent`, `SysEvent`). |
 | <a id="ins1116"></a>`INS1116` | Error | `eventLogs[].categoryCount` is not a number from 1 to 65535, or `categoryMessageFile` is set without `categoryCount`. |
 | <a id="ins1117"></a>`INS1117` | Error | The same event source is registered twice in the same log. |
+| <a id="ins1120"></a>`INS1120` | Error | `scripts[].run` is not a relative file path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
+| <a id="ins1121"></a>`INS1121` | Error | `scripts[].run` is not a `.ps1`, `.exe`, `.cmd` or `.bat` file. |
+| <a id="ins1122"></a>`INS1122` | Error | `scripts[].when` has a value other than `install`, `uninstall` or `repair`, is an empty list, or repeats a value. |
+| <a id="ins1123"></a>`INS1123` | Error | `scripts[].condition` is not a well formed MSI condition (unbalanced quotes or parentheses, or a dangling operator). |
+| <a id="ins1124"></a>`INS1124` | Error | `scripts[].arguments` contains a line break or another control character. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -212,6 +217,9 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3151"></a>`INS3151` | Error | Event sources are written under `HKLM`, so `eventLogs` needs `scope: perMachine` (per-user and dual-purpose packages are refused). |
 | <a id="ins3152"></a>`INS3152` | Error | An INI section, key or value is longer than the IniFile table allows (96, 128 and 255 characters). |
 | <a id="ins3154"></a>`INS3154` | Error | An event source registry key (`SYSTEM\CurrentControlSet\Services\EventLog\<log>\<source>`) is longer than 255 characters. |
+| <a id="ins3160"></a>`INS3160` | Error | The `run` file of a `scripts` entry is not among the installed files. |
+| <a id="ins3161"></a>`INS3161` | Error | The command line of a script is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
+| <a id="ins3162"></a>`INS3162` | Error | Too many scripts: at most 90 uninstall and 180 install or repair actions fit the sequence numbers Installo reserves for them. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -253,6 +261,9 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4151"></a>`INS4151` | Warning | The INI folder does not match the package scope: a machine folder (`windows`, `commonAppData`) in a per-user package, or a profile folder (`appData`, `localAppData`) in a per-machine package, where it is the profile of the installing account. |
 | <a id="ins4152"></a>`INS4152` | Warning | An event source is registered in a built-in log other than Application (for example `System`), which Windows components write to as well. |
 | <a id="ins4153"></a>`INS4153` | Info | A custom event log is only created when the Event Log service next reads the new source key, so events written before a restart can be lost. Its first 8 characters must differ from every other log. |
+| <a id="ins4160"></a>`INS4160` | Info | Scripts run as LocalSystem unless `impersonate: true`: full rights on the machine, but no access to the user's profile or mapped drives. |
+| <a id="ins4161"></a>`INS4161` | Info | An install or repair script has `ignoreExitCode: true`, so a failing script does not stop the install. |
+| <a id="ins4162"></a>`INS4162` | Warning | A script runs as LocalSystem (no `impersonate`) in a per-user package, which has no administrator rights. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
