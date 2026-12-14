@@ -121,6 +121,14 @@ public static unsafe class IceValidator
         {
             IceNative.MsiCloseHandle(db);
         }
+
+        // The merge error table is our own artifact; left in place it would trigger ICE03 on itself.
+        using var package = MsiDatabase.OpenTransact(packagePath);
+        if (package.TableExists("MergeErrors"))
+        {
+            package.Execute("DROP TABLE `MergeErrors`");
+            package.Commit();
+        }
     }
 
     private static List<List<string>> RunSequence(string packagePath)

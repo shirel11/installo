@@ -101,6 +101,11 @@ internal static class MsiPackageWriter
             }
         }
 
+        if (plan.Ui is not null)
+        {
+            Ui.UiTablesWriter.Write(db, plan.Ui);
+        }
+
         db.Execute("INSERT INTO `_Streams` (`Name`, `Data`) VALUES (?, ?)", PackagePlan.CabinetStreamName, new FileInfo(cabPath));
 
         var summary = db.SummaryInfo;

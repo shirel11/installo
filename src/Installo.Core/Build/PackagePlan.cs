@@ -40,4 +40,7 @@ internal sealed class PackagePlan
 
     /// <summary>Fixed create and save time (SOURCE_DATE_EPOCH or a constant).</summary>
     public required DateTime Timestamp { get; init; }
+
+    /// <summary>Wizard dialogs to write, or null for a package without UI tables.</summary>
+    public Ui.UiOptions? Ui { get; init; }
 }

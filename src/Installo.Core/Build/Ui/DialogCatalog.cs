@@ -544,8 +544,8 @@ internal sealed class DialogCatalog
 
     private DialogSpec Error()
     {
-        var d = new DialogSpec("ErrorDlg", 270, 105, DlgError | DlgVisible | DlgModal, Title);
-        d.Add(new ControlSpec("ErrorText", "Text", 48, 15, 205, 60, On | NoPrefix, null, "{\\DefaultFont}Information text", false));
+        var d = new DialogSpec("ErrorDlg", 270, 105, DlgError | DlgVisible | DlgModal, Title) { FirstControlOverride = "ErrorText" };
+        d.Add(new ControlSpec("ErrorText", "Text", 48, 15, 205, 60, On | NoPrefix, null, "{\\DefaultFont}Information text", true));
         (string Id, string Key, string Argument)[] buttons =
         [
             ("Y", "Yes", "ErrorYes"),
