@@ -64,6 +64,12 @@ public sealed record InstalloProject(
     /// <summary>Custom wizard pages.</summary>
     public IReadOnlyList<PageSpec> Pages { get; init; } = [];
 
+    /// <summary>Fonts installed by the package.</summary>
+    public IReadOnlyList<FontSpec> Fonts { get; init; } = [];
+
+    /// <summary>Certificates added to Windows certificate stores.</summary>
+    public IReadOnlyList<CertificateSpec> Certificates { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

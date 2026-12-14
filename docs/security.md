@@ -127,6 +127,14 @@ The Embedded UI can show test buttons (`test-sql`, `test-port`, `test-http`, `te
 - **`pages.json` is parsed strictly.** An unpaired UTF-16 surrogate in a `\u` escape makes the whole file invalid.
 - **Known limit: UNC paths and remote hosts.** `test-path` and `test-http` follow whatever the user typed. A `\\host\share` path or a URL to a remote host makes Windows contact that host and possibly send NTLM credentials of the user. This is the user's own input in their own session, so it is documented rather than blocked; do not point test buttons at paths from untrusted sources.
 
+## Certificates and PFX files
+
+- **Prefer `.cer`.** A public certificate in the MSI holds nothing secret. A `.pfx` puts the private key in the package, protected only by the PFX password, so anyone who has the MSI can attack it offline (INS4123).
+- **The PFX password is given at install time**, as a public property (`msiexec /i app.msi CERT_PASSWORD=...`). It is never read from the YAML or an environment variable at build time, and `password` or `pfxPassword` keys in the YAML are refused (INS1015). The property is added to `MsiHiddenProperties` and `SecureCustomProperties`, and it is not saved in the property store that other values use, so it is not written to the registry, the journal or the log.
+- **LocalMachine\Root** trusts a certificate authority for every user and service (INS4120). Use it only for an authority you control.
+- **Only certificates this package added are removed.** The native action records the thumbprints it added; a certificate that was there before is never removed, and rollback restores the previous state.
+- Limits: the private key of a PFX that an uninstall removes cannot be restored if that uninstall is rolled back. `CurrentUser\Root` shows a Windows confirmation prompt.
+
 ## Secrets handling
 
 - **No secrets in `installo.yaml`.** The `signing` section only takes the *name* of an environment variable (`pfxPasswordEnv`). Writing a literal `pfxPassword` is an error (INS1015).

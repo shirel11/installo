@@ -40,17 +40,43 @@ public sealed class NativeCustomActionsSelfTests
 
     private static void Run(string platform)
     {
-        var info = new ProcessStartInfo(Find(platform)!)
+        // The certificate checks use a throw-away certificate and PFX made now (nothing is committed, nothing is installed:
+        // the native code works on an in-memory store here).
+        var folder = Path.Combine(Path.GetTempPath(), "installo-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        using var process = Process.Start(info)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        Assert.True(process.WaitForExit(120_000), "The native self test did not finish in 120 seconds.");
-        Assert.True(process.ExitCode == 0, $"{platform} self test failed with exit code {process.ExitCode}:{Environment.NewLine}{output.Result}{error.Result}");
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+                "CN=Installo self test", rsa, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+            var cer = Path.Combine(folder, "test.cer");
+            var pfx = Path.Combine(folder, "test.pfx");
+            const string password = "SelfTest-pw 1";
+            File.WriteAllBytes(cer, certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Cert));
+            File.WriteAllBytes(pfx, certificate.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, password));
+
+            var info = new ProcessStartInfo(Find(platform)!)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var argument in new[] { "--cer", cer, "--pfx", pfx, "--password", password })
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(info)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            Assert.True(process.WaitForExit(120_000), "The native self test did not finish in 120 seconds.");
+            Assert.True(process.ExitCode == 0, $"{platform} self test failed with exit code {process.ExitCode}:{Environment.NewLine}{output.Result}{error.Result}");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     }
 }

@@ -97,6 +97,7 @@ internal sealed partial class PackagePlanner
         {
             CheckScopeWarnings();
             BuildDirectoriesAndFiles(files);
+            BuildFonts();
             BuildFeatures();
             BuildShortcuts();
             BuildRegistry();

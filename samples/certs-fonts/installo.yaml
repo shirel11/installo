@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Fonts and certificates sample. Run .\prepare-certs.ps1 once, then: installo build installo.yaml
+schemaVersion: 1
+
+product:
+  name: Installo Certs and Fonts Sample
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 4B2D6F10-7A3E-4C58-9E21-6D0A8B35C7E4
+  description: Installs a test font and test certificates. For a Windows Sandbox or a test VM.
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Installo\\CertsFontsSample"
+
+files:
+  - source: app/
+
+# A tiny font (CC0) made for this sample. Per-machine: registered in the Windows fonts folder.
+fonts:
+  - file: fonts/InstalloSample.ttf
+
+certificates:
+  # Public certificate: added to LocalMachine\TrustedPeople, removed on uninstall only if this package added it.
+  - file: certs/installo-sample-ca.cer
+    store: trustedPeople
+    location: localMachine
+
+  # Certificate with a private key. The password is NOT in this file or in the MSI: pass SAMPLE_PFX_PASSWORD when installing:
+  #   msiexec /i sample.msi SAMPLE_PFX_PASSWORD=InstalloSample1
+  - file: certs/installo-sample-user.pfx
+    store: my
+    location: localMachine
+    passwordProperty: SAMPLE_PFX_PASSWORD
+
+  # The same public certificate for the user who runs the installer (build warning INS4121 explains the limit).
+  - file: certs/installo-sample-ca.cer
+    store: trustedPeople
+    location: currentUser
+
+ui:
+  style: classic

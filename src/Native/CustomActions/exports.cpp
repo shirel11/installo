@@ -28,4 +28,13 @@ INSTALLO_EXPORT(Installo_XmlEditSchedule, installo::xmledit::Schedule)
 INSTALLO_EXPORT(Installo_XmlEditExecute, installo::xmledit::Execute)
 INSTALLO_EXPORT(Installo_XmlEditRollback, installo::xmledit::Rollback)
 
+INSTALLO_EXPORT(Installo_CertificateSchedule, installo::certificate::Schedule)
+INSTALLO_EXPORT(Installo_CertificateExecute, installo::certificate::Execute)
+INSTALLO_EXPORT(Installo_CertificateRollback, installo::certificate::Rollback)
+
+INSTALLO_EXPORT(Installo_UserCertificateSchedule, installo::usercertificate::Schedule)
+INSTALLO_EXPORT(Installo_UserCertificateExecute, installo::usercertificate::Execute)
+INSTALLO_EXPORT(Installo_UserCertificateRollback, installo::usercertificate::Rollback)
+INSTALLO_EXPORT(Installo_UserCertificateCommit, installo::usercertificate::Commit)
+
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)

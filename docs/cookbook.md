@@ -211,6 +211,29 @@ permissions:
 
 Each entry has exactly one of `path`, `registry` or `service`, and exactly one of `grant` or `sddl`. With `grant`, Installo adds full control for SYSTEM and Administrators so servicing keeps working. With `sddl` it adds nothing: a protected DACL (`D:P`) without full control for `SY` and `BA` is reported as INS3036. Allowed right names per target are listed in the [YAML reference](yaml-reference.md#permissionright).
 
+## Fonts and certificates
+
+```yaml
+scope: perMachine
+fonts:
+  - file: fonts/AcmeSans-Regular.ttf
+  - file: fonts/*.otf             # a wildcard in the file name installs every match
+
+certificates:
+  - file: certs/acme-root.cer     # public certificate, nothing secret in the MSI
+    store: trustedPeople          # root | ca | my | trustedPeople | trustedPublisher
+    location: localMachine        # default; needs scope: perMachine
+  - file: certs/client.pfx        # private key: needs the password at install time
+    store: my
+    passwordProperty: CERT_PASSWORD
+```
+
+- **Fonts** are `.ttf`, `.otf` or `.ttc` files. A per-machine package registers them in the Windows fonts folder (the MSI `Font` table). A per-user package copies them to `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and writes the matching value under `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts` (Windows 10 1809 or later). Dual-purpose packages cannot install fonts (INS3121). The title comes from the font file; `title:` overrides it.
+- **Certificates** are added on install and removed on uninstall only when this package added them. A certificate that was already in the store is left alone. Rollback undoes what the install added.
+- **PFX passwords** never go in the YAML or the MSI. Pass the password when installing: `msiexec /i app.msi CERT_PASSWORD=...`. The property is hidden in the log. Prefer a `.cer` when the target machines do not need the private key (a PFX stored in an MSI can be attacked offline, INS4123).
+- `LocalMachine\Root` raises a warning (INS4120): the machine will trust everything that certificate issues.
+- Repair without the password skips PFX files. `CurrentUser\Root` shows a Windows confirmation, so the install is not silent.
+
 ## Scheduled task
 
 Register a task from a Task Scheduler XML file. Export one from Task Scheduler, or write it by hand.

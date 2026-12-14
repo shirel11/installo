@@ -130,6 +130,12 @@ namespace propstore {
 bool Read(const std::wstring& productCode, std::map<std::wstring, std::wstring>& values);
 void Write(const std::wstring& productCode, const std::map<std::wstring, std::wstring>& values);
 void Purge(const std::wstring& productCode);
+// Named text values below a sub key of the product key (for example "Certificates"), with the same protection as the Properties key. They
+// hold state that must survive between installs. Purge deletes them with the rest of the product key. DeleteValue also removes the sub key
+// when it is empty.
+bool ReadValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name, std::wstring& value);
+void WriteValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name, const std::wstring& value);
+void DeleteValue(const std::wstring& productCode, const wchar_t* subKey, const std::wstring& name);
 }  // namespace propstore
 
 // RAII COM initialisation; tolerates a thread that is already initialised with another apartment model.
@@ -218,6 +224,19 @@ int EditBytes(const std::string& input, const std::wstring& xpath, const std::ws
 void EditFile(const std::wstring& file, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
               const std::wstring& backup, bool requireProtectedFolder);
 }  // namespace xmledit
+namespace certificate {
+// Certificates in LocalMachine stores (deferred, no impersonation: runs as SYSTEM). See certificate.cpp.
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+}  // namespace certificate
+namespace usercertificate {
+// Certificates in CurrentUser stores (deferred, impersonated: runs as the installing user). See certificate.cpp.
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+UINT Commit(MSIHANDLE h);
+}  // namespace usercertificate
 UINT Commit(MSIHANDLE h);
 
 }  // namespace installo

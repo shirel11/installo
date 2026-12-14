@@ -59,6 +59,11 @@ public partial class NativeSourceContractTests
                 ScheduledTasks = [new("T", "C", "\\a", "<Task/>")],
                 JsonEdits = [new("J", "C", "f", "/a", "v")],
                 XmlEdits = [new("X", "C", "f", "/a", "v")],
+                Certificates =
+                [
+                    new("K", "C", "Root", false, "a.cer", Convert.ToBase64String([1, 2, 3])),
+                    new("L", "C", "My", true, "b.pfx", Convert.ToBase64String([1, 2, 3]), "CERT_PASSWORD", CurrentUser: true),
+                ],
             },
             new FileInfo(typeof(NativeSourceContractTests).Assembly.Location));
         var actionNames = plan.Find("CustomAction")!.Rows.Select(r => (string)r[0]!).ToHashSet();
