@@ -63,8 +63,11 @@ describe("shell", () => {
     const h = await renderStudio();
     await act(async () => h.store.setPalette(true));
     const box = await screen.findByRole("combobox", { name: "Type a command or search the project" });
-    const options = screen.getAllByRole("option").map((o) => o.textContent);
-    for (const s of ["Start", "Product", "Files", "Shortcuts", "Registry", "Services", "Experience", "Behavior", "Build"]) expect(options.some((o) => o?.includes(`Go to ${s}`))).toBe(true);
+    // Waits for the list: under load the options can render a tick after the box.
+    await waitFor(() => {
+      const options = screen.getAllByRole("option").map((o) => o.textContent);
+      for (const s of ["Start", "Product", "Files", "Shortcuts", "Registry", "Services", "Experience", "Behavior", "Build"]) expect(options.some((o) => o?.includes(`Go to ${s}`))).toBe(true);
+    });
     await userEvent.type(box, "delayedAuto");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(h.store.getState().screen).toBe("services"));
@@ -124,7 +127,7 @@ describe("Product screen", () => {
     const h = await renderStudio();
     const adv = screen.getByRole("button", { name: "Advanced" });
     expect(adv).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText(/Never change the upgrade code/)).not.toBeVisible?.();
+    expect(screen.queryByText(/Never change the upgrade code/)).toBeNull();
     await userEvent.click(adv);
     expect(screen.getByText(/Never change the upgrade code/)).toBeVisible();
     const old = docOf(h.text()).get(["product", "upgradeCode"]);
