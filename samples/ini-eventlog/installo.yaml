@@ -37,3 +37,13 @@ eventLogs:
   - source: InstalloIniDemo.Worker
     log: InstalloIniDemoLog
     messageFile: '%SystemRoot%\System32\EventCreate.exe'
+
+# Checked by `installo test` in Windows Sandbox.
+expect:
+  - file: demo.ini
+    afterUninstall: ignore
+  - registry: HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\InstalloIniDemo
+    name: TypesSupported
+    equals: "7"
+  - registry: HKLM\SYSTEM\CurrentControlSet\Services\EventLog\InstalloIniDemoLog\InstalloIniDemo.Worker
+    name: EventMessageFile
