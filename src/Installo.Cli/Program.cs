@@ -19,6 +19,7 @@ public static class Program
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>]
+          installo serve [--stdio]
           installo version
 
         Global options:
@@ -115,6 +116,7 @@ public static class Program
             "outputs" => Commands.Outputs(ctx),
             "sign" => Commands.Sign(ctx),
             "test" => Commands.Test(ctx),
+            "serve" => Commands.Serve(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -165,6 +167,9 @@ public static class Program
             case "validate":
                 values["--cub"] = "cub";
                 values["--suppress"] = "suppress";
+                break;
+            case "serve":
+                flags["--stdio"] = "stdio";
                 break;
             case "lint":
             case "version":
