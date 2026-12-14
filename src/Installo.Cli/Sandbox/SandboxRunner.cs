@@ -91,7 +91,12 @@ internal static class SandboxRunner
             {
                 try
                 {
-                    return SandboxResult.Parse(File.ReadAllText(resultPath));
+                    // Never deny writes: the sandbox writes through the mapped folder, and a read handle that
+                    // denies writing makes that write fail and leaves an empty file.
+                    using var stream = new FileStream(resultPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    var text = new StreamReader(stream).ReadToEnd();
+                    if (text.Length > 0)
+                        return SandboxResult.Parse(text);
                 }
                 catch (Exception ex) when (ex is IOException or JsonException)
                 {
