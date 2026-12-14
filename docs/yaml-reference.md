@@ -57,6 +57,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`instrumentation`](#top-level-keys) | object ([instrumentation](#instrumentation)) | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | [`instances`](#top-level-keys) | object ([instances](#instances)) | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | [`sql`](#top-level-keys) | object ([sql](#sql)) | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
+| [`updates`](#top-level-keys) | object ([updates](#updates)) | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -104,6 +105,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `instrumentation` | object ([instrumentation](#instrumentation)) | no | - | - | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | `instances` | object ([instances](#instances)) | no | - | - | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | `sql` | object ([sql](#sql)) | no | - | - | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
+| `updates` | object ([updates](#updates)) | no | - | - | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -1121,5 +1123,20 @@ A SQL script.
 | `when` | list of string | no | `install` | items: `install`, `uninstall`, `repair` | When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted. |
 | `continueOnError` | boolean | no | `false` | - | Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given. |
 | `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature. |
+
+No other keys are allowed.
+
+## updates
+
+Used by: `updates`.
+
+Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `feed` | string | yes | - | pattern `^https://` | https address of the feed (JSON), for example https://example.com/acme/feed.json. The signature file is read from the same address plus .sig. Plain http is refused. |
+| `channel` | string | no | `"stable"` | pattern `^[a-z0-9][a-z0-9._-]{0,31}$` | Release channel the product follows. The feed must be for the same channel. Use one feed file per channel. |
+| `checkOnStart` | boolean | no | `true` | - | Tell the application that it should ask the updater at start (stored in the updater configuration, read through the Installo.Updates library). The updater never starts by itself. |
+| `publicKey` | string | yes | - | - | Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file. |
 
 No other keys are allowed.

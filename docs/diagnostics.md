@@ -160,6 +160,9 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1185"></a>`INS1185` | Error | A `sql` script needs exactly one of `file` and `installedFile`, and it must be a `.sql` file; an `installedFile` must be a relative path with no drive, no `..` and none of the characters Windows does not allow. |
 | <a id="ins1186"></a>`INS1186` | Error | A `sql` script has a `when` value other than `install`, `uninstall` or `repair`. |
 | <a id="ins1187"></a>`INS1187` | Warning | A `sql` connection is not used by any script. |
+| <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
+| <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
+| <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -291,6 +294,9 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3212"></a>`INS3212` | Error | The `installedFile` of a `sql` script is not among the installed files. Use `file` to embed a script from the build machine instead. |
 | <a id="ins3213"></a>`INS3213` | Error | A `sql` script is empty or white space only, or contains a control character (other than tab, carriage return and line feed) or U+E000 or U+E001, which the installer cannot carry to the custom action. |
 | <a id="ins3214"></a>`INS3214` | Warning | The package is per-user, but the `sql` actions run as LocalSystem and need administrator rights. |
+| <a id="ins3250"></a>`INS3250` | Error | The `updates.publicKey` file cannot be read, is not an ECDSA P-256 or RSA (2048 bits or more) PEM public key, or is a private key. |
+| <a id="ins3251"></a>`INS3251` | Error | `Installo.Updater.exe` was not found. Build `src\Installo.Updater` or set `INSTALLO_UPDATER_DIR` (see [updates](updates.md)). |
+| <a id="ins3252"></a>`INS3252` | Error | The updater files could not be copied or the updater configuration could not be written. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -359,6 +365,9 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4215"></a>`INS4215` | Info | A database created by `createDatabase` is never dropped on uninstall. A failed install drops it only when this install created it and the login is a Windows one. |
 | <a id="ins4216"></a>`INS4216` | Warning | A `sql` connection has `encrypt: false`: data and the SQL login are sent without protection. |
 | <a id="ins4217"></a>`INS4217` | Warning | A `sql` connection has `createDatabase: true`, but none of its scripts runs on install or repair, so the database is never created. |
+| <a id="ins4250"></a>`INS4250` | Warning | The product has `updates` but no `signing` section, so the updater cannot check the Authenticode signature of the downloaded MSI. Only the feed signature and the SHA-256 protect it. |
+| <a id="ins4251"></a>`INS4251` | Warning | The updater files are packaged as found; this build does not sign them. Ship a signed updater build. |
+| <a id="ins4252"></a>`INS4252` | Warning | The package can be installed per user, so the updater and its configuration sit in a folder the user can write to. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

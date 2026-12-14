@@ -31,6 +31,8 @@ public static class Program
           installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>] [--from <edited.msi>]
                              [--applies-to exact|family|any] [--no-ice]   |   transform show <mst> --msi <product.msi>
           installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]   |   patch show <msp>
+          installo feed <msi> --url <https msi url> (--key-env <NAME> | --key-file <pem>) [--channel stable] [--product <n>] [--version <v>]
+                        [--notes <text> | --notes-file <file>] [--minimum-version <v>] [--rollback] [-o <feed.json>]
           installo serve [--stdio]
           installo version
 
@@ -136,6 +138,7 @@ public static class Program
             "repackage" => Commands.Repackage(ctx),
             "transform" => Commands.Transform(ctx),
             "patch" => Commands.Patch(ctx),
+            "feed" => Commands.Feed(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -237,6 +240,20 @@ public static class Program
                 values["--patchwiz"] = "patchwiz";
                 flags["--align-product-code"] = "align-product-code";
                 flags["--no-validate"] = "no-validate";
+                break;
+            case "feed":
+                values["--url"] = "url";
+                values["--product"] = "product";
+                values["--channel"] = "channel";
+                values["--version"] = "version";
+                values["--notes"] = "notes";
+                values["--notes-file"] = "notes-file";
+                values["--minimum-version"] = "minimum-version";
+                values["--key-env"] = "key-env";
+                values["--key-file"] = "key-file";
+                values["-o"] = "output";
+                values["--output"] = "output";
+                flags["--rollback"] = "rollback";
                 break;
             case "serve":
                 flags["--stdio"] = "stdio";
