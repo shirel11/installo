@@ -135,6 +135,7 @@ internal static class SandboxFiles
         $result = [pscustomobject]@{
             steps = [object[]]$steps.ToArray()
             installedCount = [int]@($installed).Count
+            installed = [string[]]@($installed)
             leftovers = [string[]]@($leftovers)
             error = [string]$fatal
         }

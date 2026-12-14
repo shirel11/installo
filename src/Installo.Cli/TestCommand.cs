@@ -98,6 +98,7 @@ internal static partial class Commands
                 success = result.Success,
                 logsFolder = logs,
                 steps = result.Steps.Select(s => new { name = s.Name, exitCode = s.ExitCode, succeeded = s.Succeeded, log = s.Log }),
+                installed = result.Installed,
                 leftovers = result.Leftovers,
                 error = result.Error,
             };
@@ -116,6 +117,8 @@ internal static partial class Commands
         if (result.Leftovers.Count > MaxLeftoversShown)
             ctx.Out.WriteLine($"... and {result.Leftovers.Count - MaxLeftoversShown} more leftovers (see results.json in the logs folder).");
 
+        if (result.Installed.Count > 0)
+            ctx.Out.WriteLine($"Installed: {result.InstalledSummary}");
         ctx.Out.WriteLine($"Logs: {logs}");
         ctx.Out.WriteLine(result.Success
             ? ctx.Printer.Success("Test passed: install, repair and uninstall succeeded and nothing was left behind.")
