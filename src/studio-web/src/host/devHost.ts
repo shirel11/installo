@@ -60,6 +60,11 @@ export class DevHost implements HostTransport {
         this.emit({ type: "textChanged", text: this.text, version: this.version });
         break;
       case "rpc":
+        if (m.method === "installo/preview") {
+          // Same answer the server gives when the preview DLL is not built (PROTOCOL.md), so the UI shows its fallback.
+          this.emit({ type: "rpcResult", id: m.id, error: { code: -32010, message: "The embedded UI preview DLL (x64) was not found. Build it with: src\\Native\\EmbeddedUi\\build-native.ps1 -Preview", data: { reason: "previewDllMissing" } } });
+          break;
+        }
         this.emit({ type: "rpcResult", id: m.id, error: { code: METHOD_NOT_FOUND, message: "Dev host: no language server" } });
         break;
       case "pickFiles":
