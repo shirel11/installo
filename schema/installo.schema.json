@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json",
+  "title": "Installo project",
+  "description": "Installo project file (installo.yaml), schema version 1. Describes an MSI package.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["product", "files"],
+  "properties": {
+    "$schema": { "type": "string", "description": "Optional schema reference for editors." },
+    "schemaVersion": {
+      "description": "Version of the YAML format. Only 1 exists today.",
+      "const": 1,
+      "default": 1
+    },
+    "product": { "$ref": "#/$defs/product" },
+    "platform": {
+      "description": "Target architecture.",
+      "enum": ["x86", "x64", "arm64"],
+      "default": "x64"
+    },
+    "scope": {
+      "description": "perMachine installs for all users (needs admin), perUser installs for the current user, dual lets the user choose.",
+      "enum": ["perMachine", "perUser", "dual"],
+      "default": "perMachine"
+    },
+    "installDir": {
+      "type": "string",
+      "description": "Install directory template. MSI properties go in square brackets.",
+      "default": "[ProgramFiles]\\[Manufacturer]\\[ProductName]"
+    },
+    "files": {
+      "type": "array",
+      "description": "Files to install. At least one entry. An entry can be just a source path.",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1, "description": "Shorthand for a file set with only a source." },
+          { "$ref": "#/$defs/fileSet" }
+        ]
+      }
+    },
+    "shortcuts": {
+      "type": "array",
+      "description": "Shortcuts to installed files.",
+      "items": { "$ref": "#/$defs/shortcut" }
+    },
+    "registry": {
+      "type": "array",
+      "description": "Registry values to write.",
+      "items": { "$ref": "#/$defs/registryValue" }
+    },
+    "environment": {
+      "type": "array",
+      "description": "Environment variable changes.",
+      "items": { "$ref": "#/$defs/environmentVariable" }
+    },
+    "services": {
+      "type": "array",
+      "description": "Windows services to install.",
+      "items": { "$ref": "#/$defs/service" }
+    },
+    "features": {
+      "type": "array",
+      "description": "Selectable features. When omitted, one implicit required feature named Main is used.",
+      "items": { "$ref": "#/$defs/feature" }
+    },
+    "upgrade": { "$ref": "#/$defs/upgrade" },
+    "properties": {
+      "type": "object",
+      "description": "Extra MSI properties (NAME: value).",
+      "additionalProperties": { "type": ["string", "number", "boolean"] }
+    }
+  },
+  "$defs": {
+    "product": {
+      "type": "object",
+      "description": "Product identity and metadata.",
+      "additionalProperties": false,
+      "required": ["name", "manufacturer", "version", "upgradeCode"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Product display name." },
+        "manufacturer": { "type": "string", "minLength": 1, "description": "Company name." },
+        "version": {
+          "type": "string",
+          "description": "major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field.",
+          "pattern": "^(from-assembly|\\d{1,3}\\.\\d{1,3}\\.\\d{1,5}(\\.\\d{1,5})?)$"
+        },
+        "upgradeCode": {
+          "type": "string",
+          "description": "Stable GUID that identifies this product family across versions. Generate once, never change.",
+          "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$"
+        },
+        "description": { "type": "string", "description": "Short description." },
+        "icon": { "type": "string", "description": "Path to the product icon, relative to this file." },
+        "license": { "type": "string", "description": "Path to a .rtf or .md license, relative to this file." },
+        "helpUrl": { "type": "string", "description": "Help link." },
+        "supportUrl": { "type": "string", "description": "Support link." },
+        "language": { "type": "integer", "description": "Language LCID.", "default": 1033 }
+      }
+    },
+    "fileSet": {
+      "type": "object",
+      "description": "A folder, file or glob to install.",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1, "description": "Folder, file or glob, relative to this file." },
+        "target": { "type": "string", "description": "Install subfolder relative to installDir.", "default": "" },
+        "exclude": {
+          "description": "Globs to leave out.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        },
+        "feature": { "type": "string", "description": "Id of the feature that owns these files." }
+      }
+    },
+    "shortcut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "target"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Shortcut name." },
+        "target": { "type": "string", "minLength": 1, "description": "Relative path of an installed file." },
+        "location": { "enum": ["startMenu", "desktop", "startup"], "default": "startMenu", "description": "Where to create the shortcut." },
+        "arguments": { "type": "string", "description": "Command line arguments." },
+        "description": { "type": "string", "description": "Tooltip text." },
+        "icon": { "type": "string", "description": "Icon path." },
+        "workingDirectory": { "type": "string", "description": "Start-in folder." }
+      }
+    },
+    "registryValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "key", "value"],
+      "properties": {
+        "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU", "hklm", "hkcu", "hkcr", "hku", "hkmu"], "description": "Hive. HKMU means HKLM for per-machine installs and HKCU for per-user installs." },
+        "key": { "type": "string", "minLength": 1, "description": "Key path below the hive." },
+        "name": { "type": "string", "description": "Value name. Omit for the default value." },
+        "value": { "type": ["string", "number", "boolean"], "description": "Value text. dword and qword take unsigned numbers, binary takes a hex string, multiString separates items with a newline." },
+        "type": { "enum": ["string", "expandString", "dword", "qword", "multiString", "binary"], "default": "string", "description": "Registry value type." },
+        "feature": { "type": "string", "description": "Id of the owning feature." }
+      }
+    },
+    "environmentVariable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Variable name." },
+        "value": { "type": "string", "minLength": 1, "description": "Value to set, append or prepend." },
+        "action": { "enum": ["set", "append", "prepend"], "default": "set", "description": "How to apply the value." },
+        "system": { "type": "boolean", "description": "True for the machine environment, false for the user environment. Defaults to true unless scope is perUser." }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "executable"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Service name." },
+        "displayName": { "type": "string", "description": "Display name." },
+        "description": { "type": "string", "description": "Service description." },
+        "executable": { "type": "string", "minLength": 1, "description": "Relative path of the installed service executable." },
+        "arguments": { "type": "string", "description": "Command line arguments." },
+        "account": {
+          "type": "string",
+          "description": "Account to run as: LocalService, NetworkService, LocalSystem, a virtual account such as 'NT SERVICE\\MyService', or DOMAIN\\user.",
+          "default": "LocalService"
+        },
+        "password": { "type": "string", "description": "Password for a user account (secret)." },
+        "start": { "enum": ["auto", "delayedAuto", "manual", "disabled"], "default": "auto", "description": "Start type." },
+        "dependencies": {
+          "description": "Names of services this service depends on.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,71}$", "description": "Feature id (MSI identifier)." },
+        "title": { "type": "string", "description": "Title shown in the installer UI. Defaults to the id." },
+        "description": { "type": "string", "description": "Description shown in the installer UI." },
+        "default": { "type": "boolean", "default": true, "description": "Selected by default." },
+        "required": { "type": "boolean", "default": false, "description": "Cannot be deselected." }
+      }
+    },
+    "upgrade": {
+      "type": "object",
+      "description": "Upgrade behaviour.",
+      "additionalProperties": false,
+      "properties": {
+        "allowDowngrade": { "type": "boolean", "default": false, "description": "Allow installing an older version over a newer one." },
+        "allowSameVersionUpgrade": { "type": "boolean", "default": false, "description": "Allow reinstalling the same version as an upgrade." }
+      }
+    }
+  }
+}

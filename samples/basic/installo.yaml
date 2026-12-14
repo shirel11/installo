@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+schemaVersion: 1
+
+product:
+  name: Acme Agent
+  manufacturer: Acme Ltd
+  version: 1.4.0
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93
+  description: Background agent that syncs data with the Acme cloud.
+  helpUrl: https://example.com/acme-agent/help
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Acme\\Agent"
+
+files:
+  - source: publish/
+    exclude: ["*.pdb"]
+  - source: config/appsettings.default.json
+    target: config
+
+shortcuts:
+  - name: Acme Agent Console
+    target: AcmeAgent.Console.exe
+    location: startMenu
+    description: Open the Acme Agent console
+
+registry:
+  - root: HKLM
+    key: Software\Acme\Agent
+    name: InstallChannel
+    value: stable
+    type: string
+
+environment:
+  - name: ACME_AGENT_HOME
+    value: "[INSTALLDIR]"
+    action: set
+
+services:
+  - name: AcmeAgent
+    displayName: Acme Agent
+    description: Syncs data with the Acme cloud.
+    executable: AcmeAgent.Service.exe
+    account: NT SERVICE\AcmeAgent
+    start: delayedAuto
+
+upgrade:
+  allowDowngrade: false
