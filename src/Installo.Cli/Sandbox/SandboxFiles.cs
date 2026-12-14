@@ -15,18 +15,35 @@ internal static class SandboxFiles
     /// <summary>Name of the result file the script writes last.</summary>
     public const string ResultName = @"logs\results.json";
 
-    /// <summary>Builds the <c>.wsb</c> XML: networking off, the host folder mapped read-write, the script as logon command.</summary>
-    public static string BuildWsb(string hostFolder)
+    /// <summary>Folder inside the sandbox that a read-only host folder (for example the folder of a setup program) is mapped to.</summary>
+    public const string GuestSourceFolder = @"C:\src";
+
+    /// <summary>
+    /// Builds the <c>.wsb</c> XML: networking off, the host folder mapped read-write, optionally a second host folder
+    /// mapped read-only at <see cref="GuestSourceFolder"/>, the script as logon command.
+    /// </summary>
+    /// <param name="hostFolder">Working folder, mapped read-write to <see cref="GuestFolder"/>.</param>
+    /// <param name="readOnlyFolder">Optional host folder mapped read-only to <see cref="GuestSourceFolder"/>.</param>
+    public static string BuildWsb(string hostFolder, string? readOnlyFolder = null)
     {
+        var folders = new XElement("MappedFolders",
+            new XElement("MappedFolder",
+                new XElement("HostFolder", hostFolder),
+                new XElement("SandboxFolder", GuestFolder),
+                new XElement("ReadOnly", "false")));
+        if (readOnlyFolder is not null)
+        {
+            folders.Add(new XElement("MappedFolder",
+                new XElement("HostFolder", readOnlyFolder),
+                new XElement("SandboxFolder", GuestSourceFolder),
+                new XElement("ReadOnly", "true")));
+        }
+
         var doc = new XDocument(
             new XElement("Configuration",
                 new XElement("VGpu", "Disable"),
                 new XElement("Networking", "Disable"),
-                new XElement("MappedFolders",
-                    new XElement("MappedFolder",
-                        new XElement("HostFolder", hostFolder),
-                        new XElement("SandboxFolder", GuestFolder),
-                        new XElement("ReadOnly", "false"))),
+                folders,
                 new XElement("LogonCommand",
                     new XElement("Command", $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File {GuestFolder}\\{ScriptName}"))));
         return doc.ToString();
