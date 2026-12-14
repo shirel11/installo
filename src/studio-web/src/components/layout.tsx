@@ -1,6 +1,6 @@
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
 import { ChevronDown16Regular, ChevronRight16Regular } from "@fluentui/react-icons";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { useStore, useStudio, useT } from "../state/context";
 import { useFocusPath } from "./fields";
 
@@ -50,16 +50,17 @@ export function Advanced({ title, children, forceOpen }: { title?: string; child
   const styles = useStyles();
   const open = s.showAdvanced || !!forceOpen;
   const id = useRef(`adv-${Math.random().toString(36).slice(2, 8)}`).current;
-  // When a problem forces the section open, keep it open for the project from then on.
-  useEffect(() => void 0, []);
   return (
     <div className={styles.adv}>
       <Button appearance="transparent" aria-expanded={open} aria-controls={id} icon={open ? <ChevronDown16Regular /> : <ChevronRight16Regular className="mirror" />} onClick={() => store.setAdvanced(!s.showAdvanced)} style={{ alignSelf: "flex-start" }}>
         {title ?? t("common.advanced")}
       </Button>
-      <div id={id} hidden={!open} className={styles.section}>
-        {children}
-      </div>
+      {/* Rendered only when open: the section's display:flex would override the hidden attribute. */}
+      {open && (
+        <div id={id} className={styles.section}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
