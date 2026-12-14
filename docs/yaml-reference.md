@@ -52,6 +52,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | [`expect`](#top-level-keys) | list of object ([expectation](#expectation)) | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | [`iis`](#top-level-keys) | object ([iis](#iis)) | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
+| [`com`](#top-level-keys) | object ([com](#com)) | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -94,6 +95,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | `expect` | list of object ([expectation](#expectation)) | no | - | - | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | `iis` | object ([iis](#iis)) | no | - | - | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
+| `com` | object ([com](#com)) | no | - | - | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -823,5 +825,90 @@ Used by: `iis.applications`.
 | `type` | enum | no | `"application"` | `application`, `virtualDirectory` | application, or a virtual directory below the root application of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | An application or virtual directory with this path that exists before the install: fail or reuse. |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+
+No other keys are allowed.
+
+## com
+
+Used by: `com`.
+
+COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `classes` | list of object ([comClass](#comclass)) | no | - | - | COM classes (CLSID keys with InprocServer32 or LocalServer32, ProgIds and the TypeLib link). |
+| `typeLibs` | list of object ([comTypeLib](#comtypelib)) | no | - | - | Type libraries (TypeLib keys). |
+| `interfaces` | list of object ([comInterface](#cominterface)) | no | - | - | Interfaces that need marshalling (Interface keys with ProxyStubClsid32 and TypeLib). |
+
+No other keys are allowed.
+
+## comClass
+
+Used by: `com.classes`.
+
+A COM class.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `clsid` | string | yes | - | - | Class id (GUID). Unique in the file. |
+| `file` | string | yes | - | - | Installed server file, relative to the install folder (it must be one of the installed files): .dll or .ocx (in-process) or .exe (local server). |
+| `type` | [comServerType](#comservertype) | no | - | see [comServerType](#comservertype) | Server kind. Default: inprocServer32 for .dll and .ocx, localServer32 for .exe. |
+| `threadingModel` | [comThreadingModel](#comthreadingmodel) | no | `"apartment"` | see [comThreadingModel](#comthreadingmodel) | ThreadingModel of an in-process server. Default: Apartment. |
+| `progId` | string | no | - | - | ProgId such as Acme.Widget.1: letters, digits, '_' and dots, at most 39 characters. Also writes the ProgId key with its CLSID subkey. |
+| `versionIndependentProgId` | string | no | - | - | Version independent ProgId such as Acme.Widget. Needs progId; writes a CurVer key that points to progId. |
+| `description` | string | no | - | - | Description: the default value of the CLSID key and of the ProgId keys. |
+| `typeLib` | string | no | - | - | Id of a library declared in typeLibs; written as the TypeLib value of the class. |
+| `dotnet` | boolean | no | `false` | - | A managed class, registered like regasm /codebase: InprocServer32 is mscoree.dll and the values Class, Assembly, RuntimeVersion and CodeBase are written. Needs assembly and class; in-process only. |
+| `assembly` | string | no | - | - | Full assembly name of a .NET class, for example Acme.Widgets, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null. |
+| `class` | string | no | - | - | Full type name of a .NET class, for example Acme.Widgets.Widget. |
+| `runtimeVersion` | string | no | - | - | CLR version of a .NET class. Default: v4.0.30319. |
+
+No other keys are allowed.
+
+## comServerType
+
+Used by: `com.classes.type`.
+
+Allowed values:
+
+`inprocServer32`, `localServer32`
+
+## comThreadingModel
+
+Used by: `com.classes.threadingModel`.
+
+Allowed values:
+
+`apartment`, `free`, `both`, `neutral`
+
+## comTypeLib
+
+Used by: `com.typeLibs`.
+
+A type library.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Library id (LIBID, GUID). Unique in the file. |
+| `file` | string | yes | - | - | Installed file that holds the library: .tlb, .dll, .ocx or .exe, relative to the install folder (it must be one of the installed files). |
+| `version` | string | yes | - | pattern `^[0-9]+\.[0-9]+$` | Version as major.minor, for example 1.0 (each number from 0 to 65535). |
+| `language` | integer | no | `0` | - | Locale id (LCID) as a decimal number. 0 is neutral. |
+| `description` | string | no | - | - | Description: the default value of the version key. |
+| `helpDirectory` | string | no | - | - | Folder with the help files, relative to the install folder; written as HELPDIR. |
+
+No other keys are allowed.
+
+## comInterface
+
+Used by: `com.interfaces`.
+
+An interface registered for marshalling.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `iid` | string | yes | - | - | Interface id (GUID). Unique in the file. |
+| `name` | string | yes | - | - | Interface name, for example IWidget. |
+| `typeLib` | string | yes | - | - | Id of the library (declared in typeLibs) that describes the interface. Its version is written next to the TypeLib value. |
+| `proxyStub` | string | no | - | - | Class id of the proxy and stub. Default: {00020424-0000-0000-C000-000000000046}, the OLE Automation marshaler. |
 
 No other keys are allowed.

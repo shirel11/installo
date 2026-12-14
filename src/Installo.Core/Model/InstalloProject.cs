@@ -92,6 +92,9 @@ public sealed record InstalloProject(
     /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
     public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
 
+    /// <summary>COM class, type library and interface registration.</summary>
+    public ComSpec Com { get; init; } = new();
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
