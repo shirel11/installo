@@ -53,7 +53,7 @@ public static partial class ProjectParser
     {
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
-            "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions");
+            "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions", "pages");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -102,6 +102,7 @@ public static partial class ProjectParser
         var scheduledTasks = ReadList(map.Seq("scheduledTasks"), n => ReadScheduledTask(ctx, n));
         var configEdits = ReadList(map.Seq("configEdits"), n => ReadConfigEdit(ctx, n));
         var permissions = ReadList(map.Seq("permissions"), n => ReadPermission(ctx, n));
+        var pages = ReadPages(ctx, map.Seq("pages"));
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -115,6 +116,7 @@ public static partial class ProjectParser
             ScheduledTasks = scheduledTasks,
             ConfigEdits = configEdits,
             Permissions = permissions,
+            Pages = pages,
         };
     }
 

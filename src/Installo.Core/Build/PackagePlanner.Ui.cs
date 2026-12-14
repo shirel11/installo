@@ -80,7 +80,8 @@ internal sealed partial class PackagePlanner
             LicenseRtfPath: licensePath,
             ShowFeatureDialog: _project.Features.Count > 1,
             Language: _project.Product.Language,
-            LaunchTarget: launchCommand);
+            LaunchTarget: launchCommand,
+            Pages: _pages);
     }
 
     private void AddEmbeddedUiRows(FileInfo dll, UiSpec spec, string? licensePath)
@@ -102,6 +103,11 @@ internal sealed partial class PackagePlanner
         if (licensePath is not null)
         {
             resources.Add((EmbeddedUiRows.LicenseResource, licensePath));
+        }
+
+        if (_pagesJsonPath is not null)
+        {
+            resources.Add((PagesResourceName, _pagesJsonPath));
         }
 
         if (HasErrors)

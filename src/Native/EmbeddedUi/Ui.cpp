@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
+#include <memory>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -67,13 +68,21 @@ constexpr UINT WM_EUI_MODAL = WM_APP + 4;
 constexpr UINT_PTR kAnimTimer = 1;
 constexpr UINT_PTR kCopiedTimer = 2;
 constexpr UINT_PTR kShotTimer = 3;
+constexpr UINT_PTR kSpinTimer = 4;
+constexpr UINT WM_EUI_TEST = WM_APP + 5;
+constexpr int kFieldIdBase = 10000;  // custom page controls: 16 ids per field (main, browse, reveal, radios)
+constexpr int kActionIdBase = 20000; // custom page test buttons
+constexpr float kHostX = 26.0f;      // the page host (scrolling area of a custom page) inside the card, in DIPs
+constexpr float kHostY = 98.0f;
 
 enum ControlId
 {
-    ID_BACK = 1001, ID_NEXT, ID_BROWSE, ID_PATH, ID_ACCEPT, ID_LICENSE, ID_REPAIR, ID_REMOVE, ID_COPY,
+    ID_BACK = 1001, ID_NEXT, ID_BROWSE, ID_PATH, ID_ACCEPT, ID_LICENSE, ID_REPAIR, ID_REMOVE, ID_COPY, ID_PAGEHOST = 1100,
 };
 
-enum class Page { Welcome, License, Folder, Ready, Maint, Progress, Finish };
+enum class Page { Welcome, License, Folder, Ready, Maint, Progress, Finish, Custom };
+
+enum class ActionState { Idle, Running, Ok, Failed };
 
 struct ModalRequest
 {
@@ -320,6 +329,7 @@ std::atomic<bool> g_started{false};
 std::atomic<bool> g_alive{false};
 std::atomic<bool> g_finishShown{false};
 Choice g_choice;
+std::atomic<int> g_activeTests{0}; // test button workers that have not finished
 
 LRESULT CALLBACK WndProcThunk(HWND, UINT, WPARAM, LPARAM);
 LRESULT CALLBACK ButtonProc(HWND, UINT, WPARAM, LPARAM);
@@ -343,6 +353,10 @@ public:
     void PreviewSetup(Page page, int pct, Result result);
     void Begin();
     void ScheduleShot(const std::wstring& path);
+    void PaintHost(HWND hostWnd);
+    void OnHostScroll(int code);
+    void OnHostWheel(int delta);
+    void PreviewCustom(const std::wstring& pageId);
 
 private:
     // layout and resources
@@ -391,6 +405,67 @@ private:
     void SetTaskbar(int pct, bool error, bool none);
     int DefaultId() const;
     int Modal(const ModalRequest& r);
+    void BrowseInto(HWND edit);
+
+    // custom pages (pages.json)
+    struct FieldView
+    {
+        const pages::Field* def = nullptr;
+        int baseId = 0;
+        HWND main = nullptr;               // edit, combo box, check box or the first radio button
+        std::vector<HWND> radios;
+        HWND side = nullptr;               // browse or show/hide button
+        std::wstring value;
+        bool touched = false;              // show inline problems (after the field lost focus or Next was pressed)
+        bool visible = true;
+        bool revealed = false;
+        pages::Problem problem = pages::Problem::None;
+        PathCheck pathCheck = PathCheck::Ok;
+        float y = 0.0f, h = 0.0f;          // host local DIPs, in content coordinates
+    };
+
+    struct ActionView
+    {
+        const pages::Action* def = nullptr;
+        HWND button = nullptr;
+        ActionState state = ActionState::Idle;
+        std::wstring text;
+        unsigned gen = 0;
+        float y = 0.0f;
+    };
+
+    struct PageView
+    {
+        std::vector<FieldView> fields;
+        std::vector<ActionView> actions;
+    };
+
+    const wchar_t* PT(int id) const;
+    void BuildInstallSeq();
+    void CreateCustom();
+    HWND MakeOwnerButton(HWND parent, int id, const wchar_t* text);
+    void LayoutCustom();
+    void ShowCustom();
+    void RefreshCustom(bool force);
+    void ScrollTo(float dip);
+    void EnsureVisible(HWND ctl);
+    void DrawCustom();
+    void OnCustomCommand(int id, int code);
+    void OnFieldChanged(int pageIdx, int fieldIdx, bool blur);
+    void UpdateProblem(FieldView& fv);
+    std::wstring FieldValue(const FieldView& fv) const;
+    std::wstring LiveProp(const std::wstring& name) const;
+    std::wstring ProblemText(const FieldView& fv) const;
+    std::wstring CheckText(const std::wstring& run, const pages::CheckResult& r) const;
+    bool HasProblem(const FieldView& fv) const;
+    bool When(const std::wstring& condition) const;
+    bool PageVisible(int page) const;
+    bool SeqVisible(size_t index) const;
+    bool ValidateCurrent();
+    void CollectProperties();
+    void RunAction(int pageIdx, int actionIdx);
+    void OnTestDone(LPARAM lp);
+    HWND FirstCustomFocus() const;
 
     Config cfg_;
     HWND hwnd_ = nullptr;
@@ -402,7 +477,16 @@ private:
 
     Page page_ = Page::Welcome;
     std::vector<Page> seq_;
+    std::vector<int> seqCustom_;       // parallel to seq_: index of the custom page, -1 for the built in pages
     size_t idx_ = 0;
+    HWND host_ = nullptr;
+    std::vector<PageView> pageViews_;
+    std::vector<std::pair<int, int>> fieldIndex_;   // global field number -> (page, field)
+    std::vector<std::pair<int, int>> actionIndex_;  // global action number -> (page, action)
+    int curCustom_ = -1;
+    float scrollY_ = 0.0f;             // DIPs
+    float contentH_ = 0.0f;
+    unsigned spin_ = 0;
     Action action_ = Action::Install;
     bool licenseAccepted_ = false;
     bool hasLicense_ = false;
@@ -639,6 +723,11 @@ bool Wnd::Create()
 
 void Wnd::Destroy()
 {
+    for (int waited = 0; g_activeTests.load() > 0 && waited < 100; waited++)
+    {
+        Sleep(20); // let a running test button check finish before the window (and later the DLL) goes away
+    }
+
     ReleaseDevice();
     if (memDc_)
     {
@@ -727,6 +816,7 @@ void Wnd::CreateControls()
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_ACCEPT)), inst, nullptr);
     HWND path = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd_,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PATH)), inst, nullptr);
+    CreateCustom();
     button(ID_BROWSE, Tr(Str::Browse), 0);
     button(ID_REPAIR, Tr(Str::MaintRepair), 0);
     button(ID_REMOVE, Tr(Str::MaintRemove), 0);
@@ -801,6 +891,19 @@ void Wnd::ApplyTheme()
         }
     }
 
+    if (host_)
+    {
+        EnumChildWindows(host_, [](HWND child, LPARAM lp) -> BOOL
+        {
+            wchar_t cls[32] = {};
+            GetClassNameW(child, cls, 32);
+            const bool dark = lp != 0;
+            const bool combo = _wcsicmp(cls, L"ComboBox") == 0;
+            SetWindowTheme(child, dark ? (combo ? L"DarkMode_CFD" : L"DarkMode_Explorer") : nullptr, nullptr);
+            return TRUE;
+        }, pal_.dark && !pal_.highContrast ? 1 : 0);
+    }
+
     HWND rich = Ctl(ID_LICENSE);
     if (rich && richEdit_ && hasLicense_)
     {
@@ -841,6 +944,7 @@ void Wnd::Layout()
     MoveCtl(ID_PATH, 50.0f, 158.0f, 424.0f, 20.0f);
     MoveCtl(ID_REPAIR, kMargin, 120.0f, kW - 2 * kMargin, 84.0f);
     MoveCtl(ID_REMOVE, kMargin, 216.0f, kW - 2 * kMargin, 84.0f);
+    LayoutCustom();
 }
 
 void Wnd::UpdateTitle()
@@ -863,6 +967,7 @@ void Wnd::ShowPage(Page page)
     Show(ID_ACCEPT, page == Page::License);
     Show(ID_PATH, page == Page::Folder);
     Show(ID_BROWSE, page == Page::Folder);
+    ShowCustom();
     Show(ID_REPAIR, page == Page::Maint);
     Show(ID_REMOVE, page == Page::Maint);
     Show(ID_COPY, page == Page::Finish && finishResult_ == Result::Failed);
@@ -899,6 +1004,9 @@ void Wnd::ShowPage(Page page)
         break;
     case Page::Folder:
         focus = Ctl(ID_PATH);
+        break;
+    case Page::Custom:
+        focus = FirstCustomFocus();
         break;
     case Page::Maint:
         focus = Ctl(ID_REPAIR);
@@ -1171,6 +1279,18 @@ void Wnd::Draw(int pw, int ph)
 
         break;
     }
+    case Page::Custom:
+    {
+        if (curCustom_ >= 0 && static_cast<size_t>(curCustom_) < cfg_.pageModel.pages.size())
+        {
+            const pages::PageDef& def = cfg_.pageModel.pages[static_cast<size_t>(curCustom_)];
+            DrawHeader(def.title, def.description, kMargin);
+        }
+
+        FillR(24.0f, 96.0f, 592.0f, 304.0f, pal_.card, 8.0f);
+        StrokeR(24.0f, 96.0f, 592.0f, 304.0f, pal_.cardBorder, 8.0f);
+        break;
+    }
     case Page::Ready:
     {
         const bool repair = action_ == Action::Repair, remove = action_ == Action::Remove;
@@ -1316,7 +1436,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     std::wstring text = buf;
 
     const bool inFooter = id == ID_NEXT || id == ID_BACK || id == IDCANCEL || id == ID_COPY;
-    const D2D1_COLOR_F parentBg = inFooter ? pal_.footer : pal_.bg;
+    const D2D1_COLOR_F parentBg = inFooter ? pal_.footer : id >= kFieldIdBase ? pal_.card : pal_.bg;
     D2D1_COLOR_F fill = pal_.ctrl, border = pal_.ctrlBorder, fg = pal_.text;
     if (primary)
     {
@@ -1549,6 +1669,7 @@ void Wnd::FinishPreflow(bool cancelled)
     preflowActive_ = false;
     if (!cancelled)
     {
+        CollectProperties();
         ShowPage(Page::Progress);
     }
 
@@ -1612,6 +1733,11 @@ void Wnd::OnNext()
         }
     }
 
+    if (page_ == Page::Custom && !ValidateCurrent())
+    {
+        return;
+    }
+
     if (page_ == Page::Ready)
     {
         FinishPreflow(false);
@@ -1621,6 +1747,11 @@ void Wnd::OnNext()
     if (idx_ + 1 < seq_.size())
     {
         idx_++;
+        while (idx_ + 1 < seq_.size() && !SeqVisible(idx_))
+        {
+            idx_++; // a custom page whose condition does not hold
+        }
+
         ShowPage(seq_[idx_]);
     }
 }
@@ -1635,6 +1766,11 @@ void Wnd::OnBack()
     if (idx_ > 0)
     {
         idx_--;
+        while (idx_ > 0 && !SeqVisible(idx_))
+        {
+            idx_--;
+        }
+
         if (seq_[idx_] == Page::Maint)
         {
             action_ = Action::Repair;
@@ -1653,6 +1789,11 @@ bool Wnd::HandleEnter(HWND focus)
 
     wchar_t cls[32] = {};
     GetClassNameW(focus, cls, 32);
+    if (_wcsicmp(cls, L"ComboBox") == 0 && SendMessageW(focus, CB_GETDROPPEDSTATE, 0, 0))
+    {
+        return false; // Enter confirms the open list
+    }
+
     if (_wcsicmp(cls, L"Button") == 0)
     {
         const LONG style = GetWindowLongW(focus, GWL_STYLE);
@@ -1687,6 +1828,11 @@ bool Wnd::HandleEnter(HWND focus)
 
 void Wnd::Browse()
 {
+    BrowseInto(Ctl(ID_PATH));
+}
+
+void Wnd::BrowseInto(HWND edit)
+{
     ComPtr<IFileOpenDialog> dlg;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
     {
@@ -1698,7 +1844,14 @@ void Wnd::Browse()
     dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
     dlg->SetTitle(Tr(Str::BrowseTitle));
     // start at the deepest existing ancestor of the current path
-    std::wstring probe = PathText();
+    std::wstring probe;
+    {
+        const int len = GetWindowTextLengthW(edit);
+        probe.assign(static_cast<size_t>(len) + 1, L'\0');
+        GetWindowTextW(edit, probe.data(), len + 1);
+        probe.resize(static_cast<size_t>(len));
+    }
+
     while (probe.size() > 3 && GetFileAttributesW(probe.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
         const size_t cut = probe.find_last_of(L"\\/");
@@ -1727,7 +1880,7 @@ void Wnd::Browse()
         PWSTR path = nullptr;
         if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path)
         {
-            SetWindowTextW(Ctl(ID_PATH), path);
+            SetWindowTextW(edit, path);
             CoTaskMemFree(path);
         }
     }
@@ -1951,6 +2104,11 @@ void Wnd::OnCommand(int id, int code)
         CopyDetails();
         break;
     default:
+        if (id >= kFieldIdBase)
+        {
+            OnCustomCommand(id, code);
+        }
+
         break;
     }
 }
@@ -1972,21 +2130,16 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (cfg_.flow)
         {
         case Flow::Install:
-            seq_ = {Page::Welcome};
-            if (hasLicense_)
-            {
-                seq_.push_back(Page::License);
-            }
-
-            seq_.push_back(Page::Folder);
-            seq_.push_back(Page::Ready);
+            BuildInstallSeq();
             break;
         case Flow::Maintenance:
             seq_ = {Page::Maint, Page::Ready};
+            seqCustom_ = {-1, -1};
             break;
         case Flow::RepairReady:
         case Flow::RemoveReady:
             seq_ = {Page::Ready};
+            seqCustom_ = {-1};
             break;
         case Flow::None:
             break;
@@ -2055,6 +2208,11 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 InvalidateRect(Ctl(id), nullptr, FALSE);
             }
+
+            if (host_)
+            {
+                InvalidateRect(host_, nullptr, TRUE);
+            }
         }
         break;
     case WM_DPICHANGED:
@@ -2101,6 +2259,14 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             Capture(shotPath_.c_str());
             DestroyWindow(hwnd);
         }
+        else if (wp == kSpinTimer)
+        {
+            spin_++;
+            if (host_)
+            {
+                InvalidateRect(host_, nullptr, FALSE);
+            }
+        }
         else if (wp == kCopiedTimer)
         {
             KillTimer(hwnd, kCopiedTimer);
@@ -2116,6 +2282,9 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_EUI_CLOSE:
         DestroyWindow(hwnd);
+        return 0;
+    case WM_EUI_TEST:
+        OnTestDone(lp);
         return 0;
     case WM_EUI_MODAL:
     {
@@ -2226,6 +2395,27 @@ void Wnd::PreviewSetup(Page page, int pct, Result result)
     }
 }
 
+void Wnd::PreviewCustom(const std::wstring& pageId)
+{
+    preflowActive_ = true;
+    action_ = cfg_.initialAction;
+    BuildInstallSeq();
+    idx_ = seq_.size() - 1;
+    for (size_t i = 0; i < seq_.size(); i++)
+    {
+        if (seqCustom_[i] >= 0 && (idx_ == seq_.size() - 1 || cfg_.pageModel.pages[static_cast<size_t>(seqCustom_[i])].id == pageId))
+        {
+            idx_ = i;
+            if (cfg_.pageModel.pages[static_cast<size_t>(seqCustom_[i])].id == pageId)
+            {
+                break;
+            }
+        }
+    }
+
+    ShowPage(seq_[idx_]);
+}
+
 void Wnd::Capture(const wchar_t* path)
 {
     if (!wic_ || !hwnd_)
@@ -2272,6 +2462,1154 @@ void Wnd::Capture(const wchar_t* path)
     DeleteObject(bmp);
     DeleteDC(mem);
     ReleaseDC(nullptr, screen);
+}
+
+// ---------------------------------------------------------------- custom pages (pages.json)
+//
+// The fields of a custom page are real child controls of a scrolling host window (class InstalloEuiPageHost) that sits
+// on the card area. The host paints labels, field frames, inline messages and the test results with Direct2D; the
+// controls (EDIT, COMBOBOX, BUTTON) are children of the host and move with the scroll position. Layout is authored in
+// host local DIPs for left to right and mirrored by hand for right to left (the host does not inherit WS_EX_LAYOUTRTL).
+
+constexpr float kHostW = 588.0f; // host size in DIPs (kHostX and kHostY are declared with the other constants)
+constexpr float kHostH = 300.0f;
+constexpr float kPadX = 14.0f;
+constexpr float kLabelW = 164.0f;
+constexpr float kInputX = 186.0f;
+constexpr float kInputW = 372.0f;
+constexpr float kCtlH = 32.0f;
+constexpr float kRadioH = 28.0f;
+constexpr float kMsgH = 16.0f;
+constexpr float kRowGap = 8.0f;
+constexpr float kSideBtnW = 88.0f;
+constexpr float kRevealW = 64.0f;
+
+enum PageStr
+{
+    PS_Required, PS_Pattern, PS_NotNumber, PS_RangeBoth, PS_RangeMin, PS_RangeMax, PS_Port, PS_Email, PS_Url,
+    PS_Show, PS_Hide, PS_Testing, PS_OkPort, PS_OkHttp, PS_OkPath, PS_OkSql,
+    PS_FailGeneric, PS_FailArgs, PS_FailTimeout, PS_FailNoDriver, PS_FailHttp, PS_FailLogin, PS_FailNotFound, PS_FailNotWritable,
+    PS_Count
+};
+
+struct PageText
+{
+    const wchar_t* en;
+    const wchar_t* he;
+};
+
+const PageText kPageText[PS_Count] = {
+    {L"This field is required.", L"שדה חובה."},
+    {L"The value is not in the expected format.", L"הערך אינו בפורמט הצפוי."},
+    {L"Enter a whole number.", L"הזן מספר שלם."},
+    {L"Enter a number from %1 to %2.", L"הזן מספר בין %1 ל-%2."},
+    {L"Enter a number that is at least %1.", L"הזן מספר שאינו קטן מ-%1."},
+    {L"Enter a number that is at most %1.", L"הזן מספר שאינו גדול מ-%1."},
+    {L"Enter a port number from 1 to 65535.", L"הזן מספר פורט בין 1 ל-65535."},
+    {L"Enter a valid email address.", L"הזן כתובת דואר אלקטרוני תקינה."},
+    {L"Enter a valid URL, for example https://example.com.", L"הזן כתובת URL תקינה, למשל https://example.com."},
+    {L"Show", L"הצג"},
+    {L"Hide", L"הסתר"},
+    {L"Testing...", L"בודק..."},
+    {L"Connection succeeded.", L"החיבור הצליח."},
+    {L"The server answered (HTTP %1).", L"השרת ענה (HTTP %1)."},
+    {L"The folder exists and can be written to.", L"התיקייה קיימת וניתן לכתוב אליה."},
+    {L"Connected to SQL Server.", L"ההתחברות ל-SQL Server הצליחה."},
+    {L"The check failed: %1", L"הבדיקה נכשלה: %1"},
+    {L"Fill in the fields of this page first.", L"מלא קודם את השדות בעמוד זה."},
+    {L"The check timed out.", L"הבדיקה חרגה מהזמן."},
+    {L"No SQL Server ODBC driver is installed on this computer.", L"לא מותקן במחשב דרייבר ODBC של SQL Server."},
+    {L"The server answered with HTTP %1.", L"השרת החזיר HTTP %1."},
+    {L"Login failed: %1", L"ההתחברות נכשלה: %1"},
+    {L"Not found: %1", L"לא נמצא: %1"},
+    {L"Not writable: %1", L"אין הרשאת כתיבה: %1"},
+};
+
+std::wstring Subst(const wchar_t* tpl, const std::wstring& a = L"", const std::wstring& b = L"")
+{
+    std::wstring out;
+    for (const wchar_t* p = tpl; *p; p++)
+    {
+        if (p[0] == L'%' && p[1] == L'1')
+        {
+            out += a;
+            p++;
+        }
+        else if (p[0] == L'%' && p[1] == L'2')
+        {
+            out += b;
+            p++;
+        }
+        else
+        {
+            out.push_back(*p);
+        }
+    }
+
+    return out;
+}
+
+const wchar_t* Wnd::PT(int id) const
+{
+    return cfg_.hebrew ? kPageText[id].he : kPageText[id].en;
+}
+
+LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_NCCREATE)
+    {
+        const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lp);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+    }
+
+    auto* self = reinterpret_cast<Wnd*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    switch (msg)
+    {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        if (self)
+        {
+            self->PaintHost(hwnd);
+            return 0;
+        }
+
+        break;
+    case WM_VSCROLL:
+        if (self)
+        {
+            self->OnHostScroll(LOWORD(wp));
+            return 0;
+        }
+
+        break;
+    case WM_MOUSEWHEEL:
+        if (self)
+        {
+            self->OnHostWheel(GET_WHEEL_DELTA_WPARAM(wp));
+            return 0;
+        }
+
+        break;
+    case WM_COMMAND:
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLORBTN:
+    case WM_DRAWITEM:
+        return SendMessageW(GetParent(hwnd), msg, wp, lp);
+    default:
+        break;
+    }
+
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void Wnd::BuildInstallSeq()
+{
+    seq_ = {Page::Welcome};
+    seqCustom_ = {-1};
+    if (hasLicense_)
+    {
+        seq_.push_back(Page::License);
+        seqCustom_.push_back(-1);
+    }
+
+    seq_.push_back(Page::Folder);
+    seqCustom_.push_back(-1);
+    for (size_t i = 0; i < cfg_.pageModel.pages.size(); i++)
+    {
+        seq_.push_back(Page::Custom);
+        seqCustom_.push_back(static_cast<int>(i));
+    }
+
+    seq_.push_back(Page::Ready);
+    seqCustom_.push_back(-1);
+}
+
+HWND Wnd::MakeOwnerButton(HWND parent, int id, const wchar_t* text)
+{
+    HWND b = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 10, 10, parent,
+                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), reinterpret_cast<HINSTANCE>(&__ImageBase), nullptr);
+    if (b)
+    {
+        const WNDPROC prev = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(b, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(ButtonProc)));
+        if (!g_buttonOrig)
+        {
+            g_buttonOrig = prev;
+        }
+    }
+
+    return b;
+}
+
+void Wnd::CreateCustom()
+{
+    if (cfg_.pageModel.Empty())
+    {
+        return;
+    }
+
+    static const bool registered = []
+    {
+        WNDCLASSEXW wc{sizeof(wc)};
+        wc.lpfnWndProc = HostProc;
+        wc.hInstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"InstalloEuiPageHost";
+        wc.hbrBackground = nullptr;
+        return RegisterClassExW(&wc) != 0;
+    }();
+    if (!registered)
+    {
+        return;
+    }
+
+    const HINSTANCE inst = reinterpret_cast<HINSTANCE>(&__ImageBase);
+    DWORD hostEx = WS_EX_CONTROLPARENT;
+    if (rtl_)
+    {
+        hostEx |= WS_EX_LEFTSCROLLBAR;
+    }
+
+    host_ = CreateWindowExW(hostEx, L"InstalloEuiPageHost", L"", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | WS_VSCROLL, 0, 0, 10, 10, hwnd_,
+                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PAGEHOST)), inst, this);
+    if (!host_)
+    {
+        return;
+    }
+
+    const DWORD rtlEx = rtl_ ? WS_EX_LAYOUTRTL : 0;
+    int globalField = 0, globalAction = 0;
+    for (size_t pi = 0; pi < cfg_.pageModel.pages.size(); pi++)
+    {
+        const pages::PageDef& page = cfg_.pageModel.pages[pi];
+        PageView view;
+        for (const pages::Field& field : page.fields)
+        {
+            FieldView fv;
+            fv.def = &field;
+            fv.baseId = kFieldIdBase + globalField * 16;
+            const auto it = cfg_.pageModel.props.find(field.id);
+            fv.value = it != cfg_.pageModel.props.end() ? it->second : field.def;
+            fieldIndex_.push_back({static_cast<int>(pi), static_cast<int>(view.fields.size())});
+            globalField++;
+
+            const auto idOf = [&](int slot) { return reinterpret_cast<HMENU>(static_cast<INT_PTR>(fv.baseId + slot)); };
+            switch (field.type)
+            {
+            case pages::FieldType::Checkbox:
+                fv.main = CreateWindowExW(rtlEx, L"BUTTON", field.label.c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
+                                          0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+                SendMessageW(fv.main, BM_SETCHECK, fv.value == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
+                break;
+            case pages::FieldType::Choice:
+                if (field.options.size() <= 4)
+                {
+                    for (size_t i = 0; i < field.options.size(); i++)
+                    {
+                        DWORD style = WS_CHILD | BS_AUTORADIOBUTTON | BS_MULTILINE | BS_NOTIFY;
+                        if (i == 0)
+                        {
+                            style |= WS_GROUP | WS_TABSTOP;
+                        }
+
+                        HWND r = CreateWindowExW(rtlEx, L"BUTTON", field.options[i].c_str(), style, 0, 0, 10, 10, host_, idOf(3 + static_cast<int>(i)), inst, nullptr);
+                        SendMessageW(r, BM_SETCHECK, field.options[i] == fv.value ? BST_CHECKED : BST_UNCHECKED, 0);
+                        fv.radios.push_back(r);
+                    }
+
+                    fv.main = fv.radios.empty() ? nullptr : fv.radios[0];
+                }
+                else
+                {
+                    fv.main = CreateWindowExW(rtl_ ? WS_EX_RIGHT : 0, L"COMBOBOX", L"", WS_CHILD | WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_HASSTRINGS,
+                                              0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+                    for (const auto& o : field.options)
+                    {
+                        SendMessageW(fv.main, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(o.c_str()));
+                    }
+
+                    SendMessageW(fv.main, CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(fv.value.c_str()));
+                }
+
+                break;
+            default:
+            {
+                DWORD style = WS_CHILD | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL;
+                if (field.type == pages::FieldType::Password)
+                {
+                    style |= ES_PASSWORD;
+                }
+
+                if (rtl_)
+                {
+                    style |= ES_RIGHT;
+                }
+
+                fv.main = CreateWindowExW(0, L"EDIT", fv.value.c_str(), style, 0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+                if (fv.main)
+                {
+                    SendMessageW(fv.main, EM_SETLIMITTEXT, 1024, 0);
+                }
+
+                if (field.type == pages::FieldType::Path)
+                {
+                    fv.side = MakeOwnerButton(host_, fv.baseId + 1, Tr(Str::Browse));
+                }
+                else if (field.type == pages::FieldType::Password)
+                {
+                    fv.side = MakeOwnerButton(host_, fv.baseId + 2, PT(PS_Show));
+                }
+
+                break;
+            }
+            }
+
+            view.fields.push_back(std::move(fv));
+        }
+
+        for (const pages::Action& action : page.actions)
+        {
+            ActionView av;
+            av.def = &action;
+            av.button = MakeOwnerButton(host_, kActionIdBase + globalAction, action.label.c_str());
+            actionIndex_.push_back({static_cast<int>(pi), static_cast<int>(view.actions.size())});
+            globalAction++;
+            view.actions.push_back(std::move(av));
+        }
+
+        pageViews_.push_back(std::move(view));
+    }
+}
+
+std::wstring Wnd::FieldValue(const FieldView& fv) const
+{
+    const pages::Field& field = *fv.def;
+    if (!fv.main)
+    {
+        return fv.value;
+    }
+
+    switch (field.type)
+    {
+    case pages::FieldType::Checkbox:
+        return SendMessageW(fv.main, BM_GETCHECK, 0, 0) == BST_CHECKED ? L"1" : L"";
+    case pages::FieldType::Choice:
+        if (field.options.size() <= 4)
+        {
+            for (size_t i = 0; i < fv.radios.size(); i++)
+            {
+                if (SendMessageW(fv.radios[i], BM_GETCHECK, 0, 0) == BST_CHECKED)
+                {
+                    return field.options[i];
+                }
+            }
+
+            return L"";
+        }
+        else
+        {
+            const LRESULT sel = SendMessageW(fv.main, CB_GETCURSEL, 0, 0);
+            return sel >= 0 && static_cast<size_t>(sel) < field.options.size() ? field.options[static_cast<size_t>(sel)] : L"";
+        }
+    default:
+    {
+        const int len = GetWindowTextLengthW(fv.main);
+        std::wstring s(static_cast<size_t>(len) + 1, L'\0');
+        GetWindowTextW(fv.main, s.data(), len + 1);
+        s.resize(static_cast<size_t>(len));
+        return s;
+    }
+    }
+}
+
+std::wstring Wnd::LiveProp(const std::wstring& name) const
+{
+    for (const PageView& view : pageViews_)
+    {
+        for (const FieldView& fv : view.fields)
+        {
+            if (fv.def->id == name)
+            {
+                return fv.value;
+            }
+        }
+    }
+
+    const auto it = cfg_.pageModel.props.find(name);
+    return it == cfg_.pageModel.props.end() ? std::wstring() : it->second;
+}
+
+bool Wnd::When(const std::wstring& condition) const
+{
+    pages::CondEnv env;
+    env.prop = [this](const std::wstring& name) { return LiveProp(name); };
+    env.atoms = &cfg_.pageModel.atoms;
+    return pages::EvalCondition(condition, env);
+}
+
+bool Wnd::PageVisible(int page) const
+{
+    return page < 0 || static_cast<size_t>(page) >= cfg_.pageModel.pages.size() || When(cfg_.pageModel.pages[static_cast<size_t>(page)].when);
+}
+
+bool Wnd::SeqVisible(size_t index) const
+{
+    return index >= seqCustom_.size() || PageVisible(seqCustom_[index]);
+}
+
+void Wnd::UpdateProblem(FieldView& fv)
+{
+    const pages::Field& field = *fv.def;
+    fv.pathCheck = PathCheck::Ok;
+    fv.problem = pages::Validate(field, fv.value);
+    if (field.type == pages::FieldType::Path && !fv.value.empty())
+    {
+        fv.pathCheck = CheckInstallDir(fv.value);
+    }
+}
+
+std::wstring Wnd::ProblemText(const FieldView& fv) const
+{
+    const pages::Field& field = *fv.def;
+    if (fv.pathCheck != PathCheck::Ok)
+    {
+        return fv.pathCheck == PathCheck::Relative ? Tr(Str::FolderRelative) : fv.pathCheck == PathCheck::TooLong ? Tr(Str::FolderLong) : Tr(Str::FolderInvalid);
+    }
+
+    switch (fv.problem)
+    {
+    case pages::Problem::Required:
+        return PT(PS_Required);
+    case pages::Problem::Pattern:
+        return PT(PS_Pattern);
+    case pages::Problem::NotNumber:
+        return PT(PS_NotNumber);
+    case pages::Problem::NumberRange:
+        if (field.hasMin && field.hasMax)
+        {
+            return Subst(PT(PS_RangeBoth), std::to_wstring(field.min), std::to_wstring(field.max));
+        }
+
+        return field.hasMin ? Subst(PT(PS_RangeMin), std::to_wstring(field.min)) : Subst(PT(PS_RangeMax), std::to_wstring(field.max));
+    case pages::Problem::Port:
+        return PT(PS_Port);
+    case pages::Problem::Email:
+        return PT(PS_Email);
+    case pages::Problem::Url:
+        return PT(PS_Url);
+    default:
+        return L"";
+    }
+}
+
+bool Wnd::HasProblem(const FieldView& fv) const
+{
+    return fv.problem != pages::Problem::None || fv.pathCheck != PathCheck::Ok;
+}
+
+void Wnd::RefreshCustom(bool force)
+{
+    if (!host_ || curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
+    {
+        return;
+    }
+
+    PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+    bool changed = force;
+    for (FieldView& fv : view.fields)
+    {
+        const bool shown = When(fv.def->when);
+        changed = changed || shown != fv.visible;
+        fv.visible = shown;
+    }
+
+    if (!changed)
+    {
+        InvalidateRect(host_, nullptr, FALSE);
+        return;
+    }
+
+    if (force)
+    {
+        // another page was shown before: its controls must not stay visible
+        for (PageView& other : pageViews_)
+        {
+            for (FieldView& fv : other.fields)
+            {
+                for (HWND c : fv.radios)
+                {
+                    ShowWindow(c, SW_HIDE);
+                }
+
+                for (HWND c : {fv.main, fv.side})
+                {
+                    if (c)
+                    {
+                        ShowWindow(c, SW_HIDE);
+                    }
+                }
+            }
+
+            for (ActionView& av : other.actions)
+            {
+                ShowWindow(av.button, SW_HIDE);
+            }
+        }
+    }
+
+    LayoutCustom();
+}
+
+void Wnd::LayoutCustom()
+{
+    if (!host_)
+    {
+        return;
+    }
+
+    MoveCtl(ID_PAGEHOST, kHostX, kHostY, kHostW, kHostH);
+    if (curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
+    {
+        return;
+    }
+
+    PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+    const auto px = [&](float v) { return static_cast<int>(std::lround(S(v))); };
+    const auto mx = [&](float x, float w) { return rtl_ ? kHostW - x - w : x; };
+    const auto place = [&](HWND c, float x, float y, float w, float h, bool show)
+    {
+        if (!c)
+        {
+            return;
+        }
+
+        SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
+        if (show)
+        {
+            SetWindowPos(c, nullptr, px(mx(x, w)), px(y - scrollY_), px(w), px(h), SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        else
+        {
+            ShowWindow(c, SW_HIDE);
+        }
+    };
+
+    float y = 12.0f;
+    for (FieldView& fv : view.fields)
+    {
+        const pages::Field& field = *fv.def;
+        const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
+        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : field.type == pages::FieldType::Checkbox ? kRadioH : kCtlH;
+        fv.y = y;
+        fv.h = ctlH;
+        const bool show = fv.visible;
+        switch (field.type)
+        {
+        case pages::FieldType::Checkbox:
+            place(fv.main, kPadX, y, kInputX + kInputW - kPadX, ctlH, show);
+            break;
+        case pages::FieldType::Choice:
+            if (radios)
+            {
+                for (size_t i = 0; i < fv.radios.size(); i++)
+                {
+                    place(fv.radios[i], kInputX, y + kRadioH * static_cast<float>(i), kInputW, kRadioH, show);
+                }
+            }
+            else
+            {
+                place(fv.main, kInputX, y + 1.0f, kInputW, kCtlH, show);
+            }
+
+            break;
+        default:
+        {
+            float editW = kInputW;
+            if (field.type == pages::FieldType::Path)
+            {
+                editW = kInputW - kSideBtnW - 8.0f;
+                place(fv.side, kInputX + editW + 8.0f, y, kSideBtnW, kCtlH, show);
+            }
+            else if (field.type == pages::FieldType::Password)
+            {
+                editW = kInputW - kRevealW - 8.0f;
+                place(fv.side, kInputX + editW + 8.0f, y, kRevealW, kCtlH, show);
+            }
+
+            place(fv.main, kInputX + 10.0f, y + 6.0f, editW - 20.0f, 20.0f, show);
+            break;
+        }
+        }
+
+        if (show)
+        {
+            y += ctlH + 2.0f + kMsgH + kRowGap;
+        }
+    }
+
+    for (ActionView& av : view.actions)
+    {
+        av.y = y;
+        place(av.button, kInputX, y, 172.0f, kCtlH, true);
+        y += kCtlH + 12.0f;
+    }
+
+    contentH_ = y + 4.0f;
+    const float maxScroll = std::max(0.0f, contentH_ - kHostH);
+    scrollY_ = std::min(scrollY_, maxScroll);
+    SCROLLINFO si{sizeof(si)};
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.nMin = 0;
+    si.nMax = static_cast<int>(std::lround(S(contentH_)));
+    si.nPage = static_cast<UINT>(std::lround(S(kHostH)));
+    si.nPos = static_cast<int>(std::lround(S(scrollY_)));
+    SetScrollInfo(host_, SB_VERT, &si, TRUE);
+    ShowScrollBar(host_, SB_VERT, maxScroll > 0.0f);
+    InvalidateRect(host_, nullptr, FALSE);
+}
+
+void Wnd::ScrollTo(float dip)
+{
+    const float maxScroll = std::max(0.0f, contentH_ - kHostH);
+    dip = std::max(0.0f, std::min(dip, maxScroll));
+    if (dip == scrollY_)
+    {
+        return;
+    }
+
+    scrollY_ = dip;
+    LayoutCustom();
+}
+
+void Wnd::OnHostScroll(int code)
+{
+    SCROLLINFO si{sizeof(si)};
+    si.fMask = SIF_ALL;
+    GetScrollInfo(host_, SB_VERT, &si);
+    float target = scrollY_;
+    const float line = 24.0f;
+    switch (code)
+    {
+    case SB_LINEUP: target -= line; break;
+    case SB_LINEDOWN: target += line; break;
+    case SB_PAGEUP: target -= kHostH * 0.9f; break;
+    case SB_PAGEDOWN: target += kHostH * 0.9f; break;
+    case SB_THUMBTRACK:
+    case SB_THUMBPOSITION: target = static_cast<float>(si.nTrackPos) / scale_; break;
+    case SB_TOP: target = 0.0f; break;
+    case SB_BOTTOM: target = contentH_; break;
+    default: break;
+    }
+
+    ScrollTo(target);
+}
+
+void Wnd::OnHostWheel(int delta)
+{
+    ScrollTo(scrollY_ - static_cast<float>(delta) / 120.0f * 48.0f);
+}
+
+void Wnd::EnsureVisible(HWND ctl)
+{
+    if (!host_ || !ctl)
+    {
+        return;
+    }
+
+    RECT r{};
+    GetWindowRect(ctl, &r);
+    MapWindowPoints(nullptr, host_, reinterpret_cast<POINT*>(&r), 2);
+    const float top = static_cast<float>(r.top) / scale_ + scrollY_;
+    const float bottom = static_cast<float>(r.bottom) / scale_ + scrollY_;
+    if (top - 4.0f < scrollY_)
+    {
+        ScrollTo(top - 8.0f);
+    }
+    else if (bottom + 4.0f > scrollY_ + kHostH)
+    {
+        ScrollTo(bottom - kHostH + 8.0f);
+    }
+}
+
+void Wnd::ShowCustom()
+{
+    const bool on = page_ == Page::Custom && host_ != nullptr;
+    if (host_)
+    {
+        ShowWindow(host_, on ? SW_SHOWNA : SW_HIDE);
+    }
+
+    if (!on)
+    {
+        return;
+    }
+
+    curCustom_ = idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+    scrollY_ = 0.0f;
+    if (curCustom_ >= 0)
+    {
+        for (FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
+        {
+            fv.value = FieldValue(fv);
+            UpdateProblem(fv);
+        }
+    }
+
+    RefreshCustom(true);
+}
+
+HWND Wnd::FirstCustomFocus() const
+{
+    if (curCustom_ < 0)
+    {
+        return nullptr;
+    }
+
+    for (const FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
+    {
+        if (fv.visible && fv.main)
+        {
+            return fv.main;
+        }
+    }
+
+    return nullptr;
+}
+
+void Wnd::OnFieldChanged(int pageIdx, int fieldIdx, bool blur)
+{
+    FieldView& fv = pageViews_[static_cast<size_t>(pageIdx)].fields[static_cast<size_t>(fieldIdx)];
+    const std::wstring value = FieldValue(fv);
+    const bool changed = value != fv.value;
+    fv.value = value;
+    if (blur)
+    {
+        fv.touched = true;
+    }
+
+    UpdateProblem(fv);
+    if (changed)
+    {
+        // old test results no longer describe the entered values
+        for (ActionView& av : pageViews_[static_cast<size_t>(pageIdx)].actions)
+        {
+            av.gen++;
+            av.state = ActionState::Idle;
+            av.text.clear();
+        }
+    }
+
+    RefreshCustom(false);
+}
+
+bool Wnd::ValidateCurrent()
+{
+    if (curCustom_ < 0)
+    {
+        return true;
+    }
+
+    FieldView* first = nullptr;
+    for (FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
+    {
+        fv.value = FieldValue(fv);
+        UpdateProblem(fv);
+        if (!fv.visible)
+        {
+            continue;
+        }
+
+        fv.touched = true;
+        if (HasProblem(fv) && !first)
+        {
+            first = &fv;
+        }
+    }
+
+    InvalidateRect(host_, nullptr, FALSE);
+    if (first)
+    {
+        if (first->main)
+        {
+            SetFocus(first->main);
+        }
+
+        EnsureVisible(first->main);
+        return false;
+    }
+
+    return true;
+}
+
+void Wnd::CollectProperties()
+{
+    g_choice.properties.clear();
+    for (size_t i = 0; i < pageViews_.size(); i++)
+    {
+        if (!PageVisible(static_cast<int>(i)))
+        {
+            continue;
+        }
+
+        for (FieldView& fv : pageViews_[i].fields)
+        {
+            if (!When(fv.def->when))
+            {
+                continue;
+            }
+
+            fv.value = FieldValue(fv);
+            g_choice.properties.emplace_back(fv.def->id, fv.value);
+        }
+    }
+}
+
+void Wnd::OnCustomCommand(int id, int code)
+{
+    if (id >= kActionIdBase)
+    {
+        const size_t ga = static_cast<size_t>(id - kActionIdBase);
+        if (ga < actionIndex_.size() && code == BN_CLICKED)
+        {
+            RunAction(actionIndex_[ga].first, actionIndex_[ga].second);
+        }
+
+        return;
+    }
+
+    const size_t gf = static_cast<size_t>(id - kFieldIdBase) / 16;
+    const int slot = (id - kFieldIdBase) % 16;
+    if (gf >= fieldIndex_.size())
+    {
+        return;
+    }
+
+    const int pageIdx = fieldIndex_[gf].first, fieldIdx = fieldIndex_[gf].second;
+    FieldView& fv = pageViews_[static_cast<size_t>(pageIdx)].fields[static_cast<size_t>(fieldIdx)];
+    HWND source = GetDlgItem(host_, id);
+    if (code == EN_SETFOCUS || code == CBN_SETFOCUS || code == BN_SETFOCUS)
+    {
+        EnsureVisible(source);
+        InvalidateRect(host_, nullptr, FALSE);
+        return;
+    }
+
+    if (code == EN_KILLFOCUS || code == CBN_KILLFOCUS)
+    {
+        OnFieldChanged(pageIdx, fieldIdx, true);
+        return;
+    }
+
+    if (slot == 1 && code == BN_CLICKED)
+    {
+        BrowseInto(fv.main);
+        return;
+    }
+
+    if (slot == 2 && code == BN_CLICKED)
+    {
+        fv.revealed = !fv.revealed;
+        SendMessageW(fv.main, EM_SETPASSWORDCHAR, fv.revealed ? 0 : 0x25CF, 0);
+        SetWindowTextW(fv.side, PT(fv.revealed ? PS_Hide : PS_Show));
+        InvalidateRect(fv.main, nullptr, TRUE);
+        InvalidateRect(fv.side, nullptr, FALSE);
+        return;
+    }
+
+    if (code == EN_CHANGE || code == CBN_SELCHANGE || code == BN_CLICKED)
+    {
+        OnFieldChanged(pageIdx, fieldIdx, code != EN_CHANGE);
+    }
+}
+
+// ---- test buttons
+
+struct TestJob
+{
+    HWND hwnd;
+    int page, action;
+    unsigned gen;
+    std::wstring run;
+    std::vector<pages::NamedValue> args;
+};
+
+struct TestDone
+{
+    int page, action;
+    unsigned gen;
+    std::wstring run;
+    pages::CheckResult result;
+};
+
+DWORD WINAPI TestThread(LPVOID param)
+{
+    std::unique_ptr<TestJob> job(static_cast<TestJob*>(param));
+    auto* done = new TestDone{job->page, job->action, job->gen, job->run, pages::RunCheck(job->run, job->args)};
+    for (auto& a : job->args)
+    {
+        SecureZeroMemory(a.value.data(), a.value.size() * sizeof(wchar_t));
+    }
+
+    if (!PostMessageW(job->hwnd, WM_EUI_TEST, 0, reinterpret_cast<LPARAM>(done)))
+    {
+        delete done;
+    }
+
+    g_activeTests--;
+    return 0;
+}
+
+void Wnd::RunAction(int pageIdx, int actionIdx)
+{
+    // validate the visible fields first: a check with an empty server name only produces a confusing error
+    bool valid = true;
+    for (FieldView& fv : pageViews_[static_cast<size_t>(pageIdx)].fields)
+    {
+        fv.value = FieldValue(fv);
+        UpdateProblem(fv);
+        if (fv.visible && HasProblem(fv))
+        {
+            fv.touched = true;
+            valid = false;
+        }
+    }
+
+    ActionView& av = pageViews_[static_cast<size_t>(pageIdx)].actions[static_cast<size_t>(actionIdx)];
+    if (!valid)
+    {
+        av.state = ActionState::Failed;
+        av.text = PT(PS_FailArgs);
+        InvalidateRect(host_, nullptr, FALSE);
+        return;
+    }
+
+    auto job = std::make_unique<TestJob>();
+    job->hwnd = hwnd_;
+    job->page = pageIdx;
+    job->action = actionIdx;
+    job->gen = ++av.gen;
+    job->run = av.def->run;
+    for (const pages::NamedValue& part : pages::SplitArguments(av.def->arguments))
+    {
+        job->args.push_back({part.name, pages::ExpandReferences(part.value, [this](const std::wstring& n) { return LiveProp(n); })});
+    }
+
+    av.state = ActionState::Running;
+    av.text = PT(PS_Testing);
+    g_activeTests++;
+    HANDLE thread = CreateThread(nullptr, 0, TestThread, job.get(), 0, nullptr);
+    if (!thread)
+    {
+        g_activeTests--;
+        av.state = ActionState::Failed;
+        av.text = Subst(PT(PS_FailGeneric), L"");
+        InvalidateRect(host_, nullptr, FALSE);
+        return;
+    }
+
+    job.release(); // owned by the thread now
+    CloseHandle(thread);
+    SetTimer(hwnd_, kSpinTimer, 70, nullptr);
+    InvalidateRect(host_, nullptr, FALSE);
+}
+
+std::wstring Wnd::CheckText(const std::wstring& run, const pages::CheckResult& r) const
+{
+    using pages::CheckCode;
+    if (r.ok)
+    {
+        if (run == L"test-http")
+        {
+            return Subst(PT(PS_OkHttp), std::to_wstring(r.status));
+        }
+
+        return PT(run == L"test-path" ? PS_OkPath : run == L"test-sql" ? PS_OkSql : PS_OkPort);
+    }
+
+    switch (r.code)
+    {
+    case CheckCode::BadArguments:
+        return PT(PS_FailArgs);
+    case CheckCode::Timeout:
+        return PT(PS_FailTimeout);
+    case CheckCode::NoDriver:
+        return PT(PS_FailNoDriver);
+    case CheckCode::HttpStatus:
+        return Subst(PT(PS_FailHttp), std::to_wstring(r.status));
+    case CheckCode::LoginFailed:
+        return Subst(PT(PS_FailLogin), r.detail);
+    case CheckCode::NotFound:
+        return Subst(PT(PS_FailNotFound), r.detail);
+    case CheckCode::NotWritable:
+        return Subst(PT(PS_FailNotWritable), r.detail);
+    default:
+        return Subst(PT(PS_FailGeneric), r.detail);
+    }
+}
+
+void Wnd::OnTestDone(LPARAM lp)
+{
+    std::unique_ptr<TestDone> done(reinterpret_cast<TestDone*>(lp));
+    if (static_cast<size_t>(done->page) >= pageViews_.size() || static_cast<size_t>(done->action) >= pageViews_[static_cast<size_t>(done->page)].actions.size())
+    {
+        return;
+    }
+
+    ActionView& av = pageViews_[static_cast<size_t>(done->page)].actions[static_cast<size_t>(done->action)];
+    if (av.gen == done->gen && av.state == ActionState::Running)
+    {
+        av.state = done->result.ok ? ActionState::Ok : ActionState::Failed;
+        av.text = CheckText(done->run, done->result);
+    }
+
+    bool running = false;
+    for (const PageView& v : pageViews_)
+    {
+        for (const ActionView& a : v.actions)
+        {
+            running = running || a.state == ActionState::Running;
+        }
+    }
+
+    if (!running)
+    {
+        KillTimer(hwnd_, kSpinTimer);
+    }
+
+    InvalidateRect(host_, nullptr, FALSE);
+}
+
+// ---- painting
+
+void Wnd::PaintHost(HWND hostWnd)
+{
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(hostWnd, &ps);
+    RECT rc;
+    GetClientRect(hostWnd, &rc);
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w > 0 && h > 0 && CreateDevice())
+    {
+        HDC mem = CreateCompatibleDC(hdc);
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (bmp)
+        {
+            HGDIOBJ old = SelectObject(mem, bmp);
+            rt_->BindDC(mem, &rc);
+            rt_->BeginDraw();
+            rt_->SetTransform(D2D1::Matrix3x2F::Identity());
+            rt_->Clear(pal_.card);
+            rt_->SetTransform(D2D1::Matrix3x2F::Translation(-S(kHostX), -S(kHostY)));
+            DrawCustom();
+            rt_->SetTransform(D2D1::Matrix3x2F::Identity());
+            if (rt_->EndDraw() == D2DERR_RECREATE_TARGET)
+            {
+                ReleaseDevice();
+            }
+
+            SetLayout(hdc, 0);
+            BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+        }
+
+        DeleteDC(mem);
+    }
+
+    EndPaint(hostWnd, &ps);
+}
+
+void Wnd::DrawCustom()
+{
+    if (curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
+    {
+        return;
+    }
+
+    const PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+    const float top = kHostY - scrollY_; // main DIP of host local y = 0
+    const float left = kHostX;
+    for (const FieldView& fv : view.fields)
+    {
+        if (!fv.visible)
+        {
+            continue;
+        }
+
+        const pages::Field& field = *fv.def;
+        const float y = top + fv.y;
+        const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
+        if (field.type != pages::FieldType::Checkbox)
+        {
+            const std::wstring label = field.label + (field.required ? L" *" : L"");
+            Text(label, left + kPadX, y, kLabelW, radios ? kRadioH : kCtlH, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, true, true);
+        }
+
+        const bool edit = field.type != pages::FieldType::Checkbox && field.type != pages::FieldType::Choice;
+        const bool showError = fv.touched && HasProblem(fv);
+        if (edit)
+        {
+            float frameW = kInputW;
+            if (field.type == pages::FieldType::Path)
+            {
+                frameW -= kSideBtnW + 8.0f;
+            }
+            else if (field.type == pages::FieldType::Password)
+            {
+                frameW -= kRevealW + 8.0f;
+            }
+
+            const bool focus = GetFocus() == fv.main;
+            FillR(left + kInputX, y, frameW, kCtlH, pal_.field, 6.0f);
+            StrokeR(left + kInputX, y, frameW, kCtlH, showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
+        }
+
+        const float msgY = y + fv.h + 2.0f;
+        if (showError)
+        {
+            Text(ProblemText(fv), left + kInputX, msgY, kInputW, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.error, false, false);
+        }
+        else if (!field.hint.empty())
+        {
+            Text(field.hint, left + kInputX, msgY, kInputW, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+        }
+    }
+
+    for (const ActionView& av : view.actions)
+    {
+        const float y = top + av.y;
+        const float sx = left + kInputX + 172.0f + 12.0f;
+        if (av.state == ActionState::Running)
+        {
+            const D2D1_RECT_F r = Mir(sx, y + 7.0f, 18.0f, 18.0f);
+            const float cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f, rad = S(7.0f);
+            for (int i = 0; i < 8; i++)
+            {
+                const float angle = (static_cast<float>(i) + static_cast<float>(spin_ % 8)) * 0.785398f;
+                D2D1_COLOR_F c = pal_.accent;
+                c.a = 0.15f + 0.85f * static_cast<float>(i) / 7.0f;
+                brush_->SetColor(c);
+                rt_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * std::cos(angle), cy + rad * std::sin(angle)), S(1.9f), S(1.9f)), brush_.Get());
+            }
+
+            Text(av.text, sx + 26.0f, y, kInputW - 172.0f - 12.0f - 26.0f, kCtlH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, true, true);
+        }
+        else if (av.state != ActionState::Idle)
+        {
+            DrawStatusIcon(sx, y + 7.0f, 18.0f, av.state == ActionState::Ok);
+            Text(av.text, sx + 26.0f, y, kInputW - 172.0f - 12.0f - 26.0f, kCtlH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, av.state == ActionState::Ok ? pal_.text : pal_.error,
+                 false, true, true);
+        }
+    }
 }
 
 // ---------------------------------------------------------------- thread plumbing
@@ -2582,7 +3920,47 @@ int UiModal(ModalKind kind, UINT mbFlags, const std::wstring& text)
 }
 
 #ifdef INSTALLO_EUI_PREVIEW
-// Developer preview: rundll32 InstalloEmbeddedUi.dll,PreviewEmbeddedUI page=folder lang=he dark=1 pct=40 shot=C:\x.png
+// Developer preview: rundll32 InstalloEmbeddedUi.dll,PreviewEmbeddedUIW page=folder lang=he dark=1 pct=40 shot=C:\x.png
+// A custom page: page=custom:database (a built in sample), optionally pages=C:\path\pages.json to preview a real definition.
+const char kSamplePages[] = u8R"JSON({"version":1,"pages":[
+{"id":"database","title":"Database connection","description":"Where should Contoso Sample store its data?","when":"&Server=3","fields":[
+ {"id":"DB_SERVER","label":"Server","type":"text","default":"localhost","required":true,"hint":"Host name or IP address"},
+ {"id":"DB_AUTH","label":"Authentication","type":"choice","options":["Windows","SQL"],"default":"Windows"},
+ {"id":"DB_USER","label":"User","type":"text","when":"DB_AUTH = \"SQL\""},
+ {"id":"DB_PASS","label":"Password","type":"password","when":"DB_AUTH = \"SQL\""},
+ {"id":"DB_PORT","label":"Port","type":"port","default":"1433"}],
+ "actions":[{"label":"Test connection","run":"test-sql","arguments":"Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]"}]},
+{"id":"options","title":"Options","description":"A few more settings.","fields":[
+ {"id":"DATA_DIR","label":"Data folder","type":"path","default":"C:\\ProgramData\\Contoso"},
+ {"id":"SITE_URL","label":"Site URL","type":"url","hint":"For example https://example.com"},
+ {"id":"ADMIN_EMAIL","label":"Admin e-mail","type":"email"},
+ {"id":"WORKERS","label":"Workers","type":"number","min":1,"max":32,"default":"4"},
+ {"id":"MODE","label":"Mode","type":"choice","options":["A","B","C","D","E","F"],"default":"A"},
+ {"id":"TELEMETRY","label":"Send diagnostics","type":"checkbox","default":"1"}],
+ "actions":[{"label":"Check folder","run":"test-path","arguments":"Path=[DATA_DIR]"}]}]})JSON";
+
+std::string ReadWholeFile(const std::wstring& path)
+{
+    std::string data;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return data;
+    }
+
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 4 * 1024 * 1024)
+    {
+        data.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr);
+        data.resize(read);
+    }
+
+    CloseHandle(f);
+    return data;
+}
+
 void UiPreviewRun(const wchar_t* commandLine)
 {
     std::wstring cl = commandLine ? commandLine : L"";
@@ -2625,7 +4003,22 @@ void UiPreviewRun(const wchar_t* commandLine)
     g_forceDark = dark.empty() ? -1 : (dark == L"1" ? 1 : 0);
     const std::wstring page = get(L"page");
     Page p = Page::Welcome;
-    if (page == L"license") p = Page::License;
+    std::wstring customId;
+    if (page.rfind(L"custom:", 0) == 0)
+    {
+        p = Page::Custom;
+        customId = page.substr(7);
+        const std::wstring file = get(L"pages");
+        const std::string json = file.empty() ? std::string(kSamplePages) : ReadWholeFile(file);
+        if (!pages::ParseModel(json, cfg.pageModel))
+        {
+            MessageBoxW(nullptr, L"pages.json could not be read.", L"Installo preview", MB_OK | MB_ICONERROR);
+            return;
+        }
+
+        cfg.pageModel.atoms[L"&Server=3"] = true;
+    }
+    else if (page == L"license") p = Page::License;
     else if (page == L"folder") p = Page::Folder;
     else if (page == L"ready") p = Page::Ready;
     else if (page == L"maint") p = Page::Maint;
@@ -2650,7 +4043,15 @@ void UiPreviewRun(const wchar_t* commandLine)
     {
         PlaceWindow(wnd.Hwnd(), DpiOf(wnd.Hwnd()));
         ShowWindow(wnd.Hwnd(), SW_SHOW);
-        wnd.PreviewSetup(p, pct.empty() ? 42 : _wtoi(pct.c_str()), result);
+        if (!customId.empty())
+        {
+            wnd.PreviewCustom(customId);
+        }
+        else
+        {
+            wnd.PreviewSetup(p, pct.empty() ? 42 : _wtoi(pct.c_str()), result);
+        }
+
         const std::wstring shot = get(L"shot");
         if (!shot.empty())
         {
