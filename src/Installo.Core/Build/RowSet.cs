@@ -8,6 +8,7 @@ internal sealed class RowSet
 {
     private readonly Dictionary<string, List<object?[]>> _rows = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TableDefinition> _custom = new(StringComparer.Ordinal);
 
     /// <summary>Adds a row. Values must be string, int or null; empty text counts as null.</summary>
     /// <exception cref="InvalidOperationException">The row breaks the table definition (a bug in the builder).</exception>
@@ -43,6 +44,11 @@ internal sealed class RowSet
 
         if (!_keys.TryGetValue(table.Name, out var keys))
         {
+            if (!MsiTables.All.Contains(table))
+            {
+                _custom[table.Name] = table;
+            }
+
             _keys[table.Name] = keys = new HashSet<string>(StringComparer.Ordinal);
             _rows[table.Name] = [];
         }
@@ -62,6 +68,6 @@ internal sealed class RowSet
     public IReadOnlyList<object?[]> Rows(TableDefinition table) =>
         _rows.TryGetValue(table.Name, out var rows) ? rows : [];
 
-    /// <summary>Tables that have rows, in the standard creation order.</summary>
-    public IEnumerable<TableDefinition> UsedTables => MsiTables.All.Where(Has);
+    /// <summary>Tables that have rows: standard ones in creation order, then custom tables (such as InstalloFirewall) in first-use order.</summary>
+    public IEnumerable<TableDefinition> UsedTables => MsiTables.All.Where(Has).Concat(_custom.Values);
 }

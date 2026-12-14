@@ -17,6 +17,7 @@ namespace Installo.Core.Build.Ui;
 /// <param name="FontFace">Font face used by all text styles.</param>
 /// <param name="ProductIconPath">Optional .ico file stored in the <c>Icon</c> table and used as <c>ARPPRODUCTICON</c> when none is set.</param>
 /// <param name="InstallDirProperty">Property that holds the install folder (edited by the install folder dialog).</param>
+/// <param name="LaunchTarget">Formatted command line of the "Launch now" action, for example <c>"[#MyApp.exe]"</c>. When set the launch action runs it with the install folder as working directory (formatted at run time); null keeps the generic action that runs the path held by <c>INSTALLO_LAUNCH_TARGET</c>.</param>
 public sealed record UiOptions(
     string ProductName,
     string? BannerBitmapPath = null,
@@ -27,4 +28,5 @@ public sealed record UiOptions(
     int Language = 1033,
     string FontFace = "Segoe UI",
     string? ProductIconPath = null,
-    string InstallDirProperty = "INSTALLDIR");
+    string InstallDirProperty = "INSTALLDIR",
+    string? LaunchTarget = null);

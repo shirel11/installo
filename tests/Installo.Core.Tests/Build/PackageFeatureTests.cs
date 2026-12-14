@@ -1,0 +1,582 @@
+using System.Text;
+using Installo.Core.Build;
+using Installo.Core.Build.CustomActions;
+using Installo.Core.Build.EmbeddedUi;
+using Installo.Core.Build.Permissions;
+using Installo.Core.Diagnostics;
+using Installo.Core.Model;
+using Installo.Core.Msi;
+using Installo.Core.Validation;
+using Xunit.Abstractions;
+
+namespace Installo.Core.Tests.Build;
+
+/// <summary>A fact that is skipped, with a clear reason, when the native x64 DLLs have not been built.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class BothNativeDllsFactAttribute : FactAttribute
+{
+    public BothNativeDllsFactAttribute()
+    {
+        if (NativeCustomActions.FindDll("x64") is null || EmbeddedUiLocator.FindDll("x64") is null)
+        {
+            Skip = "The native x64 DLLs are not built. Run src\\Native\\CustomActions\\build-native.ps1 and src\\Native\\EmbeddedUi\\build-native.ps1.";
+        }
+    }
+}
+
+/// <summary>Skips a test when the native custom action DLL for x64 is not built.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class NativeCaFactAttribute : FactAttribute
+{
+    public NativeCaFactAttribute()
+    {
+        if (NativeCustomActions.FindDll("x64") is null)
+        {
+            Skip = "The native custom action DLL (x64) is not built. Run src\\Native\\CustomActions\\build-native.ps1.";
+        }
+    }
+}
+
+/// <summary>UI style, license, native custom actions, permissions and shortcuts in the built package.</summary>
+public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBase
+{
+    private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    private string WriteProjectFile(string name, string content)
+    {
+        var path = Path.Combine(Project, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+        return name;
+    }
+
+    private string WriteLogo()
+    {
+        var path = Path.Combine(Project, "brand", "logo.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, Convert.FromBase64String(Png));
+        return @"brand\logo.png";
+    }
+
+    private static ServiceSpec Service(string name, string account = "NT SERVICE\\Svc", string? password = null) =>
+        new(name, name, null, "Tool.exe", null, account, password, ServiceStart.Auto, []);
+
+    // ---------------------------------------------------------------- UI
+
+    [Fact]
+    public void ClassicStyle_WritesDialogsOnly()
+    {
+        var msi = BuildOk(NewProject()).OutputPath!;
+        Assert.True(MsiHasTable(msi, "Dialog"));
+        Assert.False(MsiHasTable(msi, "MsiEmbeddedUI"));
+        Assert.DoesNotContain("ARPNOMODIFY", Properties(msi).Keys);
+    }
+
+    [Fact]
+    public void NoneStyle_WritesNoDialogsAndSetsArpNoModify()
+    {
+        var msi = BuildOk(NewProject(p => p with { Ui = new UiSpec(UiStyle.None) })).OutputPath!;
+        Assert.False(MsiHasTable(msi, "Dialog"));
+        Assert.False(MsiHasTable(msi, "Control"));
+        Assert.False(MsiHasTable(msi, "MsiEmbeddedUI"));
+        Assert.Equal("1", Properties(msi)["ARPNOMODIFY"]);
+    }
+
+    [Fact]
+    public void DefaultDirProperty_IsTheFormattedTemplate()
+    {
+        Assert.Equal(@"[ProgramFiles64Folder]Test Co\Test App\", Properties(BuildOk(NewProject()).OutputPath!)["INSTALLO_DEFAULT_DIR"]);
+        var perUser = NewProject(p => p with { Scope = InstallScope.PerUser });
+        Assert.Equal(@"[LocalAppDataFolder]Programs\Test Co\Test App\", Properties(BuildOk(perUser).OutputPath!)["INSTALLO_DEFAULT_DIR"]);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_PointsAtTheFileKeyAndLaunchesIt()
+    {
+        var msi = BuildOk(NewProject(p => p with { Ui = new UiSpec(UiStyle.Classic, LaunchAfterInstall: "Tool.exe") })).OutputPath!;
+        var key = FileRow(msi, "Tool.exe")[0];
+        Assert.Equal($"[#{key}]", Properties(msi)["INSTALLO_LAUNCH_TARGET"]);
+        var action = Query(msi, "SELECT `Type`, `Source`, `Target` FROM `CustomAction` WHERE `Action` = 'InstalloLaunchApp'", 3);
+        Assert.Single(action);
+        Assert.Equal("226", action[0][0]);
+        Assert.Equal("INSTALLDIR", action[0][1]);
+        Assert.Equal($"\"[#{key}]\"", action[0][2]);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_NotPackaged_IsAnError()
+    {
+        var result = Build(NewProject(p => p with { Ui = new UiSpec(UiStyle.Classic, LaunchAfterInstall: "missing.exe") }));
+        Assert.Contains(Errors(result), d => d.Code == BuildCodes.UnresolvedReference && d.Message.Contains("launchAfterInstall"));
+    }
+
+    [Fact]
+    public void ModernStyle_OnArm64WithoutAnArm64Handler_FallsBackToClassicWithAWarning()
+    {
+        if (EmbeddedUiLocator.FindDll("arm64") is not null)
+        {
+            return; // an arm64 handler exists on this machine, so there is no fallback to observe
+        }
+
+        var arm = Build(NewProject(p => p with { Platform = Platform.Arm64, Ui = new UiSpec(UiStyle.Modern) }));
+        Assert.Contains(arm.Diagnostics, d => d.Code == BuildCodes.EmbeddedUiFallback && d.Severity == Severity.Warning);
+        Assert.True(arm.Success, string.Join(Environment.NewLine, arm.Diagnostics));
+        Assert.False(MsiHasTable(arm.OutputPath!, "MsiEmbeddedUI"));
+        Assert.True(MsiHasTable(arm.OutputPath!, "Dialog"));
+    }
+
+    [Fact]
+    public void EmbeddedUiLocator_UsesTheEnvironmentOverrideFirst()
+    {
+        var folder = Path.Combine(Root, "eui", "x64");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, EmbeddedUiRows.DllFileName), "x");
+        var old = Environment.GetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable, Path.Combine(Root, "eui"));
+            Assert.Equal(Path.Combine(folder, EmbeddedUiRows.DllFileName), EmbeddedUiLocator.FindDll("X64")!.FullName);
+            Assert.Throws<ArgumentException>(() => EmbeddedUiLocator.FindDll("mips"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable, old);
+        }
+    }
+
+    [BothNativeDllsFact]
+    public void ModernStyle_AddsEmbeddedUiRowsWithLogoAndLicense()
+    {
+        var logo = WriteLogo();
+        WriteProjectFile("LICENSE.md", "# License\n\n- one\n");
+        var project = NewProject(p => p with
+        {
+            Product = p.Product with { License = "LICENSE.md" },
+            Ui = new UiSpec(UiStyle.Modern, logo),
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var rows = Query(msi, "SELECT `MsiEmbeddedUI`, `FileName`, `Attributes`, `MessageFilter` FROM `MsiEmbeddedUI`", 4);
+        var dll = rows.Single(r => r[1] == EmbeddedUiRows.DllFileName);
+        Assert.Equal("3", dll[2]);
+        Assert.Equal(EmbeddedUiRows.MessageFilter.ToString(), dll[3]);
+        Assert.Contains(rows, r => r[1] == "logo.png" && r[2] == "0");
+        Assert.Contains(rows, r => r[1] == "license.rtf" && r[2] == "0");
+        Assert.True(MsiHasTable(msi, "Dialog"), "the classic dialogs stay as the fallback");
+        Assert.Contains(@"\b\fs36 License\b0", ReadStream(msi, "MsiEmbeddedUI", "FileName", "license.rtf"));
+        Assert.Equal(Convert.FromBase64String(Png).Length, ReadStream(msi, "MsiEmbeddedUI", "FileName", "logo.png", Encoding.Latin1).Length);
+    }
+
+    [Fact]
+    public void License_RtfIsUsedAsIs_MarkdownAndTextAreConverted()
+    {
+        WriteProjectFile("l.rtf", @"{\rtf1 plain}");
+        var rtf = BuildOk(NewProject(p => p with { Product = p.Product with { License = "l.rtf" } })).OutputPath!;
+        Assert.Equal(@"{\rtf1 plain}", ReadStream(rtf, "Binary", "Name", "InstalloLicenseRtf"));
+
+        WriteProjectFile("l.md", "# Hi\n\ntext é {x}");
+        var md = BuildOk(NewProject(p => p with { Product = p.Product with { License = "l.md" } }), "md.msi").OutputPath!;
+        var text = ReadStream(md, "Binary", "Name", "InstalloLicenseRtf");
+        Assert.Contains(@"\fs36 Hi", text);
+        Assert.Contains(@"text \u233? \{x\}", text);
+
+        WriteProjectFile("l.txt", "a\nb");
+        var txt = BuildOk(NewProject(p => p with { Product = p.Product with { License = "l.txt" } }), "txt.msi").OutputPath!;
+        Assert.Contains(@"\pard a\par", ReadStream(txt, "Binary", "Name", "InstalloLicenseRtf"));
+
+        WriteProjectFile("l.docx", "x");
+        var bad = Build(NewProject(p => p with { Product = p.Product with { License = "l.docx" } }));
+        Assert.Contains(Errors(bad), d => d.Code == BuildCodes.InvalidUiResource);
+        var missing = Build(NewProject(p => p with { Product = p.Product with { License = "nope.md" } }));
+        Assert.Contains(Errors(missing), d => d.Code == BuildCodes.InvalidUiResource);
+    }
+
+    private static string ReadStream(string msi, string table, string keyColumn, string key, Encoding? encoding = null)
+    {
+
+        using var db = MsiDatabase.OpenReadOnly(msi);
+        foreach (var record in db.Query($"SELECT `{keyColumn}`, `Data` FROM `{table}` WHERE `{keyColumn}` = ?", key))
+        {
+            using (record)
+            {
+                return (encoding ?? Encoding.ASCII).GetString(record.ReadStream(2));
+            }
+        }
+
+        throw new InvalidOperationException($"No {table} row {key}");
+    }
+
+    // ---------------------------------------------------------------- native custom actions
+
+    [Fact]
+    public void NoNativeFeature_AddsNoBinaryOrCustomTables()
+    {
+        var msi = BuildOk(NewProject()).OutputPath!;
+        Assert.DoesNotContain(Query(msi, "SELECT `Name` FROM `Binary`", 1), b => b[0] == NativeCustomActions.BinaryName);
+        Assert.False(MsiHasTable(msi, "InstalloFirewall"));
+        Assert.False(MsiHasTable(msi, "MsiLockPermissionsEx"));
+    }
+
+    [NativeCaFact]
+    public void Firewall_ProgramRuleUsesTheProgramComponent_PortRuleGetsADedicatedComponent()
+    {
+        var project = NewProject(p => p with
+        {
+            Firewall =
+            [
+                new FirewallSpec("Test Tool in", Program: "Tool.exe", Profiles: "domain,private"),
+                new FirewallSpec("Test web", Port: "8080,9000-9010", Protocol: "tcp", RemoteAddresses: "LocalSubnet"),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var file = FileRow(msi, "Tool.exe");
+        var rules = Query(msi, "SELECT `Name`, `Component_`, `Program`, `Port`, `Protocol`, `Direction`, `Action`, `Profiles`, `RemoteAddresses` FROM `InstalloFirewall`", 9);
+        var program = rules.Single(r => r[0] == "Test Tool in");
+        Assert.Equal(file[1], program[1]);
+        Assert.Equal($"[#{file[0]}]", program[2]);
+        Assert.Equal("Domain,Private", program[7]);
+        var port = rules.Single(r => r[0] == "Test web");
+        Assert.Equal("8080,9000-9010", port[3]);
+        Assert.Equal("TCP|In|Allow|All|LocalSubnet", string.Join("|", port[4], port[5], port[6], port[7], port[8]));
+
+        var component = Query(msi, "SELECT `Component`, `KeyPath`, `Attributes` FROM `Component` WHERE `Component` = '" + port[1] + "'", 3).Single();
+        Assert.Equal("260", component[2]);
+        Assert.Contains(Query(msi, "SELECT `Registry`, `Root`, `Component_` FROM `Registry`", 3), r => r[0] == component[1] && r[1] == "2" && r[2] == component[0]);
+        Assert.Contains(Query(msi, "SELECT `Feature_`, `Component_` FROM `FeatureComponents`", 2), r => r[0] == "Main" && r[1] == component[0]);
+
+        AssertNativeScaffold(msi, "Firewall");
+    }
+
+    private static void AssertNativeScaffold(string msi, string feature)
+    {
+        var actions = Query(msi, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`", 4);
+        Assert.Contains(actions, a => a[0] == $"Installo{feature}Schedule" && a[1] == "1" && a[2] == NativeCustomActions.BinaryName);
+        Assert.Contains(actions, a => a[0] == $"Installo{feature}Exec" && a[1] == "3073");
+        Assert.Contains(actions, a => a[0] == $"Installo{feature}Rollback" && a[1] == "3329");
+        Assert.Contains(actions, a => a[0] == NativeCustomActions.CommitAction);
+        var sequence = Query(msi, "SELECT `Action`, `Condition`, `Sequence` FROM `InstallExecuteSequence`", 3);
+        Assert.Contains(sequence, s => s[0] == $"Installo{feature}Schedule" && s[1] is null);
+        Assert.Contains(sequence, s => s[0] == $"Installo{feature}Exec" && s[1] == $"Installo{feature}Exec<>\"\"");
+        Assert.Contains(Query(msi, "SELECT `Name` FROM `Binary`", 1), b => b[0] == NativeCustomActions.BinaryName);
+        Assert.True(MsiHasTable(msi, $"Installo{feature}"));
+        Assert.NotEmpty(Query(msi, $"SELECT `Column` FROM `_Validation` WHERE `Table` = 'Installo{feature}'", 1));
+    }
+
+    [NativeCaFact]
+    public void Firewall_Errors()
+    {
+        var project = NewProject(p => p with
+        {
+            Firewall =
+            [
+                new FirewallSpec("a", Program: "missing.exe"),
+                new FirewallSpec("b"),
+                new FirewallSpec("c", Port: "80", Protocol: "any"),
+                new FirewallSpec("d", Port: "http"),
+                new FirewallSpec("e", Port: "80", Profiles: "work"),
+            ],
+        });
+        var errors = Errors(Build(project));
+        Assert.Equal(5, errors.Length);
+        Assert.Contains(errors, d => d.Code == BuildCodes.UnresolvedReference);
+        Assert.Equal(4, errors.Count(d => d.Code == BuildCodes.InvalidNativeAction));
+    }
+
+    [NativeCaFact]
+    public void UrlReservation_DefaultsToTheFirstServiceAccount_AndServiceRightIsAutomatic()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Zeta", @"CONTOSO\zeta", "[SVC_PASSWORD]"), Service("Alpha", @"NT SERVICE\Alpha"), Service("Local", "LocalSystem"), Service("Gmsa", @"CONTOSO\gmsa$")],
+            UrlReservations = [new UrlReservationSpec("http://+:8080/"), new UrlReservationSpec("https://+:8443/", "BUILTIN\\Users")],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var urls = Query(msi, "SELECT `Url`, `Account`, `Rights`, `Component_` FROM `InstalloUrlAcl`", 4);
+        Assert.Equal(@"NT SERVICE\Alpha", urls.Single(u => u[0] == "http://+:8080/")[1]);
+        Assert.Equal("BUILTIN\\Users", urls.Single(u => u[0] == "https://+:8443/")[1]);
+        Assert.All(urls, u => Assert.Equal("Listen", u[2]));
+        Assert.Single(urls.Select(u => u[3]).Distinct());
+
+        var right = Assert.Single(Query(msi, "SELECT `Account`, `Privilege`, `Component_` FROM `InstalloServiceRight`", 3));
+        Assert.Equal(@"CONTOSO\zeta", right[0]);
+        Assert.Equal("SeServiceLogonRight", right[1]);
+        var exeComponent = FileRow(msi, "Tool.exe")[1];
+        Assert.Equal(exeComponent, right[2]);
+        AssertNativeScaffold(msi, "UrlAcl");
+        AssertNativeScaffold(msi, "ServiceRight");
+    }
+
+    [NativeCaFact]
+    public void UrlReservation_WithoutAnAccountOrWithABadUrl_IsAnError()
+    {
+        var result = Build(NewProject(p => p with { UrlReservations = [new UrlReservationSpec("http://+:80/"), new UrlReservationSpec("nope")] }));
+        Assert.Equal(2, Errors(result).Count(d => d.Code == BuildCodes.InvalidNativeAction));
+    }
+
+    [NativeCaFact]
+    public void ScheduledTask_ReadsTheXmlFile()
+    {
+        const string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Actions><Exec><Command>[INSTALLDIR]Tool.exe</Command></Exec></Actions></Task>";
+        WriteProjectFile(@"tasks\updater.xml", xml);
+        var project = NewProject(p => p with { ScheduledTasks = [new ScheduledTaskModel(@"Acme\Updater", @"tasks\updater.xml")] });
+        var msi = BuildOk(project).OutputPath!;
+        var task = Query(msi, "SELECT `TaskPath`, `Definition`, `Component_` FROM `InstalloScheduledTask`", 3).Single();
+        Assert.Equal(@"\Acme\Updater", task[0]);
+        Assert.Equal(xml, task[1]);
+        Assert.StartsWith("c_tasks_", task[2]);
+        AssertNativeScaffold(msi, "ScheduledTask");
+        Assert.Contains(Query(msi, "SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`", 2), s => s[0] == "InstalloScheduledTaskSchedule" && s[1] == "5950");
+
+        var missing = Build(NewProject(p => p with { ScheduledTasks = [new ScheduledTaskModel(@"\A\B", "nope.xml")] }));
+        Assert.Contains(Errors(missing), d => d.Code == BuildCodes.InvalidNativeAction);
+        WriteProjectFile("bad.xml", "<Task>");
+        var bad = Build(NewProject(p => p with { ScheduledTasks = [new ScheduledTaskModel(@"\A\B", "bad.xml")] }));
+        Assert.Contains(Errors(bad), d => d.Code == BuildCodes.InvalidNativeAction);
+    }
+
+    [NativeCaFact]
+    public void ConfigEdits_UseTheComponentAndFileKeyOfTheEditedFile()
+    {
+        WriteProjectFile(@"app\app.config", "<configuration><a b=\"1\"/></configuration>");
+        var project = NewProject(p => p with
+        {
+            ConfigEdits =
+            [
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Logging/Level", "Debug"),
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Port", "8080", "number"),
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Db", "[DB_SERVER]"),
+                new ConfigEditSpec("app.config", ConfigFormat.Xml, "/configuration/a/@b", "2"),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var files = Query(msi, "SELECT `File`, `Component_`, `FileName` FROM `File`", 3);
+        var json = files.Single(f => f[2]!.EndsWith("config.json", StringComparison.Ordinal));
+        var xml = files.Single(f => f[2]!.EndsWith("app.config", StringComparison.Ordinal));
+        var jsonRows = Query(msi, "SELECT `File`, `Pointer`, `Value`, `ValueType`, `Component_` FROM `InstalloJsonEdit`", 5);
+        Assert.Equal(3, jsonRows.Count);
+        Assert.All(jsonRows, r =>
+        {
+            Assert.Equal($"[#{json[0]}]", r[0]);
+            Assert.Equal(json[1], r[4]);
+        });
+        Assert.Contains(jsonRows, r => r[1] == "/Port" && r[2] == "8080" && r[3] == "Number");
+        var xmlRow = Query(msi, "SELECT `File`, `XPath`, `Value`, `Component_` FROM `InstalloXmlEdit`", 4).Single();
+        Assert.Equal($"[#{xml[0]}]", xmlRow[0]);
+        Assert.Equal(xml[1], xmlRow[3]);
+        AssertNativeScaffold(msi, "JsonEdit");
+        AssertNativeScaffold(msi, "XmlEdit");
+    }
+
+    [NativeCaFact]
+    public void ConfigEdits_Errors()
+    {
+        var project = NewProject(p => p with
+        {
+            ConfigEdits =
+            [
+                new ConfigEditSpec("missing.json", ConfigFormat.Json, "/a", "b"),
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "a", "b"),
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/a", "x", "number"),
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/a", "x", "weird"),
+            ],
+        });
+        var errors = Errors(Build(project));
+        Assert.Contains(errors, d => d.Code == BuildCodes.UnresolvedReference);
+        Assert.Contains(errors, d => d.Code == BuildCodes.InvalidNativeAction && d.Message.Contains("weird"));
+    }
+
+    [Fact]
+    public void NativeFeature_WithoutTheDll_IsAnError()
+    {
+        if (NativeCustomActions.FindDll("arm64") is not null)
+        {
+            return; // an arm64 DLL exists on this machine
+        }
+
+        var project = NewProject(p => p with
+        {
+            Platform = Platform.Arm64,
+            Firewall = [new FirewallSpec("x", Port: "80")],
+        });
+        Assert.Contains(Errors(Build(project)), d => d.Code == BuildCodes.NativeDllMissing);
+    }
+
+    // ---------------------------------------------------------------- permissions
+
+    private static string[] FileRow(string msi, string suffix) =>
+        Query(msi, "SELECT `File`, `Component_`, `FileName` FROM `File`", 3).Single(f => f[2]!.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))!;
+
+    private static string Sddl(string msi, string table, string lockObject) =>
+        Query(msi, $"SELECT `SDDLText` FROM `MsiLockPermissionsEx` WHERE `Table` = '{table}' AND `LockObject` = '{lockObject}'", 1).Single()[0]!;
+
+    [Fact]
+    public void Permissions_OnFilesFoldersRegistryAndServices_WriteSddlRows()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Svc")],
+            Registry = [new RegistrySpec(RegistryRoot.Hklm, @"Software\Test Co\Test App", "Version", "1", RegistryValueType.String)],
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "[INSTALLDIR]logs", new Dictionary<string, string> { ["Users"] = "modify", [@"NT SERVICE\Svc"] = "full" }),
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Path, "readme.txt", new Dictionary<string, string> { ["Everyone"] = "read" }),
+                new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Test Co\Test App", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Other", new Dictionary<string, string> { ["Users"] = "modify" }),
+                new PermissionSpec(PermissionTarget.Service, "Svc", new Dictionary<string, string> { ["Users"] = "start-stop" }),
+            ],
+        });
+        var result = BuildOk(project);
+        var msi = result.OutputPath!;
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Severity.Warning && d.Code != BuildCodes.NeedsAdmin && d.Code != BuildCodes.ServicePasswordInClear);
+
+        var svcSid = SddlBuilder.ServiceSid("Svc");
+        Assert.Equal($"D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)(A;OICI;FA;;;{svcSid})", Sddl(msi, "CreateFolder", "dir_logs"));
+
+        // existing folder with files: the Directory id, CreateFolder row in a file component
+        Assert.Equal("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)", Sddl(msi, "CreateFolder", "dir_data"));
+        Assert.Contains(Query(msi, "SELECT `Directory_` FROM `CreateFolder`", 1), r => r[0] == "dir_data");
+
+        // new empty folder: dedicated component whose key path is the folder itself
+        var logsComponent = Query(msi, "SELECT `Component_` FROM `CreateFolder` WHERE `Directory_` = 'dir_logs'", 1).Single()[0]!;
+        var component = Query(msi, $"SELECT `Directory_`, `KeyPath` FROM `Component` WHERE `Component` = '{logsComponent}'", 2).Single();
+        Assert.Equal("dir_logs", component[0]);
+        Assert.Null(component[1]);
+        Assert.Equal("INSTALLDIR", Query(msi, "SELECT `Directory_Parent` FROM `Directory` WHERE `Directory` = 'dir_logs'", 1).Single()[0]);
+
+        var readmeKey = FileRow(msi, "readme.txt")[0]!;
+        Assert.Equal("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;WD)", Sddl(msi, "File", readmeKey));
+
+        var regRows = Query(msi, "SELECT `LockObject`, `SDDLText` FROM `MsiLockPermissionsEx` WHERE `Table` = 'Registry'", 2);
+        Assert.Equal(2, regRows.Count);
+        Assert.Contains(regRows, r => r[1] == "D:(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;BU)");
+        Assert.Contains(regRows, r => r[1] == "D:(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KRKWSD;;;BU)");
+        var existing = Query(msi, "SELECT `Registry` FROM `Registry` WHERE `Name` = 'Version'", 1).Single()[0];
+        Assert.Contains(regRows, r => r[0] == existing);
+        Assert.Contains(Query(msi, "SELECT `Registry`, `Name`, `Value` FROM `Registry`", 3), r => r[1] == "+" && r[2] is null);
+
+        var serviceRow = Query(msi, "SELECT `ServiceInstall` FROM `ServiceInstall`", 1).Single()[0]!;
+        Assert.Equal("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCSWRPWPLOCRRC;;;BU)", Sddl(msi, "ServiceInstall", serviceRow));
+        Assert.Equal(6, Query(msi, "SELECT `MsiLockPermissionsEx` FROM `MsiLockPermissionsEx`", 1).Count);
+    }
+
+    [Fact]
+    public void Permissions_ForTheSameObject_AreMerged()
+    {
+        var project = NewProject(p => p with
+        {
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Path, "[INSTALLDIR]data", new Dictionary<string, string> { [@"CONTOSO\ops"] = "modify" }),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+        Assert.Equal(@"D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;<CONTOSO\ops>)(A;OICI;FRFX;;;BU)", Sddl(msi, "CreateFolder", "dir_data"));
+    }
+
+    [Fact]
+    public void Permissions_Errors()
+    {
+        var project = NewProject(p => p with
+        {
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Service, "Nope", new Dictionary<string, string> { ["Users"] = "start-stop" }),
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string> { ["Users"] = "start-stop" }),
+                new PermissionSpec(PermissionTarget.Path, "[ProgramFilesFolder]x", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Path, "..\\x", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Registry, "Software\\X", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string>()),
+            ],
+        });
+        var errors = Errors(Build(project));
+        Assert.Equal(6, errors.Count(d => d.Code == BuildCodes.InvalidPermission));
+    }
+
+    [Fact]
+    public void Permissions_LintWarnings()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Sys", "LocalSystem"), Service("Safe")],
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string> { ["Everyone"] = "full" }),
+                new PermissionSpec(PermissionTarget.Path, "", new Dictionary<string, string> { ["Users"] = "modify" }),
+                new PermissionSpec(PermissionTarget.Path, "logs", new Dictionary<string, string> { ["Users"] = "modify" }),
+            ],
+        });
+        var diagnostics = BuildOk(project).Diagnostics;
+        Assert.Contains(diagnostics, d => d.Code == BuildCodes.PermissionEveryoneFull);
+        // The install folder holds Tool.exe; "logs" is empty and "data" has no executables.
+        Assert.Single(diagnostics, d => d.Code == BuildCodes.PermissionWritableProgramFiles);
+        Assert.Contains(diagnostics, d => d.Code == BuildCodes.PermissionSystemServiceWritable && d.Message.Contains("'Sys'"));
+        Assert.DoesNotContain(diagnostics, d => d.Code == BuildCodes.PermissionSystemServiceWritable && d.Message.Contains("'Safe'"));
+    }
+
+    // ---------------------------------------------------------------- ICE
+
+    [BothNativeDllsFact]
+    public void FullFeaturedPackage_HasNoIceErrors()
+    {
+        string cub;
+        try
+        {
+            cub = IceCubLocator.Locate();
+        }
+        catch (FileNotFoundException)
+        {
+            output.WriteLine("SKIPPED: darice.cub not found.");
+            return;
+        }
+
+        WriteProjectFile("LICENSE.md", "# License\n\ntext\n");
+        WriteProjectFile(@"tasks\t.xml", "<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Actions><Exec><Command>x</Command></Exec></Actions></Task>");
+        WriteProjectFile(@"app\app.config", "<configuration><a b=\"1\"/></configuration>");
+        var logo = WriteLogo();
+        var project = NewProject(p => p with
+        {
+            Product = p.Product with { License = "LICENSE.md" },
+            Ui = new UiSpec(UiStyle.Modern, logo, "Tool.exe"),
+            Services = [Service("Svc"), Service("UserSvc", @"CONTOSO\svc", "[SVC_PASSWORD]")],
+            Shortcuts = [new ShortcutSpec("Tool", "Tool.exe", ShortcutLocation.StartMenu), new ShortcutSpec("Tool D", "Tool.exe", ShortcutLocation.Desktop)],
+            Registry = [new RegistrySpec(RegistryRoot.Hklm, @"Software\Test Co\Test App", "Version", "1", RegistryValueType.String)],
+            Environment = [new EnvironmentSpec("TEST_HOME", "[INSTALLDIR]", EnvironmentAction.Set)],
+            Firewall = [new FirewallSpec("Tool in", Program: "Tool.exe"), new FirewallSpec("Tool port", Port: "8080")],
+            UrlReservations = [new UrlReservationSpec("http://+:8080/")],
+            ScheduledTasks = [new ScheduledTaskModel(@"\Acme\T", @"tasks\t.xml")],
+            ConfigEdits =
+            [
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/a", "b"),
+                new ConfigEditSpec("app.config", ConfigFormat.Xml, "/configuration/a/@b", "2"),
+            ],
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "[INSTALLDIR]logs", new Dictionary<string, string> { ["Users"] = "modify", [@"NT SERVICE\Svc"] = "full" }),
+                new PermissionSpec(PermissionTarget.Path, "data", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Path, "readme.txt", new Dictionary<string, string> { ["Authenticated Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Test Co\Test App", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Test Co\Other", new Dictionary<string, string> { ["Users"] = "read" }),
+                new PermissionSpec(PermissionTarget.Service, "Svc", new Dictionary<string, string> { ["Users"] = "start-stop" }),
+            ],
+        });
+
+        var result = BuildOk(project);
+        foreach (var d in result.Diagnostics)
+        {
+            output.WriteLine("BUILD " + d);
+        }
+
+        var ice = IceValidator.Validate(result.OutputPath!, cub);
+        foreach (var d in ice)
+        {
+            output.WriteLine("ICE " + d);
+        }
+
+        Assert.DoesNotContain(ice, d => d.Severity == Severity.Error);
+    }
+}

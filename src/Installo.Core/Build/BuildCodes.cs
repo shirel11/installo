@@ -53,6 +53,24 @@ public static class BuildCodes
     public const string FileUnreadable = "INS3024";
     /// <summary>A shortcut definition is not valid.</summary>
     public const string InvalidShortcut = "INS3025";
+    /// <summary>The Embedded UI handler DLL for the package platform was not found.</summary>
+    public const string EmbeddedUiMissing = "INS3026";
+    /// <summary>Warning: the modern UI is not available for this platform, so the classic dialogs are used.</summary>
+    public const string EmbeddedUiFallback = "INS3027";
+    /// <summary>The native custom action DLL for the package platform was not found.</summary>
+    public const string NativeDllMissing = "INS3028";
+    /// <summary>The logo or license file is missing or not usable.</summary>
+    public const string InvalidUiResource = "INS3029";
+    /// <summary>A firewall rule, URL reservation, scheduled task or config edit is not valid.</summary>
+    public const string InvalidNativeAction = "INS3030";
+    /// <summary>A permission entry is not valid or refers to something that is not packaged.</summary>
+    public const string InvalidPermission = "INS3031";
+    /// <summary>Warning: Everyone is granted full control.</summary>
+    public const string PermissionEveryoneFull = "INS3032";
+    /// <summary>Warning: Users can modify a Program Files folder that contains executables.</summary>
+    public const string PermissionWritableProgramFiles = "INS3033";
+    /// <summary>Warning: a service runs as LocalSystem from a folder that ordinary users can write to.</summary>
+    public const string PermissionSystemServiceWritable = "INS3034";
     /// <summary>Unexpected internal failure while building.</summary>
     public const string InternalError = "INS3099";
 }

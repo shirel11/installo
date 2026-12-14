@@ -34,9 +34,12 @@ public static partial class MsiBuilder
 
         var diagnostics = new List<Diagnostic>();
         string? temporary = null;
+        PackagePlanner? planner = null;
         try
         {
-            var plan = new PackagePlanner(project, diagnostics).Plan();
+            var scratch = Path.GetFullPath(options.IntermediateDirectory);
+            planner = new PackagePlanner(project, diagnostics, scratch);
+            var plan = planner.Plan();
             if (plan is null)
             {
                 return new BuildResult(false, null, diagnostics);
@@ -71,6 +74,18 @@ public static partial class MsiBuilder
         }
         finally
         {
+            foreach (var scratchFile in planner?.TemporaryFiles ?? [])
+            {
+                try
+                {
+                    File.Delete(scratchFile);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Scratch file stays in the intermediate folder; harmless.
+                }
+            }
+
             if (temporary is not null)
             {
                 try
