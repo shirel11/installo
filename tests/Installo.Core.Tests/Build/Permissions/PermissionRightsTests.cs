@@ -131,7 +131,6 @@ public sealed class PermissionRightsTests
     [InlineData("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")]
     [InlineData("D:(A;;FA;;;SY)")]
     [InlineData("D:(A;;FA;;;<CONTOSO\\ops>)")]
-    [InlineData("D:(A;;FA;;;[ACCOUNT])")]
     public void ValidateRaw_AcceptsGoodSddl(string sddl) => Assert.Null(SddlBuilder.ValidateRaw(sddl));
 
     [Theory]
@@ -139,6 +138,39 @@ public sealed class PermissionRightsTests
     [InlineData("D:(A;;FA;;;)")]
     [InlineData("D:(Q;;FA;;;SY)")]
     public void ValidateRaw_ReturnsTheParserMessage(string sddl) => Assert.False(string.IsNullOrWhiteSpace(SddlBuilder.ValidateRaw(sddl)));
+
+    [Theory]
+    [InlineData("D:(A;;FA;;;[ACCOUNT])")]
+    [InlineData("D:(A;;FA;;;SY)[X]")]
+    public void ValidateRaw_RejectsPropertyReferences(string sddl) => Assert.Contains("'['", SddlBuilder.ValidateRaw(sddl));
+
+    [Fact]
+    public void NonAdminWriters_NamesTheTrusteesThatCanChangeWhatPrivilegedCodeUses()
+    {
+        Assert.Empty(SddlBuilder.NonAdminWriters("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)"));
+        Assert.Empty(SddlBuilder.NonAdminWriters($"D:(A;OICI;FA;;;SY)(A;OICI;FA;;;{SddlBuilder.ServiceSid("Svc")})(A;OICI;FA;;;LS)(A;OICI;FA;;;NS)"));
+        Assert.Equal(["Users or a named account"], SddlBuilder.NonAdminWriters("D:(A;OICI;0x1301bf;;;BU)"));
+        Assert.Equal(["Everyone", "Authenticated Users", "Interactive"], SddlBuilder.NonAdminWriters("D:(A;OICI;FA;;;WD)(A;OICI;GW;;;AU)(A;OICI;FA;;;IU)"));
+        Assert.Equal(["Users or a named account"], SddlBuilder.NonAdminWriters(@"D:(A;OICI;FA;;;<CONTOSO\ops>)"));
+        Assert.Empty(SddlBuilder.NonAdminWriters("D:(D;OICI;FA;;;BU)"));
+        Assert.Empty(SddlBuilder.NonAdminWriters("not sddl"));
+    }
+
+    [Theory]
+    [InlineData("SY", false)]
+    [InlineData("BA", false)]
+    [InlineData("LS", false)]
+    [InlineData("NS", false)]
+    [InlineData("S-1-5-18", false)]
+    [InlineData("S-1-5-80-1-2-3-4-5", false)]
+    [InlineData("BU", true)]
+    [InlineData("WD", true)]
+    [InlineData("AU", true)]
+    [InlineData("IU", true)]
+    [InlineData(@"<CONTOSO\ops>", true)]
+    [InlineData("S-1-5-21-1-2-3-1001", true)]
+    public void IsNonAdminTrustee_CoversUsersEveryoneAndExplicitAccounts(string trustee, bool expected) =>
+        Assert.Equal(expected, SddlBuilder.IsNonAdminTrustee(trustee));
 
     [Fact]
     public void LockoutRisk_ProtectedDaclNeedsSystemAndAdministrators()

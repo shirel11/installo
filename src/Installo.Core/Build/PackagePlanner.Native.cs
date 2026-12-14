@@ -14,10 +14,15 @@ namespace Installo.Core.Build;
 /// component of the service executable. Services running as a real user account (not LocalSystem, LocalService, NetworkService,
 /// <c>NT AUTHORITY\*</c>, <c>NT SERVICE\*</c> or a gMSA ending with <c>$</c>) automatically get a "Log on as a service" right.
 /// The DLL and the rows are only added when at least one of these is used.
+/// Security: the deferred actions run as LocalSystem and a standard user can start a repair, so property references are only expanded in
+/// value-like columns, and a repair uses the values saved at first install (see docs/security.md). A reference in any other column is an
+/// error (INS3037). The CustomActionData properties of the actions are hidden properties and the actions hide their target in the log.
 /// </remarks>
 internal sealed partial class PackagePlanner
 {
     private readonly Dictionary<string, string> _nativeComponents = new(StringComparer.Ordinal);
+    private readonly List<(string What, string RelPath, bool Elevated)> _nativeTargets = [];
+    private readonly List<(string TaskPath, string Command)> _taskCommands = [];
 
     [GeneratedRegex(@"^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$", RegexOptions.CultureInvariant)]
     private static partial Regex PortPattern();
@@ -49,6 +54,17 @@ internal sealed partial class PackagePlanner
             return;
         }
 
+        var referenceProblems = NativeCustomActions.Validate(specs);
+        if (referenceProblems.Count > 0)
+        {
+            foreach (var problem in referenceProblems)
+            {
+                Report(Severity.Error, BuildCodes.NativeReferenceNotExpanded, problem);
+            }
+
+            return;
+        }
+
         var dll = NativeCustomActions.FindDll(PlatformName);
         if (dll is null)
         {
@@ -59,7 +75,13 @@ internal sealed partial class PackagePlanner
 
         try
         {
-            foreach (var table in NativeCustomActions.Build(specs, dll).Tables)
+            var plan = NativeCustomActions.Build(specs, dll);
+            foreach (var name in NativeCustomActions.HiddenPropertyNames(plan))
+            {
+                _hiddenProperties.Add(name);
+            }
+
+            foreach (var table in plan.Tables)
             {
                 foreach (var row in table.Rows)
                 {
@@ -157,6 +179,7 @@ internal sealed partial class PackagePlanner
 
                 component = file.ComponentId;
                 program = $"[#{file.Key}]";
+                _nativeTargets.Add(($"The firewall rule '{rule.Name}' (program '{rule.Program}')", file.Source.RelPath, true));
             }
             else
             {
@@ -328,6 +351,11 @@ internal sealed partial class PackagePlanner
             }
 
             _hashedFiles.Add(full);
+            foreach (var command in TaskCommands(xml))
+            {
+                _taskCommands.Add((taskPath, command));
+            }
+
             result.Add(new ScheduledTaskSpec(Claim(_otherIds, "task_" + taskPath), EnsureNativeComponent("tasks", feature), taskPath, xml));
         }
 
@@ -348,6 +376,7 @@ internal sealed partial class PackagePlanner
             }
 
             var target = $"[#{file.Key}]";
+            _nativeTargets.Add(($"The config edit of '{edit.File}'", file.Source.RelPath, false));
             if (edit.Format == ConfigFormat.Json)
             {
                 var type = edit.Type.Trim().ToLowerInvariant() switch
@@ -374,5 +403,18 @@ internal sealed partial class PackagePlanner
         }
 
         return (json, xml);
+    }
+
+    /// <summary>The <c>Command</c> texts of the <c>Exec</c> actions of a task definition (empty when the XML cannot be read).</summary>
+    private static IEnumerable<string> TaskCommands(string xml)
+    {
+        try
+        {
+            return [.. System.Xml.Linq.XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "Command").Select(e => e.Value.Trim().Trim('"'))];
+        }
+        catch (System.Xml.XmlException)
+        {
+            return [];
+        }
     }
 }

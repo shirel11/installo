@@ -126,6 +126,9 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3034"></a>`INS3034` | Warning | A service runs as LocalSystem from a folder that ordinary users can write to. |
 | <a id="ins3035"></a>`INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
 | <a id="ins3036"></a>`INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
+| <a id="ins3037"></a>`INS3037` | Error | A native action text has a `[PROPERTY]` reference in a column that is never expanded, a bad file or program path, or a control character. |
+| <a id="ins3038"></a>`INS3038` | Warning | A config edit, firewall program or scheduled task command is in a folder that ordinary users can write to (the elevated edit is refused there). |
+| <a id="ins3039"></a>`INS3039` | Warning | A raw SDDL lets a trustee other than SYSTEM, Administrators or a service write, delete or change permissions. |
 | <a id="ins3040"></a>`INS3040` | Error | The native bootstrapper (`InstalloSetup.exe`) for the package platform was not found. Run `src\Native\Bootstrapper\build-native.ps1` or set `INSTALLO_BOOTSTRAPPER_DIR`. |
 | <a id="ins3041"></a>`INS3041` | Error | The bootstrapper stub is not a PE file, or is already signed. The payload must be appended before signing. |
 | <a id="ins3042"></a>`INS3042` | Error | A prerequisite id is not in the catalog (found while building; the parser reports the same mistake earlier as INS1040). |
