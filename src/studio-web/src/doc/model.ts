@@ -131,6 +131,7 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   instrumentation: "services",
   mergeModules: "files",
   instances: "behavior",
+  sql: "behavior",
   ui: "experience",
   pages: "experience",
   prerequisites: "experience",
