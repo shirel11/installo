@@ -35,6 +35,7 @@ internal sealed partial class PackagePlanner
         var tasks = BuildScheduledTasks();
         var (json, xml) = BuildConfigEdits();
         var certificates = BuildCertificates();
+        var iis = BuildIis();
         if (HasErrors)
         {
             return;
@@ -49,13 +50,10 @@ internal sealed partial class PackagePlanner
             JsonEdits = json,
             XmlEdits = xml,
             Certificates = certificates,
-        };
-
-        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count == 0)
             IisItems = iis,
         };
 
-        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + iis.Count == 0)
+        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count == 0)
         {
             return;
         }

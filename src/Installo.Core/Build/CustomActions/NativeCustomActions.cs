@@ -102,13 +102,12 @@ public static partial class NativeCustomActions
     private static readonly Feature JsonEdit = new("JsonEdit", NativeTables.JsonEdit, 5740);
     private static readonly Feature XmlEdit = new("XmlEdit", NativeTables.XmlEdit, 5745);
     private static readonly Feature ScheduledTask = new("ScheduledTask", NativeTables.ScheduledTask, 5950);
-    private static readonly Feature Iis = new("Iis", NativeTables.Iis, 5760);
+    private static readonly Feature Iis = new("Iis", NativeTables.Iis, 5780);
 
     private static readonly Feature Certificate = new("Certificate", NativeTables.Certificate, 5760);
     private static readonly Feature UserCertificate = new("UserCertificate", NativeTables.UserCertificate, 5770, User: true);
 
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, ScheduledTask];
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, ScheduledTask, Iis];
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
