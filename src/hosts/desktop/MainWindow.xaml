@@ -1,0 +1,45 @@
+﻿<Window x:Class="Installo.Studio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        xmlns:shell="clr-namespace:Installo.Studio.Shell"
+        Title="Installo Studio" Width="1280" Height="820" MinWidth="720" MinHeight="480"
+        AllowDrop="True" UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Window.TaskbarItemInfo>
+        <TaskbarItemInfo x:Name="Taskbar" />
+    </Window.TaskbarItemInfo>
+    <DockPanel>
+        <Menu x:Name="MainMenu" DockPanel.Dock="Top" />
+        <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
+            <ToolBar x:Name="Tools" Band="0" ToolBarTray.IsLocked="True" Loaded="OnToolBarLoaded" />
+        </ToolBarTray>
+        <StatusBar DockPanel.Dock="Bottom" x:Name="Status">
+            <StatusBarItem DockPanel.Dock="Right">
+                <TextBlock x:Name="ServerText" Opacity="0.75" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <TextBlock x:Name="StatusText" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <ProgressBar x:Name="StatusProgress" Width="140" Height="10" Visibility="Collapsed" Minimum="0" Maximum="1" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <Button x:Name="RevealButton" Visibility="Collapsed" Padding="8,0" Click="OnRevealClick" />
+            </StatusBarItem>
+        </StatusBar>
+        <Grid x:Name="ContentHost">
+            <wv2:WebView2 x:Name="Web" Visibility="Collapsed" FlowDirection="LeftToRight" />
+            <shell:StartPage x:Name="Start" />
+            <ScrollViewer x:Name="ErrorPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="48" MaxWidth="640" HorizontalAlignment="Left">
+                    <TextBlock x:Name="ErrorTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ErrorText" Margin="0,12,0,0" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,12,0,0">
+                        <Hyperlink x:Name="ErrorLink" Click="OnErrorLinkClick" />
+                    </TextBlock>
+                    <TextBlock x:Name="ErrorHint" Margin="0,12,0,0" TextWrapping="Wrap" Opacity="0.7" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

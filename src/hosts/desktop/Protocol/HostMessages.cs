@@ -1,0 +1,66 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Installo.Studio.Theming;
+
+namespace Installo.Studio.Protocol;
+
+/// <summary>Builds the JSON the host posts to the web UI.</summary>
+internal static class HostMessages
+{
+    /// <summary>JSON-RPC error code answered when no language server is available.</summary>
+    public const int MethodNotFound = -32601;
+
+    /// <summary>The <c>init</c> message, sent once after <c>ready</c>.</summary>
+    public static string Init(string text, int version, string uri, ThemeMessage theme, string locale, bool readOnly) =>
+        new JsonObject
+        {
+            ["type"] = "init",
+            ["text"] = text,
+            ["version"] = version,
+            ["uri"] = uri,
+            ["theme"] = ThemeNode(theme),
+            ["locale"] = locale,
+            ["readOnly"] = readOnly,
+        }.ToJsonString();
+
+    /// <summary>The document changed outside the web UI (or the web UI sent a stale version).</summary>
+    public static string TextChanged(string text, int version) =>
+        new JsonObject { ["type"] = "textChanged", ["text"] = text, ["version"] = version }.ToJsonString();
+
+    /// <summary>The system theme changed.</summary>
+    public static string Theme(ThemeMessage theme) =>
+        new JsonObject { ["type"] = "theme", ["theme"] = ThemeNode(theme) }.ToJsonString();
+
+    /// <summary>A successful answer to an <c>rpc</c> or <c>pickFiles</c> message.</summary>
+    public static string RpcResult(JsonElement id, JsonNode? result) =>
+        new JsonObject { ["type"] = "rpcResult", ["id"] = JsonNode.Parse(id.GetRawText()), ["result"] = result }.ToJsonString();
+
+    /// <summary>A failed answer to an <c>rpc</c> message.</summary>
+    public static string RpcError(JsonElement id, int code, string message) =>
+        new JsonObject
+        {
+            ["type"] = "rpcResult",
+            ["id"] = JsonNode.Parse(id.GetRawText()),
+            ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
+        }.ToJsonString();
+
+    /// <summary>A server notification, for example <c>textDocument/publishDiagnostics</c> or <c>installo/progress</c>.</summary>
+    public static string Notification(string method, JsonElement? parameters) =>
+        new JsonObject
+        {
+            ["type"] = "notification",
+            ["method"] = method,
+            ["params"] = parameters is { } p ? JsonNode.Parse(p.GetRawText()) : null,
+        }.ToJsonString();
+
+    private static JsonObject ThemeNode(ThemeMessage theme)
+    {
+        var vars = new JsonObject();
+        foreach ((string name, string value) in theme.Vars)
+        {
+            vars[name] = value;
+        }
+
+        return new JsonObject { ["kind"] = theme.KindName, ["vars"] = vars };
+    }
+}
