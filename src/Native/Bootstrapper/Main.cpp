@@ -325,6 +325,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
     if (!bundleOk)
     {
         if (error.empty()) error = L"The bundle manifest was not found.";
+        if (options.quiet && !options.elevated)
+        {
+            // A silent run has no dialog: record why it stopped in the requested log (or one in %TEMP%) so the 1603 can be explained.
+            wchar_t temp[MAX_PATH + 2];
+            const DWORD tn = GetTempPathW(_countof(temp), temp);
+            LogOpen(options.logFile.empty() ? std::wstring(temp, tn < _countof(temp) ? tn : 0) + L"Installo-setup-" + Timestamp() + L".log" : options.logFile);
+            Log(L"setup cannot start: %s", error.c_str());
+        }
+
         if (!options.quiet)
         {
             // No manifest, so no product language: follow the Windows display language (the technical detail stays English).

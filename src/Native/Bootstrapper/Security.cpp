@@ -282,13 +282,25 @@ bool RevocationUnreachable(long status)
 
 std::wstring FileIdText(HANDLE file)
 {
-    FILE_ID_INFO info{};
-    if (file == INVALID_HANDLE_VALUE || !GetFileInformationByHandleEx(file, FileIdInfo, &info, sizeof(info)))
+    if (file == INVALID_HANDLE_VALUE)
     {
         return {};
     }
 
-    return Format(L"%016llx:", static_cast<unsigned long long>(info.VolumeSerialNumber)) + HexOf(info.FileId.Identifier, sizeof(info.FileId.Identifier));
+    FILE_ID_INFO info{};
+    if (GetFileInformationByHandleEx(file, FileIdInfo, &info, sizeof(info)))
+    {
+        return Format(L"%016llx:", static_cast<unsigned long long>(info.VolumeSerialNumber)) + HexOf(info.FileId.Identifier, sizeof(info.FileId.Identifier));
+    }
+
+    // Some file systems (network shares, the Windows Sandbox mapped folder) do not support FileIdInfo (error 50): use the 64-bit file index.
+    BY_HANDLE_FILE_INFORMATION legacy{};
+    if (!GetFileInformationByHandle(file, &legacy))
+    {
+        return {};
+    }
+
+    return Format(L"%08lx:%08lx%08lx", legacy.dwVolumeSerialNumber, legacy.nFileIndexHigh, legacy.nFileIndexLow);
 }
 
 bool SameFile(const std::wstring& a, const std::wstring& b)
@@ -318,7 +330,7 @@ bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed, const wch
     const std::wstring heldId = FileIdText(held);
     if (heldId.empty())
     {
-        error = L"Cannot read the identity of the setup file.";
+        error = Format(L"Cannot read the identity of the setup file (%lu).", GetLastError());
         return false;
     }
 
@@ -332,10 +344,11 @@ bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed, const wch
 
     if (n == 0 || n >= _countof(mapped))
     {
-        Log(L"image identity: the mapped file name is not available (%lu)%s", GetLastError(), failClosed ? L"; refused" : L"; only the path was checked");
+        const DWORD le = GetLastError();
+        Log(L"image identity: the mapped file name is not available (%lu)%s", le, failClosed ? L"; refused" : L"; only the path was checked");
         if (failClosed)
         {
-            error = L"Cannot confirm that the setup file is the running image.";
+            error = Format(L"Cannot confirm that the setup file is the running image (%lu).", le);
         }
 
         return !failClosed;
@@ -346,10 +359,11 @@ bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed, const wch
     HANDLE image = CreateFileW(name.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (image == INVALID_HANDLE_VALUE)
     {
-        Log(L"image identity: cannot open the mapped file (%lu)%s", GetLastError(), failClosed ? L"; refused" : L"; only the path was checked");
+        const DWORD le = GetLastError();
+        Log(L"image identity: cannot open the mapped file (%lu)%s", le, failClosed ? L"; refused" : L"; only the path was checked");
         if (failClosed)
         {
-            error = L"Cannot confirm that the setup file is the running image.";
+            error = Format(L"Cannot confirm that the setup file is the running image (%lu).", le);
         }
 
         return !failClosed;
@@ -359,7 +373,7 @@ bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed, const wch
     CloseHandle(image);
     if (imageId.empty() || imageId != heldId)
     {
-        error = L"The setup file was replaced after it was started.";
+        error = L"The setup file was replaced after it was started (" + heldId + L" / " + (imageId.empty() ? std::wstring(L"no id") : imageId) + L").";
         return false;
     }
 
