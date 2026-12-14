@@ -9,7 +9,7 @@ namespace Installo.Core.Parsing;
 
 /// <summary>Reads an Installo YAML file into an <see cref="InstalloProject"/> with line-numbered diagnostics.</summary>
 /// <remarks>User mistakes never throw; they are collected as diagnostics and parsing continues.</remarks>
-public static class ProjectParser
+public static partial class ProjectParser
 {
     /// <summary>Value of <c>product.version</c> that asks the build to read the version from the main assembly.</summary>
     public const string FromAssembly = "from-assembly";
@@ -52,7 +52,8 @@ public static class ProjectParser
     private static InstalloProject ReadProject(ParseContext ctx, YamlMappingNode root, string filePath)
     {
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
-            "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties");
+            "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
+            "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -93,10 +94,28 @@ public static class ProjectParser
         var services = ReadList(map.Seq("services"), n => ReadService(ctx, n));
         var upgrade = ReadUpgrade(ctx, map.Map("upgrade"));
         var properties = ReadProperties(ctx, map.Map("properties"));
+        var ui = ReadUi(ctx, map.Map("ui"));
+        var signing = ReadSigning(ctx, map.Map("signing"));
+        var outputs = ReadOutputs(ctx, map.Map("outputs"));
+        var firewall = ReadList(map.Seq("firewall"), n => ReadFirewall(ctx, n, featureIds));
+        var urlReservations = ReadList(map.Seq("urlReservations"), n => ReadUrlReservation(ctx, n));
+        var scheduledTasks = ReadList(map.Seq("scheduledTasks"), n => ReadScheduledTask(ctx, n));
+        var configEdits = ReadList(map.Seq("configEdits"), n => ReadConfigEdit(ctx, n));
+        var permissions = ReadList(map.Seq("permissions"), n => ReadPermission(ctx, n));
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
-            environment, services, features, upgrade, properties, directory);
+            environment, services, features, upgrade, properties, directory)
+        {
+            Ui = ui,
+            Signing = signing,
+            Outputs = outputs,
+            Firewall = firewall,
+            UrlReservations = urlReservations,
+            ScheduledTasks = scheduledTasks,
+            ConfigEdits = configEdits,
+            Permissions = permissions,
+        };
     }
 
     private static int ReadSchemaVersion(ParseContext ctx, MapReader map)
@@ -377,8 +396,11 @@ public static class ProjectParser
             return new UpgradeSpec();
         }
 
-        var map = new MapReader(ctx, node, "upgrade", "allowDowngrade", "allowSameVersionUpgrade");
-        return new UpgradeSpec(map.Bool("allowDowngrade", false), map.Bool("allowSameVersionUpgrade", false));
+        var map = new MapReader(ctx, node, "upgrade", "allowDowngrade", "allowSameVersionUpgrade", "baseline");
+        return new UpgradeSpec(map.Bool("allowDowngrade", false), map.Bool("allowSameVersionUpgrade", false))
+        {
+            Baseline = map.String("baseline"),
+        };
     }
 
     private static IReadOnlyDictionary<string, string> ReadProperties(ParseContext ctx, YamlMappingNode? node)
