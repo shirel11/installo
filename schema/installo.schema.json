@@ -212,6 +212,7 @@
       "type": "array",
       "description": "Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test.",
       "items": { "$ref": "#/$defs/expectation" }
+    },
     "iis": {
       "$ref": "#/$defs/iis"
     },

@@ -665,6 +665,9 @@ One assertion checked by installo test inside Windows Sandbox. Exactly one of fi
 | `afterUninstall` | enum | no | `"absent"` | `absent`, `ignore` | absent: after uninstall the thing must be gone (file, key or value, service, shortcut, variable, listening port). Not available for run and http, which are never checked after uninstall. |
 
 Exactly one of these is required: `file` or `registry` or `service` or `run` or `http` or `port` or `shortcut` or `environment`.
+
+No other keys are allowed.
+
 ## iis
 
 Used by: `iis`.
