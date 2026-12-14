@@ -1,0 +1,16 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle Name="Litware Suite" Manufacturer="Litware" Version="5.0.0.0" UpgradeCode="B7E41C09-6D2A-4F83-95A1-0C3D8E5F2A67">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication LicenseUrl="" Theme="hyperlinkLicense" />
+    </BootstrapperApplication>
+    <Chain>
+      <ExePackage Id="DotNetDesktop" DisplayName=".NET Desktop Runtime 8.0" SourceFile="downloads\windowsdesktop-runtime-8.0.11-win-x64.exe" InstallArguments="/install /quiet /norestart" DetectCondition="DOTNET8" Permanent="yes" />
+      <ExePackage Id="VCRedist" DisplayName="Microsoft Visual C++ 2015-2022 Redistributable (x64)" SourceFile="downloads\vc_redist.x64.exe" InstallArguments="/install /quiet /norestart" Vital="no">
+        <ExitCode Value="3010" Behavior="forceReboot" />
+        <ExitCode Value="1638" Behavior="success" />
+      </ExePackage>
+      <ExePackage Id="Legacy" DisplayName="Litware Legacy Driver" SourceFile="downloads\driver-setup.exe" InstallArguments="/S" />
+      <MsiPackage Id="Main" SourceFile="Litware.msi" />
+    </Chain>
+  </Bundle>
+</Wix>
