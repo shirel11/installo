@@ -178,6 +178,7 @@ public sealed class PipelineTests : IDisposable
         Assert.True(ps.ExitCode == 0, error);
         using var doc = JsonDocument.Parse(output);
         Assert.Equal(2, doc.RootElement.GetProperty("installedCount").GetInt32());
+        Assert.Equal("file 2", SandboxResult.Parse(output).InstalledSummary);
         Assert.Equal("install", doc.RootElement.GetProperty("steps")[0].GetProperty("name").GetString());
     }
 

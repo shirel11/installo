@@ -20,6 +20,15 @@ internal sealed record SandboxStep(string Name, int ExitCode, string Log)
 /// <param name="Error">Script level failure, empty when none.</param>
 internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int InstalledCount, IReadOnlyList<string> Leftovers, string Error)
 {
+    /// <summary>Items the install added, as <c>kind:name</c> (file, reg, uninstall, service, task, env, firewall).</summary>
+    public IReadOnlyList<string> Installed { get; init; } = [];
+
+    /// <summary>Installed items counted by kind, for example "file 9, service 1, task 1".</summary>
+    public string InstalledSummary => string.Join(", ", Installed
+        .GroupBy(i => i.Split(':', 2)[0])
+        .OrderBy(g => g.Key, StringComparer.Ordinal)
+        .Select(g => $"{g.Key} {g.Count()}"));
+
     /// <summary>True when every step succeeded, nothing is left behind and the script did not fail.</summary>
     public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0;
 
@@ -34,7 +43,10 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
         var leftovers = root.GetProperty("leftovers").EnumerateArray().Select(e => e.GetString() ?? "").ToList();
         var installed = root.TryGetProperty("installedCount", out var c) ? c.GetInt32() : 0;
         var error = root.TryGetProperty("error", out var e) ? e.GetString() ?? "" : "";
-        return new SandboxResult(steps, installed, leftovers, error);
+        var items = root.TryGetProperty("installed", out var i) && i.ValueKind == JsonValueKind.Array
+            ? i.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
+            : [];
+        return new SandboxResult(steps, installed, leftovers, error) { Installed = items };
     }
 }
 
