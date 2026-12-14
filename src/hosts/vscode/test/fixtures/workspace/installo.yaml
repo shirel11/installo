@@ -1,0 +1,8 @@
+schemaVersion: 1
+product:
+  name: Fixture App
+  manufacturer: Fixture Ltd
+  version: not-a-version
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93
+files:
+  - source: ./does-not-exist
