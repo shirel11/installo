@@ -1,0 +1,70 @@
+# Testing your installer
+
+`installo test` installs the MSI in a throwaway Windows Sandbox, repairs it and uninstalls it, then lists everything that was left behind (see the [CLI reference](cli.md#installo-test)). That proves the package installs and removes cleanly. It does not prove the product works. The `expect` list in `installo.yaml` adds your own assertions, evaluated inside the Sandbox, so "it installed" also means "it is usable".
+
+```yaml
+expect:
+  - file: Acme.Agent.exe
+    minVersion: 1.4.0
+  - registry: HKLM\Software\Acme\Agent
+    name: InstallChannel
+    equals: stable
+  - service: AcmeAgent
+    status: running
+    start: delayedAuto
+    after: [install, repair]
+  - run: Acme.Agent.exe
+    arguments: --version
+    outputContains: "1.4"
+    timeoutSeconds: 10
+  - http: http://localhost:8080/health
+    status: 200
+    timeoutSeconds: 60
+  - port: 8080
+  - shortcut: Acme Agent Console
+    location: startMenu
+  - environment: ACME_AGENT_HOME
+    contains: "[INSTALLDIR]"
+```
+
+Run `installo build`, then `installo test`. Each assertion prints one line, and any `FAIL` or `ERROR` makes the command exit with code 1:
+
+```
+Assertions
+  PASS  install   file Acme.Agent.exe (version at least 1.4.0)  (version 1.4.0.0 of C:\Program Files\Acme\Agent\Acme.Agent.exe)
+  FAIL  install   service AcmeAgent running start delayedAuto  (status stopped, start delayedAuto)
+  PASS  uninstall file Acme.Agent.exe (version at least 1.4.0)  (not found: C:\Program Files\Acme\Agent\Acme.Agent.exe)
+```
+
+## Assertion kinds
+
+Each entry has exactly one of these keys. The other keys in the table belong to that kind. All kinds also accept `after` and, except `run` and `http`, `afterUninstall`. The full list with types is in the [YAML reference](yaml-reference.md#expectation).
+
+| Key | Checks | Extra keys |
+|---|---|---|
+| `file` | The file or folder exists. A relative path is relative to the install directory. | `minVersion`: the file version is at least this. |
+| `registry` | The key exists (both the 64-bit and the 32-bit view are searched). | `name`: the value exists. `equals`: the value is exactly this (case sensitive; numbers compare as text). |
+| `service` | The service exists. | `status`: `running` or `stopped`. `start`: `auto`, `delayedAuto`, `manual` or `disabled`. `timeoutSeconds`: how long to wait for the status. |
+| `run` | The program starts and exits within the timeout. A relative name is looked up in the install directory first, then in `PATH`. | `arguments`, `exitCode` (default 0), `outputContains`, `timeoutSeconds` (default 30). |
+| `http` | A GET request returns the status. Only `localhost`, `127.0.0.1` and `[::1]` are allowed. Redirects are not followed. | `status` (default 200), `timeoutSeconds`: the request is retried until it matches. |
+| `port` | A TCP port is listening. | `timeoutSeconds`: how long to wait for it. |
+| `shortcut` | A shortcut with this name (without `.lnk`) exists. | `location`: `startMenu`, `desktop` or `startup`. `target`: the path it points to. |
+| `environment` | The variable is set (machine or user). | `contains`: the value contains this text, case insensitive. |
+
+## When an assertion runs
+
+- `after` lists the steps after which the assertion is evaluated: `install` (the default), `repair` and `upgrade`. With `--baseline` the install step is the upgrade over the old version, and it counts as both `install` and `upgrade`. An assertion bound only to `upgrade` is skipped with a warning (INS7012) when no baseline was given.
+- `afterUninstall: absent` is the default for `file`, `registry`, `service`, `port`, `shortcut` and `environment`: after uninstall the thing must be gone, and an assertion that still finds it fails (INS7010). Set `afterUninstall: ignore` for data you keep on purpose. `run` and `http` are never checked after uninstall.
+- When a step fails, the assertions of that step are skipped (INS7012). The failed step itself is already reported (INS7001).
+
+## Property references
+
+Text values may contain `[INSTALLDIR]`, `[ProgramFiles64Folder]`, `[CommonAppDataFolder]` and any other property of the installed product, written the same way as in `installDir`. `[ProgramFiles]` follows the project's platform and scope. `[%NAME]` reads an environment variable of the Sandbox. The values come from the verbose log of the install step, so they are what the installer really used. A property that is not in the log makes the assertion fail with INS7011.
+
+## Good to know
+
+- The assertions run as the Sandbox user with administrator rights. Networking in the Sandbox is off, but `localhost` works.
+- A program started by `run` may write files (logs, caches) into the install directory. Uninstall does not remove files it did not install, so they can show up as leftovers (INS7003). Use `--version` style commands, or point the program at a temp folder.
+- Values from the YAML are never pasted into the PowerShell script. `installo test` writes them as data to `expect.json` next to the script, and the script reads that file and passes the values to .NET and WMI APIs. Program arguments are handed to the process directly, not through a shell.
+
+Diagnostics: parse errors are [INS1100 to INS1105](diagnostics.md#ins1xxx-parsing), test results are [INS7010 to INS7012](diagnostics.md#ins7xxx-sandbox-lifecycle-test).

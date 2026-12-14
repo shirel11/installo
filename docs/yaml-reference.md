@@ -43,6 +43,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
+| [`expect`](#top-level-keys) | list of object ([expectation](#expectation)) | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -76,6 +77,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
+| `expect` | list of object ([expectation](#expectation)) | no | - | - | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -591,5 +593,40 @@ No other keys are allowed.
 |---|---|---|---|---|---|
 | `inf` | string | yes | - | - | Original .inf file name, matched in the Driver Store. |
 | `minVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+## expectation
+
+Used by: `expect`.
+
+One assertion checked by installo test inside Windows Sandbox. Exactly one of file, registry, service, run, http, port, shortcut or environment. Text values may contain [Property] references (for example [INSTALLDIR]) and [%ENVVAR]; they are resolved from the verbose install log.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `file` | string | no | - | min length 1 | File or folder that must exist. A relative path is relative to the install directory. |
+| `minVersion` | string | no | - | pattern `^[0-9]{1,5}(\.[0-9]{1,5}){1,3}$` | With file: the file version must be at least this (two to four numeric fields). |
+| `registry` | string | no | - | min length 1 | Registry key that must exist, such as HKLM\Software\Acme. Both the 64-bit and the 32-bit view are searched. |
+| `name` | string | no | - | min length 1 | With registry: the value that must exist. Without it only the key is checked. |
+| `equals` | string or number or boolean | no | - | - | With registry and name: the exact value (case sensitive; numbers are compared as text, multi strings use a newline between items). |
+| `service` | string | no | - | min length 1 | Name of a service that must exist. |
+| `status` | enum or integer | no | - | `running`, `stopped` | With service: running or stopped (the check waits up to timeoutSeconds). With http: the HTTP status code the answer must have (100 to 599, default 200). |
+| `start` | enum | no | - | `auto`, `delayedAuto`, `manual`, `disabled` | With service: the required start type. |
+| `run` | string | no | - | min length 1 | Program to start. A relative name is looked up in the install directory first, then in PATH. It must exit within timeoutSeconds. |
+| `arguments` | string | no | - | - | With run: command line arguments. Passed to the program directly, not through a shell. |
+| `exitCode` | integer | no | `0` | - | With run: the required exit code. |
+| `outputContains` | string | no | - | min length 1 | With run: text the output (stdout and stderr) must contain, case insensitive. |
+| `http` | string | no | - | pattern `^https?://(localhost\|127\.0\.0\.1\|\[::1\])` | URL of a GET request to this machine, for example http://localhost:8080/health. Redirects are not followed. The check retries until the status matches or timeoutSeconds pass. |
+| `port` | integer | no | - | - | TCP port that must be listening (the check waits up to timeoutSeconds). |
+| `shortcut` | string | no | - | min length 1 | Name of a shortcut (file name without .lnk) that must exist. |
+| `location` | enum | no | - | `startMenu`, `desktop`, `startup` | With shortcut: where to look. Default: all locations. |
+| `target` | string | no | - | min length 1 | With shortcut: the path the shortcut must point to. A relative path is relative to the install directory. |
+| `environment` | string | no | - | min length 1 | Name of an environment variable (machine or user) that must be set. |
+| `contains` | string | no | - | min length 1 | With environment: text the value must contain, case insensitive. A trailing backslash is optional. |
+| `timeoutSeconds` | integer | no | `30` | - | For service, run, http and port: how long to wait. |
+| `after` | enum or list of enum | no | - | `install`, `upgrade`, `repair`; at least 1 item(s); items: `install`, `upgrade`, `repair` | Steps after which the assertion is evaluated: install (with --baseline this is the upgrade step), upgrade (only with --baseline) and repair. A single value is accepted. Default: install. |
+| `afterUninstall` | enum | no | `"absent"` | `absent`, `ignore` | absent: after uninstall the thing must be gone (file, key or value, service, shortcut, variable, listening port). Not available for run and http, which are never checked after uninstall. |
+
+Exactly one of these is required: `file` or `registry` or `service` or `run` or `http` or `port` or `shortcut` or `environment`.
 
 No other keys are allowed.

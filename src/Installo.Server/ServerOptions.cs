@@ -21,7 +21,17 @@ public sealed class ServerHooks
 /// <param name="BaselinePath">Older MSI to install first (upgrade test), or null.</param>
 /// <param name="TimeoutMinutes">How long to wait for the Sandbox to finish.</param>
 /// <param name="KeepOpen">Leave the Sandbox open afterwards.</param>
-public sealed record SandboxTestRequest(string MsiPath, string? BaselinePath, int TimeoutMinutes, bool KeepOpen);
+public sealed record SandboxTestRequest(string MsiPath, string? BaselinePath, int TimeoutMinutes, bool KeepOpen)
+{
+    /// <summary>The <c>expect</c> assertions of the project, evaluated inside the Sandbox; empty when the MSI is tested without a project.</summary>
+    public IReadOnlyList<ExpectSpec> Expect { get; init; } = [];
+
+    /// <summary>Platform of the project, used to resolve <c>[ProgramFiles]</c> in assertions.</summary>
+    public Platform Platform { get; init; } = Platform.X64;
+
+    /// <summary>Scope of the project, used to resolve <c>[ProgramFiles]</c> in assertions.</summary>
+    public InstallScope Scope { get; init; } = InstallScope.PerMachine;
+}
 
 /// <summary>One lifecycle step of the Sandbox test.</summary>
 /// <param name="Name">baseline-install, install, upgrade, repair or uninstall.</param>
@@ -36,7 +46,20 @@ public sealed record SandboxTestStep(string Name, int ExitCode, bool Succeeded, 
 /// <param name="Steps">Lifecycle steps in order.</param>
 /// <param name="Leftovers">Items still present after uninstall.</param>
 /// <param name="Error">Script level failure, empty when none.</param>
-public sealed record SandboxTestResult(bool Success, string LogsFolder, IReadOnlyList<SandboxTestStep> Steps, IReadOnlyList<string> Leftovers, string Error);
+public sealed record SandboxTestResult(bool Success, string LogsFolder, IReadOnlyList<SandboxTestStep> Steps, IReadOnlyList<string> Leftovers, string Error)
+{
+    /// <summary>Outcomes of the <c>expect</c> assertions.</summary>
+    public IReadOnlyList<SandboxTestAssertion> Assertions { get; init; } = [];
+}
+
+/// <summary>Outcome of one <c>expect</c> assertion in the Sandbox test.</summary>
+/// <param name="Index">Position in the <c>expect</c> list.</param>
+/// <param name="Description">Human readable description.</param>
+/// <param name="Phase">install, upgrade, repair or uninstall.</param>
+/// <param name="Status">pass, fail, error or skip.</param>
+/// <param name="Actual">What was found.</param>
+/// <param name="Message">Explanation for fail, error and skip.</param>
+public sealed record SandboxTestAssertion(int Index, string Description, string Phase, string Status, string Actual, string Message);
 
 /// <summary>Settings of one server instance.</summary>
 public sealed class ServerOptions

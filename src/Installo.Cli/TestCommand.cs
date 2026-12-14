@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Installo.Cli.Sandbox;
 using Installo.Core.Diagnostics;
+using Installo.Core.Model;
 using Installo.Core.Outputs;
 using Installo.Core.Parsing;
 
@@ -17,6 +18,7 @@ internal static partial class Commands
         var arg = ctx.Args.Positionals.Count > 0 ? ctx.Args.Positionals[0] : ".";
         string? msi = null;
         string? baseline = ctx.Args.Get("baseline") is { } b ? Path.GetFullPath(b) : null;
+        InstalloProject? project = null;
         if (arg.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
             msi = Path.GetFullPath(arg);
         else
@@ -24,13 +26,14 @@ internal static partial class Commands
             if (!TryResolveYaml(ctx, arg, out var yaml))
                 return 1;
             var parse = ProjectParser.ParseFile(yaml);
-            if (parse.HasErrors || parse.Project is not { } project)
+            if (parse.HasErrors || parse.Project is not { } parsed)
             {
                 ctx.Print(parse.Diagnostics.ToList());
                 ctx.Summary(ctx.Printer.Failure($"Test not started ({DiagnosticPrinter.Counts(parse.Diagnostics)})"));
                 return 1;
             }
 
+            project = parsed;
             var yamlDir = Path.GetDirectoryName(yaml)!;
             msi = DefaultMsiPath(project, yamlDir);
             if (baseline is null && project.Upgrade.Baseline is { Length: > 0 } rel)
@@ -70,7 +73,8 @@ internal static partial class Commands
         var manufacturer = MsiInfo.Read(msi).Manufacturer;
         var work = Path.Combine(Path.GetTempPath(), "installo-test-" + Guid.NewGuid().ToString("N")[..8]);
         ctx.Progress($"Preparing {work}");
-        var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"));
+        var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"),
+            project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine);
         ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
         var result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
         var logs = Path.Combine(work, "logs");
@@ -83,7 +87,7 @@ internal static partial class Commands
         return ReportTest(ctx, result, logs);
     }
 
-    private static int ReportTest(CommandContext ctx, SandboxResult result, string logs)
+    internal static int ReportTest(CommandContext ctx, SandboxResult result, string logs)
     {
         var diagnostics = new List<Diagnostic>();
         foreach (var step in result.Steps.Where(s => !s.Succeeded))
@@ -92,6 +96,7 @@ internal static partial class Commands
             diagnostics.Add(new Diagnostic("INS7002", Severity.Error, $"The test script failed: {result.Error}"));
         foreach (var item in result.Leftovers)
             diagnostics.Add(new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}"));
+        diagnostics.AddRange(result.Assertions.Select(a => a.ToDiagnostic()).OfType<Diagnostic>());
 
         if (ctx.Json)
         {
@@ -102,6 +107,7 @@ internal static partial class Commands
                 steps = result.Steps.Select(s => new { name = s.Name, exitCode = s.ExitCode, succeeded = s.Succeeded, log = s.Log }),
                 installed = result.Installed,
                 leftovers = result.Leftovers,
+                assertions = result.Assertions.Select(a => new { index = a.Index, description = a.Description, phase = a.Phase, status = a.Status, actual = a.Actual, message = a.Message }),
                 error = result.Error,
             };
             ctx.Out.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
@@ -112,6 +118,7 @@ internal static partial class Commands
         foreach (var step in result.Steps)
             ctx.Out.WriteLine($"{step.Name,-18} {step.ExitCode,9}  {(step.Succeeded ? "ok" : "FAILED")}");
 
+        PrintAssertions(ctx, result.Assertions);
         foreach (var d in diagnostics.Where(d => d.Severity == Severity.Error))
             ctx.Out.WriteLine(ctx.Printer.FormatText(d));
         foreach (var d in diagnostics.Where(d => d.Severity == Severity.Warning).Take(MaxLeftoversShown))
@@ -123,8 +130,23 @@ internal static partial class Commands
             ctx.Out.WriteLine($"Installed: {result.InstalledSummary}");
         ctx.Out.WriteLine($"Logs: {logs}");
         ctx.Out.WriteLine(result.Success
-            ? ctx.Printer.Success("Test passed: install, repair and uninstall succeeded and nothing was left behind.")
+            ? ctx.Printer.Success("Test passed: install, repair and uninstall succeeded and nothing was left behind"
+                + (result.Assertions.Count(a => a.Passed) is var passed and > 0 ? $", {passed} assertion(s) held." : "."))
             : ctx.Printer.Failure($"Test failed ({DiagnosticPrinter.Counts(diagnostics)})"));
         return result.Success ? 0 : 1;
+    }
+
+    /// <summary>Prints one line per assertion outcome: PASS, FAIL, ERROR or SKIP, the step, the description and what was found.</summary>
+    internal static void PrintAssertions(CommandContext ctx, IReadOnlyList<SandboxAssertion> assertions)
+    {
+        if (assertions.Count == 0)
+            return;
+        ctx.Out.WriteLine("Assertions");
+        foreach (var a in assertions)
+        {
+            var label = a.Status switch { "pass" => "PASS", "fail" => "FAIL", "error" => "ERROR", _ => "SKIP" };
+            var detail = a.Status is "error" or "skip" ? a.Message : a.Actual;
+            ctx.Out.WriteLine($"  {label,-5} {a.Phase,-9} {a.Description}" + (detail.Length > 0 ? $"  ({detail})" : ""));
+        }
     }
 }

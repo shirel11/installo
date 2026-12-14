@@ -165,6 +165,7 @@ public sealed class PipelineTests : IDisposable
             $steps.Add([pscustomobject]@{ name = 'install'; exitCode = 0; log = 'install.log' })
             $installed = @('file:a', 'file:b')
             $leftovers = @()
+            $assertionResults = New-Object System.Collections.Generic.List[object]
             $fatal = ''
 
             """ + script[start..end] + "\n$json\n");
