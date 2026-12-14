@@ -438,6 +438,12 @@ std::wstring Redact(std::wstring text, const std::wstring& secret)
     return text;
 }
 
+/// The old "SQL Server" driver (sqlsrv32) cannot encrypt the login; the others can (Encrypt and TrustServerCertificate keywords).
+bool DriverCanEncrypt(const std::wstring& driver)
+{
+    return driver.rfind(L"ODBC Driver", 0) == 0 || driver.rfind(L"SQL Server Native Client", 0) == 0;
+}
+
 std::wstring PickSqlDriver(SQLHENV env)
 {
     static const wchar_t* const kPreferred[] = {L"ODBC Driver 18 for SQL Server", L"ODBC Driver 17 for SQL Server", L"ODBC Driver 13 for SQL Server",
@@ -467,7 +473,7 @@ std::wstring PickSqlDriver(SQLHENV env)
     return L"";
 }
 
-CheckResult TestSql(const std::vector<NamedValue>& args)
+CheckResult TestSql(const std::vector<NamedValue>& args, bool trustServerCertificate)
 {
     const std::wstring server = Arg(args, {L"server", L"host", L"data source"});
     const std::wstring database = Arg(args, {L"database", L"initial catalog"});
@@ -499,6 +505,14 @@ CheckResult TestSql(const std::vector<NamedValue>& args)
         return Fail(CheckCode::NoDriver, L"");
     }
 
+    // A password must never travel unencrypted: with SQL authentication the legacy driver (no encryption) is refused, with a clear message.
+    if (!windowsAuth && !DriverCanEncrypt(driver))
+    {
+        SQLFreeHandle(SQL_HANDLE_ENV, env);
+        SecureZeroMemory(password.data(), password.size() * sizeof(wchar_t));
+        return Fail(CheckCode::InsecureDriver, driver);
+    }
+
     SQLHDBC dbc = SQL_NULL_HDBC;
     if (!SQL_SUCCEEDED(SQLAllocHandle(SQL_HANDLE_DBC, env, &dbc)))
     {
@@ -524,10 +538,11 @@ CheckResult TestSql(const std::vector<NamedValue>& args)
         conn += L"UID=" + Brace(user) + L";PWD=" + Brace(password) + L";";
     }
 
-    if (driver.rfind(L"ODBC Driver", 0) == 0)
+    if (DriverCanEncrypt(driver))
     {
-        // A reachability and login check only: encryption stays on, but a self-signed server certificate is accepted.
-        conn += L"Encrypt=yes;TrustServerCertificate=yes;";
+        // Encryption is on and the server certificate is validated, so a man in the middle cannot read the login. A self-signed certificate
+        // (a test server) is accepted only when the page author opted in with "trustServerCertificate": true on the action.
+        conn += trustServerCertificate ? L"Encrypt=yes;TrustServerCertificate=yes;" : L"Encrypt=yes;TrustServerCertificate=no;";
     }
 
     SQLWCHAR out[512];
@@ -569,14 +584,14 @@ CheckResult TestSql(const std::vector<NamedValue>& args)
 
 } // namespace
 
-CheckResult RunCheck(const std::wstring& run, const std::vector<NamedValue>& args)
+CheckResult RunCheck(const std::wstring& run, const std::vector<NamedValue>& args, bool trustServerCertificate)
 {
     try
     {
         if (run == L"test-port") return TestPort(args);
         if (run == L"test-http") return TestHttp(args);
         if (run == L"test-path") return TestPath(args);
-        if (run == L"test-sql") return TestSql(args);
+        if (run == L"test-sql") return TestSql(args, trustServerCertificate);
     }
     catch (...)
     {

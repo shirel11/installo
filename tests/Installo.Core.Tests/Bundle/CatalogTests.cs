@@ -76,6 +76,29 @@ public class CatalogTests
     }
 
     [Fact]
+    public void Entries_with_unpinned_downloads_name_the_product_family_setup_exe_must_find_in_the_file()
+    {
+        foreach (var e in PrerequisiteCatalog.Default.Entries)
+        {
+            var unpinned = e.Platforms.Values.Any(p => p.Sha256 is null);
+            if (unpinned)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(e.ExpectedProduct), e.Id);
+                Assert.NotEmpty(e.Signers);
+            }
+
+            if (e.ExpectedProduct is not null)
+            {
+                // '|' separated alternatives; none empty (an empty one would match any file)
+                Assert.All(e.ExpectedProduct.Split('|'), a => Assert.False(string.IsNullOrWhiteSpace(a), e.Id));
+            }
+        }
+
+        Assert.Contains("Visual C++", PrerequisiteCatalog.Default.Find("vcredist")!.ExpectedProduct!, StringComparison.Ordinal);
+        Assert.Contains("WebView2", PrerequisiteCatalog.Default.Find("webview2")!.ExpectedProduct!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Dotnet_entries_cover_three_architectures()
     {
         foreach (var id in Families.Where(i => i.StartsWith("dotnet", StringComparison.Ordinal) || i.StartsWith("aspnet", StringComparison.Ordinal)))

@@ -2488,7 +2488,7 @@ enum PageStr
 {
     PS_Required, PS_Pattern, PS_NotNumber, PS_RangeBoth, PS_RangeMin, PS_RangeMax, PS_Port, PS_Email, PS_Url,
     PS_Show, PS_Hide, PS_Testing, PS_OkPort, PS_OkHttp, PS_OkPath, PS_OkSql,
-    PS_FailGeneric, PS_FailArgs, PS_FailTimeout, PS_FailNoDriver, PS_FailHttp, PS_FailLogin, PS_FailNotFound, PS_FailNotWritable,
+    PS_FailGeneric, PS_FailArgs, PS_FailTimeout, PS_FailNoDriver, PS_FailHttp, PS_FailLogin, PS_FailNotFound, PS_FailNotWritable, PS_FailInsecure,
     PS_Count
 };
 
@@ -2523,6 +2523,8 @@ const PageText kPageText[PS_Count] = {
     {L"Login failed: %1", L"ההתחברות נכשלה: %1"},
     {L"Not found: %1", L"לא נמצא: %1"},
     {L"Not writable: %1", L"אין הרשאת כתיבה: %1"},
+    {L"The only SQL Server driver on this computer (%1) cannot encrypt the login. Install \"ODBC Driver 18 for SQL Server\" to test with a password.",
+     L"דרייבר SQL Server היחיד במחשב (%1) אינו מצפין את ההתחברות. התקן את \"ODBC Driver 18 for SQL Server\" כדי לבדוק עם סיסמה."},
 };
 
 std::wstring Subst(const wchar_t* tpl, const std::wstring& a = L"", const std::wstring& b = L"")
@@ -3332,6 +3334,7 @@ struct TestJob
     unsigned gen;
     std::wstring run;
     std::vector<pages::NamedValue> args;
+    bool trustServerCertificate = false;
 };
 
 struct TestDone
@@ -3345,7 +3348,7 @@ struct TestDone
 DWORD WINAPI TestThread(LPVOID param)
 {
     std::unique_ptr<TestJob> job(static_cast<TestJob*>(param));
-    auto* done = new TestDone{job->page, job->action, job->gen, job->run, pages::RunCheck(job->run, job->args)};
+    auto* done = new TestDone{job->page, job->action, job->gen, job->run, pages::RunCheck(job->run, job->args, job->trustServerCertificate)};
     for (auto& a : job->args)
     {
         SecureZeroMemory(a.value.data(), a.value.size() * sizeof(wchar_t));
@@ -3390,6 +3393,7 @@ void Wnd::RunAction(int pageIdx, int actionIdx)
     job->action = actionIdx;
     job->gen = ++av.gen;
     job->run = av.def->run;
+    job->trustServerCertificate = av.def->trustServerCertificate;
     for (const pages::NamedValue& part : pages::SplitArguments(av.def->arguments))
     {
         job->args.push_back({part.name, pages::ExpandReferences(part.value, [this](const std::wstring& n) { return LiveProp(n); })});
@@ -3443,6 +3447,8 @@ std::wstring Wnd::CheckText(const std::wstring& run, const pages::CheckResult& r
         return Subst(PT(PS_FailNotFound), r.detail);
     case CheckCode::NotWritable:
         return Subst(PT(PS_FailNotWritable), r.detail);
+    case CheckCode::InsecureDriver:
+        return Subst(PT(PS_FailInsecure), r.detail);
     default:
         return Subst(PT(PS_FailGeneric), r.detail);
     }

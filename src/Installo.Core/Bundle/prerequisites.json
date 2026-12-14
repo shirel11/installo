@@ -7,6 +7,7 @@
       "displayName": ".NET Runtime 8",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": ".NET|dotnet-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -83,6 +84,7 @@
       "displayName": ".NET Runtime 9",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": ".NET|dotnet-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -159,6 +161,7 @@
       "displayName": ".NET Runtime 10",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": ".NET|dotnet-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -235,6 +238,7 @@
       "displayName": ".NET Desktop Runtime 8",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "Windows Desktop Runtime|.NET|windowsdesktop-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -311,6 +315,7 @@
       "displayName": ".NET Desktop Runtime 9",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "Windows Desktop Runtime|.NET|windowsdesktop-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -387,6 +392,7 @@
       "displayName": ".NET Desktop Runtime 10",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "Windows Desktop Runtime|.NET|windowsdesktop-runtime",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -463,6 +469,7 @@
       "displayName": "ASP.NET Core Runtime 8",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "ASP.NET Core|aspnetcore-runtime|.NET",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -539,6 +546,7 @@
       "displayName": "ASP.NET Core Runtime 9",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "ASP.NET Core|aspnetcore-runtime|.NET",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -615,6 +623,7 @@
       "displayName": "ASP.NET Core Runtime 10",
       "aliases": [],
       "family": "dotnet",
+      "expectedProduct": "ASP.NET Core|aspnetcore-runtime|.NET",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -696,6 +705,7 @@
         "vcredist"
       ],
       "family": "vcredist",
+      "expectedProduct": "Visual C++|vc_redist",
       "silentArgs": "/install /quiet /norestart",
       "successExitCodes": [
         0,
@@ -810,6 +820,7 @@
         "webview2-evergreen"
       ],
       "family": "webview2",
+      "expectedProduct": "WebView2|MicrosoftEdgeWebview2Setup",
       "silentArgs": "/silent /install",
       "successExitCodes": [
         0,
@@ -925,6 +936,7 @@
         "windowsappsdk"
       ],
       "family": "windows-app-sdk",
+      "expectedProduct": "Windows App|WindowsAppRuntime|windowsappruntimeinstall",
       "silentArgs": "--quiet",
       "successExitCodes": [
         0

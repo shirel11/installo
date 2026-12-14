@@ -43,38 +43,6 @@ std::wstring NativeSystemFile(const wchar_t* name)
     return std::wstring(dir, n) + L"\\Sysnative\\" + name;
 }
 
-void DeleteTree(const std::wstring& dir)
-{
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE)
-    {
-        do
-        {
-            const std::wstring name = fd.cFileName;
-            if (name == L"." || name == L"..") continue;
-            const std::wstring full = dir + L"\\" + name;
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
-            {
-                DeleteTree(full);
-            }
-            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            {
-                RemoveDirectoryW(full.c_str()); // junction or symlink: remove the link, never follow it
-            }
-            else
-            {
-                SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL);
-                DeleteFileW(full.c_str());
-            }
-        } while (FindNextFileW(h, &fd));
-
-        FindClose(h);
-    }
-
-    RemoveDirectoryW(dir.c_str());
-}
-
 // A relative path inside a payload folder: no drive, no "..", no empty parts. Returns the path with backslashes.
 bool SafeRelative(const std::wstring& rel, std::wstring& out)
 {
@@ -98,15 +66,31 @@ bool SafeRelative(const std::wstring& rel, std::wstring& out)
     return true;
 }
 
-bool SensitiveName(const std::wstring& name)
+// Whole small file as text ("" when missing or larger than 1 MB).
+std::string ReadSmallFile(const std::wstring& path)
 {
-    const std::wstring u = Lower(name);
-    for (const wchar_t* word : {L"pass", L"pwd", L"secret", L"token", L"key", L"cred"})
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
     {
-        if (u.find(word) != std::wstring::npos) return true;
+        return {};
     }
 
-    return false;
+    std::string data;
+    LARGE_INTEGER size{};
+    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart <= 1024 * 1024)
+    {
+        data.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        if (!ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr))
+        {
+            read = 0;
+        }
+
+        data.resize(read);
+    }
+
+    CloseHandle(f);
+    return data;
 }
 
 std::wstring Replace(std::wstring s, const std::wstring& token, const std::wstring& value)
@@ -172,14 +156,34 @@ bool Engine::NeedsElevation() const
 
 bool Engine::PrepareWorkDir()
 {
-    wchar_t temp[MAX_PATH + 2];
-    const DWORD n = GetTempPathW(_countof(temp), temp);
-    if (n == 0 || n >= _countof(temp))
+    const bool elevated = IsElevated();
+    // Elevated: below %windir%\Temp. Standard users can create folders there but cannot list, rename or delete what others made, and nothing
+    // of the unelevated user's profile (TEMP, Downloads) is involved: that is user writable, so a medium integrity process of the same user
+    // could swap what the elevated process runs. (A folder below %ProgramData% would be worse: the user may pre-create its parent.)
+    std::wstring base;
+    if (elevated)
     {
-        return false;
+        wchar_t windows[MAX_PATH];
+        const UINT wn = GetWindowsDirectoryW(windows, _countof(windows));
+        if (wn == 0 || wn >= _countof(windows))
+        {
+            return false;
+        }
+
+        base = std::wstring(windows, wn) + L"\\Temp\\";
+    }
+    else
+    {
+        wchar_t temp[MAX_PATH + 2];
+        const DWORD n = GetTempPathW(_countof(temp), temp);
+        if (n == 0 || n >= _countof(temp))
+        {
+            return false;
+        }
+
+        base = std::wstring(temp, n);
     }
 
-    // Owner (current user), SYSTEM and Administrators only, no inherited rights: nobody else can plant files in it.
     std::wstring userSid;
     HANDLE token = nullptr;
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
@@ -200,35 +204,57 @@ bool Engine::PrepareWorkDir()
         CloseHandle(token);
     }
 
-    if (userSid.empty())
+    if (userSid.empty() && !elevated)
     {
         Log(L"cannot determine the current user SID");
         return false;
     }
 
-    const std::wstring sddl = L"D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + userSid + L")";
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
-    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
-    {
-        Log(L"cannot build the folder ACL (error %lu)", GetLastError());
-        return false;
-    }
-
+    // Elevated: no ACE for the user at all (the unelevated user has the same SID as this process), high integrity label.
+    std::wstring sddl = WorkDirSddl(elevated, userSid);
+    bool labelled = elevated;
     bool ok = false;
     for (int attempt = 0; attempt < 5 && !ok; attempt++)
     {
-        const std::wstring dir = std::wstring(temp, n) + SanitizeFileName(manifest.productName) + L"-setup-" + RandomHex(6);
+        const std::wstring random = RandomHex(6);
+        if (random.empty())
+        {
+            Log(L"the random number generator failed");
+            return false;
+        }
+
+        SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        {
+            Log(L"cannot build the folder ACL (error %lu)", GetLastError());
+            return false;
+        }
+
+        const std::wstring dir = base + SanitizeFileName(manifest.productName) + L"-setup-" + random;
+        // CreateDirectory fails when the name exists: a planted folder is never used.
         if (CreateDirectoryW(dir.c_str(), &sa))
         {
             workDir = dir;
             ok = true;
         }
+        else if (labelled && GetLastError() == ERROR_PRIVILEGE_NOT_HELD)
+        {
+            // The integrity label could not be set at creation: keep the protected DACL, which already excludes the user, and go on without it.
+            Log(L"the folder integrity label could not be set (error %lu); the protected ACL is used alone", GetLastError());
+            sddl = sddl.substr(0, sddl.find(L"S:"));
+            labelled = false;
+        }
+
+        LocalFree(sa.lpSecurityDescriptor);
     }
 
-    LocalFree(sa.lpSecurityDescriptor);
     if (ok)
     {
-        Log(L"work folder %s (ACL: current user, SYSTEM, Administrators)", workDir.c_str());
+        // Hold the folder itself open (no delete or write sharing) so it cannot be renamed or replaced while the install runs.
+        workDirHandle_ = CreateFileW(workDir.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        Log(L"work folder %s (%s)", workDir.c_str(),
+            elevated ? L"ACL: SYSTEM and Administrators only, high integrity label" : L"ACL: current user, SYSTEM, Administrators");
     }
 
     return ok;
@@ -236,6 +262,18 @@ bool Engine::PrepareWorkDir()
 
 void Engine::Cleanup()
 {
+    for (auto& l : locks_)
+    {
+        if (l.handle != INVALID_HANDLE_VALUE) CloseHandle(l.handle);
+    }
+
+    locks_.clear();
+    if (workDirHandle_ != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(workDirHandle_);
+        workDirHandle_ = INVALID_HANDLE_VALUE;
+    }
+
     if (workDir.empty())
     {
         return;
@@ -245,8 +283,70 @@ void Engine::Cleanup()
     workDir.clear();
 }
 
+bool Engine::LockFile(const std::wstring& group, const std::wstring& path, std::wstring& error, std::vector<unsigned char>* hashOut)
+{
+    // Read sharing only: while this handle is open nobody can open the file for writing, delete it or rename it.
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (h == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(h, &info) || (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+    {
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        error = Err(Str::PayloadChanged, {path});
+        return false;
+    }
+
+    Lock l;
+    l.group = group;
+    l.path = path;
+    l.handle = h;
+    if (!Sha256Handle(h, l.hash, &progress.cancel))
+    {
+        CloseHandle(h);
+        error = progress.cancel.load() ? Err(Str::CancelledText) : Err(Str::PayloadChanged, {path});
+        return false;
+    }
+
+    if (hashOut) *hashOut = l.hash;
+    locks_.push_back(std::move(l));
+    return true;
+}
+
+bool Engine::RecheckGroup(const std::wstring& group, std::wstring& error)
+{
+    for (const auto& l : locks_)
+    {
+        if (l.group != group) continue;
+        std::vector<unsigned char> now;
+        if (!Sha256Handle(l.handle, now, nullptr) || now != l.hash)
+        {
+            error = Err(Str::PayloadChanged, {l.path});
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void Engine::ReleaseGroup(const std::wstring& group)
+{
+    for (auto it = locks_.begin(); it != locks_.end();)
+    {
+        if (it->group == group)
+        {
+            if (it->handle != INVALID_HANDLE_VALUE) CloseHandle(it->handle);
+            it = locks_.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+
 bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstring& path, std::wstring& error)
 {
+    const std::wstring group = p.id;
+    ReleaseGroup(group); // a /layout re-run: start from open handles of nothing
     if (p.kind == L"driver")
     {
         // The whole driver folder (inf, sys, cat, ...) is extracted below <dir>\<id>; every file is hash checked by the container.
@@ -274,6 +374,12 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
             {
                 return false;
             }
+
+            // Held open (read sharing only) from now until pnputil runs, and hashed again right before.
+            if (!LockFile(group, target, error))
+            {
+                return false;
+            }
         }
 
         std::wstring infRel;
@@ -289,7 +395,10 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
     }
 
     path = dir + L"\\" + p.fileName;
+    const bool pinned = !p.sha256.empty();
     bool have = false;
+    bool offline = false;     // not fetched from the network by this run (embedded or a local copy)
+    std::wstring markerHash;  // an unpinned local copy must match the hash its /layout marker recorded
     if (!p.payload.empty())
     {
         const Entry* e = container ? container->Find(p.payload) : nullptr;
@@ -309,17 +418,47 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
         }
 
         have = true;
+        offline = true;
     }
     else
     {
-        // A copy next to setup.exe (from /layout) is used when it verifies; otherwise download.
-        const std::wstring local = DirOf(SelfPath()) + L"\\" + p.fileName;
-        if (!FileExists(path) && FileExists(local) && !EqualsNoCase(DirOf(SelfPath()), dir))
+        // A copy next to setup.exe (Downloads, or a /layout folder) is used only when it can be trusted by something other than its location:
+        // a pinned SHA-256, or a /layout marker (written next to the payloads by /layout, bound to this bundle's manifest) that lists its hash.
+        // Everything is verified on the copy inside the work folder, never on the original.
+        const std::wstring selfDir = DirOf(SelfPath());
+        const std::wstring local = selfDir + L"\\" + p.fileName;
+        if (!FileExists(path) && FileExists(local) && !EqualsNoCase(selfDir, dir))
         {
-            Log(L"using local copy %s", local.c_str());
-            if (CopyFileW(local.c_str(), path.c_str(), TRUE))
+            const Entry* manifestEntry = container ? container->ManifestEntry() : nullptr;
+            const std::wstring manifestHash = manifestEntry ? HexOf(manifestEntry->sha256, sizeof(manifestEntry->sha256)) : std::wstring();
+            const bool allowed = pinned || (LookupLayoutMarker(ReadSmallFile(selfDir + L"\\" + LayoutMarkerName()), manifestHash, p.fileName, markerHash));
+            if (!allowed)
             {
+                Log(L"ignoring the file %s next to setup: it has no pinned hash and no matching layout marker; downloading instead", local.c_str());
+            }
+            else if (CopyFileW(local.c_str(), path.c_str(), TRUE))
+            {
+                Log(L"using local copy %s", local.c_str());
                 have = true;
+                offline = true;
+            }
+        }
+
+        if (have && !pinned)
+        {
+            std::vector<unsigned char> copyHash, wanted;
+            if (!LockFile(group, path, error, &copyHash) || !HexToBytes(markerHash, wanted) || copyHash != wanted)
+            {
+                Log(L"the local copy %s does not match its layout marker; downloading instead", local.c_str());
+                ReleaseGroup(group);
+                DeleteFileW(path.c_str());
+                have = false;
+                offline = false;
+                error.clear();
+            }
+            else
+            {
+                ReleaseGroup(group); // locked and verified again below, uniformly
             }
         }
 
@@ -331,7 +470,7 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
             }
 
             Log(L"downloading %s", p.url.c_str());
-            if (!Download(p.url, path, progress.download, progress.cancel, error))
+            if (!Download(p.url, path, progress.download, progress.cancel, error, p.size))
             {
                 return false;
             }
@@ -345,39 +484,76 @@ bool Engine::ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstrin
     }
 
     if (notify) notify();
-    if (!p.sha256.empty())
+    // From here the file stays open with read sharing only: what is hashed and signature checked is what runs.
+    auto reject = [&]()
     {
-        std::vector<unsigned char> actual, wanted;
-        if (!Sha256File(path, actual, &progress.cancel) || !HexToBytes(p.sha256, wanted) || actual != wanted)
+        ReleaseGroup(group);
+        DeleteFileW(path.c_str());
+        return false;
+    };
+    std::vector<unsigned char> actual;
+    if (!LockFile(group, path, error, &actual))
+    {
+        return reject();
+    }
+
+    if (pinned)
+    {
+        std::vector<unsigned char> wanted;
+        if (!HexToBytes(p.sha256, wanted) || actual != wanted)
         {
             error = Err(Str::HashMismatch, {p.name});
-            DeleteFileW(path.c_str());
-            return false;
+            return reject();
         }
     }
 
-    if (!p.signers.empty() && !VerifySigner(path, p.signers, error))
+    if (!p.signers.empty())
     {
-        error = Trf(Str::NamedError, {p.name, error});
-        DeleteFileW(path.c_str());
-        return false;
+        HANDLE held = INVALID_HANDLE_VALUE;
+        for (const auto& l : locks_)
+        {
+            if (l.group == group && l.path == path) held = l.handle;
+        }
+
+        SignerPolicy policy;
+        policy.strict = !pinned;
+        policy.expectedProduct = p.expectedProduct;
+        policy.offline = offline;
+        if (!VerifySigner(path, held, p.signers, policy, error))
+        {
+            error = Trf(Str::NamedError, {p.name, error});
+            return reject();
+        }
+    }
+
+    if (!EqualsNoCase(dir, workDir))
+    {
+        layoutHashes_.emplace_back(p.fileName, HexOf(actual.data(), actual.size())); // /layout: recorded in the marker
     }
 
     Log(L"payload for %s verified (%s)", p.id.c_str(), path.c_str());
     return true;
 }
 
-uint32_t Engine::RunProcess(const std::wstring& exe, const std::wstring& commandLine, const std::wstring& cwd, bool)
+uint32_t Engine::RunProcess(const std::wstring& exe, const std::wstring& commandLine, const std::wstring& cwd, bool, const std::wstring& lockGroup)
 {
     std::wstring cmd = commandLine; // CreateProcess may modify the buffer
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
-    Log(L"run: %s", cmd.c_str());
-    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si, &pi))
+    std::wstring changed;
+    if (!lockGroup.empty() && !RecheckGroup(lockGroup, changed))
     {
-        const DWORD err = GetLastError();
-        Log(L"CreateProcess failed (%lu)", err);
-        return err ? err : kExitFailure;
+        return kExitFailure; // hashed again through the open handle right before the launch: the file is not what was verified
+    }
+
+    Log(L"run: %s", cmd.c_str());
+    const BOOL created = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
+    const DWORD createError = GetLastError();
+    ReleaseGroup(lockGroup); // the image is mapped by the new process now; the handle was only needed until here
+    if (!created)
+    {
+        Log(L"CreateProcess failed (%lu)", createError);
+        return createError ? createError : kExitFailure;
     }
 
     CloseHandle(pi.hThread);
@@ -398,23 +574,23 @@ uint32_t Engine::InstallPrereq(const Prereq& p, const std::wstring& path)
     if (p.kind == L"msi")
     {
         const std::wstring exe = SystemFile(L"msiexec.exe");
-        return RunProcess(exe, L"\"" + exe + L"\" /i \"" + path + L"\" " + p.args, workDir, false);
+        return RunProcess(exe, L"\"" + exe + L"\" /i \"" + path + L"\" " + p.args, workDir, false, p.id);
     }
 
     if (p.kind == L"msu")
     {
         const std::wstring exe = NativeSystemFile(L"wusa.exe");
-        return RunProcess(exe, L"\"" + exe + L"\" \"" + path + L"\" " + p.args, workDir, false);
+        return RunProcess(exe, L"\"" + exe + L"\" \"" + path + L"\" " + p.args, workDir, false, p.id);
     }
 
     if (p.kind == L"driver")
     {
         // pnputil exit codes: 0 added, 3010 added and a restart is needed, 259 nothing to do (no device matched or already up to date).
         const std::wstring exe = NativeSystemFile(L"pnputil.exe");
-        return RunProcess(exe, L"\"" + exe + L"\" /add-driver \"" + path + L"\" /install", DirOf(path), false);
+        return RunProcess(exe, L"\"" + exe + L"\" /add-driver \"" + path + L"\" /install", DirOf(path), false, p.id);
     }
 
-    return RunProcess(path, L"\"" + path + L"\" " + p.args, workDir, false);
+    return RunProcess(path, L"\"" + path + L"\" " + p.args, workDir, false, p.id);
 }
 
 uint32_t Engine::RunMsi(const std::wstring& msiPath)
@@ -424,22 +600,44 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath)
     if (options.quiet) cmd += L" /qn";
     else if (options.passive) cmd += L" /passive";
     cmd += L" /norestart";
-    std::wstring msiLog = options.logFile.empty() ? LogPath() : options.logFile;
-    const size_t dot = msiLog.find_last_of(L'.');
-    msiLog = (dot == std::wstring::npos ? msiLog : msiLog.substr(0, dot)) + L"-msi.log";
+    // Elevated: never a path chosen by the unelevated side. The elevated instance writes into its protected log folder (read back by the
+    // parent) or, when there is none, into the work folder, and copies the log out at the end without following links.
+    std::wstring msiLog;
+    bool copyBack = false;
+    if (!msiLogPath.empty())
+    {
+        msiLog = msiLogPath;
+    }
+    else if (IsElevated() && !workDir.empty())
+    {
+        msiLog = workDir + L"\\msi.log";
+        copyBack = !options.elevated;
+    }
+    else
+    {
+        msiLog = DerivedMsiLogPath(options.logFile.empty() ? LogPath() : options.logFile);
+    }
+
+    // Verbose on purpose (it is the log that explains a failed install). The MSI itself hides secret properties (MsiHiddenProperties).
     cmd += L" /l*v \"" + msiLog + L"\"";
     for (const auto& kv : options.properties)
     {
         std::wstring value = Replace(kv.second, L"\"", L"\"\"");
         cmd += L" " + kv.first + L"=\"" + value + L"\"";
-        Log(L"msi property %s=%s", kv.first.c_str(), SensitiveName(kv.first) ? L"***" : kv.second.c_str());
+        Log(L"msi property %s (value not logged)", kv.first.c_str()); // names only: values may be passwords
     }
 
-    // Do not log property values on the command line itself.
+    // Do not log the command line itself: it carries the property values.
     Log(L"msiexec log: %s", msiLog.c_str());
     {
         std::lock_guard<std::mutex> g(progress.lock);
         progress.phase = Phase::RunningMsi;
+    }
+
+    std::wstring changed;
+    if (!RecheckGroup(L"msi", changed))
+    {
+        return kExitFailure;
     }
 
     if (!options.quiet && !options.passive)
@@ -452,12 +650,16 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath)
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
     Log(L"run msiexec for %s", msiPath.c_str());
-    if (!CreateProcessW(exe.c_str(), shown.data(), nullptr, nullptr, FALSE, 0, nullptr, workDir.c_str(), &si, &pi))
+    const BOOL created = CreateProcessW(exe.c_str(), shown.data(), nullptr, nullptr, FALSE, 0, nullptr, workDir.c_str(), &si, &pi);
+    const DWORD createError = GetLastError();
+    ReleaseGroup(L"msi");
+    SecureZeroMemory(shown.data(), shown.size() * sizeof(wchar_t));
+    SecureZeroMemory(cmd.data(), cmd.size() * sizeof(wchar_t));
+    if (!created)
     {
-        const DWORD err = GetLastError();
-        Log(L"CreateProcess failed (%lu)", err);
+        Log(L"CreateProcess failed (%lu)", createError);
         if (showUi) showUi(true);
-        return err ? err : kExitFailure;
+        return createError ? createError : kExitFailure;
     }
 
     CloseHandle(pi.hThread);
@@ -466,6 +668,16 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath)
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
     Log(L"msiexec exit code %lu", code);
+    if (copyBack)
+    {
+        const std::wstring target = DerivedMsiLogPath(LogPath());
+        // Never overwrite and never follow a link at the destination (it is in a user writable place).
+        if (!CopyFileExW(msiLog.c_str(), target.c_str(), nullptr, nullptr, nullptr, COPY_FILE_FAIL_IF_EXISTS | COPY_FILE_COPY_SYMLINK))
+        {
+            Log(L"the msiexec log was not copied to %s (error %lu)", target.c_str(), GetLastError());
+        }
+    }
+
     if (showUi) showUi(true);
     progress.hideUi = false;
     return code;
@@ -497,7 +709,8 @@ uint32_t Engine::Run()
     std::wstring error;
     const std::wstring msiPath = workDir + L"\\" + manifest.msiFileName;
     const Entry* msiEntry = container ? container->Find(manifest.msiPayload) : nullptr;
-    if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel))
+    // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
+    if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel) || !LockFile(L"msi", msiPath, error))
     {
         Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? Err(Str::MsiMissing) : error);
         Cleanup();
@@ -628,13 +841,33 @@ uint32_t Engine::Layout()
         return kExitFailure;
     }
 
+    layoutHashes_.clear();
     for (const auto& p : manifest.prereqs)
     {
         std::wstring path;
-        if (!ObtainPayload(p, dir, path, error))
+        const bool ok = ObtainPayload(p, dir, path, error);
+        ReleaseGroup(p.id);
+        if (!ok)
         {
             Log(L"layout: %s", error.c_str());
             return kExitFailure;
+        }
+    }
+
+    // The marker tells a later setup run that these files were verified by /layout for this very bundle (see ObtainPayload).
+    {
+        const Entry* manifestEntry = container ? container->ManifestEntry() : nullptr;
+        if (manifestEntry)
+        {
+            const std::string marker = BuildLayoutMarker(HexOf(manifestEntry->sha256, sizeof(manifestEntry->sha256)), layoutHashes_);
+            HANDLE m = CreateFileW((dir + L"\\" + LayoutMarkerName()).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            DWORD written = 0;
+            if (m == INVALID_HANDLE_VALUE || !WriteFile(m, marker.data(), static_cast<DWORD>(marker.size()), &written, nullptr))
+            {
+                Log(L"layout: cannot write the layout marker (%lu); a later run downloads unpinned files again", GetLastError());
+            }
+
+            if (m != INVALID_HANDLE_VALUE) CloseHandle(m);
         }
     }
 

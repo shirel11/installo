@@ -93,6 +93,10 @@ const Entry kTable[] = {
     {L"Cannot write the download (error %1).", L"לא ניתן לכתוב את הקובץ שהורד (שגיאה %1)."},
     {L"The payload '%1' does not match its SHA-256 (the setup file is damaged or was modified).", L"החבילה '%1' אינה תואמת לערך ה-SHA-256 שלה (קובץ ההתקנה פגום או שונה)."},
     {L"Cannot extract '%1' (error %2).", L"לא ניתן לחלץ את '%1' (שגיאה %2)."},
+    {L"The file is not the expected product (it says '%1').", L"הקובץ אינו המוצר הצפוי (כתוב בו '%1')."},
+    {L"The signature does not lead to a Microsoft root certificate.", L"החתימה אינה מובילה לאישור שורש של Microsoft."},
+    {L"The download is larger than allowed (%1).", L"ההורדה גדולה מהמותר (%1)."},
+    {L"'%1' was changed while setup was running.", L"'%1' שונה בזמן שההתקנה רצה."},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(Str::Count), "string table out of sync with enum Str");

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using Installo.Core.Diagnostics;
@@ -150,9 +151,16 @@ public static class BundleBuilder
                     payloadFiles.Add((payloadName, local));
                 }
 
+                // Without a pinned hash setup.exe verifies by signer, Microsoft root and product family: all three must be recorded.
+                if (sha is null && (entry.Signers.Count == 0 || string.IsNullOrWhiteSpace(entry.ExpectedProduct)))
+                {
+                    return Fail(BundleCodes.UnpinnedNotVerifiable,
+                        $"The prerequisite '{entry.Id}' downloads without a pinned SHA-256, so the catalog must give its signers and its expectedProduct (otherwise setup.exe cannot verify the file).");
+                }
+
                 prerequisites.Add(new BundlePrerequisite(entry.Id, entry.DisplayName, spec.Optional, data.Url, sha, entry.Signers,
                     data.FileName, entry.SilentArgs, entry.SuccessExitCodes, entry.RebootExitCodes, entry.RequiresAdmin, data.Detection,
-                    payloadName, size, "exe", spec.VerifyAfterReboot));
+                    payloadName, size, "exe", spec.VerifyAfterReboot, ExpectedProduct: string.IsNullOrWhiteSpace(entry.ExpectedProduct) ? null : entry.ExpectedProduct));
             }
 
             var msiName = "msi/" + Sanitize(Path.GetFileName(msiPath));
@@ -400,8 +408,46 @@ public static class BundleBuilder
         output.Write(hash);
     }
 
-    private static bool SignerAccepted(string? subject, IReadOnlyList<string> signers) =>
-        subject is not null && signers.Any(s => subject.Contains("CN=" + s, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// True when the common name (CN) of the signing certificate subject equals one of the accepted signer names (ignoring case). Exact, like the native
+    /// bootstrapper's check (the simple display name of the certificate): a substring such as "CN=Microsoft Corporation Evil" does not match.
+    /// </summary>
+    internal static bool SignerAccepted(string? subject, IReadOnlyList<string> signers)
+    {
+        var name = CommonName(subject);
+        return name is not null && signers.Any(s => string.Equals(name, s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The CN of a distinguished name such as <c>CN=Microsoft Corporation, O=Microsoft Corporation, C=US</c>, or null when there is none.</summary>
+    internal static string? CommonName(string? subject)
+    {
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (var rdn in new X500DistinguishedName(subject).EnumerateRelativeDistinguishedNames())
+            {
+                if (rdn.HasMultipleElements)
+                {
+                    continue; // a multi valued part is not a plain common name
+                }
+
+                if (rdn.GetSingleElementType().Value == "2.5.4.3")
+                {
+                    return rdn.GetSingleElementValue();
+                }
+            }
+        }
+        catch (CryptographicException)
+        {
+            // not a distinguished name: no common name
+        }
+
+        return null;
+    }
 
     private static string HashFile(string path)
     {

@@ -152,6 +152,49 @@ int main()
         CHECK(ParseModel(withBom, bad) && bad.Empty());
     }
 
+    // ---- trustServerCertificate is an explicit per-action opt in (default: validate the server certificate)
+    {
+        Model m;
+        CHECK(ParseModel(u8R"({"version":1,"pages":[{"id":"p","fields":[{"id":"X","type":"text"}],
+          "actions":[{"label":"a","run":"test-sql"},{"label":"b","run":"test-sql","trustServerCertificate":true},
+                     {"label":"c","run":"test-sql","trustServerCertificate":"yes"}]}]})", m));
+        CHECK(m.pages.size() == 1 && m.pages[0].actions.size() == 3);
+        CHECK(!m.pages[0].actions[0].trustServerCertificate);
+        CHECK(m.pages[0].actions[1].trustServerCertificate);
+        CHECK(!m.pages[0].actions[2].trustServerCertificate); // only a JSON true counts
+    }
+
+    // ---- JSON unicode escapes: unpaired surrogates are refused, a valid pair is kept
+    {
+        auto parse = [](const char* title, Model& m) {
+            const std::string text = std::string("{\"version\":1,\"pages\":[{\"id\":\"p\",\"title\":\"") + title + "\",\"fields\":[{\"id\":\"X\",\"type\":\"text\"}]}]}";
+            return ParseModel(text, m);
+        };
+        Model m;
+        CHECK(parse("a\\u00e9b", m) && m.pages[0].title == L"a\u00e9b");
+        CHECK(parse("\\ud83d\\ude00", m) && m.pages[0].title.size() == 2 && m.pages[0].title[0] == 0xD83D && m.pages[0].title[1] == 0xDE00);
+        CHECK(!parse("\\ude00", m));          // low surrogate alone
+        CHECK(!parse("\\ud83d", m));          // high surrogate alone
+        CHECK(!parse("\\ud83dx", m));
+        CHECK(!parse("\\ud83d\\u0041", m)); // high surrogate then a normal character
+        CHECK(!parse("\\u12G4", m));
+    }
+
+    // ---- patterns: very long input or pattern never reaches std::wregex (stack overflow); a pattern error does not block
+    {
+        Field f;
+        f.type = FieldType::Text;
+        f.pattern = L"^(a|b)*$";
+        CHECK(Validate(f, std::wstring(100, L'a')) == Problem::None);
+        CHECK(Validate(f, std::wstring(kMaxPatternInput, L'a')) == Problem::None);
+        CHECK(Validate(f, std::wstring(kMaxPatternInput + 1, L'a')) == Problem::Pattern);
+        CHECK(Validate(f, std::wstring(200000, L'a')) == Problem::Pattern);
+        f.pattern = std::wstring(kMaxPatternLength + 1, L'a');
+        CHECK(Validate(f, L"a") == Problem::Pattern);
+        f.pattern = L"(unclosed";
+        CHECK(Validate(f, L"abc") == Problem::None); // a pattern in syntax std::regex does not know is ignored, as before
+    }
+
     std::printf(failures == 0 ? "OK\n" : "%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -73,6 +73,11 @@ bool Container::Open(const std::wstring& exePath, std::wstring& error)
         return false;
     }
 
+    if (!IsRunningImage(file_, error))
+    {
+        return false;
+    }
+
     LARGE_INTEGER size;
     if (!GetFileSizeEx(file_, &size))
     {
