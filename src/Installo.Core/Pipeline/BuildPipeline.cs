@@ -88,6 +88,12 @@ public sealed record BuildPipelineOptions(string YamlPath)
     /// <summary>Product version used when the YAML says <c>from-assembly</c> (for example the MSBuild project <c>Version</c>).</summary>
     public string? DefaultVersion { get; init; }
 
+    /// <summary>YAML text to build instead of the file on disk (an editor with unsaved changes). Paths still resolve against <see cref="YamlPath"/>.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Checked between steps; a step that is running is not interrupted.</summary>
+    public CancellationToken CancellationToken { get; init; }
+
     /// <summary>Receives one calm progress line per step.</summary>
     public Action<string>? Progress { get; init; }
 
@@ -102,13 +108,15 @@ public sealed record BuildPipelineOptions(string YamlPath)
 /// <param name="OutputFiles">Bundle (first) and deployment output files written.</param>
 /// <param name="Diagnostics">Everything found, in order.</param>
 /// <param name="NotImplementedMessage">Set when a build step is not implemented yet.</param>
+/// <param name="UpgradeReportPath">The Upgrade Guard markdown report, when a baseline was compared.</param>
 public sealed record BuildPipelineResult(
     bool Succeeded,
     string? MsiPath,
     string? BundlePath,
     IReadOnlyList<string> OutputFiles,
     IReadOnlyList<Diagnostic> Diagnostics,
-    string? NotImplementedMessage = null);
+    string? NotImplementedMessage = null,
+    string? UpgradeReportPath = null);
 
 /// <summary>
 /// The full build pipeline shared by the CLI and MSBuild: parse, signing options, sign or scan binaries, build the MSI,
@@ -149,19 +157,24 @@ public static class BuildPipeline
         ArgumentNullException.ThrowIfNull(options);
         var yaml = Path.GetFullPath(options.YamlPath);
         var show = options.DisplayPath ?? (p => p);
-        void Progress(string line) => options.Progress?.Invoke(line);
+        void Progress(string line)
+        {
+            options.CancellationToken.ThrowIfCancellationRequested();
+            options.Progress?.Invoke(line);
+        }
         var all = new List<Diagnostic>();
+        string? report = null;
         var warnCodes = options.WarningsAsErrorCodes;
 
         BuildPipelineResult Finish(string? msi, string? bundle = null, List<string>? written = null)
         {
             var failed = msi is null || HasErrors(all, options.WarningsAsErrors, warnCodes);
-            return new BuildPipelineResult(!failed, msi, bundle, written ?? [], all);
+            return new BuildPipelineResult(!failed, msi, bundle, written ?? [], all, UpgradeReportPath: report);
         }
 
         // 1. Parse.
         Progress($"[1/8] Parsing {show(yaml)}");
-        var parse = ProjectParser.ParseFile(yaml);
+        var parse = options.Text is null ? ProjectParser.ParseFile(yaml) : ProjectParser.Parse(options.Text, yaml);
         all.AddRange(parse.Diagnostics);
         if (parse.HasErrors || parse.Project is not { } parsed)
             return Finish(null);
@@ -245,7 +258,8 @@ public static class BuildPipeline
             {
                 var guard = UpgradeGuard.Compare(baseline, msi);
                 all.AddRange(guard);
-                File.WriteAllText(msi + ".upgrade-report.md", UpgradeReport.ToMarkdown(baseline, msi, guard));
+                report = msi + ".upgrade-report.md";
+                File.WriteAllText(report, UpgradeReport.ToMarkdown(baseline, msi, guard));
             }
 
             if (HasErrors(all, false))
@@ -267,7 +281,7 @@ public static class BuildPipeline
         string? bundle = null;
         if (project.Prerequisites.Count > 0)
         {
-            Progress("[7/8] Building the setup.exe bundle");
+            Progress("      Building the setup.exe bundle");
             bundle = BuildBundle(project, msi, signing, all);
             if (bundle is null || HasErrors(all, false))
                 return Finish(null);
@@ -301,7 +315,7 @@ public static class BuildPipeline
         }
 
         var output = Path.Combine(Path.GetDirectoryName(msi)!, BundleBuilder.DefaultFileName(project));
-        var result = BundleBuilder.Build(project, msi, output, new BundleOptions(stub.FullName, project.Bundle.Offline));
+        var result = BundleBuilder.Build(project, msi, output, new BundleOptions(stub.FullName, project.Bundle.Offline, Accent: project.Bundle.Accent));
         all.AddRange(result.Diagnostics);
         if (!result.Success || result.OutputPath is null)
             return null;

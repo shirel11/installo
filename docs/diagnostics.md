@@ -66,6 +66,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites`, so no `setup.exe` is built. |
 | <a id="ins1044"></a>`INS1044` | Error | A custom prerequisite is malformed: it needs exactly one of `source`, `url` (with `sha256`) or `driver`; `sha256` must be 64 hex digits; `url` must be https; `type` must be `exe`, `msi` or `msu`; `driver` must be an `.inf`; the exit codes must be numbers. |
 | <a id="ins1045"></a>`INS1045` | Error | A detect rule of a custom prerequisite is malformed (unknown kind, missing `key`, `minVersion` and `equals` together, an `msiProduct` rule without exactly one GUID, `all` and `any` together, and so on). |
+| <a id="ins1046"></a>`INS1046` | Error | `bundle.accent` is not a color in the form `#RRGGBB`. |
 | <a id="ins1050"></a>`INS1050` | Error | A page id is not a valid identifier (letters, digits and `_`, at most 72 characters). |
 | <a id="ins1051"></a>`INS1051` | Error | Two pages share the same id. |
 | <a id="ins1052"></a>`INS1052` | Error | A field id is not a public property name (upper case letters, digits and `_`). |

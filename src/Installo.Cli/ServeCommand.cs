@@ -29,8 +29,6 @@ internal static class ServeHooks
     /// <summary>Creates the hooks that give <c>installo serve</c> the same behavior as <c>installo build</c> and <c>installo test</c>.</summary>
     public static ServerHooks Create() => new()
     {
-        MapSigning = SigningMapper.Map,
-        WriteOutputs = OutputsRunner.Write,
         RunSandboxTest = RunSandboxTest,
     };
 

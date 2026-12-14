@@ -123,6 +123,7 @@ setup.exe (bootstrapper) settings. Only used when prerequisites exist.
 |---|---|---|---|---|---|
 | `offline` | boolean | no | `false` | - | Embed every prerequisite so setup.exe works without internet. |
 | `fileName` | string | no | - | pattern `^[^\\/:*?"<>\|]+\.[eE][xX][eE]$` | Output file name, default &lt;ProductName>-&lt;Version>-&lt;platform>-setup.exe. |
+| `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the setup.exe window as #RRGGBB. Default: the Windows accent color. |
 
 No other keys are allowed.
 

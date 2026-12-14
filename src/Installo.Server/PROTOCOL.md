@@ -174,11 +174,11 @@ Progress: before each of the 8 steps the server sends the notification `installo
 Result:
 
 ```json
-{ "success": true, "msiPath": "C:\\proj\\out\\Acme-1.5.0-x64.msi", "upgradeReportPath": null,
+{ "success": true, "msiPath": "C:\\proj\\out\\Acme-1.5.0-x64.msi", "bundlePath": null, "upgradeReportPath": null,
   "outputs": [], "diagnostics": [] }
 ```
 
-`success` is false (and `msiPath` absent) when any step produced errors; the diagnostics say why. A failed build
+`bundlePath` (the `setup.exe`) is present only when the project has `prerequisites`; it is built as part of step 7, so the steps still run 1 to 8. `success` is false (and `msiPath` absent) when any step produced errors; the diagnostics say why. A failed build
 is a normal result, not a JSON-RPC error. Builds run one at a time. Cancellable.
 
 ### `installo/validate`

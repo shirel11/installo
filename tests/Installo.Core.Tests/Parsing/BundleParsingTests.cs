@@ -94,10 +94,26 @@ public class BundleParsingTests
             bundle:
               offline: true
               fileName: MySetup.exe
+              accent: "#0067C0"
             """);
         Assert.DoesNotContain(r.Diagnostics, d => d.Severity == Severity.Error);
         Assert.True(r.Project!.Bundle.Offline);
         Assert.Equal("MySetup.exe", r.Project.Bundle.FileName);
+        Assert.Equal("#0067C0", r.Project.Bundle.Accent);
+    }
+
+    [Theory]
+    [InlineData("blue")]
+    [InlineData("#0067C")]
+    [InlineData("0067C0")]
+    public void Invalid_bundle_accent_is_reported(string accent)
+    {
+        Single(Parse($"""
+            prerequisites:
+              - webview2
+            bundle:
+              accent: "{accent}"
+            """), "INS1046");
     }
 
     [Theory]

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Installo.Core.Diagnostics;
 using Installo.Core.Lint;
 using Installo.Core.Parsing;
+using Installo.Core.Pipeline;
 using Installo.Core.Validation;
 using Installo.Server.Language;
 using Installo.Server.Operations;
@@ -98,36 +99,48 @@ public sealed partial class InstalloServer
         };
     }
 
+    private const int TotalBuildSteps = 8;
+
     private async Task<object> BuildAsync(JsonElement p, JsonElement id, CancellationToken ct)
     {
         var source = ResolveProject(p);
-        var request = new BuildRequest(
-            source.YamlPath,
-            source.Text,
-            p.GetString("output"),
-            p.GetString("intermediate"),
-            p.GetBool("noValidate"),
-            p.GetBool("noSign"),
-            p.GetBool("noOutputs"),
-            p.GetBool("warnAsError"),
-            p.GetString("baseline"));
+        int step = 0;
+        var options = new BuildPipelineOptions(source.YamlPath)
+        {
+            Text = source.Text,
+            OutputPath = p.GetString("output"),
+            IntermediateDirectory = p.GetString("intermediate"),
+            Validate = !p.GetBool("noValidate"),
+            Sign = !p.GetBool("noSign"),
+            WriteOutputs = !p.GetBool("noOutputs"),
+            WarningsAsErrors = p.GetBool("warnAsError"),
+            BaselinePath = p.GetString("baseline"),
+            CancellationToken = ct,
+            Progress = line =>
+            {
+                // "[3/8] Checking ..." carries the step; a sub-line (the setup.exe bundle) keeps the current one.
+                var text = line.Trim();
+                if (text.Length > 4 && text[0] == '[' && text.IndexOf('/') is > 1 and var slash && int.TryParse(text.AsSpan(1, slash - 1), out var n))
+                {
+                    step = n;
+                    text = text[(text.IndexOf(']') + 1)..].Trim();
+                }
+
+                SendProgressAsync(id, "build", step, TotalBuildSteps, text).GetAwaiter().GetResult();
+            },
+        };
 
         await _buildGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var outcome = await Task.Run(
-                () => BuildPipeline.Run(
-                    request,
-                    _options.Hooks,
-                    (step, message) => SendProgressAsync(id, "build", step, BuildPipeline.TotalSteps, message).GetAwaiter().GetResult(),
-                    ct),
-                ct).ConfigureAwait(false);
+            var outcome = await Task.Run(() => BuildPipeline.Run(options), ct).ConfigureAwait(false);
             return new
             {
-                success = outcome.Success,
+                success = outcome.Succeeded,
                 msiPath = outcome.MsiPath,
+                bundlePath = outcome.BundlePath,
                 upgradeReportPath = outcome.UpgradeReportPath,
-                outputs = outcome.Outputs,
+                outputs = outcome.OutputFiles.Where(f => f != outcome.BundlePath).ToList(),
                 diagnostics = DiagnosticJson.ToDtos(outcome.Diagnostics, new TextDocument(source.Text), _options.DocsBaseUrl),
             };
         }
