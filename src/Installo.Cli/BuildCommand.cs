@@ -17,6 +17,8 @@ internal static partial class Commands
         if (!TryResolveYaml(ctx, out var yaml))
             return 1;
 
+        if (!TryParseOptions(ctx, out var parseOptions))
+            return 1;
         var warnAsError = ctx.Args.Has("warnaserror");
         var result = BuildPipeline.Run(new BuildPipelineOptions(yaml)
         {

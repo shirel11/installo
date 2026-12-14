@@ -18,6 +18,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 |---|---|---|
 | [`$schema`](#top-level-keys) | string | Optional schema reference for editors. |
 | [`schemaVersion`](#top-level-keys) | constant | Version of the YAML format. Only 1 exists today. |
+| [`variables`](#top-level-keys) | map of text to string | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
+| [`profiles`](#top-level-keys) | map of text to map of text to string | Build profiles, for example dev, staging and prod. Each profile maps variable names to values that override 'variables'. Select one with 'installo build --profile &lt;name>'. --var name=value wins over both. |
 | [`product`](#top-level-keys) | object ([product](#product)) | Product identity and metadata. |
 | [`platform`](#top-level-keys) | enum | Target architecture. |
 | [`scope`](#top-level-keys) | enum | perMachine installs for all users (needs admin), perUser installs for the current user, dual lets the user choose. |
@@ -57,6 +59,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 |---|---|---|---|---|---|
 | `$schema` | string | no | - | - | Optional schema reference for editors. |
 | `schemaVersion` | constant | no | `1` | `1` | Version of the YAML format. Only 1 exists today. |
+| `variables` | map of text to string | no | - | - | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
+| `profiles` | map of text to map of text to string | no | - | - | Build profiles, for example dev, staging and prod. Each profile maps variable names to values that override 'variables'. Select one with 'installo build --profile &lt;name>'. --var name=value wins over both. |
 | `product` | object ([product](#product)) | yes | - | - | Product identity and metadata. |
 | `platform` | enum | no | `"x64"` | `x86`, `x64`, `arm64` | Target architecture. |
 | `scope` | enum | no | `"perMachine"` | `perMachine`, `perUser`, `dual` | perMachine installs for all users (needs admin), perUser installs for the current user, dual lets the user choose. |
@@ -155,7 +159,7 @@ Product identity and metadata.
 |---|---|---|---|---|---|
 | `name` | string | yes | - | min length 1 | Product display name. |
 | `manufacturer` | string | yes | - | min length 1 | Company name. |
-| `version` | string | yes | - | pattern `^(from-assembly\|\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?)$` | major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field. |
+| `version` | string | yes | - | pattern `^(from-assembly\|.*\$\{.*\|\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?)$` | major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. May use a variable such as ${git.version}. Upgrades ignore the 4th field. |
 | `upgradeCode` | string | yes | - | pattern `^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$` | Stable GUID that identifies this product family across versions. Generate once, never change. |
 | `productCode` | string | no | `"auto"` | - | 'auto' (default): Installo derives a new ProductCode for every version, so each version is a major upgrade of the previous one. A GUID: the same ProductCode in every version, which makes upgrades minor upgrades or patches (same ProductCode, higher version, applied with 'installo patch' or 'msiexec /fvomus'). With a fixed ProductCode the major upgrade tables are not written. Windows Installer needs a new ProductCode when the .msi file name changes or a component is removed. Build later versions with --baseline so existing files keep their File.Sequence numbers. |
 | `description` | string | no | - | - | Short description. |

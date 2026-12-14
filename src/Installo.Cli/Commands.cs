@@ -45,7 +45,9 @@ internal static partial class Commands
         if (!TryResolveYaml(ctx, out var yaml))
             return 1;
 
-        var parse = ProjectParser.ParseFile(yaml);
+        if (!TryParseOptions(ctx, out var parseOptions))
+            return 1;
+        var parse = ProjectParser.ParseFile(yaml, parseOptions);
         ctx.Print(parse.Diagnostics.ToList());
         var failed = parse.HasErrors;
         ctx.Summary(failed
@@ -80,6 +82,21 @@ internal static partial class Commands
             ? ctx.Printer.Failure($"Validation failed ({DiagnosticPrinter.Counts(shown)})")
             : ctx.Printer.Success($"Validation passed ({DiagnosticPrinter.Counts(shown)})"));
         return failed ? 1 : 0;
+    }
+
+    /// <summary>Reads <c>--profile</c> and the repeatable <c>--var name=value</c> into parser options; prints a usage error and returns false when malformed.</summary>
+    internal static bool TryParseOptions(CommandContext ctx, out ParseOptions options)
+    {
+        var error = ParseOptions.TryParseAssignments(ctx.Args.GetAll("var"), out var variables);
+        if (error is not null)
+        {
+            ctx.Err.WriteLine($"error: {error}");
+            options = new ParseOptions();
+            return false;
+        }
+
+        options = new ParseOptions { Profile = ctx.Args.Get("profile"), Variables = variables };
+        return true;
     }
 
     internal static bool HasErrors(IEnumerable<Diagnostic> diagnostics, bool warningsAreErrors) =>

@@ -3,6 +3,7 @@ using Installo.Core.Build.CustomActions;
 using Installo.Core.Build.EmbeddedUi;
 using Installo.Core.Bundle;
 using Installo.Core.Diagnostics;
+using Installo.Core.Parsing;
 using Installo.Core.Pipeline;
 
 namespace Installo.MsBuild.Host;
@@ -73,6 +74,14 @@ public static class Program
         Environment.SetEnvironmentVariable(NativeCustomActions.DllDirectoryVariable, directory);
     }
 
+    private static Dictionary<string, string>? Variables(string? text)
+    {
+        if (text is null)
+            return null;
+        var error = ParseOptions.TryParseAssignments(text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), out var values);
+        return error is null ? values : throw new InvalidOperationException("InstalloVariables: " + error);
+    }
+
     private static BuildPipelineOptions ToOptions(Dictionary<string, string> v)
     {
         string? Text(string key) => v.TryGetValue(key, out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
@@ -99,6 +108,8 @@ public static class Program
             SigningOverrides = signing.IsEmpty ? null : signing,
             WriteOutputs = Flag("WriteOutputs", true),
             BaselinePath = Text("Baseline"),
+            Profile = Text("Profile"),
+            Variables = Variables(Text("Variables")),
             SourceRoot = Text("SourceRoot"),
             VersionOverride = Text("VersionOverride"),
             DefaultVersion = Text("DefaultVersion"),

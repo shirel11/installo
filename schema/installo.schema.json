@@ -13,6 +13,21 @@
       "const": 1,
       "default": 1
     },
+    "variables": {
+      "type": "object",
+      "description": "Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched.",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+      "additionalProperties": { "type": "string" }
+    },
+    "profiles": {
+      "type": "object",
+      "description": "Build profiles, for example dev, staging and prod. Each profile maps variable names to values that override 'variables'. Select one with 'installo build --profile <name>'. --var name=value wins over both.",
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+        "additionalProperties": { "type": "string" }
+      }
+    },
     "product": { "$ref": "#/$defs/product" },
     "platform": {
       "description": "Target architecture.",
@@ -339,8 +354,8 @@
         "manufacturer": { "type": "string", "minLength": 1, "description": "Company name." },
         "version": {
           "type": "string",
-          "description": "major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field.",
-          "pattern": "^(from-assembly|\\d{1,3}\\.\\d{1,3}\\.\\d{1,5}(\\.\\d{1,5})?)$"
+          "description": "major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. May use a variable such as ${git.version}. Upgrades ignore the 4th field.",
+          "pattern": "^(from-assembly|.*\\$\\{.*|\\d{1,3}\\.\\d{1,3}\\.\\d{1,5}(\\.\\d{1,5})?)$"
         },
         "upgradeCode": {
           "type": "string",

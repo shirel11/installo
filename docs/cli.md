@@ -40,8 +40,10 @@ installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
 Parses the YAML and prints diagnostics (INS1xxx). Does not touch files or build anything.
 
 ```
-installo lint [<installo.yaml or folder>]
+installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
 ```
+
+`--profile` and `--var` are described under [`installo build`](#installo-build).
 
 ### `installo build`
 
@@ -59,6 +61,7 @@ Runs the full pipeline and stops at the first step that produced errors:
 ```
 installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
                [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
+               [--profile <name>] [--var name=value]...
 ```
 
 | Option | Description |
@@ -70,6 +73,8 @@ installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <
 | `--no-sign` | Do not sign, even when the YAML has a `signing` section. |
 | `--no-outputs` | Do not write the Intune, winget and guide outputs. |
 | `--baseline <old.msi>` | Previous release for the Upgrade Guard. Overrides `upgrade.baseline`. Also writes `<msi>.upgrade-report.md`. |
+| `--profile <name>` | Build profile: a name under `profiles` in the YAML. Its values override `variables` for `${name}` references. See [profiles](profiles.md) (INS1130 to INS1136). |
+| `--var name=value` | Sets a variable; wins over the profile and `variables`. Repeat for several. `outputs`, `sign`, `test` and `lint` accept `--profile` and `--var` too. |
 
 Outputs go to an `outputs` folder next to the MSI. The setup bundle, when there is one, is written next to the MSI (`<name>-<version>-<platform>-setup.exe` or `bundle.fileName`); see [setup.exe](#setupexe-the-bundle) below. Building it needs the native bootstrapper, which is looked up like the other native DLLs (INS3040 when it is missing).
 
