@@ -183,4 +183,6 @@ public sealed record NativeCustomActionSpecs
 
     /// <summary>Certificates (LocalMachine and CurrentUser stores).</summary>
     public IReadOnlyList<CertificateRowSpec> Certificates { get; init; } = [];
+    /// <summary>IIS application pools, sites, applications and virtual directories.</summary>
+    public IReadOnlyList<IisItemSpec> IisItems { get; init; } = [];
 }

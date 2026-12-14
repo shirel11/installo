@@ -67,6 +67,12 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1044"></a>`INS1044` | Error | A custom prerequisite is malformed: it needs exactly one of `source`, `url` (with `sha256`) or `driver`; `sha256` must be 64 hex digits; `url` must be https; `type` must be `exe`, `msi` or `msu`; `driver` must be an `.inf`; the exit codes must be numbers. |
 | <a id="ins1045"></a>`INS1045` | Error | A detect rule of a custom prerequisite is malformed (unknown kind, missing `key`, `minVersion` and `equals` together, an `msiProduct` rule without exactly one GUID, `all` and `any` together, and so on). |
 | <a id="ins1046"></a>`INS1046` | Error | `bundle.accent` is not a color in the form `#RRGGBB`. |
+| <a id="ins1090"></a>`INS1090` | Error | An `iis.appPools` entry is not valid: bad name, `managedRuntime`, `pipeline`, `startMode` or `identity`, a recycle time that is not `HH:mm`, or a minutes value that is too large. |
+| <a id="ins1091"></a>`INS1091` | Error | An application pool password problem: an account identity without `password`, a password that is not a `[PROPERTY]` reference (never write the password in the file), or a password on a built-in identity. |
+| <a id="ins1092"></a>`INS1092` | Error | An `iis.sites` or `iis.applications` entry is not valid: bad site name, URL path or physical path (it must be a folder below the install folder), or an application pool on a virtual directory. |
+| <a id="ins1093"></a>`INS1093` | Error | A site binding is not valid: no binding at all, bad protocol, address, port or host name, an https binding without `certificate`, or a certificate or SNI setting on an http binding. |
+| <a id="ins1094"></a>`INS1094` | Error | An application pool, site, or application or virtual directory is defined twice (names are compared ignoring case). |
+| <a id="ins1095"></a>`INS1095` | Warning | An application pool runs as LocalSystem, which has full control of the computer. |
 | <a id="ins1050"></a>`INS1050` | Error | A page id is not a valid identifier (letters, digits and `_`, at most 72 characters). |
 | <a id="ins1051"></a>`INS1051` | Error | Two pages share the same id. |
 | <a id="ins1052"></a>`INS1052` | Error | A field id is not a public property name (upper case letters, digits and `_`). |
@@ -184,6 +190,10 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3125"></a>`INS3125` | Error | The same certificate is listed twice for the same store and location. |
 | <a id="ins3126"></a>`INS3126` | Error | The PFX password property is also defined in `properties` (that would store the password in the MSI) or is reserved. |
 | <a id="ins3127"></a>`INS3127` | Error | A certificate entry could not be turned into installer rows. |
+| <a id="ins3130"></a>`INS3130` | Error | The `iis` section cannot be used: the package is not per-machine, or an account identity has no password property. |
+| <a id="ins3131"></a>`INS3131` | Error | The physical path of an IIS site, application or virtual directory is not a folder of the package. |
+| <a id="ins3132"></a>`INS3132` | Info | A launch condition was added: the install stops with a clear message when IIS is not turned on. |
+| <a id="ins3133"></a>`INS3133` | Warning | The package is 32-bit. On 64-bit Windows a 32-bit installer cannot reach the IIS configuration; use `platform: x64`. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -209,6 +219,9 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4016"></a>`INS4016` | Warning | A service was removed or renamed. |
 | <a id="ins4017"></a>`INS4017` | Warning | RemoveExistingProducts is missing. |
 | <a id="ins4018"></a>`INS4018` | Warning | RemoveExistingProducts runs after InstallFinalize. |
+| <a id="ins4130"></a>`INS4130` | Info | A site looks like an ASP.NET Core app. IIS needs the ASP.NET Core Hosting Bundle (the ASP.NET Core Module) on the target computer. The prerequisite catalog has the runtime only, so add the bundle as a custom prerequisite (see [IIS hosting](iis.md)). |
+| <a id="ins4131"></a>`INS4131` | Info | IIS must be turned on before the package is installed. The message lists the DISM feature names. |
+| <a id="ins4132"></a>`INS4132` | Warning | An ASP.NET Core site uses an application pool with a managed runtime. Use `managedRuntime: none`. |
 | <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
 | <a id="ins4120"></a>`INS4120` | Warning | A certificate is added to `LocalMachine\Root`: every user and service on the machine trusts everything it issues. |
 | <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |

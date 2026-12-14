@@ -46,6 +46,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | [`expect`](#top-level-keys) | list of object ([expectation](#expectation)) | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
+| [`iis`](#top-level-keys) | object ([iis](#iis)) | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -82,6 +83,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | `expect` | list of object ([expectation](#expectation)) | no | - | - | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
+| `iis` | object ([iis](#iis)) | no | - | - | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -662,5 +664,83 @@ One assertion checked by installo test inside Windows Sandbox. Exactly one of fi
 | `afterUninstall` | enum | no | `"absent"` | `absent`, `ignore` | absent: after uninstall the thing must be gone (file, key or value, service, shortcut, variable, listening port). Not available for run and http, which are never checked after uninstall. |
 
 Exactly one of these is required: `file` or `registry` or `service` or `run` or `http` or `port` or `shortcut` or `environment`.
+## iis
+
+Used by: `iis`.
+
+IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `appPools` | list of object ([iisAppPool](#iisapppool)) | no | - | - | Application pools. |
+| `sites` | list of object ([iisSite](#iissite)) | no | - | - | New sites. The physical path is a folder below the install folder. |
+| `applications` | list of object ([iisApplication](#iisapplication)) | no | - | - | Applications or virtual directories below a site (an existing site such as Default Web Site, or a site defined in this section). |
+
+No other keys are allowed.
+
+## iisAppPool
+
+Used by: `iis.appPools`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | pattern `^[A-Za-z0-9 ._-]{1,64}$` | Pool name (letters, digits, space, '.', '_' and '-'). |
+| `managedRuntime` | enum | no | `"none"` | `none`, `v4.0` | none (no managed code, the right choice for ASP.NET Core) or v4.0 (classic ASP.NET 4.x). |
+| `pipeline` | enum | no | `"integrated"` | `integrated`, `classic` | Managed pipeline mode. |
+| `identity` | string | no | `"ApplicationPoolIdentity"` | - | ApplicationPoolIdentity, LocalService, NetworkService, LocalSystem, or an account written DOMAIN\user, .\user or user@domain (then 'password' is required). LocalSystem gives a warning. |
+| `password` | string | no | - | pattern `^\[[A-Z_][A-Z0-9_.]*\]$` | Password of an account identity, written as a property such as "[POOL_PASSWORD]". The property is hidden (kept out of the log) and set on the msiexec command line. Never write the password itself. |
+| `startMode` | enum | no | `"onDemand"` | `onDemand`, `alwaysRunning` | When the worker process starts. |
+| `idleTimeoutMinutes` | integer | no | - | - | Minutes without requests before the worker process stops. 0 keeps it running. Omit for the IIS default (20). |
+| `recycleMinutes` | integer | no | - | - | Periodic restart interval in minutes. 0 turns the interval off. Omit for the IIS default (1740). |
+| `recycleAt` | list of string | no | - | items: pattern `^([01][0-9]\|2[0-3]):[0-5][0-9]$` | Daily restart times, HH:mm. When given without recycleMinutes the interval is turned off. |
+| `existing` | enum | no | `"fail"` | `fail`, `reuse` | A pool with this name that exists before the install: fail stops the install with a clear message, reuse uses it as it is. A pool that existed is never removed on uninstall. |
+| `feature` | string | no | - | - | Feature id; default is the main feature. |
+
+No other keys are allowed.
+
+## iisSite
+
+Used by: `iis.sites`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | pattern `^[A-Za-z0-9 ._-]{1,64}$` | Site name. |
+| `path` | string | yes | - | - | Folder below the install folder, for example web or [INSTALLDIR]web. Use . for the install folder itself. The folder must contain installed files. |
+| `appPool` | string | no | - | - | Application pool of the site (a pool of this section or an existing one). Omit for the IIS default. |
+| `bindings` | list of object ([iisBinding](#iisbinding)) | yes | - | at least 1 item(s) | Bindings of the site. |
+| `existing` | enum | no | `"fail"` | `fail`, `reuse` | A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it). |
+| `feature` | string | no | - | - | Feature id; default is the main feature. |
+
+No other keys are allowed.
+
+## iisBinding
+
+Used by: `iis.sites.bindings`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `protocol` | enum | no | `"http"` | `http`, `https` | Binding protocol. |
+| `ip` | string | no | `"*"` | - | IP address, * for all. |
+| `port` | integer or string | no | - | - | Port, or a property such as "[HTTPS_PORT]". Default 80 for http and 443 for https. |
+| `host` | string | no | - | - | Host name such as www.example.com or *.example.com, or a property. Omit for any host. |
+| `certificate` | string | no | - | - | https only (required): 40 digit SHA-1 thumbprint of a certificate in the computer store, or a property such as "[CERT_THUMBPRINT]". The certificate must be installed before this package. |
+| `certificateStore` | enum | no | `"My"` | `My`, `WebHosting` | https only: the computer store that holds the certificate. |
+| `requireSni` | boolean | no | `false` | - | https only: require Server Name Indication. Needs host. |
+
+No other keys are allowed.
+
+## iisApplication
+
+Used by: `iis.applications`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `site` | string | yes | - | - | Site name, for example Default Web Site. |
+| `path` | string | yes | - | pattern `^(/[A-Za-z0-9._~ -]+)+$` | URL path such as /acme (no trailing slash). |
+| `physicalPath` | string | yes | - | - | Folder below the install folder, for example web or [INSTALLDIR]web. Use . for the install folder itself. |
+| `appPool` | string | no | - | - | Application pool (applications only). Omit to use the pool of the site. |
+| `type` | enum | no | `"application"` | `application`, `virtualDirectory` | application, or a virtual directory below the root application of the site. |
+| `existing` | enum | no | `"fail"` | `fail`, `reuse` | An application or virtual directory with this path that exists before the install: fail or reuse. |
+| `feature` | string | no | - | - | Feature id; default is the main feature. |
 
 No other keys are allowed.

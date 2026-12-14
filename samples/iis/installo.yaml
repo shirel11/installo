@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# IIS hosting sample: a new site on port 8081 and an application below Default Web Site, both static HTML, with their own pool.
+# Turn IIS on first (elevated prompt), then build and install this package:
+#   dism /online /enable-feature /featurename:IIS-WebServerRole /featurename:IIS-WebServer /featurename:IIS-CommonHttpFeatures /featurename:IIS-StaticContent /featurename:IIS-DefaultDocument /all
+#   installo build samples/iis/installo.yaml
+#   msiexec /i "Installo IIS Sample-1.0.0-x64.msi" /l*v install.log
+# Check: http://localhost:8081/ and http://localhost/installo-sample/ both show a page. See docs/iis.md for the full checklist.
+schemaVersion: 1
+
+product:
+  name: Installo IIS Sample
+  manufacturer: Installo
+  version: 1.0.0
+  upgradeCode: 5D2B7C1E-94A3-4F68-B0D5-7E31A8C2F904
+  description: Static pages served by IIS, to try the iis section.
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Installo\\IIS Sample"
+
+files:
+  - source: site/
+    target: site
+  - source: app/
+    target: app
+
+iis:
+  appPools:
+    - name: InstalloSamplePool
+      managedRuntime: none        # static pages and ASP.NET Core need no managed code
+      identity: ApplicationPoolIdentity
+      idleTimeoutMinutes: 0       # keep the worker process running
+      recycleAt: ["03:00"]
+  sites:
+    - name: Installo Sample
+      path: site                  # folder below the install folder
+      appPool: InstalloSamplePool
+      bindings:
+        - { protocol: http, port: 8081 }
+        # An https binding refers to a certificate that is already in the computer store (thumbprint or a property):
+        # - { protocol: https, port: 8443, host: sample.example.com, certificate: "[CERT_THUMBPRINT]", requireSni: true }
+  applications:
+    - site: Default Web Site      # must exist; it is never removed by this package
+      path: /installo-sample
+      physicalPath: app
+      appPool: InstalloSamplePool
+
+ui:
+  style: classic

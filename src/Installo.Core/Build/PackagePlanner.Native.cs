@@ -52,6 +52,10 @@ internal sealed partial class PackagePlanner
         };
 
         if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count == 0)
+            IisItems = iis,
+        };
+
+        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + iis.Count == 0)
         {
             return;
         }

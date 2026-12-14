@@ -216,11 +216,15 @@ internal sealed partial class PackagePlanner
     /// </summary>
     private void BuildSequences()
     {
-        var upgradeCommon = new[]
+        var upgradeCommon = new List<StandardAction>
         {
-            new StandardAction("FindRelatedProducts", 25),
-            new StandardAction("MigrateFeatureStates", 1200),
+            new("FindRelatedProducts", 25),
+            new("MigrateFeatureStates", 1200),
         };
+        if (_iisSearchNeeded)
+        {
+            upgradeCommon.Add(new StandardAction("AppSearch", 50)); // before LaunchConditions (100): finds the IIS version
+        }
 
         var execExtras = upgradeCommon.Append(new StandardAction("RemoveExistingProducts", 1410)).ToList();
         if (_rows.Has(MsiTables.MsiServiceConfig))
