@@ -89,6 +89,7 @@ internal static class SandboxFiles
                     $full = $_.FullName
                     if ($full -like (Join-Path $env:ProgramData 'Microsoft') + '\*' -and $full -notlike '*\Start Menu*') { return }
                     if ($full -like (Join-Path $env:ProgramData 'Package Cache') + '*') { return }
+                    if ($full -like '*\Windows NT\TableTextService*') { return } # Windows adds input method data here on its own
                     [void]$set.Add('file:' + $full)
                 }
             }
