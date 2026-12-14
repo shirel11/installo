@@ -117,4 +117,8 @@ public sealed record FeatureSpec(string Id, string Title, string? Description, b
 /// <summary>Upgrade behaviour.</summary>
 /// <param name="AllowDowngrade">Allow installing an older version over a newer one.</param>
 /// <param name="AllowSameVersionUpgrade">Allow reinstalling the same version as an upgrade.</param>
-public sealed record UpgradeSpec(bool AllowDowngrade = false, bool AllowSameVersionUpgrade = false);
+public sealed record UpgradeSpec(bool AllowDowngrade = false, bool AllowSameVersionUpgrade = false)
+{
+    /// <summary>Previous released MSI (relative to the YAML file) that the Upgrade Guard compares against.</summary>
+    public string? Baseline { get; init; }
+}

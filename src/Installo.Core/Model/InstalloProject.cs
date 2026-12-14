@@ -31,6 +31,30 @@ public sealed record InstalloProject(
     IReadOnlyDictionary<string, string> Properties,
     string ProjectDirectory)
 {
+    /// <summary>Installer UI settings.</summary>
+    public UiSpec Ui { get; init; } = UiSpec.Default;
+
+    /// <summary>Code signing, or null to leave everything unsigned.</summary>
+    public SigningSpec? Signing { get; init; }
+
+    /// <summary>Extra deployment outputs.</summary>
+    public OutputsSpec Outputs { get; init; } = new();
+
+    /// <summary>Firewall rules.</summary>
+    public IReadOnlyList<FirewallSpec> Firewall { get; init; } = [];
+
+    /// <summary>http.sys URL reservations.</summary>
+    public IReadOnlyList<UrlReservationSpec> UrlReservations { get; init; } = [];
+
+    /// <summary>Scheduled tasks.</summary>
+    public IReadOnlyList<ScheduledTaskModel> ScheduledTasks { get; init; } = [];
+
+    /// <summary>Config file edits.</summary>
+    public IReadOnlyList<ConfigEditSpec> ConfigEdits { get; init; } = [];
+
+    /// <summary>Permission grants.</summary>
+    public IReadOnlyList<PermissionSpec> Permissions { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
