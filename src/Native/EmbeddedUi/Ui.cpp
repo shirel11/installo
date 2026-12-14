@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
+#include <map>
 #include <memory>
 
 #pragma comment(lib, "d2d1.lib")
@@ -3928,6 +3929,9 @@ int UiModal(ModalKind kind, UINT mbFlags, const std::wstring& text)
 #ifdef INSTALLO_EUI_PREVIEW
 // Developer preview: rundll32 InstalloEmbeddedUi.dll,PreviewEmbeddedUIW page=folder lang=he dark=1 pct=40 shot=C:\x.png
 // A custom page: page=custom:database (a built in sample), optionally pages=C:\path\pages.json to preview a real definition.
+// The command line is split at spaces, so the real project comes in a file: config=C:\x\preview.cfg holds UTF-8 lines
+// "key=value" (values may contain spaces) for product, version, vendor, dir, logo (png path), license (rtf path) and
+// pages (pages.json path). A key in the file wins over the same key on the command line.
 const char kSamplePages[] = u8R"JSON({"version":1,"pages":[
 {"id":"database","title":"Database connection","description":"Where should Contoso Sample store its data?","when":"&Server=3","fields":[
  {"id":"DB_SERVER","label":"Server","type":"text","default":"localhost","required":true,"hint":"Host name or IP address"},
@@ -3967,11 +3971,70 @@ std::string ReadWholeFile(const std::wstring& path)
     return data;
 }
 
+std::wstring Utf8ToWide(const std::string& text)
+{
+    if (text.empty())
+    {
+        return L"";
+    }
+
+    const int n = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring wide(static_cast<size_t>(n > 0 ? n : 0), L'\0');
+    if (n > 0)
+    {
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), n);
+    }
+
+    return wide;
+}
+
 void UiPreviewRun(const wchar_t* commandLine)
 {
     std::wstring cl = commandLine ? commandLine : L"";
+    std::map<std::wstring, std::wstring> fromFile;
+    {
+        const size_t at = cl.find(L"config=");
+        if (at != std::wstring::npos)
+        {
+            size_t end = cl.find(L' ', at);
+            if (end == std::wstring::npos)
+            {
+                end = cl.size();
+            }
+
+            const std::string raw = ReadWholeFile(cl.substr(at + 7, end - at - 7));
+            size_t pos = 0;
+            while (pos < raw.size())
+            {
+                size_t eol = raw.find('\n', pos);
+                if (eol == std::string::npos)
+                {
+                    eol = raw.size();
+                }
+
+                std::string line = raw.substr(pos, eol - pos);
+                pos = eol + 1;
+                if (!line.empty() && line.back() == '\r')
+                {
+                    line.pop_back();
+                }
+
+                const size_t eq = line.find('=');
+                if (eq != std::string::npos && eq > 0)
+                {
+                    fromFile[Utf8ToWide(line.substr(0, eq))] = Utf8ToWide(line.substr(eq + 1));
+                }
+            }
+        }
+    }
+
     auto get = [&](const wchar_t* key) -> std::wstring
     {
+        if (const auto found = fromFile.find(key); found != fromFile.end())
+        {
+            return found->second;
+        }
+
         const std::wstring k = std::wstring(key) + L"=";
         const size_t at = cl.find(k);
         if (at == std::wstring::npos)
@@ -3993,12 +4056,18 @@ void UiPreviewRun(const wchar_t* commandLine)
     cfg.productVersion = L"2.4.1";
     cfg.manufacturer = L"Contoso Ltd";
     cfg.installDir = L"C:\\Program Files\\Contoso\\Sample\\";
+    if (const std::wstring v = get(L"product"); !v.empty()) cfg.productName = v;
+    if (const std::wstring v = get(L"version"); !v.empty()) cfg.productVersion = v;
+    if (const std::wstring v = get(L"vendor"); !v.empty()) cfg.manufacturer = v;
+    if (const std::wstring v = get(L"dir"); !v.empty()) cfg.installDir = v;
+    cfg.logoPath = get(L"logo");
     cfg.flow = Flow::Install;
     cfg.preview = true;
     cfg.needsElevation = get(L"shield") == L"1";
     cfg.hebrew = get(L"lang") == L"he";
     cfg.rtl = cfg.hebrew || get(L"rtl") == L"1";
-    cfg.licenseRtf = "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs20 \\b License terms\\b0\\par This is sample license text. You may use this software at your own risk.\\par\\par Second paragraph with more words to fill the box.\\par}";
+    const std::string licenseFile = get(L"license").empty() ? std::string() : ReadWholeFile(get(L"license"));
+    cfg.licenseRtf = !licenseFile.empty() ? licenseFile : "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs20 \\b License terms\\b0\\par This is sample license text. You may use this software at your own risk.\\par\\par Second paragraph with more words to fill the box.\\par}";
     if (get(L"old") == L"1")
     {
         cfg.oldVersion = L"2.3.0";
@@ -4022,7 +4091,10 @@ void UiPreviewRun(const wchar_t* commandLine)
             return;
         }
 
-        cfg.pageModel.atoms[L"&Server=3"] = true;
+        if (file.empty())
+        {
+            cfg.pageModel.atoms[L"&Server=3"] = true;
+        }
     }
     else if (page == L"license") p = Page::License;
     else if (page == L"folder") p = Page::Folder;

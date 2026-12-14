@@ -7,7 +7,7 @@ import { useStore, useStudio, useT } from "../state/context";
 import { CustomMock } from "./experience/CustomMock";
 import { PageEditor } from "./experience/PageEditor";
 import { PreviewPane } from "./experience/PreviewPane";
-import { buildFlow, readPages, uniquePageId, type BuiltIn, type FlowItem } from "./experience/flow";
+import { PREVIEW_PAGE, buildFlow, readPages, uniquePageId, type BuiltIn, type FlowItem } from "./experience/flow";
 
 const useStyles = makeStyles({
   layout: {
@@ -53,6 +53,9 @@ const useStyles = makeStyles({
   detailTitle: { margin: 0, fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold },
   note: { margin: 0, color: tokens.colorNeutralForeground2 },
 });
+
+/** Page id pattern of the schema (`page.id`). */
+const PAGE_ID = /^[A-Za-z_][A-Za-z0-9_]{0,71}$/;
 
 /** One-line explanation per built-in screen. */
 const NOTE = {
@@ -166,7 +169,16 @@ export function ExperienceScreen() {
             <h3 className={styles.detailTitle}>{nameOf(current)}</h3>
             <p className={styles.note}>{current.builtIn ? t(NOTE[current.builtIn]) : t("experience.note.custom")}</p>
           </div>
-          {current.page ? <CustomMock page={current.page} /> : <PreviewPane page={current.builtIn as BuiltIn} pageName={nameOf(current)} />}
+          {current.page ? (
+            // The server only draws pages with a valid id; while the id is being typed the sketch stands in.
+            PAGE_ID.test(current.page.id) ? (
+              <PreviewPane page={`custom:${current.page.id}`} pageName={nameOf(current)} fallback={<CustomMock page={current.page} />} />
+            ) : (
+              <CustomMock page={current.page} />
+            )
+          ) : (
+            <PreviewPane page={PREVIEW_PAGE[current.builtIn as BuiltIn]} pageName={nameOf(current)} />
+          )}
           {current.page ? (
             <PageEditor page={current.page} pages={pages} count={pages.length} onMove={(to) => movePage(current.page!.index, to)} onDelete={() => deletePage(current.page!.index)} />
           ) : (

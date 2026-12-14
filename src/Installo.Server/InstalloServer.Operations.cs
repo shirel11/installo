@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Installo.Core.Build.EmbeddedUi;
 using Installo.Core.Diagnostics;
 using Installo.Core.Lint;
 using Installo.Core.Parsing;
@@ -280,16 +281,48 @@ public sealed partial class InstalloServer
             throw new RpcException(RpcErrors.InvalidParams, "scale must be between 0.5 and 4.");
         }
 
+        var (project, sampleReason) = LoadPreviewProject(p);
         var request = new PreviewRequest(
             p.GetString("page") ?? "welcome",
-            p.GetString("lang") ?? "en",
+            p.GetString("lang") ?? (project?.Hebrew == true ? "he" : "en"),
             p.GetBool("dark"),
             scale,
             p.GetString("platform") ?? "x64",
             p.TryGetProperty("percent", out var pct) && pct.ValueKind == JsonValueKind.Number ? pct.GetInt32() : null,
             p.GetBool("upgradeFromOld"),
-            p.GetBool("shield"));
+            p.GetBool("shield"),
+            project,
+            sampleReason);
         return await _preview.RenderAsync(request, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The project to draw in the preview: the open document (or file) parsed like the build does. Returns null with a short reason
+    /// when there is no document or it does not parse, so the preview falls back to sample text.
+    /// </summary>
+    private (EmbeddedUiPreviewData? Project, string? SampleReason) LoadPreviewProject(JsonElement p)
+    {
+        if (p.GetString("uri") is null && p.GetString("path") is null && p.GetString("text") is null)
+        {
+            return (null, "noDocument");
+        }
+
+        try
+        {
+            var source = ResolveProject(p);
+            var parse = ProjectParser.Parse(source.Text, source.YamlPath);
+            if (parse.Project is not { } project)
+            {
+                var first = parse.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);
+                return (null, first is null ? "The document could not be parsed." : $"The document could not be parsed: {first.Message}");
+            }
+
+            return (EmbeddedUiPreviewData.Create(project), null);
+        }
+        catch (RpcException ex)
+        {
+            return (null, ex.Message);
+        }
     }
 
     private Task SendProgressAsync(JsonElement requestId, string operation, int step, int total, string message) =>
