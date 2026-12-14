@@ -503,12 +503,62 @@
         }
       }
     },
+    "permissionRight": {
+      "description": "A simple level or a detailed right (case-insensitive). Generic and standard rights (genericAll, genericRead, genericWrite, genericExecute, delete, readPermissions, changePermissions, takeOwnership, synchronize) fit every target. Paths: read, modify, full, readData, listDirectory, writeData, createFiles, appendData, createSubdirectories, readExtendedAttributes, writeExtendedAttributes, execute, traverse, deleteChild, readAttributes, writeAttributes. Registry keys: read, modify, full, keyRead, keyWrite, keyAll, queryValue, setValue, createSubkeys, enumerateSubkeys, notify, createLink. Services: start-stop, full, serviceQueryConfig, serviceChangeConfig, serviceQueryStatus, serviceEnumerateDependents, serviceStart, serviceStop, servicePauseContinue, serviceInterrogate, serviceUserDefinedControl.",
+      "enum": [
+          "genericAll",
+          "genericRead",
+          "genericWrite",
+          "genericExecute",
+          "delete",
+          "readPermissions",
+          "changePermissions",
+          "takeOwnership",
+          "synchronize",
+          "read",
+          "modify",
+          "full",
+          "readData",
+          "listDirectory",
+          "writeData",
+          "createFiles",
+          "appendData",
+          "createSubdirectories",
+          "readExtendedAttributes",
+          "writeExtendedAttributes",
+          "execute",
+          "traverse",
+          "deleteChild",
+          "readAttributes",
+          "writeAttributes",
+          "keyRead",
+          "keyWrite",
+          "keyAll",
+          "queryValue",
+          "setValue",
+          "createSubkeys",
+          "enumerateSubkeys",
+          "notify",
+          "createLink",
+          "serviceQueryConfig",
+          "serviceChangeConfig",
+          "serviceQueryStatus",
+          "serviceEnumerateDependents",
+          "serviceStart",
+          "serviceStop",
+          "servicePauseContinue",
+          "serviceInterrogate",
+          "serviceUserDefinedControl",
+          "start-stop"
+      ]
+    },
     "permission": {
       "type": "object",
-      "description": "Grants rights on exactly one of path, registry or service.",
+      "description": "Grants rights on exactly one of path, registry or service, with either a grant map or a raw sddl string.",
       "additionalProperties": false,
-      "required": [
-        "grant"
+      "oneOf": [
+        { "required": ["grant"] },
+        { "required": ["sddl"] }
       ],
       "properties": {
         "path": {
@@ -526,15 +576,22 @@
         "grant": {
           "type": "object",
           "minProperties": 1,
-          "description": "Account to right. Paths and registry keys: read, modify, full. Services: start-stop, full.",
+          "description": "Account to one right or a list of rights.",
           "additionalProperties": {
-            "enum": [
-              "read",
-              "modify",
-              "full",
-              "start-stop"
+            "oneOf": [
+              { "$ref": "#/$defs/permissionRight" },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/permissionRight" }
+              }
             ]
           }
+        },
+        "sddl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Raw SDDL written as is into MsiLockPermissionsEx. Mutually exclusive with grant. SYSTEM and Administrators are NOT added automatically: a protected DACL (D:P) without full control for SY and BA can lock out servicing. May contain [Property] references."
         }
       }
     }

@@ -518,6 +518,172 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.DoesNotContain(diagnostics, d => d.Code == BuildCodes.PermissionSystemServiceWritable && d.Message.Contains("'Safe'"));
     }
 
+    private static PermissionSpec Detailed(PermissionTarget target, string name, string account, params string[] rights) =>
+        new(target, name, new Dictionary<string, IReadOnlyList<string>> { [account] = rights });
+
+    [Fact]
+    public void Permissions_DetailedRights_AreCombinedIntoMasks()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Svc")],
+            Permissions =
+            [
+                Detailed(PermissionTarget.Path, "data", "Everyone", "genericRead", "GenericWrite", "delete"),
+                Detailed(PermissionTarget.Path, "extra", "Users", "readData", "execute", "readAttributes"),
+                Detailed(PermissionTarget.Registry, @"HKLM\Software\Test Co\Detailed", "Users", "keyRead", "setValue", "createSubkeys"),
+                Detailed(PermissionTarget.Service, "Svc", "Users", "serviceStart", "serviceStop", "serviceQueryStatus"),
+            ],
+        });
+        var result = BuildOk(project);
+        var msi = result.OutputPath!;
+
+        Assert.Equal("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;SDGWGR;;;WD)", Sddl(msi, "CreateFolder", "dir_data"));
+        Assert.Equal("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0xa1;;;BU)", Sddl(msi, "CreateFolder", "dir_extra"));
+        var regRow = Query(msi, "SELECT `SDDLText` FROM `MsiLockPermissionsEx` WHERE `Table` = 'Registry'", 1).Single()[0];
+        Assert.Equal("D:(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;0x2001f;;;BU)", regRow);
+        var serviceRow = Query(msi, "SELECT `ServiceInstall` FROM `ServiceInstall`", 1).Single()[0]!;
+        Assert.Equal("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWP;;;BU)", Sddl(msi, "ServiceInstall", serviceRow));
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code.StartsWith("INS303") && d.Severity == Severity.Warning);
+    }
+
+    [Fact]
+    public void Permissions_SimpleLevelsAndDetailedRights_MergeForTheSameAccount()
+    {
+        var project = NewProject(p => p with
+        {
+            Permissions =
+            [
+                Detailed(PermissionTarget.Path, "data", "Users", "read"),
+                Detailed(PermissionTarget.Path, "data", "Users", "writeData"),
+            ],
+        });
+        Assert.Equal("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200ab;;;BU)", Sddl(BuildOk(project).OutputPath!, "CreateFolder", "dir_data"));
+    }
+
+    [Fact]
+    public void Permissions_RawSddl_IsWrittenAsIs()
+    {
+        const string raw = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+        const string lockedOut = "D:P(A;OICI;FRFX;;;BU)";
+        var project = NewProject(p => p with
+        {
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "secrets", new Dictionary<string, IReadOnlyList<string>>(), raw),
+                new PermissionSpec(PermissionTarget.Path, "open", new Dictionary<string, IReadOnlyList<string>>(), lockedOut),
+            ],
+        });
+        var result = BuildOk(project);
+        Assert.Equal(raw, Sddl(result.OutputPath!, "CreateFolder", "dir_secrets"));
+        Assert.Equal(lockedOut, Sddl(result.OutputPath!, "CreateFolder", "dir_open"));
+        var lockout = Assert.Single(result.Diagnostics, d => d.Code == BuildCodes.PermissionRawSddlLockout);
+        Assert.Equal(Severity.Warning, lockout.Severity);
+        Assert.Contains("'open'", lockout.Message);
+        Assert.Contains("SYSTEM and Administrators", lockout.Message);
+    }
+
+    [Fact]
+    public void Permissions_RawSddl_Errors()
+    {
+        var none = new Dictionary<string, IReadOnlyList<string>>();
+        var project = NewProject(p => p with
+        {
+            Permissions =
+            [
+                new PermissionSpec(PermissionTarget.Path, "a", new Dictionary<string, IReadOnlyList<string>> { ["Users"] = ["read"] }, "D:(A;;FA;;;SY)"),
+                new PermissionSpec(PermissionTarget.Path, "b", none, "garbage"),
+                new PermissionSpec(PermissionTarget.Path, "c", none, "D:(A;;FA;;;SY)"),
+                new PermissionSpec(PermissionTarget.Path, "c", none, "D:(A;;FA;;;BA)"),
+                new PermissionSpec(PermissionTarget.Path, "d", none, "D:(A;;FA;;;SY)"),
+                Detailed(PermissionTarget.Path, "d", "Users", "read"),
+            ],
+        });
+        Assert.Equal(4, Errors(Build(project)).Count(d => d.Code == BuildCodes.InvalidPermission));
+    }
+
+    [Fact]
+    public void Permissions_DetailedRightForTheWrongTarget_ListsTheValidRights()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Svc")],
+            Permissions =
+            [
+                Detailed(PermissionTarget.Path, "data", "Users", "setValue"),
+                Detailed(PermissionTarget.Service, "Svc", "Users", "readData"),
+                Detailed(PermissionTarget.Registry, @"HKLM\Software\X", "Users", "keyRead", "serviceStart"),
+            ],
+        });
+        var errors = Errors(Build(project)).Where(d => d.Code == BuildCodes.InvalidPermission).ToList();
+        Assert.Equal(3, errors.Count);
+        Assert.Contains(errors, d => d.Message.Contains("'setValue'") && d.Message.Contains("readData") && d.Message.Contains("genericAll"));
+        Assert.Contains(errors, d => d.Message.Contains("'readData'") && d.Message.Contains("serviceStart"));
+        Assert.Contains(errors, d => d.Message.Contains("'serviceStart'") && d.Message.Contains("setValue"));
+    }
+
+    [Theory]
+    [InlineData("genericAll")]
+    [InlineData("genericWrite")]
+    [InlineData("writeData")]
+    [InlineData("appendData")]
+    [InlineData("delete")]
+    [InlineData("changePermissions")]
+    [InlineData("takeOwnership")]
+    [InlineData("modify")]
+    [InlineData("full")]
+    public void Permissions_TamperingRightsOnProgramFilesWithExecutables_Warn(string right)
+    {
+        var project = NewProject(p => p with { Permissions = [Detailed(PermissionTarget.Path, "", "Users", right)] });
+        Assert.Single(BuildOk(project).Diagnostics, d => d.Code == BuildCodes.PermissionWritableProgramFiles);
+    }
+
+    [Theory]
+    [InlineData("readData")]
+    [InlineData("execute")]
+    [InlineData("genericRead")]
+    [InlineData("genericExecute")]
+    [InlineData("readPermissions")]
+    [InlineData("read")]
+    public void Permissions_ReadOnlyRightsOnProgramFiles_DoNotWarn(string right)
+    {
+        var project = NewProject(p => p with { Permissions = [Detailed(PermissionTarget.Path, "", "Authenticated Users", right)] });
+        Assert.DoesNotContain(BuildOk(project).Diagnostics, d => d.Code.StartsWith("INS303") && d.Severity == Severity.Warning);
+    }
+
+    [Fact]
+    public void Permissions_ChangingSecurityForOrdinaryGroups_Warns()
+    {
+        var project = NewProject(p => p with
+        {
+            Services = [Service("Svc")],
+            Permissions =
+            [
+                Detailed(PermissionTarget.Path, "data", "Users", "changePermissions"),
+                Detailed(PermissionTarget.Registry, @"HKLM\Software\Test Co\X", "Authenticated Users", "takeOwnership", "keyRead"),
+                Detailed(PermissionTarget.Path, "logs", "Users", "full"),
+                Detailed(PermissionTarget.Path, "everyone", "Everyone", "full"),
+                Detailed(PermissionTarget.Path, "admins", "Administrators", "changePermissions", "takeOwnership"),
+                Detailed(PermissionTarget.Path, "service", @"NT SERVICE\Svc", "full"),
+            ],
+        });
+        var warnings = BuildOk(project).Diagnostics.Where(d => d.Severity == Severity.Warning).ToList();
+        var change = warnings.Where(d => d.Code == BuildCodes.PermissionChangeSecurity).ToList();
+        Assert.Equal(3, change.Count);
+        Assert.Contains(change, d => d.Message.Contains("'data'") && d.Message.Contains("Users"));
+        Assert.Contains(change, d => d.Message.Contains("Authenticated Users"));
+        Assert.Contains(change, d => d.Message.Contains("'logs'"));
+        Assert.DoesNotContain(change, d => d.Message.Contains("'everyone'") || d.Message.Contains("'admins'") || d.Message.Contains("'service'"));
+        Assert.Single(warnings, d => d.Code == BuildCodes.PermissionEveryoneFull);
+    }
+
+    [Fact]
+    public void Permissions_EveryoneWithGenericAll_CountsAsFullControl()
+    {
+        var project = NewProject(p => p with { Permissions = [Detailed(PermissionTarget.Path, "data", "Everyone", "genericAll")] });
+        Assert.Contains(BuildOk(project).Diagnostics, d => d.Code == BuildCodes.PermissionEveryoneFull);
+    }
+
     // ---------------------------------------------------------------- ICE
 
     [BothNativeDllsFact]
@@ -562,6 +728,11 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
                 new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Test Co\Test App", new Dictionary<string, string> { ["Users"] = "read" }),
                 new PermissionSpec(PermissionTarget.Registry, @"HKLM\Software\Test Co\Other", new Dictionary<string, string> { ["Users"] = "read" }),
                 new PermissionSpec(PermissionTarget.Service, "Svc", new Dictionary<string, string> { ["Users"] = "start-stop" }),
+                Detailed(PermissionTarget.Path, "extra", "Users", "readData", "execute", "readAttributes", "synchronize"),
+                Detailed(PermissionTarget.Path, "extra", "Everyone", "genericRead", "genericWrite", "delete"),
+                new PermissionSpec(PermissionTarget.Path, "secrets", new Dictionary<string, IReadOnlyList<string>>(), "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"),
+                Detailed(PermissionTarget.Registry, @"HKLM\Software\Test Co\Detailed", "Users", "keyRead", "setValue", "createSubkeys"),
+                Detailed(PermissionTarget.Service, "Svc", "Authenticated Users", "serviceStart", "serviceQueryStatus"),
             ],
         });
 

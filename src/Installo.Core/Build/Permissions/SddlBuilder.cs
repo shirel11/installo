@@ -1,29 +1,16 @@
+using System.ComponentModel;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Installo.Core.Model;
 
 namespace Installo.Core.Build.Permissions;
 
-/// <summary>Permission level of one grant.</summary>
-internal enum GrantLevel
-{
-    /// <summary>Read only.</summary>
-    Read = 1,
-
-    /// <summary>Service: query, start and stop.</summary>
-    StartStop = 2,
-
-    /// <summary>Files and registry: read, write, delete (no ownership or permission changes).</summary>
-    Modify = 3,
-
-    /// <summary>Full control.</summary>
-    Full = 4,
-}
-
-/// <summary>A grant after the account name was resolved to an SDDL trustee.</summary>
+/// <summary>A grant after the account name was resolved to an SDDL trustee and the rights to an access mask.</summary>
 /// <param name="Trustee">SID string, SDDL alias (<c>BU</c>) or <c>&lt;DOMAIN\user&gt;</c> for the installer to look up.</param>
-/// <param name="Level">Granted level.</param>
-internal sealed record ResolvedGrant(string Trustee, GrantLevel Level);
+/// <param name="Mask">Win32 access mask (see <see cref="PermissionRights"/>).</param>
+internal sealed record ResolvedGrant(string Trustee, uint Mask);
 
 /// <summary>
 /// Builds the <c>SDDLText</c> of an <c>MsiLockPermissionsEx</c> row from a friendly grant map.
@@ -36,10 +23,12 @@ internal sealed record ResolvedGrant(string Trustee, GrantLevel Level);
 /// name), which Windows derives the same way, so it resolves even before the service exists. SID strings pass through. Any other
 /// account is written as <c>&lt;DOMAIN\user&gt;</c>, which Windows Installer resolves with LookupAccountName at install time
 /// (documented for the FormattedSDDLText type; the account must exist when the object is secured). SDDLText does not support properties.
-/// Rights: files and folders read and execute <c>FRFX</c>, modify <c>0x1301bf</c>, full <c>FA</c>; registry <c>KR</c>, <c>KRKWSD</c>, <c>KA</c>;
-/// services read <c>CCLCSWLOCRRC</c>, start-stop <c>CCLCSWRPWPLOCRRC</c>, full <c>GA</c>. Folders and keys inherit (<c>OICI</c>, <c>CI</c>).
+/// Rights: the masks of all rights granted to one trustee are combined with OR and written by <see cref="PermissionRights.ToSddl"/> as an
+/// exact SDDL string (for example files read <c>FRFX</c>, full <c>FA</c>; registry <c>KR</c>, <c>KRKWSD</c>, <c>KA</c>; services full <c>GA</c>)
+/// or as a hex mask (<c>0x1301bf</c>) when no exact string exists. Folders and keys inherit (<c>OICI</c>, <c>CI</c>).
+/// Raw SDDL (<c>sddl:</c> in YAML) bypasses this builder: it is written as is, and SYSTEM and Administrators are NOT added automatically.
 /// </remarks>
-internal static class SddlBuilder
+internal static partial class SddlBuilder
 {
     private const string FullFile = "FA";
 
@@ -94,17 +83,7 @@ internal static class SddlBuilder
         return sb.ToString();
     }
 
-    /// <summary>Parses read, modify, full or start-stop; null when unknown.</summary>
-    public static GrantLevel? ParseLevel(string text) => text.Trim().ToLowerInvariant() switch
-    {
-        "read" => GrantLevel.Read,
-        "modify" => GrantLevel.Modify,
-        "full" => GrantLevel.Full,
-        "start-stop" or "startstop" => GrantLevel.StartStop,
-        _ => null,
-    };
-
-    /// <summary>Builds the SDDL string. Grants that resolve to the same trustee are merged (the highest level wins).</summary>
+    /// <summary>Builds the SDDL string. Grants that resolve to the same trustee are merged (their masks are combined).</summary>
     public static string Build(PermissionTarget target, bool isContainer, IEnumerable<ResolvedGrant> grants)
     {
         var flags = target switch
@@ -115,8 +94,9 @@ internal static class SddlBuilder
         };
 
         var sb = new StringBuilder("D:");
-        sb.Append(Ace(flags, target == PermissionTarget.Service ? "GA" : target == PermissionTarget.Registry ? "KA" : FullFile, "SY"));
-        sb.Append(Ace(flags, target == PermissionTarget.Service ? "GA" : target == PermissionTarget.Registry ? "KA" : FullFile, "BA"));
+        var admin = target == PermissionTarget.Service ? "GA" : target == PermissionTarget.Registry ? "KA" : FullFile;
+        sb.Append(Ace(flags, admin, "SY"));
+        sb.Append(Ace(flags, admin, "BA"));
         foreach (var group in grants.GroupBy(g => g.Trustee, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             if (group.Key is "SY" or "BA")
@@ -124,7 +104,7 @@ internal static class SddlBuilder
                 continue;
             }
 
-            sb.Append(Ace(flags, Rights(target, group.Max(g => g.Level)), group.Key));
+            sb.Append(Ace(flags, PermissionRights.ToSddl(target, group.Aggregate(0u, (m, g) => m | g.Mask)), group.Key));
         }
 
         return sb.ToString();
@@ -132,25 +112,68 @@ internal static class SddlBuilder
 
     private static string Ace(string flags, string rights, string trustee) => $"(A;{flags};{rights};;;{trustee})";
 
-    private static string Rights(PermissionTarget target, GrantLevel level) => target switch
+    /// <summary>Replaces <c>&lt;DOMAIN\user&gt;</c> trustees by a dummy SID so the text can be checked by <see cref="RawSecurityDescriptor"/>.</summary>
+    private static string ForParsing(string sddl) => AccountPlaceholder().Replace(sddl, "S-1-5-32-545");
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex AccountPlaceholder();
+
+    /// <summary>
+    /// Checks raw SDDL with <see cref="RawSecurityDescriptor"/>. Text with <c>[Property]</c> references is only known at install time and is
+    /// accepted unchecked. Returns the parser message when the SDDL is invalid, otherwise null.
+    /// </summary>
+    public static string? ValidateRaw(string sddl)
     {
-        PermissionTarget.Service => level switch
+        if (sddl.Contains('['))
         {
-            GrantLevel.Read => "CCLCSWLOCRRC",
-            GrantLevel.StartStop or GrantLevel.Modify => "CCLCSWRPWPLOCRRC",
-            _ => "GA",
-        },
-        PermissionTarget.Registry => level switch
+            return null;
+        }
+
+        try
         {
-            GrantLevel.Read => "KR",
-            GrantLevel.Modify or GrantLevel.StartStop => "KRKWSD",
-            _ => "KA",
-        },
-        _ => level switch
+            _ = new RawSecurityDescriptor(ForParsing(sddl));
+            return null;
+        }
+        catch (Win32Exception ex)
         {
-            GrantLevel.Read => "FRFX",
-            GrantLevel.Modify or GrantLevel.StartStop => "0x1301bf",
-            _ => FullFile,
-        },
-    };
+            // .NET reports parse failures of the underlying Win32 conversion as "unexpected error code N"; show the system text instead.
+            return $"{new Win32Exception(ex.NativeErrorCode).Message} (error {ex.NativeErrorCode})";
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException or FormatException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Describes why a raw DACL could lock out servicing: it is protected (<c>D:P</c>, no inheritance from the parent) and SYSTEM or
+    /// Administrators lack full control. Returns null when fine, unparseable or when it contains property references.
+    /// </summary>
+    public static string? LockoutRisk(PermissionTarget target, string sddl)
+    {
+        if (sddl.Contains('[') || ValidateRaw(sddl) is not null)
+        {
+            return null;
+        }
+
+        var descriptor = new RawSecurityDescriptor(ForParsing(sddl));
+        if ((descriptor.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0)
+        {
+            return null;
+        }
+
+        var missing = new List<string>();
+        foreach (var (name, sid) in new[] { ("SYSTEM", "S-1-5-18"), ("Administrators", "S-1-5-32-544") })
+        {
+            var full = descriptor.DiscretionaryAcl?.OfType<CommonAce>().Any(a =>
+                a.AceQualifier == AceQualifier.AccessAllowed && a.SecurityIdentifier.Value == sid
+                && PermissionRights.IsFull(target, (uint)a.AccessMask)) ?? false;
+            if (!full)
+            {
+                missing.Add(name);
+            }
+        }
+
+        return missing.Count == 0 ? null : string.Join(" and ", missing);
+    }
 }
