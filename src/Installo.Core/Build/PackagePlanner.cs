@@ -103,6 +103,8 @@ internal sealed partial class PackagePlanner
             BuildShortcuts();
             BuildRegistry();
             BuildShell();
+            BuildIniFiles();
+            BuildEventLogs();
             BuildEnvironment();
             BuildServices();
             BuildNativeActions();

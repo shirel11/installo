@@ -143,6 +143,20 @@
         "$ref": "#/$defs/font"
       }
     },
+    "iniFiles": {
+      "type": "array",
+      "description": "Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall.",
+      "items": {
+        "$ref": "#/$defs/iniFile"
+      }
+    },
+    "eventLogs": {
+      "type": "array",
+      "description": "Event Log sources registered under HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog. Per-machine packages only. Uninstall removes the source key, never the log.",
+      "items": {
+        "$ref": "#/$defs/eventLog"
+      }
+    },
     "certificates": {
       "type": "array",
       "description": "Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI.",
@@ -845,6 +859,105 @@
         "title": {
           "type": "string",
           "description": "Font title used for the registration. Read from the font file when omitted. Not allowed with a wildcard in file."
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the owning feature."
+        }
+      }
+    },
+    "iniFile": {
+      "type": "object",
+      "description": "One edit of a line in an INI file.",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "section",
+        "key"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "INI file name relative to the folder (see folder), for example app.ini or config\\app.ini. No drive and no '..'."
+        },
+        "section": {
+          "type": "string",
+          "description": "Section name without brackets. May use formatted properties. At most 96 characters."
+        },
+        "key": {
+          "type": "string",
+          "description": "Key name. May use formatted properties. At most 128 characters."
+        },
+        "value": {
+          "type": "string",
+          "description": "Value, or the tag for addTag and removeTag. May use formatted properties. Required for every action except remove. At most 255 characters, not empty."
+        },
+        "action": {
+          "type": "string",
+          "description": "set writes the value and replaces an existing one; addLine writes it only when the key does not exist yet (keeps a value the user changed); addTag adds the value to the comma-separated list of the key; remove deletes the line; removeTag deletes one tag from the list.",
+          "enum": [
+            "set",
+            "addLine",
+            "addTag",
+            "remove",
+            "removeTag"
+          ],
+          "default": "set"
+        },
+        "folder": {
+          "type": "string",
+          "description": "Folder that holds the file. appData and localAppData are the profile of the account that runs the installer.",
+          "enum": [
+            "installDir",
+            "commonAppData",
+            "appData",
+            "localAppData",
+            "windows"
+          ],
+          "default": "installDir"
+        },
+        "removeOnUninstall": {
+          "type": "boolean",
+          "description": "For set, addLine and addTag: also delete the line (or tag) when the product is uninstalled.",
+          "default": true
+        },
+        "feature": {
+          "type": "string",
+          "description": "Id of the owning feature."
+        }
+      }
+    },
+    "eventLog": {
+      "type": "object",
+      "description": "An Event Log source.",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "messageFile"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Event source name: at most 254 characters, no backslash."
+        },
+        "log": {
+          "type": "string",
+          "description": "Log the source writes to: Application or a custom log name (created by Windows after the Event Log service restarts; its first 8 characters must be unique). Security is reserved.",
+          "default": "Application"
+        },
+        "messageFile": {
+          "type": "string",
+          "description": "Message file: an installed .dll or .exe relative to the install folder, a literal path such as %SystemRoot%\\System32\\EventCreate.exe, or the word dotnet for the .NET Framework EventLogMessages.dll."
+        },
+        "categoryCount": {
+          "type": "integer",
+          "description": "Number of event categories (1 to 65535).",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "categoryMessageFile": {
+          "type": "string",
+          "description": "File with the category texts (same forms as messageFile). Defaults to messageFile. Needs categoryCount."
         },
         "feature": {
           "type": "string",

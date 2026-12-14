@@ -103,6 +103,14 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1081"></a>`INS1081` | Error | A certificate file in `certificates` is not a `.cer`, `.crt`, `.pem`, `.der`, `.pfx` or `.p12` file. |
 | <a id="ins1082"></a>`INS1082` | Error | `certificates[].passwordProperty` is not a valid public property name (UPPER CASE letters, digits, `_` and `.`). |
 | <a id="ins1083"></a>`INS1083` | Error | `certificates[].passwordProperty` is set for a file that is not a PFX. |
+| <a id="ins1110"></a>`INS1110` | Error | An `iniFiles` section or key name is blank or contains a line break. |
+| <a id="ins1111"></a>`INS1111` | Error or warning | An `iniFiles` entry has no `value` although its action needs one (error: Windows Installer cannot write an empty value), or has a `value` with `action: remove`, which ignores it (warning). |
+| <a id="ins1112"></a>`INS1112` | Error | `iniFiles[].file` is not a relative file name: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
+| <a id="ins1113"></a>`INS1113` | Error | Two `iniFiles` entries address the same file, section and key. Tags of the same key may repeat when their values differ. |
+| <a id="ins1114"></a>`INS1114` | Error | `eventLogs[].source` is longer than 254 characters, has a backslash, a control character, or leading or trailing spaces. |
+| <a id="ins1115"></a>`INS1115` | Error | `eventLogs[].log` is invalid or reserved by Windows (`Security`, `AppEvent`, `SecEvent`, `SysEvent`). |
+| <a id="ins1116"></a>`INS1116` | Error | `eventLogs[].categoryCount` is not a number from 1 to 65535, or `categoryMessageFile` is set without `categoryCount`. |
+| <a id="ins1117"></a>`INS1117` | Error | The same event source is registered twice in the same log. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -200,6 +208,10 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3133"></a>`INS3133` | Warning | The package is 32-bit. On 64-bit Windows a 32-bit installer cannot reach the IIS configuration; use `platform: x64`. |
 | <a id="ins3140"></a>`INS3140` | Warning | The baseline MSI could not be read, so the File.Sequence numbers of existing files were not kept. |
 | <a id="ins3141"></a>`INS3141` | Info | File.Sequence numbers were kept from the baseline; new files were numbered after the highest one. |
+| <a id="ins3150"></a>`INS3150` | Error | The `messageFile` (or `categoryMessageFile`) of an event source is not among the installed files and is not a literal path (`%SystemRoot%\...`) or `dotnet`. |
+| <a id="ins3151"></a>`INS3151` | Error | Event sources are written under `HKLM`, so `eventLogs` needs `scope: perMachine` (per-user and dual-purpose packages are refused). |
+| <a id="ins3152"></a>`INS3152` | Error | An INI section, key or value is longer than the IniFile table allows (96, 128 and 255 characters). |
+| <a id="ins3154"></a>`INS3154` | Error | An event source registry key (`SYSTEM\CurrentControlSet\Services\EventLog\<log>\<source>`) is longer than 255 characters. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -237,6 +249,10 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |
 | <a id="ins4122"></a>`INS4122` | Warning | A certificate is added to `CurrentUser\Root`: Windows asks the user to confirm, so the install is not silent. |
 | <a id="ins4123"></a>`INS4123` | Warning | A PFX is stored inside the MSI: the private key is protected only by the PFX password. |
+| <a id="ins4150"></a>`INS4150` | Warning | An INI file is in the Windows folder (`folder: windows`), which every program on the machine shares. |
+| <a id="ins4151"></a>`INS4151` | Warning | The INI folder does not match the package scope: a machine folder (`windows`, `commonAppData`) in a per-user package, or a profile folder (`appData`, `localAppData`) in a per-machine package, where it is the profile of the installing account. |
+| <a id="ins4152"></a>`INS4152` | Warning | An event source is registered in a built-in log other than Application (for example `System`), which Windows components write to as well. |
+| <a id="ins4153"></a>`INS4153` | Info | A custom event log is only created when the Event Log service next reads the new source key, so events written before a restart can be lost. Its first 8 characters must differ from every other log. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

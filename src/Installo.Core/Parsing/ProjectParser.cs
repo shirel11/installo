@@ -54,7 +54,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -113,6 +113,8 @@ public static partial class ProjectParser
         var contextMenu = ReadContextMenu(ctx, map.Seq("contextMenu"), featureIds);
         var expect = ReadExpect(ctx, map.Seq("expect"));
         var iis = ReadIis(ctx, map.Map("iis"), featureIds);
+        var iniFiles = ReadIniFiles(ctx, map.Seq("iniFiles"), featureIds);
+        var eventLogs = ReadEventLogs(ctx, map.Seq("eventLogs"), featureIds);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -136,6 +138,8 @@ public static partial class ProjectParser
             Fonts = fonts,
             Certificates = certificates,
             Iis = iis,
+            IniFiles = iniFiles,
+            EventLogs = eventLogs,
         };
     }
 
