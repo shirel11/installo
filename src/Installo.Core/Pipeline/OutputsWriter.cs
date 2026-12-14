@@ -5,7 +5,7 @@ using Installo.Core.Outputs;
 
 namespace Installo.Core.Pipeline;
 
-/// <summary>Writes the deployment outputs (Intune, winget, guide) of a finished MSI. Shared by the CLI and MSBuild.</summary>
+/// <summary>Writes the deployment outputs (Intune, winget, guide, SBOM, PSADT, answer file) of a finished MSI. Shared by the CLI and MSBuild.</summary>
 public static class OutputsWriter
 {
     /// <summary>
@@ -18,6 +18,19 @@ public static class OutputsWriter
     /// <param name="spec">Which outputs to write.</param>
     /// <returns>The files written and any diagnostics.</returns>
     public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec)
+    {
+        var core = WriteCore(project, msi, folder, spec);
+        if (!spec.Sbom && !spec.Psadt && !spec.Answers)
+            return core;
+
+        var diagnostics = core.Diagnostics.ToList();
+        var timestamp = spec.Sbom ? SbomWriter.TimestampFromEnvironment(diagnostics) : null;
+        var extra = ExtraOutputsWriter.Write(project, MsiInfo.Read(msi), folder, spec, timestamp);
+        diagnostics.AddRange(extra.Diagnostics);
+        return new OutputsResult(core.Files.Concat(extra.Files).ToList(), diagnostics);
+    }
+
+    private static OutputsResult WriteCore(InstalloProject project, string msi, string folder, OutputsSpec spec)
     {
         var winget = new WingetOptions(spec.WingetPackageId, spec.WingetInstallerUrl);
         if (spec is { Intune: true, Winget: true, Guide: true })

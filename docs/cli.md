@@ -54,7 +54,7 @@ Runs the full pipeline and stops at the first step that produced errors:
 5. ICE validation.
 6. Upgrade Guard, when a baseline is known.
 7. Sign the MSI.
-8. Build `setup.exe` when the project has `prerequisites` (it embeds the signed MSI, so it comes after step 7, and it is signed last), then write outputs (Intune, winget, guide), after signing so hashes match the signed file.
+8. Build `setup.exe` when the project has `prerequisites` (it embeds the signed MSI, so it comes after step 7, and it is signed last), then write outputs (Intune, winget, guide, and the SBOM, PSADT template and answer file when enabled), after signing so hashes match the signed file.
 
 ```
 installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
@@ -102,15 +102,18 @@ installo diff <old.msi> <new.msi> [--report <md>]
 
 ### `installo outputs`
 
-Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. All three are always written by this command.
+Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. These three are always written by this command. The SBOM, the PSADT template and the answer file are written when `outputs:` in the YAML enables them, or when you pass the matching flag.
 
 ```
-installo outputs <msi> [<installo.yaml>] [-o|--output <dir>]
+installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
 ```
 
 | Option | Description |
 |---|---|
 | `-o`, `--output <dir>` | Output folder. Default: `outputs` next to the MSI. |
+| `--sbom` | Also write the SBOM (`outputs.sbomFormat` decides the format). |
+| `--psadt` | Also write the PSAppDeployToolkit v4 template. |
+| `--answers` | Also write the answer file and the install scripts. |
 
 Pass the YAML to get the description, the winget package id and the installer URL from `outputs:`. Without it, a minimal project is rebuilt from the facts stored in the MSI.
 

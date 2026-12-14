@@ -566,6 +566,27 @@
           "type": "boolean",
           "default": true,
           "description": "Write the Markdown IT deployment guide."
+        },
+        "sbom": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write a software bill of materials (SBOM): the product, every installed file with SHA-256 and version, the prerequisites, and the NuGet libraries listed in installed .deps.json files. Deterministic; set SOURCE_DATE_EPOCH to add a timestamp."
+        },
+        "sbomFormat": {
+          "type": "string",
+          "enum": ["cycloneDx", "spdx", "both"],
+          "default": "cycloneDx",
+          "description": "SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both."
+        },
+        "psadt": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself."
+        },
+        "answers": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
         }
       }
     },
