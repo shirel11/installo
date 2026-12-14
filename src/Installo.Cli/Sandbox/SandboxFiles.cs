@@ -131,11 +131,12 @@ internal static class SandboxFiles
             $fatal = $_.Exception.Message
         }
 
-        $result = [ordered]@{
-            steps = @($steps)
-            installedCount = @($installed).Count
-            leftovers = @($leftovers)
-            error = $fatal
+        # Typed values: on Windows PowerShell 5.1 an [ordered] literal holding @($list) throws "Argument types do not match".
+        $result = [pscustomobject]@{
+            steps = [object[]]$steps.ToArray()
+            installedCount = [int]@($installed).Count
+            leftovers = [string[]]@($leftovers)
+            error = [string]$fatal
         }
         $json = ConvertTo-Json -InputObject $result -Depth 5
         # Set-Content into the logs subfolder: WriteAllText and Move-Item onto the mapped folder root left an empty file.
