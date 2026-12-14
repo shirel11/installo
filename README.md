@@ -2,7 +2,7 @@
 
 Build reliable MSI packages from a short YAML file. No WiX, no XML, no custom build farm.
 
-[English](README.md) | [עברית](README.he.md)
+[English](README.md) | [׳¢׳‘׳¨׳™׳×](README.he.md)
 
 > **Status: pre-1.0.** The YAML format, the CLI and the diagnostics are usable today and covered by tests, but details can still change before 1.0. See [CHANGELOG.md](CHANGELOG.md) and the [status section](#status).
 
@@ -65,7 +65,7 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE. Run `installo init` 
 | ![Welcome page, English, light](docs/screenshots/welcome-en-light.png) | ![Install folder page, English, light](docs/screenshots/folder-en-light.png) |
 | ![Ready to install, English, light](docs/screenshots/ready-en-light.png) | ![Progress page, English, dark](docs/screenshots/progress-en-dark.png) |
 | ![Welcome page, Hebrew, light](docs/screenshots/welcome-he-light.png) | ![Finish page, Hebrew, dark](docs/screenshots/finish-he-dark.png) |
-| ![Custom page with a test button, English](docs/screenshots/custom-en-light.png) | ![Custom page, Hebrew, right to left](docs/screenshots/custom-he-dark.png) |
+| ![Custom page with a test button, English](docs/screenshots/custom-en-dark.png) | ![Custom page, Hebrew, right to left](docs/screenshots/custom-he-dark.png) |
 
 ## Install
 
