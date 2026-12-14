@@ -264,6 +264,111 @@ public sealed class OperationTests : IDisposable
         Assert.Equal(-32602, lang.GetProperty("error").GetProperty("code").GetInt32());
     }
 
+    private static bool PreviewDllBuilt()
+    {
+        var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64");
+        return dll is not null && System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(dll.FullName)).Contains("PreviewEmbeddedUIW", StringComparison.Ordinal);
+    }
+
+    private const string PagesYaml = """
+        schemaVersion: 1
+        product:
+          name: Zebra Studio
+          manufacturer: Stripe Works
+          version: 3.1.4
+          upgradeCode: 7A1C3F0E-5A7B-4B7A-9D43-1B2C3D4E5F61
+          license: LICENSE.md
+        platform: x64
+        scope: perMachine
+        files:
+          - source: ./payload
+        ui:
+          logo: logo.png
+        pages:
+          - id: database
+            title: Database connection
+            fields:
+              - id: DB_SERVER
+                label: Server
+                type: text
+                default: db.zebra.test
+        """;
+
+    private async Task<(string Uri, string Yaml)> OpenPreviewProjectAsync(TestClient client, string folder, string text)
+    {
+        var root = Path.Combine(_dir, folder);
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "LICENSE.md"), "# Zebra terms\n\nUse stripes responsibly.");
+        // 1x1 transparent PNG.
+        File.WriteAllBytes(Path.Combine(root, "logo.png"), Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="));
+        var yaml = Path.Combine(root, "installo.yaml");
+        File.WriteAllText(yaml, text.Replace("\r\n", "\n") + "\n");
+        var uri = new Uri(yaml).AbsoluteUri;
+        await client.OpenAsync(uri, text);
+        return (uri, yaml);
+    }
+
+    [Fact]
+    public async Task Preview_rejects_custom_pages_that_the_document_does_not_have()
+    {
+        await using var client = new TestClient(new ServerOptions { PreviewDllDirectory = _dir, PreviewDebounce = TimeSpan.Zero });
+        await client.InitializeAsync();
+        var (uri, _) = await OpenPreviewProjectAsync(client, "custom-bad", PagesYaml);
+
+        foreach (var page in new[] { "custom:nope", "custom:..\\..\\x", "custom:", "custom:a b", "custom:1abc" })
+        {
+            var response = await client.RequestAsync("installo/preview", $$"""{"page":{{Json(page)}},"lang":"en","uri":{{Json(uri)}}}""");
+            Assert.Equal(-32602, response.GetProperty("error").GetProperty("code").GetInt32());
+        }
+
+        // Without a readable document there is nothing to take the page from.
+        var none = await client.RequestAsync("installo/preview", """{"page":"custom:database","lang":"en"}""");
+        Assert.Equal(-32602, none.GetProperty("error").GetProperty("code").GetInt32());
+    }
+
+    [Fact]
+    public async Task Preview_draws_the_real_project_and_a_custom_page_and_falls_back_to_sample_text()
+    {
+        // Optional: needs `build-native.ps1 -Preview` and a desktop session.
+        if (!PreviewDllBuilt())
+        {
+            return;
+        }
+
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+        var (uri, yaml) = await OpenPreviewProjectAsync(client, "real", PagesYaml);
+
+        var sample = TestClient.Result(await client.RequestAsync("installo/preview", """{"page":"welcome","lang":"en"}"""));
+        Assert.True(sample.GetProperty("usedSample").GetBoolean());
+        Assert.Equal("noDocument", sample.GetProperty("reason").GetString());
+
+        var real = TestClient.Result(await client.RequestAsync("installo/preview", $$"""{"page":"welcome","lang":"en","uri":{{Json(uri)}}}"""));
+        Assert.False(real.GetProperty("usedSample").GetBoolean());
+        Assert.Equal("modern", real.GetProperty("style").GetString());
+        Assert.NotEqual(sample.GetProperty("png").GetString(), real.GetProperty("png").GetString());
+        var again = TestClient.Result(await client.RequestAsync("installo/preview", $$"""{"page":"welcome","lang":"en","uri":{{Json(uri)}}}"""));
+        Assert.True(again.GetProperty("cached").GetBoolean());
+
+        // An edit of the open document changes the cache key.
+        var renamed = PagesYaml.Replace("Zebra Studio", "Giraffe Studio");
+        await client.ChangeAsync(uri, renamed, 2);
+        var edited = TestClient.Result(await client.RequestAsync("installo/preview", $$"""{"page":"welcome","lang":"en","uri":{{Json(uri)}}}"""));
+        Assert.False(edited.GetProperty("cached").GetBoolean());
+        Assert.NotEqual(real.GetProperty("png").GetString(), edited.GetProperty("png").GetString());
+
+        var custom = TestClient.Result(await client.RequestAsync("installo/preview", $$"""{"page":"custom:database","lang":"en","uri":{{Json(uri)}}}"""));
+        Assert.False(custom.GetProperty("usedSample").GetBoolean());
+        Assert.Equal(0x89, Convert.FromBase64String(custom.GetProperty("png").GetString()!)[0]);
+
+        // A document that does not parse draws sample text and says why.
+        await client.ChangeAsync(uri, "product: [", 3);
+        var broken = TestClient.Result(await client.RequestAsync("installo/preview", $$"""{"page":"welcome","lang":"en","uri":{{Json(uri)}}}"""));
+        Assert.True(broken.GetProperty("usedSample").GetBoolean());
+        Assert.Contains("could not be parsed", broken.GetProperty("reason").GetString());
+        Assert.True(File.Exists(yaml));
+    }
+
     [Fact]
     public async Task Test_without_a_sandbox_host_returns_an_error()
     {
