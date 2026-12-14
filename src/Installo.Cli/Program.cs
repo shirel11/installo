@@ -1,0 +1,185 @@
+using System.Reflection;
+using Installo.Core.Diagnostics;
+
+namespace Installo.Cli;
+
+/// <summary>Entry point of the <c>installo</c> command line tool.</summary>
+public static class Program
+{
+    private const string Usage = """
+        installo - build MSI packages from YAML
+
+        Usage:
+          installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
+          installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
+                         [--no-validate] [--warnaserror]
+          installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
+          installo lint [<installo.yaml or folder>]
+          installo version
+
+        Global options:
+          --verbose              show exception details
+          --no-color             disable colored output
+          --format text|json     diagnostics format (default text)
+          --version, -h, --help
+        """;
+
+    private static readonly Dictionary<string, string> GlobalValues = new() { ["--format"] = "format" };
+
+    private static readonly Dictionary<string, string> GlobalFlags = new()
+    {
+        ["--verbose"] = "verbose",
+        ["--no-color"] = "no-color",
+    };
+
+    private static Task<int> Main(string[] args) =>
+        RunAsync(args, Console.Out, Console.Error, ansiCapable: !Console.IsOutputRedirected);
+
+    /// <summary>Runs the tool in-process and returns the exit code (0 success, 1 errors, 2 unexpected failure).</summary>
+    /// <param name="args">Command line arguments.</param>
+    /// <param name="stdout">Receives normal output.</param>
+    /// <param name="stderr">Receives usage errors and unexpected failures.</param>
+    /// <param name="ansiCapable">True when stdout is a terminal that understands ANSI colors.</param>
+    /// <param name="getEnvironmentVariable">Environment lookup; defaults to the process environment.</param>
+    public static Task<int> RunAsync(
+        string[] args,
+        TextWriter stdout,
+        TextWriter stderr,
+        bool ansiCapable = false,
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        var getEnv = getEnvironmentVariable ?? Environment.GetEnvironmentVariable;
+        var verbose = args.Contains("--verbose");
+        try
+        {
+            return Task.FromResult(Run(args, stdout, stderr, ansiCapable, getEnv));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            stderr.WriteLine($"error: unexpected failure: {ex.Message}");
+            if (verbose)
+                stderr.WriteLine(ex.ToString());
+            else
+                stderr.WriteLine("Run with --verbose for details.");
+            return Task.FromResult(2);
+        }
+    }
+
+    private static int Run(string[] args, TextWriter stdout, TextWriter stderr, bool ansiCapable, Func<string, string?> getEnv)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help" or "/?")
+        {
+            stdout.WriteLine(Usage);
+            return args.Length == 0 ? 1 : 0;
+        }
+
+        if (args[0] == "--version")
+            args = ["version"];
+
+        var command = args[0];
+        if (command.StartsWith('-'))
+            return UsageError($"Unknown command or option {command}.", stderr);
+
+        var (values, flags) = OptionsFor(command);
+        if (values is null || flags is null)
+            return UsageError($"Unknown command '{command}'.", stderr);
+
+        var parsed = ParsedArgs.Parse(args.Skip(1), values, flags);
+        if (parsed.Error is not null)
+            return UsageError(parsed.Error, stderr);
+
+        var format = parsed.Get("format") ?? "text";
+        if (format is not ("text" or "json"))
+            return UsageError("--format must be 'text' or 'json'.", stderr);
+
+        var color = ansiCapable && !parsed.Has("no-color") && string.IsNullOrEmpty(getEnv("NO_COLOR")) && format == "text";
+        var ctx = new CommandContext(
+            stdout,
+            stderr,
+            new DiagnosticPrinter(color, Directory.GetCurrentDirectory()),
+            format == "json",
+            parsed.Has("verbose"),
+            parsed);
+
+        return command switch
+        {
+            "init" => Commands.Init(ctx),
+            "build" => Commands.Build(ctx),
+            "validate" => Commands.Validate(ctx),
+            "lint" => Commands.Lint(ctx),
+            _ => Commands.Version(ctx),
+        };
+    }
+
+    private static int UsageError(string message, TextWriter stderr)
+    {
+        stderr.WriteLine($"error: {message}");
+        stderr.WriteLine("Run 'installo --help' for usage.");
+        return 1;
+    }
+
+    private static (Dictionary<string, string>? Values, Dictionary<string, string>? Flags) OptionsFor(string command)
+    {
+        var values = new Dictionary<string, string>(GlobalValues);
+        var flags = new Dictionary<string, string>(GlobalFlags);
+        switch (command)
+        {
+            case "init":
+                values["--name"] = "name";
+                values["--manufacturer"] = "manufacturer";
+                values["--dir"] = "dir";
+                flags["--force"] = "force";
+                break;
+            case "build":
+                values["-o"] = "output";
+                values["--output"] = "output";
+                values["--intermediate"] = "intermediate";
+                flags["--no-validate"] = "no-validate";
+                flags["--warnaserror"] = "warnaserror";
+                break;
+            case "validate":
+                values["--cub"] = "cub";
+                values["--suppress"] = "suppress";
+                break;
+            case "lint":
+            case "version":
+                break;
+            default:
+                return (null, null);
+        }
+
+        return (values, flags);
+    }
+
+    internal static string ToolVersion()
+    {
+        var info = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return (info ?? "0.0.0").Split('+')[0];
+    }
+}
+
+/// <summary>Everything a command handler needs.</summary>
+internal sealed record CommandContext(
+    TextWriter Out,
+    TextWriter Err,
+    DiagnosticPrinter Printer,
+    bool Json,
+    bool Verbose,
+    ParsedArgs Args)
+{
+    /// <summary>Prints diagnostics in the selected format.</summary>
+    public void Print(IReadOnlyCollection<Diagnostic> diagnostics)
+    {
+        if (Json)
+            Printer.WriteJson(Out, diagnostics);
+        else
+            Printer.WriteText(Out, diagnostics);
+    }
+
+    /// <summary>Prints a human summary line; skipped in JSON mode so stdout stays valid JSON.</summary>
+    public void Summary(string line)
+    {
+        if (!Json)
+            Out.WriteLine(line);
+    }
+}
