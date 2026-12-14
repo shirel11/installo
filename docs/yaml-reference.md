@@ -35,6 +35,9 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`outputs`](#top-level-keys) | object ([outputs](#outputs)) | Extra deployment outputs. |
 | [`firewall`](#top-level-keys) | list of object ([firewallRule](#firewallrule)) | Windows Firewall rules added on install and removed on uninstall. |
 | [`urlReservations`](#top-level-keys) | list of object ([urlReservation](#urlreservation)) | http.sys URL reservations. |
+| [`fileAssociations`](#top-level-keys) | list of object ([fileAssociation](#fileassociation)) | File associations. Registered as Open with candidates and in Default apps; the user's default app choice is never overwritten. |
+| [`protocols`](#top-level-keys) | list of object ([protocolHandler](#protocolhandler)) | URL protocol handlers such as acme://. |
+| [`contextMenu`](#top-level-keys) | list of object ([contextMenuEntry](#contextmenuentry)) | Classic Explorer context menu entries. On Windows 11 they appear under Show more options. |
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
@@ -65,6 +68,9 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `outputs` | object ([outputs](#outputs)) | no | - | - | Extra deployment outputs. |
 | `firewall` | list of object ([firewallRule](#firewallrule)) | no | - | - | Windows Firewall rules added on install and removed on uninstall. |
 | `urlReservations` | list of object ([urlReservation](#urlreservation)) | no | - | - | http.sys URL reservations. |
+| `fileAssociations` | list of object ([fileAssociation](#fileassociation)) | no | - | - | File associations. Registered as Open with candidates and in Default apps; the user's default app choice is never overwritten. |
+| `protocols` | list of object ([protocolHandler](#protocolhandler)) | no | - | - | URL protocol handlers such as acme://. |
+| `contextMenu` | list of object ([contextMenuEntry](#contextmenuentry)) | no | - | - | Classic Explorer context menu entries. On Windows 11 they appear under Show more options. |
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
@@ -334,6 +340,90 @@ Used by: `urlReservations`.
 | `account` | string | no | - | - | Account allowed to listen. Defaults to the first service account. |
 
 No other keys are allowed.
+
+## fileAssociation
+
+Used by: `fileAssociations`.
+
+A ProgId opened by an installed program for one or more extensions. Written under Software\Classes of the install scope (HKCU for per-user, HKLM for per-machine).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `extensions` | string or list of string | yes | - | at least 1 item(s) | Extension or list of extensions, each with the leading dot, for example [.acme, .acmex]. |
+| `progId` | string | no | - | pattern `^[A-Za-z][A-Za-z0-9._-]{0,38}$` | ProgId, for example Acme.Document. Default: product name and first extension. |
+| `description` | string | yes | - | min length 1 | File type description shown in Explorer, for example Acme document. |
+| `program` | string | yes | - | min length 1 | Installed program that opens the files, relative to the install folder. Must be in files. |
+| `arguments` | string | no | - | - | Arguments of the open command. %1 is the file. Default: %1 in double quotes. |
+| `icon` | string | no | - | - | Installed file (.exe, .dll or .ico) that holds the file icon, relative to the install folder. Default: the program. |
+| `iconIndex` | integer | no | `0` | - | Icon index inside the icon file. |
+| `verbs` | list of object ([shellVerb](#shellverb)) | no | - | - | Additional verbs besides open. |
+| `contentType` | string | no | - | - | MIME type, for example application/x-acme. |
+| `setAsDefault` | boolean | no | `false` | - | Also write the extension's default value. Only effective for extensions that no app owns yet; never touches the user's choice. |
+| `feature` | string | no | - | - | Id of the owning feature. Default: the feature of the program. |
+
+No other keys are allowed.
+
+## shellVerb
+
+Used by: `fileAssociations.verbs`.
+
+An extra verb of a file association, for example print.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | pattern `^[A-Za-z0-9_.-]{1,64}$` | Verb key, for example print. The verb open is the main command and cannot be listed here. |
+| `label` | string | no | - | - | Menu text, for example &Print. Defaults to the verb name. |
+| `arguments` | string | no | - | - | Command line arguments. %1 is the file. Default: %1 in double quotes. |
+
+No other keys are allowed.
+
+## protocolHandler
+
+Used by: `protocols`.
+
+A URL protocol handler. Windows and browser schemes such as http, https, file and mailto are refused.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `scheme` | string | yes | - | pattern `^[A-Za-z][A-Za-z0-9+.-]{0,63}$` | Scheme without the colon, for example acme. |
+| `description` | string | no | - | - | Description. Default: URL:&lt;scheme> Protocol. |
+| `program` | string | yes | - | min length 1 | Installed program that handles the URL, relative to the install folder. Must be in files. |
+| `arguments` | string | no | - | - | Command line arguments. %1 is the full URL. Default: %1 in double quotes. |
+| `icon` | string | no | - | - | Installed file that holds the icon. Default: the program. |
+| `iconIndex` | integer | no | `0` | - | Icon index inside the icon file. |
+| `feature` | string | no | - | - | Id of the owning feature. Default: the feature of the program. |
+
+No other keys are allowed.
+
+## contextMenuEntry
+
+Used by: `contextMenu`.
+
+A classic context menu verb. Needs on, extensions, or both.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Menu text. |
+| `id` | string | no | - | pattern `^[A-Za-z0-9_.-]{1,64}$` | Verb key. Default: the letters and digits of the name. |
+| `program` | string | yes | - | min length 1 | Installed program to run, relative to the install folder. Must be in files. |
+| `arguments` | string | no | - | - | Command line arguments. %1 is the item, %V the folder for the background. Default: %1 in double quotes, and %V in double quotes for the background. |
+| `icon` | string | no | - | - | Installed file (.exe, .dll or .ico) that holds the menu icon. Default: no icon. |
+| `iconIndex` | integer | no | `0` | - | Icon index inside the icon file. |
+| `on` | [contextMenuTarget](#contextmenutarget) or list of [contextMenuTarget](#contextmenutarget) | no | - | see [contextMenuTarget](#contextmenutarget); at least 1 item(s); items: see [contextMenuTarget](#contextmenutarget) | Where the entry appears besides file types. |
+| `extensions` | string or list of string | no | - | at least 1 item(s) | File types that get the entry, with the leading dot. Registered under SystemFileAssociations, so no app's default changes. |
+| `feature` | string | no | - | - | Id of the owning feature. Default: the feature of the program. |
+
+No other keys are allowed.
+
+## contextMenuTarget
+
+Used by: `contextMenu.on`.
+
+allFiles: every file. folders: folders. background: the empty space inside an open folder.
+
+Allowed values:
+
+`allFiles`, `folders`, `background`
 
 ## scheduledTask
 

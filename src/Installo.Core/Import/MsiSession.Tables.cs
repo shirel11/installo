@@ -13,9 +13,9 @@ internal sealed partial class MsiSession
     {
         ["LaunchCondition"] = "Installo has no launch conditions. Use 'prerequisites:' for runtimes.",
         ["Class"] = "Write COM registration with 'registry:' entries, or register from your application.",
-        ["ProgId"] = "Write ProgId and file association keys with 'registry:' entries.",
-        ["Extension"] = "Write file association keys with 'registry:' entries.",
-        ["Verb"] = "Write shell verb keys with 'registry:' entries.",
+        ["ProgId"] = "Use 'fileAssociations:' (ProgId, extensions, verbs) or 'protocols:'.",
+        ["Extension"] = "Use 'fileAssociations:'.",
+        ["Verb"] = "Use 'verbs:' in 'fileAssociations:', or 'contextMenu:'.",
         ["TypeLib"] = "Register the type library from your application.",
         ["MIME"] = "Write MIME keys with 'registry:' entries.",
         ["Font"] = "Fonts are not installed by Installo.",

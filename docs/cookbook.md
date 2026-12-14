@@ -132,6 +132,51 @@ properties:
 
 The URL must start with `http://` or `https://` and end with `/`. Admins can then change the port at install time: `msiexec /i AcmeApi.msi HTTP_PORT=9000` (note that the reservation and firewall rule above are fixed at `8080`; reference `[HTTP_PORT]` there too if you want them to follow).
 
+## File associations, URL protocols and context menu
+
+```yaml
+files:
+  - source: publish/
+
+fileAssociations:
+  - extensions: [.acme, .acmex]
+    progId: Acme.Document            # optional; default is the product name plus the first extension
+    description: Acme document
+    program: Acme.exe                # an installed file; the open command is "<INSTALLDIR>\Acme.exe" "%1"
+    icon: Acme.exe                   # an installed .exe, .dll or .ico; default is the program
+    iconIndex: 1
+    verbs:
+      - name: print
+        label: "&Print"
+        arguments: '/print "%1"'
+
+protocols:
+  - scheme: acme                     # acme://open?id=7 starts: "<INSTALLDIR>\Acme.exe" "acme://open?id=7"
+    program: Acme.exe
+
+contextMenu:
+  - name: Open with Acme
+    program: Acme.exe
+    icon: Acme.exe
+    on: [allFiles, folders, background]   # background = empty space inside an open folder
+  - name: Convert with Acme
+    id: ConvertWithAcme
+    program: Acme.exe
+    arguments: '/convert "%1"'
+    extensions: [.acme]               # only for this file type
+```
+
+The sample `samples/shell` is a complete project you can install in Windows Sandbox.
+
+How it is written: plain Registry rows under `Software\Classes`, in HKCU for `scope: perUser`, HKLM for `perMachine`, and the hive of the chosen scope for `dual`. Uninstall removes everything. Installo does not use the Extension, ProgId and Verb tables because they register the association as advertised and cannot target the per-user hive.
+
+- **Default apps are never taken over.** Since Windows 10 the user's choice is protected, and Installo never writes it. Each extension gets an `OpenWithProgids` entry, so the app shows in "Open with", and a `Capabilities` key published through `RegisteredApplications`, so it shows in Settings, Apps, Default apps. `setAsDefault: true` also writes the extension's default value; that only has an effect for extensions that no app owns yet.
+- **Protocols.** Windows and browser schemes (`http`, `https`, `file`, `ftp`, `mailto` and similar) are refused (INS1073).
+- **Context menu entries are classic verbs.** Windows 11's new context menu only shows packaged `IExplorerCommand` handlers, which are out of scope for an MSI. Classic entries appear on Windows 11 under "Show more options" (Shift+F10). With `extensions` the verb is registered under `SystemFileAssociations`, so it never changes which app owns the file type.
+- **Paths.** `program` and `icon` must be listed in `files` (INS3110, INS3111). The command uses `[INSTALLDIR]relative\path`.
+
+Check after installing: `reg query HKCU\Software\Classes\Acme.Document /s` (HKLM for per-machine), right click a file and look for "Open with", run `start acme://hello`, and look for the app in Settings, Apps, Default apps.
+
 ## Per-user install
 
 No administrator rights, no UAC. The package installs under `%LocalAppData%\Programs`.

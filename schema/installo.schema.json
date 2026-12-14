@@ -94,6 +94,27 @@
         "$ref": "#/$defs/urlReservation"
       }
     },
+    "fileAssociations": {
+      "type": "array",
+      "description": "File associations. Registered as Open with candidates and in Default apps; the user's default app choice is never overwritten.",
+      "items": {
+        "$ref": "#/$defs/fileAssociation"
+      }
+    },
+    "protocols": {
+      "type": "array",
+      "description": "URL protocol handlers such as acme://.",
+      "items": {
+        "$ref": "#/$defs/protocolHandler"
+      }
+    },
+    "contextMenu": {
+      "type": "array",
+      "description": "Classic Explorer context menu entries. On Windows 11 they appear under Show more options.",
+      "items": {
+        "$ref": "#/$defs/contextMenuEntry"
+      }
+    },
     "scheduledTasks": {
       "type": "array",
       "description": "Scheduled tasks registered from Task Scheduler XML files.",
@@ -572,6 +593,110 @@
           "description": "Id of the owning feature."
         }
       }
+    },
+    "shellVerb": {
+      "type": "object",
+      "description": "An extra verb of a file association, for example print.",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Verb key, for example print. The verb open is the main command and cannot be listed here." },
+        "label": { "type": "string", "description": "Menu text, for example &Print. Defaults to the verb name." },
+        "arguments": { "type": "string", "description": "Command line arguments. %1 is the file. Default: %1 in double quotes." }
+      }
+    },
+    "fileAssociation": {
+      "type": "object",
+      "description": "A ProgId opened by an installed program for one or more extensions. Written under Software\\Classes of the install scope (HKCU for per-user, HKLM for per-machine).",
+      "additionalProperties": false,
+      "required": [
+        "extensions",
+        "description",
+        "program"
+      ],
+      "properties": {
+        "extensions": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          ],
+          "description": "Extension or list of extensions, each with the leading dot, for example [.acme, .acmex]."
+        },
+        "progId": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,38}$", "description": "ProgId, for example Acme.Document. Default: product name and first extension." },
+        "description": { "type": "string", "minLength": 1, "description": "File type description shown in Explorer, for example Acme document." },
+        "program": { "type": "string", "minLength": 1, "description": "Installed program that opens the files, relative to the install folder. Must be in files." },
+        "arguments": { "type": "string", "description": "Arguments of the open command. %1 is the file. Default: %1 in double quotes." },
+        "icon": { "type": "string", "description": "Installed file (.exe, .dll or .ico) that holds the file icon, relative to the install folder. Default: the program." },
+        "iconIndex": { "type": "integer", "minimum": 0, "default": 0, "description": "Icon index inside the icon file." },
+        "verbs": {
+          "type": "array",
+          "description": "Additional verbs besides open.",
+          "items": { "$ref": "#/$defs/shellVerb" }
+        },
+        "contentType": { "type": "string", "description": "MIME type, for example application/x-acme." },
+        "setAsDefault": { "type": "boolean", "default": false, "description": "Also write the extension's default value. Only effective for extensions that no app owns yet; never touches the user's choice." },
+        "feature": { "type": "string", "description": "Id of the owning feature. Default: the feature of the program." }
+      }
+    },
+    "protocolHandler": {
+      "type": "object",
+      "description": "A URL protocol handler. Windows and browser schemes such as http, https, file and mailto are refused.",
+      "additionalProperties": false,
+      "required": [
+        "scheme",
+        "program"
+      ],
+      "properties": {
+        "scheme": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+.-]{0,63}$", "description": "Scheme without the colon, for example acme." },
+        "description": { "type": "string", "description": "Description. Default: URL:<scheme> Protocol." },
+        "program": { "type": "string", "minLength": 1, "description": "Installed program that handles the URL, relative to the install folder. Must be in files." },
+        "arguments": { "type": "string", "description": "Command line arguments. %1 is the full URL. Default: %1 in double quotes." },
+        "icon": { "type": "string", "description": "Installed file that holds the icon. Default: the program." },
+        "iconIndex": { "type": "integer", "minimum": 0, "default": 0, "description": "Icon index inside the icon file." },
+        "feature": { "type": "string", "description": "Id of the owning feature. Default: the feature of the program." }
+      }
+    },
+    "contextMenuEntry": {
+      "type": "object",
+      "description": "A classic context menu verb. Needs on, extensions, or both.",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "program"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Menu text." },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$", "description": "Verb key. Default: the letters and digits of the name." },
+        "program": { "type": "string", "minLength": 1, "description": "Installed program to run, relative to the install folder. Must be in files." },
+        "arguments": { "type": "string", "description": "Command line arguments. %1 is the item, %V the folder for the background. Default: %1 in double quotes, and %V in double quotes for the background." },
+        "icon": { "type": "string", "description": "Installed file (.exe, .dll or .ico) that holds the menu icon. Default: no icon." },
+        "iconIndex": { "type": "integer", "minimum": 0, "default": 0, "description": "Icon index inside the icon file." },
+        "on": {
+          "oneOf": [
+            { "$ref": "#/$defs/contextMenuTarget" },
+            { "type": "array", "items": { "$ref": "#/$defs/contextMenuTarget" }, "minItems": 1 }
+          ],
+          "description": "Where the entry appears besides file types."
+        },
+        "extensions": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          ],
+          "description": "File types that get the entry, with the leading dot. Registered under SystemFileAssociations, so no app's default changes."
+        },
+        "feature": { "type": "string", "description": "Id of the owning feature. Default: the feature of the program." }
+      }
+    },
+    "contextMenuTarget": {
+      "enum": [
+        "allFiles",
+        "folders",
+        "background"
+      ],
+      "description": "allFiles: every file. folders: folders. background: the empty space inside an open folder."
     },
     "urlReservation": {
       "type": "object",
