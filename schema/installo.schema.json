@@ -424,6 +424,79 @@
         "workingDirectory": { "type": "string", "description": "Start-in folder." }
       }
     },
+    "admxPolicy": {
+      "type": "object",
+      "description": "One Group Policy setting of the application (outputs.admx.policies).",
+      "additionalProperties": false,
+      "required": ["name", "registry", "value"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Policy id: letters, digits and underscores, starting with a letter or underscore, no double underscore. Unique in the file."
+        },
+        "registry": {
+          "type": "string",
+          "enum": ["HKLM", "HKCU", "both"],
+          "description": "Hive: HKLM is a computer policy, HKCU a user policy, both is available for computers and users."
+        },
+        "key": {
+          "type": "string",
+          "description": "Registry key below the hive. Default: the admx key, or Software\\Policies\\<Manufacturer>\\<Product>."
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Registry value name."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["boolean", "text", "number", "enum"],
+          "default": "boolean",
+          "description": "boolean writes 1 (enabled) or 0 (disabled) as a DWORD; text writes a string; number writes a DWORD; enum writes the value of the chosen item."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Name shown in the Group Policy editor. Default: name."
+        },
+        "explain": {
+          "type": "string",
+          "description": "Help text shown in the Group Policy editor."
+        },
+        "default": {
+          "type": "string",
+          "description": "Default shown in the editor (text and number policies)."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Smallest allowed number (number policies)."
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Largest allowed number (number policies)."
+        },
+        "items": {
+          "type": "array",
+          "description": "Choices of an enum policy.",
+          "items": { "$ref": "#/$defs/admxEnumItem" }
+        }
+      }
+    },
+    "admxEnumItem": {
+      "type": "object",
+      "description": "One choice of an enum policy.",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "type": "string", "description": "Text shown in the list." },
+        "value": {
+          "oneOf": [{ "type": "string" }, { "type": "integer" }],
+          "description": "Value written to the registry. A whole number is written as a DWORD, anything else as a string."
+        }
+      }
+    },
     "registryValue": {
       "type": "object",
       "additionalProperties": false,
@@ -605,9 +678,22 @@
           "description": "Public download URL of the MSI for the winget manifest."
         },
         "guide": {
-          "type": "boolean",
+          "description": "Write the Markdown IT deployment guide. Use true or false, or a mapping to also write a PDF of the same guide. The PDF uses standard fonts and is skipped (INS6340) when the text has characters they cannot show, such as Hebrew.",
           "default": true,
-          "description": "Write the Markdown IT deployment guide."
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pdf": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Also write the guide as a PDF (<msi name>-deployment-guide.pdf)."
+                }
+              }
+            }
+          ]
         },
         "sbom": {
           "type": "boolean",
@@ -629,6 +715,28 @@
           "type": "boolean",
           "default": false,
           "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
+        },
+        "admx": {
+          "type": "object",
+          "description": "Write Group Policy templates (admx\\<Product>.admx and admx\\en-US\\<Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\\Policies\\<Manufacturer>\\<Product> unless a key is given.",
+          "additionalProperties": false,
+          "required": ["policies"],
+          "properties": {
+            "policies": {
+              "type": "array",
+              "description": "The policies.",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/admxPolicy" }
+            },
+            "category": {
+              "type": "string",
+              "description": "Category name in the Group Policy editor. Default: the product name."
+            },
+            "key": {
+              "type": "string",
+              "description": "Registry key (below the hive) for policies without their own key. Default: Software\\Policies\\<Manufacturer>\\<Product>. Keys outside Software\\Policies give a warning (INS6330)."
+            }
+          }
         }
       }
     },

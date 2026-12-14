@@ -5,7 +5,7 @@ using Installo.Core.Outputs;
 
 namespace Installo.Core.Pipeline;
 
-/// <summary>Writes the deployment outputs (Intune, winget, guide, SBOM, PSADT, answer file) of a finished MSI. Shared by the CLI and MSBuild.</summary>
+/// <summary>Writes the deployment outputs (Intune, winget, guide, PDF guide, SBOM, PSADT, answer file, ADMX) of a finished MSI. Shared by the CLI and MSBuild.</summary>
 public static class OutputsWriter
 {
     /// <summary>
@@ -20,7 +20,7 @@ public static class OutputsWriter
     public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec)
     {
         var core = WriteCore(project, msi, folder, spec);
-        if (!spec.Sbom && !spec.Psadt && !spec.Answers)
+        if (!spec.Sbom && !spec.Psadt && !spec.Answers && !spec.GuidePdf && spec.Admx is null)
             return core;
 
         var diagnostics = core.Diagnostics.ToList();

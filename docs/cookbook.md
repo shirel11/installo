@@ -19,6 +19,7 @@ Contents:
 - [Signing with a PFX in CI](#signing-with-a-pfx-in-ci)
 - [Intune and winget outputs](#intune-and-winget-outputs)
 - [SBOM, PSADT template and answer file](#sbom-psadt-template-and-answer-file)
+- [Group Policy templates and a PDF guide](#group-policy-templates-and-a-pdf-guide)
 - [Upgrade with a baseline](#upgrade-with-a-baseline)
 - [Troubleshoot a failed install with installo log](#troubleshoot-a-failed-install-with-installo-log)
 
@@ -648,6 +649,42 @@ Written into `out\outputs` next to the other outputs:
 - `answers\` with `<msi name>-answers.properties` (every public property with type, default and description), and `<msi name>-install-with-answers.ps1` plus `.cmd`, which read the file and run msiexec with correctly quoted properties (msiexec has no response file option). Secret properties (password fields, PFX passwords, service passwords) are left empty; the script takes them from an environment variable of the same name.
 
 Write them for an existing MSI with `installo outputs <msi> <installo.yaml> --sbom --psadt --answers`. Codes: INS6301 to INS6320.
+
+## Group Policy templates and a PDF guide
+
+```yaml
+outputs:
+  guide:
+    pdf: true             # also write <msi name>-deployment-guide.pdf
+  admx:
+    category: Acme Notes  # default: the product name
+    policies:
+      - name: EnableTelemetry
+        registry: HKLM      # HKLM (computer), HKCU (user) or both
+        value: Telemetry
+        type: boolean       # boolean (default), text, number or enum
+        displayName: Send usage data
+        explain: Sends anonymous usage data to Acme.
+      - name: UpdateChannel
+        registry: HKLM
+        value: Channel
+        type: enum
+        displayName: Update channel
+        items:
+          - { name: Stable, value: 0 }
+          - { name: Beta, value: 1 }
+      - name: MaxItems
+        registry: both
+        value: MaxItems
+        type: number
+        min: 1
+        max: 500
+        default: "50"
+```
+
+`outputs.admx` writes `admx\<Product>.admx` and `admx\en-US\<Product>.adml` into `out\outputs`. Copy them to `C:\Windows\PolicyDefinitions` (or the central store) to configure the application from Group Policy. Group Policy cannot set MSI properties, so these templates are for the application's own settings: the application must read the registry values. Values go under `Software\Policies\<Manufacturer>\<Product>` unless `key` is set (on the policy or on `admx`); a key outside `Software\Policies` works but gives a warning (INS6330), because Windows does not clean such values up. A boolean policy writes `1` when enabled and `0` when disabled, a number or an enum item that is a whole number writes a DWORD, text and other enum values write a string. Policy names are letters, digits and underscores (INS1137 to INS1140 report mistakes).
+
+`guide: { pdf: true }` (or `installo outputs <msi> <yaml> --pdf`) writes the same guide as a PDF, built by a small built-in writer with the standard Helvetica and Courier fonts and no dependency. The standard fonts cannot show Hebrew or other non-Latin text: then no PDF is written, INS6340 says why, and the Markdown guide has the full text. The PDF is deterministic (no dates).
 
 ## Upgrade with a baseline
 
