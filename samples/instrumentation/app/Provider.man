@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<instrumentationManifest xmlns="http://schemas.microsoft.com/win/2004/08/events"
+                         xmlns:win="http://manifests.microsoft.com/win/2004/08/windows/events"
+                         xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <instrumentation>
+    <events>
+      <!-- resourceFileName and messageFileName are overridden by /rf and /mf, because installo.yaml sets resourceFile. -->
+      <provider name="Installo-Instrumentation-Demo"
+                guid="{6F1C3E7A-2B84-4D95-A3C1-8E5B0D7F9A42}"
+                symbol="INSTALLO_DEMO_PROVIDER"
+                resourceFileName="%ProgramFiles%\Installo Samples\Installo Instrumentation Demo\Provider.dll"
+                messageFileName="%ProgramFiles%\Installo Samples\Installo Instrumentation Demo\Provider.dll"
+                message="$(string.Provider.Name)">
+        <events>
+          <event symbol="DemoStarted" value="1" version="0" level="win:Informational" message="$(string.Event.DemoStarted)" />
+        </events>
+      </provider>
+    </events>
+  </instrumentation>
+  <localization>
+    <resources culture="en-US">
+      <stringTable>
+        <string id="Provider.Name" value="Installo Instrumentation Demo" />
+        <string id="Event.DemoStarted" value="The demo started." />
+      </stringTable>
+    </resources>
+  </localization>
+</instrumentationManifest>

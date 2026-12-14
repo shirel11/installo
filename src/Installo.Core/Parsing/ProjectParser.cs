@@ -58,7 +58,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "com");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "com", "instrumentation");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -121,6 +121,7 @@ public static partial class ProjectParser
         var eventLogs = ReadEventLogs(ctx, map.Seq("eventLogs"), featureIds);
         var scripts = ReadScripts(ctx, map.Seq("scripts"), featureIds);
         var com = ReadCom(ctx, map.Map("com"));
+        var instrumentation = ReadInstrumentation(ctx, map.Map("instrumentation"), featureIds);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -148,6 +149,7 @@ public static partial class ProjectParser
             EventLogs = eventLogs,
             Scripts = scripts,
             Com = com,
+            Instrumentation = instrumentation,
         };
     }
 
