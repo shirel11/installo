@@ -82,6 +82,7 @@ public sealed class IisBuildTests : BuildTestBase
         // Launch condition: AppSearch (before LaunchConditions) finds the IIS version in the 64-bit registry view.
         Assert.Contains(sequence, s => s[0] == "AppSearch" && s[2] == "50");
         Assert.Contains(Query(msi, "SELECT `Action`, `Sequence` FROM `InstallUISequence`", 2), s => s[0] == "AppSearch" && s[1] == "50");
+        Assert.Empty(Query(msi, "SELECT `Signature` FROM `Signature`", 1)); // the table must exist: AppSearch reads it (error 2228 without it)
         var locator = Assert.Single(Query(msi, "SELECT `Root`, `Key`, `Name`, `Type` FROM `RegLocator`", 4));
         Assert.Equal(@"2|SOFTWARE\Microsoft\InetStp|MajorVersion|18", string.Join("|", locator));
         var condition = Assert.Single(Query(msi, "SELECT `Condition`, `Description` FROM `LaunchCondition`", 2), c => c[0]!.Contains("INSTALLO_IIS_MAJOR", StringComparison.Ordinal));
