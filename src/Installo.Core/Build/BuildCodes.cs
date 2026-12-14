@@ -71,6 +71,10 @@ public static class BuildCodes
     public const string PermissionWritableProgramFiles = "INS3033";
     /// <summary>Warning: a service runs as LocalSystem from a folder that ordinary users can write to.</summary>
     public const string PermissionSystemServiceWritable = "INS3034";
+    /// <summary>Warning: Users, Everyone or Authenticated Users can change permissions or take ownership.</summary>
+    public const string PermissionChangeSecurity = "INS3035";
+    /// <summary>Warning: a protected raw SDDL DACL lacks full control for SYSTEM or Administrators.</summary>
+    public const string PermissionRawSddlLockout = "INS3036";
     /// <summary>Unexpected internal failure while building.</summary>
     public const string InternalError = "INS3099";
 }

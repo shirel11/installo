@@ -66,6 +66,16 @@ permissions:
   - service: AcmeAgent
     grant:
       Users: start-stop
+  # Detailed rights: a list per account (see schema for the full vocabulary per target).
+  - path: data
+    grant:
+      Users: [readData, writeData, appendData, readAttributes, execute]
+  - registry: HKLM\Software\Acme\Agent
+    grant:
+      Users: [keyRead, queryValue, enumerateSubkeys]
+  # Raw SDDL escape hatch: written as is, SYSTEM and Administrators are not added automatically.
+  - path: config
+    sddl: "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 
 configEdits:
   - file: config/appsettings.default.json
