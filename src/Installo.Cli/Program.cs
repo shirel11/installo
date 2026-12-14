@@ -19,6 +19,7 @@ public static class Program
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>]
+          installo import wix|msi <input> [-o <installo.yaml>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
           installo serve [--stdio]
@@ -121,6 +122,7 @@ public static class Program
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
             "serve" => Commands.Serve(ctx),
+            "import" => Commands.Import(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -153,6 +155,10 @@ public static class Program
                 flags["--no-sign"] = "no-sign";
                 flags["--no-outputs"] = "no-outputs";
                 values["--baseline"] = "baseline";
+                break;
+            case "import":
+                values["-o"] = "output";
+                values["--output"] = "output";
                 break;
             case "diff":
                 values["--report"] = "report";
