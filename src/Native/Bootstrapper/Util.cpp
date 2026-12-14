@@ -186,6 +186,38 @@ std::wstring FormatBytes(uint64_t bytes)
     return Format(L"%.0f KB", static_cast<double>(bytes) / 1024.0);
 }
 
+void DeleteTree(const std::wstring& dir)
+{
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        do
+        {
+            const std::wstring name = fd.cFileName;
+            if (name == L"." || name == L"..") continue;
+            const std::wstring full = dir + L"\\" + name;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            {
+                DeleteTree(full);
+            }
+            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            {
+                RemoveDirectoryW(full.c_str()); // junction or symlink: remove the link, never follow it
+            }
+            else
+            {
+                SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(full.c_str());
+            }
+        } while (FindNextFileW(h, &fd));
+
+        FindClose(h);
+    }
+
+    RemoveDirectoryW(dir.c_str());
+}
+
 // ---------------------------------------------------------------- log
 
 namespace
@@ -197,13 +229,93 @@ std::wstring g_logPath;
 
 void LogOpen(const std::wstring& path)
 {
+    if (g_log != INVALID_HANDLE_VALUE)
+    {
+        CloseHandle(g_log);
+    }
+
     g_logPath = path;
-    g_log = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_log = INVALID_HANDLE_VALUE;
+    if (path.empty())
+    {
+        return;
+    }
+
+    // CREATE_NEW and FILE_FLAG_OPEN_REPARSE_POINT: an existing file or link (planted by someone else) is never opened and followed.
+    const DWORD flags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT;
+    g_log = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, CREATE_NEW, flags, nullptr);
+    if (g_log == INVALID_HANDLE_VALUE && (GetLastError() == ERROR_FILE_EXISTS || GetLastError() == ERROR_ALREADY_EXISTS))
+    {
+        if (!IsElevated())
+        {
+            // No privilege boundary: appending to the user's own earlier log (never through a link) keeps "/log x.log" working run after run.
+            g_log = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_EXISTING, flags, nullptr);
+        }
+        else
+        {
+            // Elevated: never reuse an existing file, write to a new name next to it.
+            const size_t slash = path.find_last_of(L"\\/");
+            const size_t dot = path.find_last_of(L'.');
+            const bool hasExtension = dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash);
+            const std::wstring stem = hasExtension ? path.substr(0, dot) : path, extension = hasExtension ? path.substr(dot) : L"";
+            for (int attempt = 0; attempt < 8 && g_log == INVALID_HANDLE_VALUE; attempt++)
+            {
+                const std::wstring alternative = stem + Format(L"-%lu-%llu-%d", GetCurrentProcessId(), GetTickCount64(), attempt) + extension;
+                g_log = CreateFileW(alternative.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, CREATE_NEW, flags, nullptr);
+                if (g_log != INVALID_HANDLE_VALUE)
+                {
+                    g_logPath = alternative;
+                }
+            }
+        }
+    }
+
     if (g_log != INVALID_HANDLE_VALUE && GetFileSize(g_log, nullptr) == 0)
     {
         const unsigned char bom[] = {0xEF, 0xBB, 0xBF};
         DWORD written = 0;
         WriteFile(g_log, bom, sizeof(bom), &written, nullptr);
+    }
+}
+
+void LogAppendFrom(const std::wstring& path, const wchar_t* title)
+{
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        Log(L"%s: cannot read %s (%lu)", title, path.c_str(), GetLastError());
+        return;
+    }
+
+    LARGE_INTEGER size{};
+    std::string data;
+    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart <= 32ll * 1024 * 1024)
+    {
+        data.resize(static_cast<size_t>(size.QuadPart));
+        DWORD read = 0;
+        if (!ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr))
+        {
+            read = 0;
+        }
+
+        data.resize(read);
+    }
+
+    CloseHandle(f);
+    if (data.size() >= 3 && static_cast<unsigned char>(data[0]) == 0xEF && static_cast<unsigned char>(data[1]) == 0xBB && static_cast<unsigned char>(data[2]) == 0xBF)
+    {
+        data.erase(0, 3);
+    }
+
+    std::lock_guard<std::mutex> g(g_logLock);
+    if (g_log != INVALID_HANDLE_VALUE)
+    {
+        const std::string header = WideToUtf8(std::wstring(L"---- ") + title + L" ----\r\n");
+        DWORD written = 0;
+        WriteFile(g_log, header.data(), static_cast<DWORD>(header.size()), &written, nullptr);
+        WriteFile(g_log, data.data(), static_cast<DWORD>(data.size()), &written, nullptr);
+        const std::string footer = WideToUtf8(L"---- end ----\r\n");
+        WriteFile(g_log, footer.data(), static_cast<DWORD>(footer.size()), &written, nullptr);
     }
 }
 

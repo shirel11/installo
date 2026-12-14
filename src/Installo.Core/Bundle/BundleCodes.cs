@@ -34,4 +34,6 @@ public static class BundleCodes
     public const string DriverCatalogMissing = "INS3063";
     /// <summary>Warning: the driver catalog is not Authenticode signed (fails on Secure Boot machines).</summary>
     public const string DriverCatalogUnsigned = "INS3064";
+    /// <summary>A catalog download without a pinned SHA-256 has no accepted signers or no expected product, so setup.exe could not verify it.</summary>
+    public const string UnpinnedNotVerifiable = "INS3065";
 }

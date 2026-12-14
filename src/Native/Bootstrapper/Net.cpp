@@ -24,7 +24,8 @@ struct Handle
     }
 };
 
-bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error)
+bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error,
+                  uint64_t expectedSize)
 {
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
@@ -95,9 +96,19 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
 
     wchar_t lengthText[32] = {};
     size = sizeof(lengthText);
+    uint64_t announced = 0;
     if (WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, lengthText, &size, WINHTTP_NO_HEADER_INDEX))
     {
-        progress.total = _wcstoui64(lengthText, nullptr, 10);
+        announced = _wcstoui64(lengthText, nullptr, 10);
+        progress.total = announced;
+    }
+
+    // The manifest size when known, else Content-Length, never more than the hard cap: a server cannot fill the disk.
+    uint64_t limit = 0;
+    if (!DownloadLimit(expectedSize, announced, limit))
+    {
+        error = Err(Str::DownloadTooLarge, {FormatBytes(announced)});
+        return false;
     }
 
     HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -133,6 +144,13 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
             break;
         }
 
+        if (progress.done.load() + got > limit)
+        {
+            error = Err(Str::DownloadTooLarge, {FormatBytes(progress.done.load() + got)});
+            ok = false;
+            break;
+        }
+
         DWORD written = 0;
         if (!WriteFile(out, buffer.data(), got, &written, nullptr) || written != got)
         {
@@ -163,7 +181,8 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
 
 } // namespace
 
-bool Download(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error)
+bool Download(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error,
+              uint64_t expectedSize)
 {
     for (int attempt = 1; attempt <= 2; attempt++)
     {
@@ -171,7 +190,7 @@ bool Download(const std::wstring& url, const std::wstring& path, DownloadProgres
         progress.total = 0;
         progress.bytesPerSecond = 0;
         error.clear();
-        if (DownloadOnce(url, path, progress, cancel, error))
+        if (DownloadOnce(url, path, progress, cancel, error, expectedSize))
         {
             return true;
         }

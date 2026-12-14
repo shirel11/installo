@@ -48,10 +48,55 @@ std::wstring DirOf(const std::wstring& path);
 std::wstring Timestamp();
 bool IsElevated();
 std::wstring FormatBytes(uint64_t bytes);
+/// Deletes a folder tree (links are removed, never followed).
+void DeleteTree(const std::wstring& dir);
+
+// ---------------------------------------------------------------- security helpers (Security.cpp, also built into the self test)
+/// The command line for the log: every PROPERTY=value argument keeps its name and its value becomes "***" (values may be passwords).
+std::wstring MaskCommandLine(const std::wstring& commandLine);
+/// SDDL of the work folder. Elevated: SYSTEM and Administrators only (no user ACE, protected) plus a high integrity label, so code of the
+/// unelevated user (same SID, medium integrity) cannot change what the elevated process runs. Not elevated: also the current user.
+std::wstring WorkDirSddl(bool elevated, const std::wstring& userSid);
+/// SDDL of the folder that hands the elevated logs back to the unelevated parent: SYSTEM and Administrators full control, the interactive
+/// user may read and delete (not write), no write up for lower integrity.
+std::wstring LogDirSddl();
+/// True for a hex string of min..max characters (the /logtoken value).
+bool IsHexToken(const std::wstring& s, size_t minLength, size_t maxLength);
+/// %windir%\Temp\Installo-log-<token>: where the elevated instance leaves its logs for the parent.
+std::wstring ElevatedLogDir(const std::wstring& token);
+/// <log without extension>-msi.log
+std::wstring DerivedMsiLogPath(const std::wstring& logPath);
+/// Name of the marker file that /layout writes next to the payloads.
+const wchar_t* LayoutMarkerName();
+/// Text of the marker: the hash of the bundle manifest and the SHA-256 of every payload file, one "name=hash" line each.
+std::string BuildLayoutMarker(const std::wstring& manifestHash, const std::vector<std::pair<std::wstring, std::wstring>>& files);
+/// Looks a file up in marker text. False (and `hash` untouched) when the marker is not for this bundle (manifest hash differs) or has no such file.
+bool LookupLayoutMarker(const std::string& marker, const std::wstring& manifestHash, const std::wstring& fileName, std::wstring& hash);
+/// Hard limit of one download (2 GB).
+constexpr uint64_t kMaxDownloadBytes = 2ull * 1024 * 1024 * 1024;
+/// Computes how many bytes a download may deliver: the manifest size when known, else the Content-Length when known, capped at kMaxDownloadBytes.
+/// False when the announced length already exceeds the limit.
+bool DownloadLimit(uint64_t manifestSize, uint64_t contentLength, uint64_t& limit);
+/// True when one of the '|' separated alternatives of `expected` is contained (ignoring case) in one of the candidates. Empty `expected` never matches.
+bool ProductMatches(const std::wstring& expected, const std::vector<std::wstring>& candidates);
+/// Exact (case insensitive) comparison of a signer display name with the accepted names; a substring never matches.
+bool SignerNameAccepted(const std::wstring& signer, const std::vector<std::wstring>& accepted);
+/// WinVerifyTrust results that only say "revocation could not be checked". Acceptable only offline.
+bool RevocationUnreachable(long status);
+/// File identity (volume serial plus 128 bit file id) of an open handle, as text; empty on failure.
+std::wstring FileIdText(HANDLE file);
+/// True when `held` (an open handle of the exe the container is read from) is the file this process was started from: its identity equals that of
+/// the file the loader mapped (which follows a rename). On false `error` says why. When the mapped file cannot be queried it logs and returns true.
+bool IsRunningImage(HANDLE held, std::wstring& error);
+/// True when both paths name the same file (same volume and file id). Opens both with read sharing only.
+bool SameFile(const std::wstring& a, const std::wstring& b);
 
 // ---------------------------------------------------------------- logging (Util.cpp)
+/// Opens the log with CREATE_NEW (never follows or reuses a planted file when elevated). An empty path means no log.
 void LogOpen(const std::wstring& path);
 void Log(const wchar_t* fmt, ...);
+/// Appends the text of another log file (the elevated instance's) to this log between two marker lines.
+void LogAppendFrom(const std::wstring& path, const wchar_t* title);
 const std::wstring& LogPath();
 
 // ---------------------------------------------------------------- JSON (Json.cpp)
@@ -83,6 +128,7 @@ struct Rule
 struct Prereq
 {
     std::wstring id, name, url, sha256, fileName, args, payload;
+    std::wstring expectedProduct;          // version resource product family of an unpinned (evergreen) download, '|' separated alternatives
     std::wstring kind = L"exe";            // exe, msi, msu or driver
     std::vector<std::wstring> files;       // driver: every embedded entry of the driver folder (payload is the .inf)
     bool verifyAfterReboot = false;        // detection failing after a restart-required result: warn and force a restart prompt
@@ -121,7 +167,8 @@ class Container
 {
 public:
     ~Container();
-    /// Opens the exe itself and reads the entry table. False when there is no bundle.
+    /// Opens the exe itself (kept open without write or delete sharing for the whole run), checks that it is the running image
+    /// and reads the entry table. False when there is no bundle or the file is not the image this process runs.
     bool Open(const std::wstring& exePath, std::wstring& error);
     const Entry* Find(const std::wstring& name) const;
     /// Reads a whole entry to memory (manifest). Verifies the stored hash.
@@ -140,8 +187,19 @@ public:
 
 // ---------------------------------------------------------------- crypto (Crypto.cpp)
 bool Sha256File(const std::wstring& path, std::vector<unsigned char>& hash, const std::atomic<bool>* cancel = nullptr);
-/// Authenticode check (WinVerifyTrust, no revocation) and signer name check against the accepted list.
-bool VerifySigner(const std::wstring& path, const std::vector<std::wstring>& signers, std::wstring& error);
+/// SHA-256 of an open file (from its start), read through the handle so a path swap cannot change what is hashed.
+bool Sha256Handle(HANDLE file, std::vector<unsigned char>& hash, const std::atomic<bool>* cancel = nullptr);
+/// What VerifySigner demands besides a valid signature by an accepted signer name.
+struct SignerPolicy
+{
+    bool strict = false;               // no pinned hash: the chain must end at a Microsoft root and the product must match
+    std::wstring expectedProduct;      // strict: '|' separated alternatives matched against the version resource (see ProductMatches)
+    bool offline = false;              // the file did not come from the network now: revocation that cannot be reached is tolerated
+};
+/// Authenticode check (WinVerifyTrust with whole chain revocation checking, on the open handle) and exact signer name check.
+/// With policy.strict also a Microsoft root and the product family from the version resource.
+bool VerifySigner(const std::wstring& path, HANDLE file, const std::vector<std::wstring>& signers, const SignerPolicy& policy, std::wstring& error);
+/// Random hex text; EMPTY when the system random number generator fails (callers must treat that as an error).
 std::wstring RandomHex(size_t bytes);
 
 // ---------------------------------------------------------------- detection (Detect.cpp rules, Probe.cpp machine queries)
@@ -181,13 +239,16 @@ struct DownloadProgress
     std::atomic<uint64_t> done{0}, total{0};
     std::atomic<uint64_t> bytesPerSecond{0};
 };
-bool Download(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error);
+/// `expectedSize` is the size known from the manifest (0 when unknown); see DownloadLimit.
+bool Download(const std::wstring& url, const std::wstring& path, DownloadProgress& progress, const std::atomic<bool>& cancel, std::wstring& error,
+              uint64_t expectedSize = 0);
 
 // ---------------------------------------------------------------- command line (Main.cpp)
 struct Options
 {
     bool quiet = false, passive = false, norestart = false, elevated = false, autostart = false, help = false;
     std::wstring logFile, layoutDir;
+    std::wstring logToken;                                // internal: random hex naming the folder where the elevated instance leaves its logs
     std::vector<std::wstring> skip;                       // prerequisite ids the user unticked (elevated child)
     std::vector<std::pair<std::wstring, std::wstring>> properties; // PROPERTY=value for msiexec
     std::wstring error;                                   // non empty: invalid command line (English, for the log)
@@ -224,6 +285,7 @@ struct Engine
     Progress progress;
     std::unique_ptr<Container> container;
     std::wstring workDir;
+    std::wstring msiLogPath;        // elevated instance: the msiexec log inside the log hand-back folder (empty: derive from the log)
     std::function<void()> notify;   // wakes the UI (may be empty)
     std::function<void(bool)> showUi; // show or hide the window
     /// Runs the whole sequence (prerequisites, then the MSI). Fills progress and returns the exit code.
@@ -234,15 +296,29 @@ struct Engine
     /// True when a selected, missing prerequisite needs an elevated process and this process is not elevated.
     bool NeedsElevation() const;
 private:
+    /// A payload file held open (read sharing only: nobody can write, replace or delete it) from verification until the process that runs it exists.
+    struct Lock
+    {
+        std::wstring group, path;
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        std::vector<unsigned char> hash;
+    };
     bool PrepareWorkDir();
     void Cleanup();
+    bool LockFile(const std::wstring& group, const std::wstring& path, std::wstring& error, std::vector<unsigned char>* hashOut = nullptr);
+    /// Hashes every file locked in the group again through its open handle and compares with the hash taken when it was locked.
+    bool RecheckGroup(const std::wstring& group, std::wstring& error);
+    void ReleaseGroup(const std::wstring& group);
     bool ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstring& path, std::wstring& error);
-    uint32_t RunProcess(const std::wstring& exe, const std::wstring& commandLine, const std::wstring& cwd, bool allowCancel);
+    uint32_t RunProcess(const std::wstring& exe, const std::wstring& commandLine, const std::wstring& cwd, bool allowCancel, const std::wstring& lockGroup = L"");
     uint32_t RunMsi(const std::wstring& msiPath);
     uint32_t InstallPrereq(const Prereq& p, const std::wstring& payloadPath);
     void Step(int n, const std::wstring& title);
     void Fail(uint32_t code, const std::wstring& text);
     bool pendingReboot_ = false;
+    std::vector<Lock> locks_;
+    HANDLE workDirHandle_ = INVALID_HANDLE_VALUE;      // the work folder itself, so it cannot be renamed or replaced
+    std::vector<std::pair<std::wstring, std::wstring>> layoutHashes_; // /layout: file name and SHA-256 of what was written
 };
 
 // ---------------------------------------------------------------- strings (Strings.cpp)
@@ -260,6 +336,7 @@ enum class Str
     SignatureInvalid, SignerNotAccepted, PrereqFailed, VerifyFailed, MsiFailed,
     HttpsOnly, WinHttpUnavailable, CannotConnect, RequestCreateFailed, RequestFailed, HttpStatus, CannotCreateFile, DownloadInterrupted,
     CannotWriteDownload, PayloadHashMismatch, CannotExtract,
+    ProductNotAccepted, NotMicrosoftRoot, DownloadTooLarge, PayloadChanged,
     Count
 };
 void SetLanguage(bool hebrew);

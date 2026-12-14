@@ -66,9 +66,11 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <!-- Only the rule logic and the helpers it uses: no registry, no files, no services (Probe.cpp stays out). -->
+    <!-- The rule logic, the security helpers, the JSON reader and the helpers they use: no registry, no services, no network (Probe.cpp, Crypto.cpp, Net.cpp stay out). -->
     <ClCompile Include="Detect.cpp" />
     <ClCompile Include="Util.cpp" />
+    <ClCompile Include="Security.cpp" />
+    <ClCompile Include="Json.cpp" />
     <ClCompile Include="SelfTest.cpp" />
   </ItemGroup>
   <ItemGroup>

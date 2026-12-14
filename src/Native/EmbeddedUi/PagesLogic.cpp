@@ -207,6 +207,42 @@ private:
                 }
 
                 pos_ += 4;
+                if (code >= 0xD800 && code <= 0xDBFF)
+                {
+                    // a high surrogate must be followed by an escaped low surrogate (DC00 to DFFF)
+                    if (pos_ + 6 > t_.size() || t_[pos_] != L'\\' || t_[pos_ + 1] != L'u')
+                    {
+                        return false;
+                    }
+
+                    int low = 0;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        const int h = Hex(t_[pos_ + 2 + static_cast<size_t>(i)]);
+                        if (h < 0)
+                        {
+                            return false;
+                        }
+
+                        low = low * 16 + h;
+                    }
+
+                    if (low < 0xDC00 || low > 0xDFFF)
+                    {
+                        return false;
+                    }
+
+                    pos_ += 6;
+                    out.push_back(static_cast<wchar_t>(code));
+                    out.push_back(static_cast<wchar_t>(low));
+                    break;
+                }
+
+                if (code >= 0xDC00 && code <= 0xDFFF)
+                {
+                    return false; // a low surrogate without its high half
+                }
+
                 out.push_back(static_cast<wchar_t>(code));
                 break;
             }
@@ -496,6 +532,11 @@ bool ParseModel(const std::string& utf8, Model& out)
                 action.label = StrOf(a, L"label");
                 action.run = StrOf(a, L"run");
                 action.arguments = StrOf(a, L"arguments");
+                if (const Json* trust = a.Get(L"trustServerCertificate"); trust && trust->kind == Json::Bool)
+                {
+                    action.trustServerCertificate = trust->b; // explicit opt in of the page author, never taken from a field
+                }
+
                 if (action.run.empty())
                 {
                     return false;
@@ -1082,6 +1123,12 @@ Problem Validate(const Field& field, const std::wstring& value)
 
     if (!field.pattern.empty() && field.type != FieldType::Password)
     {
+        // std::wregex matches recursively: a long input can overflow the stack. Longer values (and absurd patterns) do not match.
+        if (value.size() > kMaxPatternInput || field.pattern.size() > kMaxPatternLength)
+        {
+            return Problem::Pattern;
+        }
+
         try
         {
             const std::wregex re(field.pattern, std::regex::ECMAScript);

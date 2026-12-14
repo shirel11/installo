@@ -48,6 +48,7 @@ struct Action
     std::wstring label;
     std::wstring run;       // test-sql, test-port, test-http, test-path
     std::wstring arguments; // template with [PROPERTY] references
+    bool trustServerCertificate = false; // test-sql only: accept an untrusted server certificate (pages.json "trustServerCertificate": true)
 };
 
 struct PageDef
@@ -91,6 +92,10 @@ void CollectCondition(const std::wstring& condition, std::set<std::wstring>& ide
 
 // ---- validation ----
 
+/// Longest value and longest pattern that are matched with std::wregex (it recurses; long input can overflow the stack).
+constexpr size_t kMaxPatternInput = 1024;
+constexpr size_t kMaxPatternLength = 512;
+
 enum class Problem
 {
     None, Required, Pattern, NotNumber, NumberRange, Port, Email, Url,
@@ -107,7 +112,7 @@ bool ParseInteger(const std::wstring& text, long long& value);
 
 enum class CheckCode
 {
-    Ok, BadArguments, NotFound, NotWritable, Refused, Timeout, HttpStatus, NoDriver, LoginFailed, Failed,
+    Ok, BadArguments, NotFound, NotWritable, Refused, Timeout, HttpStatus, NoDriver, LoginFailed, Failed, InsecureDriver,
 };
 
 struct CheckResult
@@ -132,7 +137,10 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate);
 std::wstring ExpandReferences(const std::wstring& text, const std::function<std::wstring(const std::wstring&)>& getValue);
 
 /// Runs test-sql, test-port, test-http or test-path with already expanded values. Blocks (at most a few seconds); call from a worker thread.
-CheckResult RunCheck(const std::wstring& run, const std::vector<NamedValue>& args);
+/// test-sql validates the server certificate unless trustServerCertificate (the page author's explicit opt in) is set; with a password it never
+/// uses a driver that cannot encrypt (CheckCode::InsecureDriver). test-path and test-http reach whatever the user typed, a UNC path or a remote
+/// host included (Windows may send NTLM credentials to it): they are checks of what the user entered, see docs/security.md.
+CheckResult RunCheck(const std::wstring& run, const std::vector<NamedValue>& args, bool trustServerCertificate = false);
 
 } // namespace pages
 } // namespace eui

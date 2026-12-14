@@ -70,6 +70,11 @@ public sealed record PrerequisitePlatform(string Url, string? Sha256, string Fil
 /// <param name="DetectionVerified">True when the detection method is documented by the vendor.</param>
 /// <param name="Notes">Verification notes.</param>
 /// <param name="Platforms">Per architecture data, keyed by <c>x64</c>, <c>x86</c>, <c>arm64</c>.</param>
+/// <param name="ExpectedProduct">
+/// Product family the setup.exe checks in the version resource (ProductName, FileDescription, InternalName, OriginalFilename) of a download that has no
+/// pinned hash: <c>|</c> separated alternatives, any one contained (ignoring case) in any of those texts is enough. Required for entries with an unpinned
+/// platform: a Microsoft signed installer of another product must not be accepted for this entry. Not verified against every release of the real installers.
+/// </param>
 public sealed record PrerequisiteEntry(
     string Id,
     string DisplayName,
@@ -84,7 +89,8 @@ public sealed record PrerequisiteEntry(
     bool UrlVerified,
     bool DetectionVerified,
     string Notes,
-    IReadOnlyDictionary<string, PrerequisitePlatform> Platforms);
+    IReadOnlyDictionary<string, PrerequisitePlatform> Platforms,
+    string? ExpectedProduct = null);
 
 /// <summary>The data driven catalog of prerequisites (embedded <c>prerequisites.json</c>).</summary>
 public sealed class PrerequisiteCatalog

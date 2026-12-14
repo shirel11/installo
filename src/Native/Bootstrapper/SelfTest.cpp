@@ -1,9 +1,14 @@
-// Installo bootstrapper: self test of the detection rules. Runs Detect.cpp against fake probes and checks the same truth table as
-// the C# DetectionEvaluatorTests (tests/Installo.Core.Tests/Bundle/CustomPrerequisiteTests.cs). Exit code 0 = all checks passed.
+// Installo bootstrapper: self test of the detection rules and of the security helpers. Runs Detect.cpp against fake probes and checks the
+// same truth table as the C# DetectionEvaluatorTests (tests/Installo.Core.Tests/Bundle/CustomPrerequisiteTests.cs); checks Security.cpp
+// (log masking, ACL text, layout marker, download limit, signer and product matching, file identity) and the JSON reader (Json.cpp)
+// without elevation or network. Exit code 0 = all checks passed.
 // Not shipped; built by build-native.ps1 into bin\<arch>\<Configuration>\BootstrapperSelfTest.exe.
 #include "Common.h"
 
+#include <sddl.h>
+
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -317,6 +322,300 @@ void MatchAllAnyAndEmpty()
     CHECK(failed == L"service S (running)");
 }
 
+
+bool Has(const std::wstring& s, const wchar_t* part) { return s.find(part) != std::wstring::npos; }
+
+void LogMasking()
+{
+    const std::wstring masked = MaskCommandLine(L"\"C:\\Users\\a b\\setup.exe\" /quiet PASSWORD=Secret1 DB_NAME=\"my db\" /log \"C:\\t\\x.log\" PWD2=a=b /elevated");
+    CHECK(!Has(masked, L"Secret1"));
+    CHECK(!Has(masked, L"my db"));
+    CHECK(!Has(masked, L"a=b"));
+    CHECK(Has(masked, L"PASSWORD=***"));
+    CHECK(Has(masked, L"DB_NAME=***"));
+    CHECK(Has(masked, L"PWD2=***"));
+    CHECK(Has(masked, L"/quiet"));
+    CHECK(Has(masked, L"/elevated"));
+    CHECK(Has(masked, L"/log \"C:\\t\\x.log\""));
+    CHECK(Has(masked, L"\"C:\\Users\\a b\\setup.exe\""));
+    // a path that contains '=' is not a property
+    CHECK(MaskCommandLine(L"\"C:\\x=y\\setup.exe\" /q") == L"\"C:\\x=y\\setup.exe\" /q");
+    CHECK(MaskCommandLine(L"") == L"");
+    // a quoted whole argument
+    const std::wstring quoted = MaskCommandLine(L"setup.exe \"TOKEN=abc def\"");
+    CHECK(!Has(quoted, L"abc") && Has(quoted, L"TOKEN=***"));
+    // a property named like a secret and a plain one are both masked (names only are logged)
+    const std::wstring plain = MaskCommandLine(L"setup.exe INSTALLDIR=C:\\Program\" \"Files");
+    CHECK(Has(plain, L"INSTALLDIR=***") && !Has(plain, L"Program"));
+}
+
+// Number of ACEs and the type and mask of the first ACE of the SACL of an SDDL string.
+struct AclInfo
+{
+    bool parsed = false;
+    int daclAces = 0;
+    bool daclProtected = false;
+    bool hasLabel = false;
+    DWORD labelMask = 0;
+};
+
+AclInfo Inspect(const std::wstring& sddl)
+{
+    AclInfo info;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr))
+    {
+        return info;
+    }
+
+    info.parsed = true;
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    GetSecurityDescriptorControl(sd, &control, &revision);
+    info.daclProtected = (control & SE_DACL_PROTECTED) != 0;
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL dacl = nullptr;
+    if (GetSecurityDescriptorDacl(sd, &present, &dacl, &defaulted) && present && dacl)
+    {
+        info.daclAces = dacl->AceCount;
+    }
+
+    PACL sacl = nullptr;
+    if (GetSecurityDescriptorSacl(sd, &present, &sacl, &defaulted) && present && sacl && sacl->AceCount > 0)
+    {
+        void* ace = nullptr;
+        if (GetAce(sacl, 0, &ace) && static_cast<ACE_HEADER*>(ace)->AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE)
+        {
+            info.hasLabel = true;
+            info.labelMask = static_cast<SYSTEM_MANDATORY_LABEL_ACE*>(ace)->Mask;
+        }
+    }
+
+    LocalFree(sd);
+    return info;
+}
+
+void Acls()
+{
+    const std::wstring sid = L"S-1-5-21-1-2-3-1001";
+    const std::wstring elevated = WorkDirSddl(true, sid);
+    CHECK(!Has(elevated, sid.c_str()));                      // no ACE for the user
+    CHECK(elevated == L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)S:(ML;OICI;NWNRNX;;;HI)");
+    const AclInfo e = Inspect(elevated);
+    CHECK(e.parsed && e.daclProtected && e.daclAces == 2);   // SYSTEM and Administrators only, nothing inherited
+    CHECK(e.hasLabel && e.labelMask == (SYSTEM_MANDATORY_LABEL_NO_WRITE_UP | SYSTEM_MANDATORY_LABEL_NO_READ_UP | SYSTEM_MANDATORY_LABEL_NO_EXECUTE_UP));
+    const std::wstring normal = WorkDirSddl(false, sid);
+    CHECK(Has(normal, sid.c_str()));
+    const AclInfo n = Inspect(normal);
+    CHECK(n.parsed && n.daclProtected && n.daclAces == 3 && !n.hasLabel);
+    const AclInfo l = Inspect(LogDirSddl());
+    CHECK(l.parsed && l.daclProtected && l.daclAces == 3 && l.hasLabel && l.labelMask == SYSTEM_MANDATORY_LABEL_NO_WRITE_UP); // the parent must still read
+    CHECK(Has(LogDirSddl(), L";IU)"));                       // interactive user: read and delete only (no FA, no write bits)
+    CHECK(!Has(LogDirSddl(), L"FA;;;IU"));
+}
+
+void Tokens()
+{
+    CHECK(IsHexToken(L"0123456789abcdefABCDEF0123456789", 16, 64));
+    CHECK(!IsHexToken(L"0123456789abcde", 16, 64));          // too short
+    CHECK(!IsHexToken(L"..\\..\\evil0123456789abcdef", 16, 64));
+    CHECK(!IsHexToken(L"0123456789abcdeg", 16, 64));
+    CHECK(!IsHexToken(L"", 1, 4));
+    const std::wstring dir = ElevatedLogDir(L"00ff00ff00ff00ff");
+    CHECK(!dir.empty() && Has(dir, L"\\Temp\\Installo-log-00ff00ff00ff00ff"));
+    CHECK(DerivedMsiLogPath(L"C:\\t\\setup.log") == L"C:\\t\\setup-msi.log");
+    CHECK(DerivedMsiLogPath(L"C:\\t.d\\setup") == L"C:\\t.d\\setup-msi.log");
+}
+
+void LayoutMarker()
+{
+    const std::wstring manifest = L"aa11";
+    const std::string marker = BuildLayoutMarker(manifest, {{L"a.exe", L"0102"}, {L"b.exe", L"0304"}});
+    std::wstring hash;
+    CHECK(LookupLayoutMarker(marker, L"aa11", L"a.exe", hash) && hash == L"0102");
+    CHECK(LookupLayoutMarker(marker, L"AA11", L"b.exe", hash) && hash == L"0304");
+    hash = L"keep";
+    CHECK(!LookupLayoutMarker(marker, L"bb22", L"a.exe", hash) && hash == L"keep");   // another bundle's layout
+    CHECK(!LookupLayoutMarker(marker, L"aa11", L"c.exe", hash));                       // file not listed
+    CHECK(!LookupLayoutMarker(marker, L"", L"a.exe", hash));                           // no manifest hash
+    CHECK(!LookupLayoutMarker("a.exe=0102\n", L"aa11", L"a.exe", hash));               // no header
+    CHECK(!LookupLayoutMarker("", L"aa11", L"a.exe", hash));
+    CHECK(!LookupLayoutMarker("installo-layout 1\r\nmanifest=aa11\r\n", L"aa11", L"a.exe", hash));
+    CHECK(LookupLayoutMarker("installo-layout 1\r\nmanifest=aa11\r\na.exe=ff\r\n", L"aa11", L"a.exe", hash) && hash == L"ff"); // CRLF tolerated
+}
+
+void DownloadLimits()
+{
+    uint64_t limit = 0;
+    CHECK(DownloadLimit(0, 0, limit) && limit == kMaxDownloadBytes);                    // nothing known: the hard cap
+    CHECK(DownloadLimit(1000, 0, limit) && limit == 1000);                              // the manifest size
+    CHECK(DownloadLimit(0, 500, limit) && limit == 500);                                // Content-Length
+    CHECK(DownloadLimit(1000, 800, limit) && limit == 800);                             // the server announces less: it may not send more
+    CHECK(!DownloadLimit(1000, 1001, limit));                                           // announces more than the manifest allows
+    CHECK(!DownloadLimit(0, kMaxDownloadBytes + 1, limit));                             // announces more than the hard cap
+    CHECK(DownloadLimit(0, kMaxDownloadBytes, limit) && limit == kMaxDownloadBytes);
+    CHECK(DownloadLimit(kMaxDownloadBytes * 2, 0, limit) && limit == kMaxDownloadBytes); // a huge manifest size is still capped
+}
+
+void SignersAndProducts()
+{
+    const std::vector<std::wstring> ms = {L"Microsoft Corporation"};
+    CHECK(SignerNameAccepted(L"Microsoft Corporation", ms));
+    CHECK(SignerNameAccepted(L"microsoft corporation", ms));
+    CHECK(!SignerNameAccepted(L"Microsoft Corporation Ltd", ms));   // exact, never a substring
+    CHECK(!SignerNameAccepted(L"Not Microsoft Corporation", ms));
+    CHECK(!SignerNameAccepted(L"", ms));
+    CHECK(!SignerNameAccepted(L"Microsoft Corporation", {}));
+    const std::vector<std::wstring> texts = {L"Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.38", L"vc_redist.x64.exe"};
+    CHECK(ProductMatches(L"Visual C++", texts));
+    CHECK(ProductMatches(L"visual c++", texts));
+    CHECK(ProductMatches(L".NET|Visual C++", texts));              // alternatives
+    CHECK(ProductMatches(L"vc_redist", texts));
+    CHECK(!ProductMatches(L".NET|WebView2", texts));
+    CHECK(!ProductMatches(L"", texts));                            // nothing expected means nothing is accepted
+    CHECK(!ProductMatches(L"||", texts));
+    CHECK(!ProductMatches(L"Visual C++", {}));
+    CHECK(RevocationUnreachable(static_cast<long>(0x800B010E)));
+    CHECK(RevocationUnreachable(static_cast<long>(0x80092013)));
+    CHECK(RevocationUnreachable(static_cast<long>(0x80092012)));
+    CHECK(!RevocationUnreachable(0));
+    CHECK(!RevocationUnreachable(static_cast<long>(0x800B0101)));  // expired
+    CHECK(!RevocationUnreachable(static_cast<long>(0x80096010)));  // TRUST_E_BAD_DIGEST
+    CHECK(!RevocationUnreachable(static_cast<long>(0x800B010C)));  // CERT_E_REVOKED
+}
+
+std::wstring TempFolder()
+{
+    wchar_t temp[MAX_PATH];
+    const DWORD n = GetTempPathW(_countof(temp), temp);
+    const std::wstring dir = std::wstring(temp, n) + L"installo-selftest-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+void Touch(const std::wstring& path, const char* text)
+{
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0;
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        WriteFile(h, text, static_cast<DWORD>(std::strlen(text)), &written, nullptr);
+        CloseHandle(h);
+    }
+}
+
+void FilesAndLog()
+{
+    const std::wstring dir = TempFolder();
+    const std::wstring a = dir + L"\\a.txt", b = dir + L"\\b.txt", link = dir + L"\\link.txt";
+    Touch(a, "one");
+    Touch(b, "one");
+    CHECK(SameFile(a, a));
+    CHECK(!SameFile(a, b));                                  // same content, different file
+    CHECK(!SameFile(a, dir + L"\\missing.txt"));
+    if (CreateHardLinkW(link.c_str(), a.c_str(), nullptr))
+    {
+        CHECK(SameFile(a, link));                            // the identity is the file, not the name
+    }
+
+    HANDLE h = CreateFileW(a.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(!FileIdText(h).empty());
+    CloseHandle(h);
+    CHECK(FileIdText(INVALID_HANDLE_VALUE).empty());
+
+    // The log: no path means no log; an existing file is appended to (not elevated), a new one is created.
+    LogOpen(L"");
+    CHECK(LogPath().empty());
+    const std::wstring log = dir + L"\\x.log";
+    LogOpen(log);
+    CHECK(LogPath() == log && GetFileAttributesW(log.c_str()) != INVALID_FILE_ATTRIBUTES);
+    Log(L"first %s", L"entry");
+    LogOpen(log);
+    Log(L"second");
+    LogOpen(L"");
+    HANDLE r = CreateFileW(log.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    char buffer[512] = {};
+    DWORD read = 0;
+    if (r != INVALID_HANDLE_VALUE)
+    {
+        ReadFile(r, buffer, sizeof(buffer) - 1, &read, nullptr);
+        CloseHandle(r);
+    }
+
+    const std::string text(buffer, read);
+    CHECK(text.find("first entry") != std::string::npos && text.find("second") != std::string::npos);
+
+    CreateDirectoryW((dir + L"\\sub").c_str(), nullptr);
+    Touch(dir + L"\\sub\\c.txt", "x");
+    DeleteTree(dir);
+    CHECK(GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES);
+}
+
+// The identity check that Container::Open applies to the exe it reads: the mapped image of this very process.
+void RunningImage()
+{
+    std::wstring error;
+    HANDLE self = CreateFileW(SelfPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(self != INVALID_HANDLE_VALUE);
+    CHECK(IsRunningImage(self, error));
+    CloseHandle(self);
+    const std::wstring dir = TempFolder();
+    const std::wstring other = dir + L"\\other.exe";
+    Touch(other, "not the running image");
+    HANDLE h = CreateFileW(other.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    error.clear();
+    CHECK(!IsRunningImage(h, error) && !error.empty());   // another file (a planted copy at the old path) is refused
+    CloseHandle(h);
+    CHECK(!IsRunningImage(INVALID_HANDLE_VALUE, error));
+    DeleteTree(dir);
+}
+
+// Parses into a fresh object (ParseJson appends to what it is given).
+bool JsonOk(const char* text, Json& out)
+{
+    out = Json();
+    std::wstring error;
+    return ParseJson(text, out, error);
+}
+
+void JsonStrings()
+{
+    Json j;
+    CHECK(JsonOk("{\"a\":\"\\u00e9\\u0041\"}", j) && j.Str(L"a") == L"\u00e9A");
+    CHECK(JsonOk("{\"a\":\"\\ud83d\\ude00\"}", j) && j.Str(L"a").size() == 2 && j.Str(L"a")[0] == 0xD83D && j.Str(L"a")[1] == 0xDE00); // a valid pair
+    CHECK(!JsonOk("{\"a\":\"\\ude00\"}", j));               // a low surrogate alone (used to underflow when paired later)
+    CHECK(!JsonOk("{\"a\":\"\\ud83d\"}", j));               // a high surrogate at the end
+    CHECK(!JsonOk("{\"a\":\"\\ud83dx\"}", j));              // a high surrogate followed by text
+    CHECK(!JsonOk("{\"a\":\"\\ud83d\\u0041\"}", j));        // a high surrogate followed by an ordinary escape
+    CHECK(!JsonOk("{\"a\":\"\\ud83d\\ud83d\"}", j));        // two high surrogates
+    CHECK(!JsonOk("{\"a\":\"\\u12G4\"}", j));               // not hex
+    CHECK(!JsonOk("{\"a\":\"\\u12\"}", j));                 // too short
+    CHECK(JsonOk("{\"a\":\"\\ud800\\udc00\"}", j));         // the lowest pair
+    CHECK(JsonOk("{\"a\":\"\\udbff\\udfff\"}", j));         // the highest pair
+}
+
+bool LoadTest(const char* prerequisite, Manifest& m, std::wstring& error)
+{
+    m = bs::Manifest();
+    const std::string text = std::string("{\"format\":1,\"product\":{\"name\":\"P\",\"version\":\"1.0\"},\"msi\":{\"payload\":\"msi/p.msi\",\"fileName\":\"p.msi\",\"size\":1,\"sha256\":\"00\"},\"prerequisites\":[")
+        + prerequisite + "]}";
+    Json root;
+    return ParseJson(text, root, error) && LoadManifest(root, m, error);
+}
+
+void ManifestRules()
+{
+    Manifest m;
+    std::wstring error;
+    // a download with neither a pinned hash nor signers would run anything from the network elevated
+    CHECK(!LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\",\"url\":\"https://e.example/x.exe\"}", m, error));
+    CHECK(LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\",\"url\":\"https://e.example/x.exe\",\"sha256\":\"00\"}", m, error));
+    CHECK(LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\",\"url\":\"https://e.example/x.exe\",\"signers\":[\"Microsoft Corporation\"],\"expectedProduct\":\"Visual C++|vc_redist\"}", m, error));
+    CHECK(m.prereqs.size() == 1 && m.prereqs[0].expectedProduct == L"Visual C++|vc_redist" && m.prereqs[0].signers.size() == 1);
+    CHECK(LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\",\"payload\":\"prereq/x/x.exe\"}", m, error)); // embedded: pinned by the container
+    CHECK(!LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\"}", m, error));                                // neither url nor payload
+}
+
 } // namespace
 
 int main()
@@ -326,6 +625,16 @@ int main()
     FileMsiServiceDriverRules();
     DotnetAppxAndUnknownRules();
     MatchAllAnyAndEmpty();
+    LogMasking();
+    Acls();
+    Tokens();
+    LayoutMarker();
+    DownloadLimits();
+    SignersAndProducts();
+    FilesAndLog();
+    RunningImage();
+    JsonStrings();
+    ManifestRules();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
