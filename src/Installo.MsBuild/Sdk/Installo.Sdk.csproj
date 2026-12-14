@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Installo.Sdk package: <Project Sdk="Installo.Sdk/1.0.0"> for *.installoproj files. It carries the same task and host as
+    Installo.Build (see ..\PackContent.targets) plus Sdk\Sdk.props and Sdk\Sdk.targets.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>Installo.Sdk</PackageId>
+    <Description>MSBuild SDK for .installoproj files that publish apps and build an MSI from installo.yaml, without WiX.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageTags>msbuild;msbuildsdk;msi;installer;installo</PackageTags>
+    <PackageType>MSBuildSdk</PackageType>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <NoWarn>$(NoWarn);NU5128;NU5100;NU5105;NU5129</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="Sdk.props;Sdk.targets" Pack="true" PackagePath="Sdk\" />
+    <None Include="..\build\Installo.Build.Core.props;..\build\Installo.Build.Core.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <Import Project="..\PackContent.targets" />
+
+</Project>
