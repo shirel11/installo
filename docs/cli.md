@@ -146,9 +146,12 @@ Everything is written under a temporary `installo-test-*` folder that the comman
 |---|---|
 | `install.log` (`upgrade.log` with a baseline), `baseline-install.log`, `repair.log`, `uninstall.log` | The verbose `msiexec` log of each step. Analyze one with [`installo log`](#installo-log). |
 | `script.log` | A PowerShell transcript of the test script that ran inside the Sandbox. Read it first when a step is missing or the test reports INS7002. |
-| `results.json` | The steps with their exit codes and log names, the leftovers and any script error. This is what the command reads. |
+| `results.json` | The steps with their exit codes and log names, the leftovers, the assertion results and any script error. This is what the command reads. |
+| `expect.json` (next to the logs folder) | The `expect` assertions as data, written by the command and read by the script. Values from the YAML are never pasted into the script text. |
 
-With `--format json` the result (steps, exit codes, leftovers) is printed as JSON.
+With `--format json` the result (steps, exit codes, leftovers, assertions) is printed as JSON.
+
+Assertions from the project's `expect` list are evaluated inside the Sandbox and printed as PASS, FAIL, ERROR or SKIP lines with what was found. Any FAIL or ERROR (INS7010, INS7011) fails the test. See [Testing](testing.md) for the `expect` keys.
 
 ### `installo log`
 

@@ -72,6 +72,8 @@ public sealed record InstalloProject(
 
     /// <summary>Classic Explorer context menu entries.</summary>
     public IReadOnlyList<ContextMenuSpec> ContextMenu { get; init; } = [];
+    /// <summary>Assertions checked by <c>installo test</c> inside the Windows Sandbox.</summary>
+    public IReadOnlyList<ExpectSpec> Expect { get; init; } = [];
 
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;

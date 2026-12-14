@@ -87,6 +87,12 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1074"></a>`INS1074` | Error | A file association has no `extensions`, or a context menu entry has neither `on` nor `extensions`. |
 | <a id="ins1075"></a>`INS1075` | Error | An extension, scheme, verb or context menu id is defined more than once. |
 | <a id="ins1076"></a>`INS1076` | Error | A verb name or context menu `id` is not a valid key name (letters, digits, `.`, `_`, `-`), or a file association lists the verb `open` (use `program` and `arguments`). |
+| <a id="ins1100"></a>`INS1100` | Error | An `expect` entry does not have exactly one assertion kind: `file`, `registry`, `service`, `run`, `http`, `port`, `shortcut` or `environment`. The message suggests the closest kind. |
+| <a id="ins1101"></a>`INS1101` | Error | `expect[].after` names a step that is not `install`, `upgrade` or `repair`. |
+| <a id="ins1102"></a>`INS1102` | Error | A number in an `expect` entry is out of range: `timeoutSeconds` (1 to 600), `status` of an `http` entry (100 to 599) or `port` (1 to 65535). |
+| <a id="ins1103"></a>`INS1103` | Error | `expect[].http` is not an `http://` or `https://` URL to `localhost`, `127.0.0.1` or `[::1]`. The Sandbox test only reaches the machine itself. |
+| <a id="ins1104"></a>`INS1104` | Error | `expect[].registry` does not start with `HKLM`, `HKCU`, `HKCR` or `HKU` followed by a key path. |
+| <a id="ins1105"></a>`INS1105` | Error | `expect[].minVersion` is not a version with two to four numeric fields, for example `1.4.0`. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -255,6 +261,9 @@ Patches (`installo patch`):
 | <a id="ins7001"></a>`INS7001` | Error | A lifecycle step (baseline install, install, upgrade, repair or uninstall) failed. Exit codes 0 and 3010 (reboot required) count as success. The message names the step and its log file. |
 | <a id="ins7002"></a>`INS7002` | Error | The test script inside the Sandbox failed. |
 | <a id="ins7003"></a>`INS7003` | Warning | Something was left behind after uninstall that was not present before the first install (a file, a registry entry, a service and so on). |
+| <a id="ins7010"></a>`INS7010` | Error | An `expect` assertion did not hold. The message names the step, the assertion and what was found. After uninstall it means the thing is still there. The test fails. |
+| <a id="ins7011"></a>`INS7011` | Error | An `expect` assertion could not be evaluated, for example a `[Property]` that is not in the install log. The test fails. |
+| <a id="ins7012"></a>`INS7012` | Warning | An `expect` assertion was skipped: its step failed, or it is bound to `upgrade` and no baseline MSI was given. |
 
 ## INS8xxx: log analysis and installed product check
 

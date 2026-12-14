@@ -47,7 +47,8 @@ internal static class ServeHooks
         var manufacturer = MsiInfo.Read(request.MsiPath).Manufacturer;
         var work = Path.Combine(Path.GetTempPath(), "installo-test-" + Guid.NewGuid().ToString("N")[..8]);
         progress.Report("Preparing " + work);
-        var wsb = SandboxRunner.Prepare(work, request.MsiPath, request.BaselinePath, manufacturer, request.KeepOpen);
+        var wsb = SandboxRunner.Prepare(work, request.MsiPath, request.BaselinePath, manufacturer, request.KeepOpen,
+            request.Expect, request.Platform, request.Scope);
         progress.Report($"Starting Windows Sandbox, waiting up to {request.TimeoutMinutes} minutes");
 
         using var started = Process.Start(new ProcessStartInfo(SandboxRunner.ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });
@@ -80,5 +81,8 @@ internal static class ServeHooks
         logs,
         result.Steps.Select(s => new SandboxTestStep(s.Name, s.ExitCode, s.Succeeded, s.Log)).ToList(),
         result.Leftovers,
-        result.Error);
+        result.Error)
+    {
+        Assertions = result.Assertions.Select(a => new SandboxTestAssertion(a.Index, a.Description, a.Phase, a.Status, a.Actual, a.Message)).ToList(),
+    };
 }
