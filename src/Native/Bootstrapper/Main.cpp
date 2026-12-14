@@ -2,6 +2,7 @@
 //
 // Command line:  /quiet (/q)  /passive  /norestart  /log <file>  /layout <dir>  PROPERTY=value (passed to msiexec)
 // Internal:      /elevated /autostart /skip=<id,id>  (second, elevated instance started by the first one)
+// Developer:     /preview page=... (only in a build made with build-native.ps1 -Preview, see Preview.cpp)
 // Exit code:     the MSI exit code, or the first failing prerequisite's code; 3010 when only a restart is pending.
 #include "Common.h"
 
@@ -57,6 +58,32 @@ Options ParseCommandLine()
         return o;
     }
 
+#ifdef INSTALLO_BS_PREVIEW
+    for (int i = 1; i < argc; i++)
+    {
+        if (Lower(argv[i]) == L"/preview")
+        {
+            o.preview = true;
+        }
+    }
+
+    if (o.preview)
+    {
+        for (int i = 1; i < argc; i++)
+        {
+            const std::wstring arg = argv[i];
+            const size_t eq = arg.find(L'=');
+            if (eq != std::wstring::npos && arg[0] != L'/')
+            {
+                o.previewArgs.emplace_back(Lower(arg.substr(0, eq)), arg.substr(eq + 1));
+            }
+        }
+
+        LocalFree(argv);
+        return o;
+    }
+#endif
+
     for (int i = 1; i < argc; i++)
     {
         const std::wstring arg = argv[i];
@@ -83,6 +110,7 @@ Options ParseCommandLine()
             if (eq == std::wstring::npos || !IsPropertyName(arg.substr(0, eq)))
             {
                 o.error = L"Unknown argument: " + arg;
+                o.errorArg = arg;
                 break;
             }
 
@@ -91,6 +119,8 @@ Options ParseCommandLine()
         else
         {
             o.error = L"Unknown or incomplete option: " + arg;
+            o.errorArg = arg;
+            o.errorIncomplete = true;
             break;
         }
     }
@@ -99,7 +129,7 @@ Options ParseCommandLine()
     return o;
 }
 
-uint32_t RelaunchElevated(const Engine& engine, bool& denied)
+uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::function<void()>& started)
 {
     denied = false;
     // Everything after the program name is forwarded unchanged, then the internal contract options are added.
@@ -144,6 +174,7 @@ uint32_t RelaunchElevated(const Engine& engine, bool& denied)
         return err == ERROR_CANCELLED ? kExitUserCancel : kExitFailure;
     }
 
+    if (started) started();
     for (;;)
     {
         const DWORD r = MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, INFINITE, QS_ALLINPUT);
@@ -197,6 +228,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 
     using namespace bs;
     Options options = ParseCommandLine();
+#ifdef INSTALLO_BS_PREVIEW
+    if (options.preview)
+    {
+        return RunPreview(options);
+    }
+#endif
 
     Engine engine;
     engine.container = std::make_unique<Container>();
@@ -211,8 +248,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
         if (error.empty()) error = L"The bundle manifest was not found.";
         if (!options.quiet)
         {
-            SetLanguage(false);
-            MessageBoxW(nullptr, (std::wstring(Tr(Str::NotBundle)) + L"\n\n" + error).c_str(), L"Setup", MB_OK | MB_ICONERROR);
+            // No manifest, so no product language: follow the Windows display language (the technical detail stays English).
+            SetLanguage((GetUserDefaultUILanguage() & 0x3FF) == 0x0D);
+            MessageBoxW(nullptr, (std::wstring(Tr(Str::NotBundle)) + L"\n\n" + error).c_str(), Tr(Str::SetupSuffix), MB_OK | MB_ICONERROR | MessageBoxDirection());
         }
 
         return static_cast<int>(kExitFailure);
@@ -237,8 +275,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
         Log(L"invalid command line: %s", options.error.c_str());
         if (!options.quiet)
         {
-            MessageBoxW(nullptr, (options.error + L"\n\nUsage: setup.exe [/quiet|/passive] [/norestart] [/log file] [/layout dir] [PROPERTY=value ...]").c_str(),
-                        (m.productName + L" Setup").c_str(), MB_OK | MB_ICONERROR);
+            const std::wstring what = Trf(options.errorIncomplete ? Str::UnknownOption : Str::UnknownArgument, {options.errorArg});
+            MessageBoxW(nullptr, (what + L"\n\n" + Tr(Str::Usage)).c_str(), (Isolate(m.productName) + L" " + Tr(Str::SetupSuffix)).c_str(),
+                        MB_OK | MB_ICONERROR | MessageBoxDirection());
         }
 
         return static_cast<int>(kExitBadCommandLine);
@@ -246,8 +285,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 
     if (options.help)
     {
-        MessageBoxW(nullptr, L"setup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]",
-                    (m.productName + L" Setup").c_str(), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(nullptr, Tr(Str::Usage), (Isolate(m.productName) + L" " + Tr(Str::SetupSuffix)).c_str(), MB_OK | MB_ICONINFORMATION | MessageBoxDirection());
         return 0;
     }
 
