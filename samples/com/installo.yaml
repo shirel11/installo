@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# COM registration sample. Install it in Windows Sandbox (it is per-machine), then follow README.md.
+# Widgets.dll is a placeholder text file: the registry rows are what the sample shows, nothing loads the DLL.
+schemaVersion: 1
+
+product:
+  name: Installo Com Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 4E8A1C57-2B96-4D03-A7E1-6F30B9C5D284
+  description: Registers a COM class, a type library and an interface.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+com:
+  typeLibs:
+    - id: 1B2C3D4E-5F60-4718-8A9B-0C1D2E3F4A5B
+      file: Widgets.tlb
+      version: "1.0"
+      description: Installo Widgets 1.0 Type Library
+  classes:
+    - clsid: 6C0F7A1E-3D52-4B8A-9E14-0A7B5C2D8F31
+      file: Widgets.dll
+      threadingModel: both
+      progId: Installo.Widget.1
+      versionIndependentProgId: Installo.Widget
+      description: Installo Widget
+      typeLib: 1B2C3D4E-5F60-4718-8A9B-0C1D2E3F4A5B
+  interfaces:
+    - iid: 2C3D4E5F-6071-4829-9BAC-1D2E3F4A5B6C
+      name: IWidget
+      typeLib: 1B2C3D4E-5F60-4718-8A9B-0C1D2E3F4A5B
+
+# Checked by `installo test` in Windows Sandbox: present after install, gone after uninstall.
+expect:
+  - registry: HKCR\CLSID\{6C0F7A1E-3D52-4B8A-9E14-0A7B5C2D8F31}\InprocServer32
+    name: ThreadingModel
+    equals: Both
+  - registry: HKCR\Installo.Widget.1\CLSID
+  - registry: HKCR\TypeLib\{1B2C3D4E-5F60-4718-8A9B-0C1D2E3F4A5B}\1.0
+  - registry: HKCR\Interface\{2C3D4E5F-6071-4829-9BAC-1D2E3F4A5B6C}\ProxyStubClsid32
