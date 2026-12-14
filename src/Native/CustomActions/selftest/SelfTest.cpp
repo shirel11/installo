@@ -545,6 +545,8 @@ static void CertificateTests(const std::wstring& cerPath, const std::wstring& pf
     }
 
     CertCloseStore(memory, 0);
+}
+
 // ---------------------------------------------------------------- IIS data (no IIS is touched)
 
 static void IisTests() {
