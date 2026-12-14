@@ -95,6 +95,9 @@ public sealed record InstalloProject(
     /// <summary>COM class, type library and interface registration.</summary>
     public ComSpec Com { get; init; } = new();
 
+    /// <summary>ETW provider manifests and performance counters registered at install.</summary>
+    public InstrumentationSpec Instrumentation { get; init; } = new();
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

@@ -53,6 +53,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`expect`](#top-level-keys) | list of object ([expectation](#expectation)) | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | [`iis`](#top-level-keys) | object ([iis](#iis)) | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | [`com`](#top-level-keys) | object ([com](#com)) | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
+| [`instrumentation`](#top-level-keys) | object ([instrumentation](#instrumentation)) | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -96,6 +97,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `expect` | list of object ([expectation](#expectation)) | no | - | - | Assertions that installo test evaluates inside Windows Sandbox after install (and optionally after repair or upgrade), and negates after uninstall. A failed assertion fails the test. |
 | `iis` | object ([iis](#iis)) | no | - | - | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | `com` | object ([com](#com)) | no | - | - | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
+| `instrumentation` | object ([instrumentation](#instrumentation)) | no | - | - | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -910,5 +912,47 @@ An interface registered for marshalling.
 | `name` | string | yes | - | - | Interface name, for example IWidget. |
 | `typeLib` | string | yes | - | - | Id of the library (declared in typeLibs) that describes the interface. Its version is written next to the TypeLib value. |
 | `proxyStub` | string | no | - | - | Class id of the proxy and stub. Default: {00020424-0000-0000-C000-000000000046}, the OLE Automation marshaler. |
+
+No other keys are allowed.
+
+## instrumentation
+
+Used by: `instrumentation`.
+
+ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `etwManifests` | list of object ([etwManifest](#etwmanifest)) | no | - | - | ETW provider manifests: wevtutil.exe im at install, wevtutil.exe um at uninstall. |
+| `perfCounters` | list of object ([perfCounterManifest](#perfcountermanifest)) | no | - | - | Performance counter manifests: lodctr.exe /m at install, unlodctr.exe /m at uninstall. |
+
+No other keys are allowed.
+
+## etwManifest
+
+Used by: `instrumentation.etwManifests`.
+
+An ETW provider manifest.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `manifest` | string | yes | - | - | Installed manifest (.man or .xml), relative to the install folder (it must be one of the installed files). |
+| `resourceFile` | string | no | - | - | Installed resource DLL with the message table (.dll or .exe), passed to wevtutil as /rf and /mf. Omit it to use the resourceFileName and messageFileName written in the manifest, which must then be the full paths of the installed file. |
+| `feature` | string | no | - | - | Id of a feature: registered only when it is installed locally, unregistered when it is removed. |
+| `duringUpgrade` | boolean | no | `false` | - | Also unregister when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set). |
+
+No other keys are allowed.
+
+## perfCounterManifest
+
+Used by: `instrumentation.perfCounters`.
+
+A performance counter manifest.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `manifest` | string | yes | - | - | Installed manifest (.man or .xml) with a counters section, relative to the install folder (it must be one of the installed files). The install folder is passed to lodctr as the folder of the counter DLL. |
+| `feature` | string | no | - | - | Id of a feature: registered only when it is installed locally, unregistered when it is removed. |
+| `duringUpgrade` | boolean | no | `false` | - | Also unregister when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set). |
 
 No other keys are allowed.
