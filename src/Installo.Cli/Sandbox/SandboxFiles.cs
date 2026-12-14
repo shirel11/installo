@@ -13,7 +13,7 @@ internal static class SandboxFiles
     public const string ScriptName = "run.ps1";
 
     /// <summary>Name of the result file the script writes last.</summary>
-    public const string ResultName = "results.json";
+    public const string ResultName = @"logs\results.json";
 
     /// <summary>Builds the <c>.wsb</c> XML: networking off, the host folder mapped read-write, the script as logon command.</summary>
     public static string BuildWsb(string hostFolder)
@@ -59,6 +59,7 @@ internal static class SandboxFiles
         $root = 'C:\sbx'
         $logs = Join-Path $root 'logs'
         New-Item -ItemType Directory -Force -Path $logs | Out-Null
+        Start-Transcript -LiteralPath (Join-Path $logs 'script.log') -Force | Out-Null
         $msiName = @@MSI@@
         $baselineName = @@BASELINE@@
         $manufacturer = @@MANUFACTURER@@
@@ -137,8 +138,9 @@ internal static class SandboxFiles
             error = $fatal
         }
         $json = ConvertTo-Json -InputObject $result -Depth 5
-        # Written directly: a rename onto the mapped folder can leave an empty file. The host retries partial reads.
-        [System.IO.File]::WriteAllText((Join-Path $root @@RESULT@@), $json, (New-Object System.Text.UTF8Encoding($false)))
+        # Set-Content into the logs subfolder: WriteAllText and Move-Item onto the mapped folder root left an empty file.
+        Set-Content -LiteralPath (Join-Path $root @@RESULT@@) -Value $json -Encoding UTF8
+        Stop-Transcript | Out-Null
         Start-Sleep -Seconds 5
 
         if (-not $keepOpen) { shutdown.exe /s /t 0 }
