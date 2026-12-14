@@ -257,11 +257,11 @@ public class ExtensionSectionsTests
         var p = r.Project!.Permissions;
         Assert.Equal(PermissionTarget.Path, p[0].Target);
         Assert.Equal("logs", p[0].Name);
-        Assert.Equal("full", p[0].Grants["NT SERVICE\\AcmeAgent"]);
+        Assert.Equal(["full"], p[0].Grants["NT SERVICE\\AcmeAgent"]);
         Assert.Equal(PermissionTarget.Registry, p[1].Target);
         Assert.Equal("HKLM\\Software\\Acme", p[1].Name);
         Assert.Equal(PermissionTarget.Service, p[2].Target);
-        Assert.Equal("start-stop", p[2].Grants["Users"]);
+        Assert.Equal(["start-stop"], p[2].Grants["Users"]);
     }
 
     [Theory]
@@ -282,6 +282,97 @@ public class ExtensionSectionsTests
         AssertError($"permissions:\n  - {entry}", ParseCodes.InvalidPermissionRight, 9);
 
     [Fact]
+    public void Permissions_parse_detailed_rights_and_raw_sddl()
+    {
+        var r = Parse("""
+            permissions:
+              - { path: logs, grant: { Users: modify } }
+              - { path: data, grant: { Everyone: [genericRead, GENERICWRITE, delete] } }
+              - { registry: "HKLM\\Software\\Acme", grant: { Users: [keyRead, setValue, createSubkeys] } }
+              - { service: AcmeAgent, grant: { Users: [serviceStart, serviceStop, serviceQueryStatus] } }
+              - { path: secrets, sddl: "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" }
+              - path: block
+                grant:
+                  Users:
+                    - readData
+                    - execute
+                    - readData
+            """);
+        Assert.Empty(r.Diagnostics);
+        var p = r.Project!.Permissions;
+        Assert.Equal(["modify"], p[0].Grants["Users"]);
+        Assert.Equal(["genericRead", "genericWrite", "delete"], p[1].Grants["Everyone"]);
+        Assert.Null(p[1].Sddl);
+        Assert.Equal(["keyRead", "setValue", "createSubkeys"], p[2].Grants["Users"]);
+        Assert.Equal(["serviceStart", "serviceStop", "serviceQueryStatus"], p[3].Grants["Users"]);
+        Assert.Equal(PermissionTarget.Path, p[4].Target);
+        Assert.Empty(p[4].Grants);
+        Assert.Equal("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", p[4].Sddl);
+        Assert.Equal(["readData", "execute"], p[5].Grants["Users"]);
+    }
+
+    [Theory]
+    [InlineData("{ path: a, grant: { Users: [readData, setValue] } }", 9)]
+    [InlineData("{ registry: HKLM\\X, grant: { Users: [keyRead, readData] } }", 9)]
+    [InlineData("{ service: S, grant: { Users: [serviceStart, keyRead] } }", 9)]
+    [InlineData("{ path: a, grant: { Users: [bogus] } }", 9)]
+    public void Detailed_right_must_fit_the_target(string entry, int line)
+    {
+        var d = Single(Parse($"permissions:\n  - {entry}"), ParseCodes.InvalidPermissionRight);
+        Assert.Equal(line, d.Location!.Line);
+        Assert.Contains("Allowed:", d.Message);
+    }
+
+    [Fact]
+    public void Invalid_right_in_a_block_list_reports_its_own_line()
+    {
+        var r = Parse("permissions:\n  - path: a\n    grant:\n      Users:\n        - readData\n        - keyRead");
+        var d = Single(r, ParseCodes.InvalidPermissionRight);
+        Assert.Equal(13, d.Location!.Line);
+        Assert.StartsWith("Invalid right 'keyRead'", d.Message);
+    }
+
+    [Fact]
+    public void Invalid_right_message_lists_the_valid_rights_for_the_target()
+    {
+        var d = Single(Parse("permissions:\n  - { service: S, grant: { Users: [readData] } }"), ParseCodes.InvalidPermissionRight);
+        Assert.Contains("serviceStart", d.Message);
+        Assert.Contains("genericAll", d.Message);
+        Assert.DoesNotContain("setValue", d.Message);
+    }
+
+    [Fact]
+    public void Permission_grant_and_sddl_are_mutually_exclusive() =>
+        AssertError("permissions:\n  - path: a\n    sddl: \"D:(A;;FA;;;SY)\"\n    grant: { Users: read }", ParseCodes.PermissionGrantAndSddl, 11);
+
+    [Fact]
+    public void Permission_invalid_sddl_reports_the_parser_message()
+    {
+        var d = Single(Parse("permissions:\n  - path: a\n    sddl: \"not sddl\""), ParseCodes.InvalidSddl);
+        Assert.Equal(10, d.Location!.Line);
+        Assert.True(d.Message.Length > "'permissions[].sddl' is not valid SDDL: ".Length);
+    }
+
+    [Fact]
+    public void Permission_sddl_with_property_reference_is_not_validated()
+    {
+        var r = Parse("permissions:\n  - { path: a, sddl: \"D:(A;;FA;;;[SVC_SID])\" }");
+        Assert.Empty(r.Diagnostics);
+        Assert.Equal("D:(A;;FA;;;[SVC_SID])", r.Project!.Permissions[0].Sddl);
+    }
+
+    [Fact]
+    public void Permission_needs_grant_or_sddl() =>
+        AssertError("permissions:\n  - { path: a }", ParseCodes.MissingField, 9);
+
+    [Theory]
+    [InlineData("{ path: a, grant: { Users: [] } }")]
+    [InlineData("{ path: a, grant: { Users: [[read]] } }")]
+    [InlineData("{ path: a, grant: { Users: { x: y } } }")]
+    public void Permission_grant_value_must_be_a_right_or_a_list_of_rights(string entry) =>
+        AssertError($"permissions:\n  - {entry}", ParseCodes.WrongType, 9);
+
+    [Fact]
     public void Sample_declares_new_sections()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "samples", "basic", "installo.yaml");
@@ -300,6 +391,8 @@ public class ExtensionSectionsTests
         var p = r.Project!;
         Assert.NotEmpty(p.Firewall);
         Assert.NotEmpty(p.Permissions);
+        Assert.Contains(p.Permissions, x => x.Grants.Values.Any(rights => rights.Count > 1));
+        Assert.Contains(p.Permissions, x => x.Sddl is not null);
         Assert.NotEmpty(p.ConfigEdits);
         Assert.True(p.Outputs.Winget);
     }

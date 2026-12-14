@@ -119,5 +119,16 @@ public enum PermissionTarget
 /// <summary>Permissions granted on install (YAML <c>permissions:</c>).</summary>
 /// <param name="Target">Path, Registry or Service.</param>
 /// <param name="Name">The path, key or service name.</param>
-/// <param name="Grants">Account to right: read, modify, full (files and registry) or start-stop, full (services).</param>
-public sealed record PermissionSpec(PermissionTarget Target, string Name, IReadOnlyDictionary<string, string> Grants);
+/// <param name="Grants">
+/// Account to rights. Each right is a simple level (read, modify, full for files and registry; start-stop, full for services) or a detailed
+/// right such as <c>genericRead</c>, <c>readData</c>, <c>setValue</c> or <c>serviceStart</c>. Empty when <paramref name="Sddl"/> is used.
+/// </param>
+/// <param name="Sddl">Raw SDDL written as is into MsiLockPermissionsEx; mutually exclusive with <paramref name="Grants"/>. SYSTEM and Administrators are not added.</param>
+public sealed record PermissionSpec(PermissionTarget Target, string Name, IReadOnlyDictionary<string, IReadOnlyList<string>> Grants, string? Sddl = null)
+{
+    /// <summary>Creates a spec where each account has exactly one simple level or right (the original single-right form).</summary>
+    public PermissionSpec(PermissionTarget target, string name, IReadOnlyDictionary<string, string> grants, string? sddl = null)
+        : this(target, name, grants.ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[g.Value], StringComparer.Ordinal), sddl)
+    {
+    }
+}

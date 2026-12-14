@@ -56,4 +56,8 @@ public static class ParseCodes
     public const string UiLogoIgnored = "INS1025";
     /// <summary>Warning: outputs.winget is on without wingetInstallerUrl, the manifest gets a placeholder.</summary>
     public const string WingetUrlMissing = "INS1026";
+    /// <summary>A permission entry has both 'grant' and 'sddl'.</summary>
+    public const string PermissionGrantAndSddl = "INS1027";
+    /// <summary>A raw permission SDDL string cannot be parsed.</summary>
+    public const string InvalidSddl = "INS1028";
 }

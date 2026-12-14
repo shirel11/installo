@@ -1,4 +1,5 @@
 using System.Globalization;
+using Installo.Core.Build.Permissions;
 using Installo.Core.Model;
 using YamlDotNet.RepresentationModel;
 
@@ -331,7 +332,7 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "permissions[]", "path", "registry", "service", "grant");
+        var map = new MapReader(ctx, node, "permissions[]", "path", "registry", "service", "grant", "sddl");
         var targets = new (PermissionTarget Target, string Key)[]
         {
             (PermissionTarget.Path, "path"), (PermissionTarget.Registry, "registry"), (PermissionTarget.Service, "service"),
@@ -351,18 +352,42 @@ public static partial class ProjectParser
             name = map.String(targets[0].Key, required: true);
         }
 
+        var ok = targets.Count == 1 && name is not null;
+        if (map.Get("sddl") is { } sddlNode)
+        {
+            var sddl = map.String("sddl");
+            if (map.Get("grant") is { } grantNode)
+            {
+                ctx.Error(ParseCodes.PermissionGrantAndSddl, "'grant' and 'sddl' cannot be used together in one permission entry. Use one or the other.", grantNode);
+                return null;
+            }
+
+            if (sddl is null)
+            {
+                return null;
+            }
+
+            if (SddlBuilder.ValidateRaw(sddl) is { } problem)
+            {
+                ctx.Error(ParseCodes.InvalidSddl, $"'permissions[].sddl' is not valid SDDL: {problem}", sddlNode);
+                return null;
+            }
+
+            return ok ? new PermissionSpec(target, name!, new Dictionary<string, IReadOnlyList<string>>(), sddl.Trim()) : null;
+        }
+
         var grants = ReadGrants(ctx, map, target);
-        return targets.Count != 1 || name is null || grants is null ? null : new PermissionSpec(target, name, grants);
+        return !ok || grants is null ? null : new PermissionSpec(target, name!, grants);
     }
 
-    private static Dictionary<string, string>? ReadGrants(ParseContext ctx, MapReader map, PermissionTarget target)
+    private static Dictionary<string, IReadOnlyList<string>>? ReadGrants(ParseContext ctx, MapReader map, PermissionTarget target)
     {
         var grantNode = map.Map("grant");
         if (grantNode is null)
         {
             if (map.Get("grant") is null)
             {
-                map.Missing("grant");
+                ctx.Error(ParseCodes.MissingField, "A permission entry needs 'grant' (account to rights) or 'sddl' (raw SDDL).", map.Node);
             }
 
             return null;
@@ -374,25 +399,48 @@ public static partial class ProjectParser
             return null;
         }
 
-        var allowed = target == PermissionTarget.Service ? new[] { "start-stop", "full" } : ["read", "modify", "full"];
-        var grants = new Dictionary<string, string>(StringComparer.Ordinal);
+        var grants = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var (k, v) in grantNode.Children)
         {
-            if (k is not YamlScalarNode { Value: { Length: > 0 } account } || v is not YamlScalarNode { Value: { } right })
+            if (k is not YamlScalarNode { Value: { Length: > 0 } account })
             {
-                ctx.Error(ParseCodes.WrongType, "Each entry in 'grant' must be 'Account: right'.", k);
+                ctx.Error(ParseCodes.WrongType, "Each entry in 'grant' must be 'Account: right' or 'Account: [right, right]'.", k);
                 continue;
             }
 
-            var normalized = right.Trim().ToLowerInvariant();
-            if (!allowed.Contains(normalized))
+            var valueNodes = v switch
             {
-                ctx.Error(ParseCodes.InvalidPermissionRight,
-                    $"Invalid right '{right}' for {target.ToString().ToLowerInvariant()} permissions. Allowed: {string.Join(", ", allowed)}.", v);
+                YamlScalarNode scalar => [scalar],
+                YamlSequenceNode seq => seq.Children.ToList(),
+                _ => new List<YamlNode>(),
+            };
+            if (valueNodes.Count == 0 || valueNodes.Any(n => n is not YamlScalarNode { Value: not null }))
+            {
+                ctx.Error(ParseCodes.WrongType, $"The rights for '{account}' must be a right name or a non-empty list of right names.", v);
                 continue;
             }
 
-            grants[account] = normalized;
+            var rights = new List<string>();
+            foreach (var n in valueNodes)
+            {
+                var right = ((YamlScalarNode)n).Value!;
+                if (PermissionRights.Canonical(target, right) is not { } canonical)
+                {
+                    ctx.Error(ParseCodes.InvalidPermissionRight,
+                        $"Invalid right '{right}' for {target.ToString().ToLowerInvariant()} permissions. Allowed: {PermissionRights.ValidRights(target)}.", n);
+                    continue;
+                }
+
+                if (!rights.Contains(canonical))
+                {
+                    rights.Add(canonical);
+                }
+            }
+
+            if (rights.Count > 0)
+            {
+                grants[account] = rights;
+            }
         }
 
         return grants;
