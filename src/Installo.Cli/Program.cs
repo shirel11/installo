@@ -20,7 +20,7 @@ public static class Program
                          [--profile <name>] [--var name=value]...
           installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
-                         [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
+                         [--modify] [--rollback] [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo import wix|msi <input> [-o <installo.yaml>]
@@ -195,6 +195,8 @@ public static class Program
                 values["--timeout"] = "timeout";
                 values["--property"] = "property";
                 flags["--keep-open"] = "keep-open";
+                flags["--modify"] = "modify";
+                flags["--rollback"] = "rollback";
                 break;
             case "validate":
                 values["--cub"] = "cub";

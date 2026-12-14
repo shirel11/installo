@@ -66,6 +66,24 @@ internal static partial class Commands
             return 1;
         }
 
+        SandboxModifyPlan? modifyPlan = null;
+        if (ctx.Args.Has("modify"))
+        {
+            try
+            {
+                modifyPlan = SandboxMatrix.PlanModify(msi, project?.Features, out var skipped);
+                if (modifyPlan is null)
+                    ctx.Err.WriteLine($"warning: --modify skipped, {skipped}.");
+            }
+            catch (Core.Msi.MsiException ex)
+            {
+                ctx.Err.WriteLine($"error: could not read the features of {ctx.Printer.RelativePath(msi)}: {ex.Message}");
+                return 1;
+            }
+        }
+
+        var rollback = ctx.Args.Has("rollback");
+
         if (!SandboxRunner.IsAvailable())
         {
             ctx.Err.WriteLine($"error: {SandboxRunner.HowToEnable}");
@@ -86,10 +104,15 @@ internal static partial class Commands
         try
         {
             var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"),
-                project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine, properties);
+                project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine, properties, modifyPlan, rollback);
             ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
             result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
             logs = Path.Combine(work, "logs");
+        }
+        catch (InvalidOperationException ex)
+        {
+            ctx.Err.WriteLine($"error: {ex.Message}");
+            return 1;
         }
         finally
         {
@@ -110,11 +133,14 @@ internal static partial class Commands
     {
         var diagnostics = new List<Diagnostic>();
         foreach (var step in result.Steps.Where(s => !s.Succeeded))
-            diagnostics.Add(new Diagnostic("INS7001", Severity.Error, $"Step '{step.Name}' failed with exit code {step.ExitCode}. See {Path.Combine(logs, step.Log)}."));
+            diagnostics.Add(new Diagnostic("INS7001", Severity.Error, step.Name == SandboxMatrix.RollbackStep
+                ? $"The forced failure was expected to end with exit code {SandboxMatrix.RollbackExitCode} but msiexec returned {step.ExitCode}. See {Path.Combine(logs, step.Log)}."
+                : $"Step '{step.Name}' failed with exit code {step.ExitCode}. See {Path.Combine(logs, step.Log)}."));
         if (result.Error.Length > 0)
             diagnostics.Add(new Diagnostic("INS7002", Severity.Error, $"The test script failed: {result.Error}"));
         foreach (var item in result.Leftovers)
             diagnostics.Add(new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}"));
+        AddMatrixDiagnostics(diagnostics, result);
         diagnostics.AddRange(result.Assertions.Select(a => a.ToDiagnostic()).OfType<Diagnostic>());
 
         if (ctx.Json)
@@ -126,6 +152,8 @@ internal static partial class Commands
                 steps = result.Steps.Select(s => new { name = s.Name, exitCode = s.ExitCode, succeeded = s.Succeeded, log = s.Log }),
                 installed = result.Installed,
                 leftovers = result.Leftovers,
+                modify = result.Modify is { } m ? new { removed = m.Removed, filesGone = m.FilesGone, stillPresent = m.StillPresent, notRestored = m.NotRestored } : null,
+                rollback = result.Rollback is { } rb ? new { triggered = rb.Triggered, leftovers = rb.Leftovers } : null,
                 assertions = result.Assertions.Select(a => new { index = a.Index, description = a.Description, phase = a.Phase, status = a.Status, actual = a.Actual, message = a.Message }),
                 error = result.Error,
             };
@@ -136,6 +164,11 @@ internal static partial class Commands
         ctx.Out.WriteLine($"{"Step",-18} {"Exit code",9}  Result");
         foreach (var step in result.Steps)
             ctx.Out.WriteLine($"{step.Name,-18} {step.ExitCode,9}  {(step.Succeeded ? "ok" : "FAILED")}");
+
+        if (result.Modify is { } modify)
+            ctx.Out.WriteLine($"Modify: removed {string.Join(", ", modify.Removed)}; {modify.FilesGone.Count} file(s) gone after remove, {modify.StillPresent.Count} still present, {modify.NotRestored.Count} not restored by add.");
+        if (result.Rollback is { } rollback)
+            ctx.Out.WriteLine($"Rollback: forced failure {(rollback.Triggered ? "ran" : "did NOT run")}, {rollback.Leftovers.Count} item(s) left behind.");
 
         PrintAssertions(ctx, result.Assertions);
         foreach (var d in diagnostics.Where(d => d.Severity == Severity.Error))
@@ -153,6 +186,26 @@ internal static partial class Commands
                 + (result.Assertions.Count(a => a.Passed) is var passed and > 0 ? $", {passed} assertion(s) held." : "."))
             : ctx.Printer.Failure($"Test failed ({DiagnosticPrinter.Counts(diagnostics)})"));
         return result.Success ? 0 : 1;
+    }
+
+    /// <summary>Failures of the <c>--modify</c> and <c>--rollback</c> checks (INS7020 to INS7023).</summary>
+    internal static void AddMatrixDiagnostics(List<Diagnostic> diagnostics, SandboxResult result)
+    {
+        if (result.Modify is { } modify)
+        {
+            foreach (var file in modify.StillPresent)
+                diagnostics.Add(new Diagnostic("INS7020", Severity.Error, $"Still present after removing the optional features: {file}"));
+            foreach (var file in modify.NotRestored)
+                diagnostics.Add(new Diagnostic("INS7021", Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {file}"));
+        }
+
+        if (result.Rollback is { } rollback)
+        {
+            if (!rollback.Triggered)
+                diagnostics.Add(new Diagnostic("INS7022", Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested. See rollback.log in the logs folder."));
+            foreach (var item in rollback.Leftovers)
+                diagnostics.Add(new Diagnostic("INS7023", Severity.Error, $"Left behind after the rolled back install: {item}"));
+        }
     }
 
     /// <summary>Prints one line per assertion outcome: PASS, FAIL, ERROR or SKIP, the step, the description and what was found.</summary>

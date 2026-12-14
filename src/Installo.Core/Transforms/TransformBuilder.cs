@@ -31,6 +31,12 @@ public sealed record TransformRequest(string BaseMsi, string OutputMst)
 
     /// <summary>Which products the transform validates against.</summary>
     public TransformScope Scope { get; init; } = TransformScope.Exact;
+
+    /// <summary>
+    /// Adds a deferred custom action that fails right before InstallFinalize on a first install, so the install rolls back
+    /// (msiexec exit code 1603). Used by <c>installo test --rollback</c>; see <see cref="TransformBuilder.ForcedFailureAction"/>.
+    /// </summary>
+    public bool ForceRollback { get; init; }
 }
 
 /// <summary>Creates transforms with <c>MsiDatabaseGenerateTransform</c> and <c>MsiCreateTransformSummaryInfo</c>.</summary>
@@ -43,6 +49,13 @@ public static partial class TransformBuilder
     // MSITRANSFORM_ERROR_* flags that are suppressed when the transform is applied: none, so that a transform applied
     // to the wrong package fails loudly instead of silently half-applying.
     private const int NoSuppressedErrors = 0;
+
+    /// <summary>Name of the custom action that <see cref="TransformRequest.ForceRollback"/> adds.</summary>
+    public const string ForcedFailureAction = "InstalloForceRollback";
+
+    // Type 34 (run an exe, working directory from the Directory table) + msidbCustomActionTypeInScript (deferred, 1024).
+    // Impersonated, so it works for per-user and per-machine installs. A non-zero exit code fails the action.
+    private const int ForcedFailureType = 34 | 1024;
 
     [GeneratedRegex("^[A-Z_][A-Z0-9_.]*$")]
     private static partial Regex PublicName();
@@ -73,7 +86,7 @@ public static partial class TransformBuilder
             return [Error(TransformCodes.Unreadable, $"The --from MSI was not found: {request.FromMsi}")];
         }
 
-        if (request.Properties.Count == 0 && request.DisabledFeatures.Count == 0 && request.FromMsi is null)
+        if (request.Properties.Count == 0 && request.DisabledFeatures.Count == 0 && request.FromMsi is null && !request.ForceRollback)
         {
             return [Error(TransformCodes.InvalidRequest, "Nothing to change. Use --set PROPERTY=value, --disable-feature <feature> or --from <customized.msi>.")];
         }
@@ -153,6 +166,11 @@ public static partial class TransformBuilder
             StringComparer.Ordinal);
         var actionText = ReadActionText(reference);
 
+        if (request.ForceRollback)
+        {
+            AddForcedFailure(reference, edit, found);
+        }
+
         foreach (var (name, value) in request.Properties)
         {
             if (!IsPublicPropertyName(name))
@@ -209,6 +227,43 @@ public static partial class TransformBuilder
                 edit.Execute("UPDATE `Feature` SET `Level` = 0 WHERE `Feature` = ?", feature);
             }
         }
+    }
+
+    /// <summary>
+    /// Adds <see cref="ForcedFailureAction"/> to CustomAction and to InstallExecuteSequence one step before InstallFinalize
+    /// (condition <c>NOT Installed</c>). It runs when the script executes, after InstallFiles and the registry writes, so the
+    /// failure makes Windows Installer roll everything back.
+    /// </summary>
+    private static void AddForcedFailure(MsiDatabase reference, MsiDatabase edit, List<Diagnostic> found)
+    {
+        const string sequenceTable = "InstallExecuteSequence";
+        int? finalize = null;
+        if (reference.TableExists(sequenceTable))
+        {
+            foreach (MsiRecord record in reference.Query("SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action` = 'InstallFinalize'"))
+            {
+                using (record)
+                {
+                    finalize = record.GetInt32(1);
+                }
+            }
+        }
+
+        if (finalize is not { } at || at < 2)
+        {
+            found.Add(Error(TransformCodes.InvalidRequest, "The MSI has no InstallFinalize row with a sequence number in InstallExecuteSequence, so a failure cannot be placed before it."));
+            return;
+        }
+
+        if (!edit.TableExists("CustomAction"))
+        {
+            edit.Execute(Installo.Core.Msi.Schema.MsiTables.CustomAction.ToCreateSql());
+        }
+
+        edit.Execute("INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (?, ?, ?, ?)",
+            ForcedFailureAction, ForcedFailureType, "TARGETDIR", "[SystemFolder]cmd.exe /c exit 1");
+        edit.Execute("INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (?, ?, ?)",
+            ForcedFailureAction, "NOT Installed", at - 1);
     }
 
     /// <summary>Reads two columns of a table as key to value (the value may be null text as empty).</summary>

@@ -196,7 +196,9 @@ findings, `report` is the markdown report of `installo diff`.
 
 Runs the install, repair and uninstall lifecycle in Windows Sandbox. Params: project source (the MSI is the default
 build output of that project) or `{ "msi": "..." }`, plus optional `baseline`, `timeoutMinutes` (default 15) and
-`keepOpen` and `properties`, an object of MSI public property names (upper case, for example `PFX_PASSWORD`) to string
+`keepOpen`, the booleans `modify` (remove the optional features and add them back after the install) and `rollback`
+(an extra run with a forced late failure that must leave the machine clean; steps `modify-remove`, `modify-add` and
+`rollback`, see [Testing](../../docs/testing.md#modify-and-rollback)) and `properties`, an object of MSI public property names (upper case, for example `PFX_PASSWORD`) to string
 values that are passed to the install (and baseline install) step only. Invalid names or non-string values give
 `-32602`. Values may be secrets: they are not echoed, and the host deletes its copy when the run ends; see
 [Testing](../../docs/testing.md#passing-properties). Progress notifications have `operation: "test"` and 4 steps. Result:
@@ -207,7 +209,13 @@ values that are passed to the install (and baseline install) step only. Invalid 
   "leftovers": [], "error": "", "diagnostics": [] }
 ```
 
-Diagnostics: `INS7001` failed step, `INS7002` script failure, `INS7003` leftover after uninstall. When the YAML has
+With `modify` the result also has `"modify": { "removed": ["Docs"], "filesGone": [], "stillPresent": [], "notRestored": [] }`,
+with `rollback` it has `"rollback": { "triggered": true, "leftovers": [] }` (both `null` when not requested). The
+`rollback` step has `succeeded: true` only for exit code 1603.
+
+Diagnostics: `INS7001` failed step, `INS7002` script failure, `INS7003` leftover after uninstall, `INS7020` files of
+removed features still present, `INS7021` files not restored by the add step, `INS7022` forced failure did not run,
+`INS7023` leftover after the rolled back install. When the YAML has
 parse errors the result is `{ "started": false, "success": false, "diagnostics": [...] }`.
 Error `-32010` when Sandbox is not installed, is already running, the MSI is missing, or the wait timed out.
 Cancellable (the server stops waiting; the Sandbox window is left to the user).
