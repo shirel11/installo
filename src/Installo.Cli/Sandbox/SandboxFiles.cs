@@ -1,0 +1,146 @@
+using System.Text;
+using System.Xml.Linq;
+
+namespace Installo.Cli.Sandbox;
+
+/// <summary>Generates the <c>.wsb</c> configuration and the PowerShell lifecycle script run inside Windows Sandbox.</summary>
+internal static class SandboxFiles
+{
+    /// <summary>Folder inside the sandbox that the host folder is mapped to.</summary>
+    public const string GuestFolder = @"C:\sbx";
+
+    /// <summary>Name of the script written next to the MSI files.</summary>
+    public const string ScriptName = "run.ps1";
+
+    /// <summary>Name of the result file the script writes last.</summary>
+    public const string ResultName = "results.json";
+
+    /// <summary>Builds the <c>.wsb</c> XML: networking off, the host folder mapped read-write, the script as logon command.</summary>
+    public static string BuildWsb(string hostFolder)
+    {
+        var doc = new XDocument(
+            new XElement("Configuration",
+                new XElement("VGpu", "Disable"),
+                new XElement("Networking", "Disable"),
+                new XElement("MappedFolders",
+                    new XElement("MappedFolder",
+                        new XElement("HostFolder", hostFolder),
+                        new XElement("SandboxFolder", GuestFolder),
+                        new XElement("ReadOnly", "false"))),
+                new XElement("LogonCommand",
+                    new XElement("Command", $"powershell.exe -NoProfile -ExecutionPolicy Bypass -File {GuestFolder}\\{ScriptName}"))));
+        return doc.ToString();
+    }
+
+    /// <summary>
+    /// Builds the lifecycle script: snapshot, optional baseline install, install, repair, uninstall, final snapshot,
+    /// then <c>results.json</c> and shutdown. It never uses the automatic variable that holds script arguments.
+    /// </summary>
+    /// <param name="msiFileName">File name of the MSI under test, inside the mapped folder.</param>
+    /// <param name="baselineFileName">File name of the older MSI to install first, or null.</param>
+    /// <param name="manufacturer">Manufacturer, used to scope the registry snapshot.</param>
+    /// <param name="keepOpen">True to leave the sandbox running after the script ends.</param>
+    public static string BuildScript(string msiFileName, string? baselineFileName, string manufacturer, bool keepOpen) =>
+        Template
+            .Replace("@@MSI@@", Quote(msiFileName))
+            .Replace("@@BASELINE@@", Quote(baselineFileName ?? ""))
+            .Replace("@@MANUFACTURER@@", Quote(manufacturer))
+            .Replace("@@KEEPOPEN@@", keepOpen ? "$true" : "$false")
+            .Replace("@@RESULT@@", Quote(ResultName))
+            .Replace("\r\n", "\n");
+
+    private static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
+
+    /// <summary>The script text; written with a UTF-8 BOM so Windows PowerShell reads non-ASCII names correctly.</summary>
+    public static Encoding ScriptEncoding { get; } = new UTF8Encoding(true);
+
+    private const string Template = """
+        $ErrorActionPreference = 'Continue'
+        $root = 'C:\sbx'
+        $logs = Join-Path $root 'logs'
+        New-Item -ItemType Directory -Force -Path $logs | Out-Null
+        $msiName = @@MSI@@
+        $baselineName = @@BASELINE@@
+        $manufacturer = @@MANUFACTURER@@
+        $keepOpen = @@KEEPOPEN@@
+        $steps = New-Object System.Collections.Generic.List[object]
+        $fatal = ''
+
+        function Get-Snapshot {
+            $set = New-Object System.Collections.Generic.HashSet[string]
+            $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu'), (Join-Path $env:PUBLIC 'Desktop'))
+            foreach ($r in $roots) {
+                if (-not $r -or -not (Test-Path -LiteralPath $r)) { continue }
+                Get-ChildItem -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                    $full = $_.FullName
+                    if ($full -like (Join-Path $env:ProgramData 'Microsoft') + '\*' -and $full -notlike '*\Start Menu*') { return }
+                    if ($full -like (Join-Path $env:ProgramData 'Package Cache') + '*') { return }
+                    [void]$set.Add('file:' + $full)
+                }
+            }
+            $regRoots = @('HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node')
+            foreach ($rr in $regRoots) {
+                $own = Join-Path $rr $manufacturer
+                if (Test-Path -LiteralPath $own) {
+                    [void]$set.Add('reg:' + $own)
+                    Get-ChildItem -LiteralPath $own -Recurse -ErrorAction SilentlyContinue | ForEach-Object { [void]$set.Add('reg:' + $_.Name) }
+                }
+                $unin = Join-Path $rr 'Microsoft\Windows\CurrentVersion\Uninstall'
+                if (Test-Path -LiteralPath $unin) {
+                    Get-ChildItem -LiteralPath $unin -ErrorAction SilentlyContinue | ForEach-Object { [void]$set.Add('uninstall:' + $_.Name) }
+                }
+            }
+            try { Get-CimInstance Win32_Service | ForEach-Object { [void]$set.Add('service:' + $_.Name) } } catch { }
+            try {
+                Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } | ForEach-Object { [void]$set.Add('task:' + $_.TaskPath + $_.TaskName) }
+            } catch { }
+            $machineEnv = [Environment]::GetEnvironmentVariables('Machine')
+            foreach ($key in $machineEnv.Keys) { [void]$set.Add('env:' + $key + '=' + $machineEnv[$key]) }
+            try { Get-NetFirewallRule -ErrorAction SilentlyContinue | ForEach-Object { [void]$set.Add('firewall:' + $_.DisplayName) } } catch { }
+            return $set
+        }
+
+        function Invoke-Step {
+            param([string]$Name, [string]$MsiArguments, [string]$LogName)
+            $logPath = Join-Path $logs $LogName
+            $full = $MsiArguments + ' /qn /norestart /l*v "' + $logPath + '"'
+            Write-Host ('Running step: ' + $Name)
+            $proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList $full -Wait -PassThru
+            $steps.Add([pscustomobject]@{ name = $Name; exitCode = [int]$proc.ExitCode; log = $LogName })
+        }
+
+        $installed = @()
+        $leftovers = @()
+        try {
+            $msi = Join-Path $root $msiName
+            $before = Get-Snapshot
+            if ($baselineName) {
+                Invoke-Step -Name 'baseline-install' -MsiArguments ('/i "' + (Join-Path $root $baselineName) + '"') -LogName 'baseline-install.log'
+            }
+            $installName = 'install'
+            if ($baselineName) { $installName = 'upgrade' }
+            Invoke-Step -Name $installName -MsiArguments ('/i "' + $msi + '"') -LogName ($installName + '.log')
+            $afterInstall = Get-Snapshot
+            $installed = @($afterInstall | Where-Object { -not $before.Contains($_) } | Sort-Object)
+            Invoke-Step -Name 'repair' -MsiArguments ('/fa "' + $msi + '"') -LogName 'repair.log'
+            Invoke-Step -Name 'uninstall' -MsiArguments ('/x "' + $msi + '"') -LogName 'uninstall.log'
+            $final = Get-Snapshot
+            $leftovers = @($final | Where-Object { -not $before.Contains($_) } | Sort-Object)
+        } catch {
+            $fatal = $_.Exception.Message
+        }
+
+        $result = [ordered]@{
+            steps = @($steps)
+            installedCount = @($installed).Count
+            leftovers = @($leftovers)
+            error = $fatal
+        }
+        $json = ConvertTo-Json -InputObject $result -Depth 5
+        $tmp = Join-Path $root ('tmp-' + @@RESULT@@)
+        [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Move-Item -LiteralPath $tmp -Destination (Join-Path $root @@RESULT@@) -Force
+
+        if (-not $keepOpen) { shutdown.exe /s /t 0 }
+        """;
+}

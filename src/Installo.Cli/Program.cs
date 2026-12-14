@@ -12,7 +12,11 @@ public static class Program
         Usage:
           installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
           installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
-                         [--no-validate] [--warnaserror]
+                         [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
+          installo diff <old.msi> <new.msi> [--report <md>]
+          installo outputs <msi> [<installo.yaml>] [-o|--output <dir>]
+          installo sign <file...> [<installo.yaml or folder>]
+          installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>]
           installo version
@@ -107,6 +111,10 @@ public static class Program
             "build" => Commands.Build(ctx),
             "validate" => Commands.Validate(ctx),
             "lint" => Commands.Lint(ctx),
+            "diff" => Commands.Diff(ctx),
+            "outputs" => Commands.Outputs(ctx),
+            "sign" => Commands.Sign(ctx),
+            "test" => Commands.Test(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -136,6 +144,23 @@ public static class Program
                 values["--intermediate"] = "intermediate";
                 flags["--no-validate"] = "no-validate";
                 flags["--warnaserror"] = "warnaserror";
+                flags["--no-sign"] = "no-sign";
+                flags["--no-outputs"] = "no-outputs";
+                values["--baseline"] = "baseline";
+                break;
+            case "diff":
+                values["--report"] = "report";
+                break;
+            case "outputs":
+                values["-o"] = "output";
+                values["--output"] = "output";
+                break;
+            case "sign":
+                break;
+            case "test":
+                values["--baseline"] = "baseline";
+                values["--timeout"] = "timeout";
+                flags["--keep-open"] = "keep-open";
                 break;
             case "validate":
                 values["--cub"] = "cub";
@@ -174,6 +199,13 @@ internal sealed record CommandContext(
             Printer.WriteJson(Out, diagnostics);
         else
             Printer.WriteText(Out, diagnostics);
+    }
+
+    /// <summary>Prints one calm progress line; skipped in JSON mode so stdout stays valid JSON.</summary>
+    public void Progress(string line)
+    {
+        if (!Json)
+            Out.WriteLine(line);
     }
 
     /// <summary>Prints a human summary line; skipped in JSON mode so stdout stays valid JSON.</summary>
