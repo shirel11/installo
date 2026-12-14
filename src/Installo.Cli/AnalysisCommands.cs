@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Installo.Core.Analysis;
+using Installo.Core.Msi;
 
 namespace Installo.Cli;
 
@@ -159,6 +160,125 @@ internal static partial class Commands
             o.WriteLine("Full details: run with --verbose");
         return r.Healthy ? 0 : 1;
     }
+
+    /// <summary>Describes any MSI in plain language (read only). Exit code 0 on success, 1 when the file is missing or not an MSI.</summary>
+    public static int Explain(CommandContext ctx)
+    {
+        if (ctx.Args.Positionals.Count != 1)
+        {
+            ctx.Err.WriteLine("error: explain needs exactly one argument: the path of an MSI file.");
+            return 1;
+        }
+
+        var path = Path.GetFullPath(ctx.Args.Positionals[0]);
+        if (!File.Exists(path))
+        {
+            ctx.Err.WriteLine($"error: file not found: {ctx.Printer.RelativePath(path)}");
+            return 1;
+        }
+
+        MsiExplanation e;
+        try
+        {
+            e = MsiExplainer.Explain(path);
+        }
+        catch (MsiException ex)
+        {
+            ctx.Err.WriteLine($"error: not a readable MSI: {ctx.Printer.RelativePath(path)}: {ex.Message}");
+            return 1;
+        }
+
+        if (ctx.Json)
+        {
+            ctx.Out.WriteLine(JsonSerializer.Serialize(e, AnalysisJson));
+            return 0;
+        }
+
+        var o = ctx.Out;
+        o.WriteLine($"MSI:           {e.FileName}");
+        o.WriteLine($"Product:       {e.ProductName} {e.Version}".TrimEnd());
+        o.WriteLine($"Manufacturer:  {e.Manufacturer}");
+        o.WriteLine($"ProductCode:   {e.ProductCode}");
+        o.WriteLine($"UpgradeCode:   {e.UpgradeCode}");
+        if (e.CreatedBy is not null)
+            o.WriteLine($"Created by:    {e.CreatedBy}");
+        o.WriteLine($"Installs for:  {e.ScopeNote}");
+        o.WriteLine($"Platform:      {e.Platform}");
+        o.WriteLine($"Install to:    {e.InstallFolder ?? "(no INSTALLDIR; see the Directory table)"}");
+        o.WriteLine($"Contents:      {e.FileCount} file(s), {FormatSize(e.TotalSizeBytes)}, {e.ComponentCount} component(s)");
+        o.WriteLine($"Signed:        {(e.Signature.Signed ? "yes (signature present, not verified here)" : "no")}");
+
+        Section(o, "Features", e.Features.Select(f => $"{f.Id}{(f.Title is null ? "" : $" ({f.Title})")}: {f.Components} component(s){(f.Level == 0 ? ", disabled" : "")}{(f.Parent is null ? "" : $", under {f.Parent}")}"));
+        Section(o, "Shortcuts", e.Shortcuts.Select(s => $"{s.Name} in {s.Location}"));
+        Section(o, "Services installed", e.ServicesInstalled.Select(s => $"{s.Name}: {s.StartType}, runs as {s.Account}{(s.Dependencies.Count > 0 ? ", needs " + string.Join(", ", s.Dependencies) : "")}"));
+        Section(o, "Services controlled", e.ServicesControlled.Select(s => $"{s.Name}: {string.Join(", ", s.Actions)}"));
+        Section(o, "Registry", e.Registry.Total == 0 ? [] : [$"{e.Registry.Total} value(s): {string.Join(", ", e.Registry.ByRoot.Select(kv => $"{kv.Key} {kv.Value}"))}"]);
+        Section(o, "Environment", e.Environment.Select(v => $"{v.Name} {v.Action}{(v.Value is null ? "" : $": {v.Value}")}"));
+
+        if (e.CustomActions.Count > 0)
+        {
+            o.WriteLine("Custom actions:");
+            foreach (var group in e.CustomActions.GroupBy(a => a.Risk).OrderByDescending(g => g.Key))
+            {
+                var label = group.Key switch
+                {
+                    ActionRisk.High => "High risk (runs code as SYSTEM)",
+                    ActionRisk.Medium => "Medium (runs code as the installing user)",
+                    _ => "Low (sets values only)",
+                };
+                o.WriteLine($"  {label}: {group.Count()}");
+                foreach (var a in group.Take(ctx.Verbose ? int.MaxValue : 10))
+                {
+                    var how = $"{a.Kind}{(a.EmbeddedBinary ? " from embedded binary" : "")}, {a.Timing.ToLowerInvariant()}{(a.Scheduled ? "" : ", not scheduled")}";
+                    o.WriteLine($"    {a.Name}: {how}{(ctx.Verbose && a.Target is not null ? $" [{a.Target}]" : "")}");
+                }
+
+                if (!ctx.Verbose && group.Count() > 10)
+                    o.WriteLine($"    ... {group.Count() - 10} more (use --verbose)");
+            }
+        }
+
+        if (e.EmbeddedBinaries.Count > 0)
+            o.WriteLine($"Embedded binaries: {e.EmbeddedBinaries.Count} ({string.Join(", ", e.EmbeddedBinaries.Take(8))}{(e.EmbeddedBinaries.Count > 8 ? ", ..." : "")})");
+        Section(o, "Launch conditions", e.LaunchConditions.Select(c => c.Message is null ? c.Condition : $"{c.Condition} - {c.Message}"));
+        Section(o, "Upgrade behavior", e.Upgrades.Select(u => u.Summary));
+        Section(o, "Restart", e.RebootHints);
+
+        if (e.PublicProperties.Count > 0)
+        {
+            o.WriteLine("Properties you can set on the command line:");
+            foreach (var p in e.PublicProperties.Take(ctx.Verbose ? int.MaxValue : 15))
+                o.WriteLine($"  {p.Name}{(p.Default is null ? "" : $" (default {p.Default})")}");
+            if (!ctx.Verbose && e.PublicProperties.Count > 15)
+                o.WriteLine($"  ... {e.PublicProperties.Count - 15} more (use --verbose)");
+        }
+
+        o.WriteLine("Silent install:");
+        o.WriteLine($"  {e.SilentInstall}");
+        o.WriteLine("Silent uninstall:");
+        o.WriteLine($"  {e.SilentUninstall}");
+        foreach (var d in e.Diagnostics)
+            o.WriteLine($"{d.Severity.ToString().ToLowerInvariant()} {d.Code}: {d.Message}");
+        return 0;
+    }
+
+    private static void Section(TextWriter o, string title, IEnumerable<string> lines)
+    {
+        var list = lines.ToList();
+        if (list.Count == 0)
+            return;
+        o.WriteLine($"{title}:");
+        foreach (var l in list)
+            o.WriteLine($"  {l}");
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} bytes",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        < 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024:0.#} MB",
+        _ => $"{bytes / 1024.0 / 1024 / 1024:0.#} GB",
+    };
 
     private static string Shorten(string s) => s.Length <= 200 ? s : s[..200] + "...";
 }

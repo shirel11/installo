@@ -205,6 +205,18 @@ The argument is a product code GUID, an UpgradeCode GUID, or part of the product
 
 Findings are INS81xx diagnostics. Exit code `0` when no error was found (warnings and infos do not count), `1` when the product is not installed, a check found an error, or the argument is wrong. With `--format json` the full report is printed.
 
+### `installo explain`
+
+Describes any MSI in plain language for IT people. It reads the file only and works on MSIs that Installo did not build.
+
+```
+installo explain <msi> [--format json] [--verbose]
+```
+
+It prints the product, version, manufacturer, ProductCode and UpgradeCode, whether it installs per-user or per-machine, the platform, the install folder, features, file count and total size, shortcuts, services installed and controlled, registry writes by hive, environment changes, custom actions grouped by risk, launch conditions, upgrade behavior, restart hints, whether it is signed, the public properties you can set, and a suggested silent install and uninstall command line. See [explain](explain.md) for what each part means. With `--verbose` the lists are not shortened and custom action targets are shown. With `--format json` the whole report is printed as one JSON object.
+
+Exit code `0` when the MSI was read, `1` when the file is missing or is not a readable MSI.
+
 ### `installo serve`
 
 Runs the language and automation server that [Installo Studio](STUDIO.md) and editor extensions use.
@@ -275,7 +287,7 @@ Prints `installo <version>`.
 | `1` | The command ran and found errors, or the arguments were wrong (unknown command or option, missing file, bad `--format`). Running `installo` with no arguments also prints the usage and returns 1. |
 | `2` | Unexpected failure inside the tool. The message is printed to stderr; add `--verbose` for the stack trace. Please report it. |
 
-`installo log` returns 1 for a failed or unknown result and `installo doctor` returns 1 when it found an error. `installo serve` has its own rules, described above. `installo test` also returns 1 when any lifecycle step fails, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
+`installo explain` returns 1 when the file is missing or not an MSI. `installo log` returns 1 for a failed or unknown result and `installo doctor` returns 1 when it found an error. `installo serve` has its own rules, described above. `installo test` also returns 1 when any lifecycle step fails, when leftovers remain after uninstall, and when the Sandbox cannot be used or times out.
 
 ## Environment variables
 

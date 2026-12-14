@@ -77,4 +77,63 @@ public sealed class AnalysisTests : IDisposable
         Assert.Equal(1, r.Code);
         Assert.Contains("Not installed", r.Out);
     }
+
+    private async Task<string> BuildMsi()
+    {
+        var project = Path.Combine(_dir, "proj");
+        await Run("init", "--dir", project, "--name", "Explain Demo");
+        Directory.CreateDirectory(Path.Combine(project, "bin", "Release", "publish"));
+        File.WriteAllText(Path.Combine(project, "bin", "Release", "publish", "App.exe"), "first");
+        var msi = Path.Combine(_dir, "demo.msi");
+        var build = await Run("build", project, "-o", msi, "--no-validate", "--no-outputs", "--no-sign");
+        Assert.True(build.Code == 0, build.Out + build.Err);
+        return msi;
+    }
+
+    [Fact]
+    public async Task Explain_prints_a_readable_report()
+    {
+        var r = await Run("explain", await BuildMsi());
+        Assert.Equal(0, r.Code);
+        Assert.Contains("Product:       Explain Demo", r.Out);
+        Assert.Contains("Installs for:", r.Out);
+        Assert.Contains("Silent install:", r.Out);
+        Assert.Contains("msiexec /i \"demo.msi\" /qn", r.Out);
+        Assert.Contains("Signed:        no", r.Out);
+    }
+
+    [Fact]
+    public async Task Explain_json_has_the_documented_shape()
+    {
+        var r = await Run("explain", await BuildMsi(), "--format", "json");
+        Assert.Equal(0, r.Code);
+        using var doc = JsonDocument.Parse(r.Out);
+        var root = doc.RootElement;
+        Assert.Equal("Explain Demo", root.GetProperty("ProductName").GetString());
+        Assert.Equal("PerMachine", root.GetProperty("Scope").GetString());
+        Assert.True(root.GetProperty("FileCount").GetInt32() >= 1);
+        Assert.Equal(JsonValueKind.Array, root.GetProperty("Features").ValueKind);
+        Assert.Equal(JsonValueKind.Array, root.GetProperty("CustomActions").ValueKind);
+        Assert.Equal(JsonValueKind.Object, root.GetProperty("Registry").GetProperty("ByRoot").ValueKind);
+        Assert.False(root.GetProperty("Signature").GetProperty("Signed").GetBoolean());
+        Assert.StartsWith("msiexec /i", root.GetProperty("SilentInstall").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Explain_missing_file_is_a_usage_error()
+    {
+        var r = await Run("explain", Path.Combine(_dir, "nope.msi"));
+        Assert.Equal(1, r.Code);
+        Assert.Contains("file not found", r.Err);
+    }
+
+    [Fact]
+    public async Task Explain_non_msi_is_an_error()
+    {
+        var bad = Path.Combine(_dir, "bad.msi");
+        File.WriteAllText(bad, "hello");
+        var r = await Run("explain", bad);
+        Assert.Equal(1, r.Code);
+        Assert.Contains("not a readable MSI", r.Err);
+    }
 }
