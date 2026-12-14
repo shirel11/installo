@@ -19,6 +19,8 @@ public static class Program
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>]
+          installo log <msi-log> [--format json]
+          installo doctor <productCode|upgradeCode|name> [--format json]
           installo version
 
         Global options:
@@ -115,6 +117,8 @@ public static class Program
             "outputs" => Commands.Outputs(ctx),
             "sign" => Commands.Sign(ctx),
             "test" => Commands.Test(ctx),
+            "log" => Commands.Log(ctx),
+            "doctor" => Commands.Doctor(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -167,6 +171,8 @@ public static class Program
                 values["--suppress"] = "suppress";
                 break;
             case "lint":
+            case "log":
+            case "doctor":
             case "version":
                 break;
             default:

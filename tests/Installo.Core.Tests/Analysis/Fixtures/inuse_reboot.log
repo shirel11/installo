@@ -1,0 +1,14 @@
+=== Verbose logging started: 12/1/2026  13:00:00  Build type: SHIP UNICODE 5.00.26100.00  Calling process: C:\Windows\system32\msiexec.exe ===
+MSI (c) (A4:B8) [13:00:00:101]: Resetting cached policy values
+Action start 13:00:01: InstallValidate.
+MSI (s) (C0:D4) [13:00:02:100]: RESTART MANAGER: Session opened.
+MSI (s) (C0:D4) [13:00:02:200]: RESTART MANAGER: Resource: C:\Program Files\Acme\acme.dll
+Info 1603. The file C:\Program Files\Acme\acme.dll is being held in use by the following process: Name: AcmeTray, Id: 4321, Window Title: 'Acme Tray'. Close that application and retry.
+Action ended 13:00:03: InstallValidate. Return value 1.
+Action start 13:00:03: InstallFiles.
+Action ended 13:00:30: InstallFiles. Return value 1.
+MSI (s) (C0:D4) [13:00:31:100]: Windows Installer requires a system restart. Product: Acme Agent. Type of System Restart: 1.
+MSI (s) (C0:D4) [13:00:31:500]: Product: Acme Agent -- Installation completed successfully.
+MSI (s) (C0:D4) [13:00:31:501]: Windows Installer installed the product. Product Name: Acme Agent. Product Version: 1.2.4. Product Language: 1033. Manufacturer: Acme. Installation success or error status: 3010.
+MSI (s) (C0:D4) [13:00:31:600]: MainEngineThread is returning 3010
+MSI (c) (A4:B8) [13:00:31:700]: MainEngineThread is returning 3010
