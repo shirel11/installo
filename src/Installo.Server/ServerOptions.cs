@@ -5,15 +5,9 @@ using Installo.Core.Signing;
 
 namespace Installo.Server;
 
-/// <summary>What the host (the CLI) can do that this library cannot, because the code lives in the command line project.</summary>
+/// <summary>What the host (the CLI) can do that this library cannot: the Windows Sandbox test lives in the command line project.</summary>
 public sealed class ServerHooks
 {
-    /// <summary>Maps the YAML <c>signing:</c> section to options (the same mapping as <c>installo build</c>). Null disables signing.</summary>
-    public Func<SigningSpec?, string, (SigningOptions? Options, Diagnostic? Error)>? MapSigning { get; init; }
-
-    /// <summary>Writes deployment outputs for a finished MSI: project, MSI path, output folder, outputs section. Null skips outputs.</summary>
-    public Func<InstalloProject, string, string, OutputsSpec, OutputsResult>? WriteOutputs { get; init; }
-
     /// <summary>
     /// Runs the Windows Sandbox lifecycle test. It reports short progress texts and throws
     /// <see cref="InvalidOperationException"/> with a user readable message when the test cannot start or times out. Null makes

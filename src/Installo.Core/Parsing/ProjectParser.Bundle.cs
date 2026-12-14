@@ -99,7 +99,7 @@ public static partial class ProjectParser
             return new BundleSpec();
         }
 
-        var map = new MapReader(ctx, node, "bundle", "offline", "fileName");
+        var map = new MapReader(ctx, node, "bundle", "offline", "fileName", "accent");
         var offline = map.Bool("offline", false);
         var fileName = map.String("fileName");
         if (fileName is not null
@@ -111,12 +111,20 @@ public static partial class ProjectParser
             fileName = null;
         }
 
+        var accent = map.String("accent");
+        if (accent is not null && !System.Text.RegularExpressions.Regex.IsMatch(accent, "^#[0-9A-Fa-f]{6}$"))
+        {
+            ctx.Error(ParseCodes.InvalidBundleAccent,
+                $"Invalid 'bundle.accent' '{accent}'. Use a color as #RRGGBB, for example #0067C0.", map.Get("accent")!);
+            accent = null;
+        }
+
         if (prerequisiteCount == 0)
         {
             ctx.Warning(ParseCodes.BundleWithoutPrerequisites,
                 "The 'bundle' section has no effect because there are no 'prerequisites'. A setup.exe is only built when prerequisites exist.", node);
         }
 
-        return new BundleSpec(offline, fileName);
+        return new BundleSpec(offline, fileName, accent);
     }
 }

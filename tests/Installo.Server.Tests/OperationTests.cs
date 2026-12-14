@@ -103,6 +103,43 @@ public sealed class OperationTests : IDisposable
         });
     }
 
+    [BootstrapperFact]
+    public async Task Build_of_a_project_with_prerequisites_also_builds_setup_exe_with_its_accent()
+    {
+        var yaml = WriteProject("bundle", "1.0.0");
+        File.AppendAllText(yaml, "prerequisites:\n  - webview2\nbundle:\n  accent: \"#C42B1C\"\n");
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var (id, response) = client.StartRequest("installo/build", $$"""{"path":{{Json(yaml)}},"noValidate":true,"noOutputs":true}""");
+        var result = TestClient.Result(await response);
+        Assert.True(result.GetProperty("success").GetBoolean(), result.GetRawText());
+        var bundle = result.GetProperty("bundlePath").GetString()!;
+        Assert.EndsWith("-setup.exe", bundle);
+        Assert.True(File.Exists(bundle));
+
+        // The manifest is embedded as UTF-8 JSON in the bundle; the accent from the YAML must reach it.
+        Assert.Contains("\"#C42B1C\"", System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(bundle)));
+
+        // The bundle is part of step 7: the step numbers still run 1..8 once each.
+        var steps = client.Notifications("installo/progress").Where(p => p.GetProperty("requestId").GetInt64() == id).Select(s => s.GetProperty("step").GetInt32()).Distinct();
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], steps.ToArray());
+    }
+
+    [Fact]
+    public async Task Build_uses_the_unsaved_text_of_an_open_document()
+    {
+        var yaml = WriteProject("unsaved", "1.0.0");
+        var uri = new Uri(yaml).AbsoluteUri;
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+        await client.OpenAsync(uri, File.ReadAllText(yaml).Replace("version: 1.0.0", "version: 3.2.1"));
+
+        var result = TestClient.Result(await client.RequestAsync("installo/build", $$"""{"uri":{{Json(uri)}},"noValidate":true,"noOutputs":true}"""));
+        Assert.True(result.GetProperty("success").GetBoolean(), result.GetRawText());
+        Assert.EndsWith("Server App-3.2.1-x64.msi", result.GetProperty("msiPath").GetString());
+    }
+
     [Fact]
     public async Task Build_of_a_broken_project_returns_diagnostics_not_an_error()
     {
@@ -317,5 +354,18 @@ public sealed class OperationTests : IDisposable
         var error = response.GetProperty("error");
         Assert.Equal(-32010, error.GetProperty("code").GetInt32());
         Assert.Equal("Windows Sandbox is not installed.", error.GetProperty("message").GetString());
+    }
+}
+
+/// <summary>Skips when the native bootstrapper stub (InstalloSetup.exe) has not been built on this machine.</summary>
+public sealed class BootstrapperFactAttribute : FactAttribute
+{
+    /// <summary>Sets <see cref="FactAttribute.Skip"/> when the x64 stub is missing.</summary>
+    public BootstrapperFactAttribute()
+    {
+        if (Installo.Core.Bundle.BootstrapperLocator.Find("x64") is null)
+        {
+            Skip = "The bootstrapper is not built (run src/Native/Bootstrapper/build-native.ps1).";
+        }
     }
 }

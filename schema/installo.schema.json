@@ -179,7 +179,8 @@
       "additionalProperties": false,
       "properties": {
         "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
-        "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." }
+        "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." },
+        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: the Windows accent color." }
       }
     }
   },

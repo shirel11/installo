@@ -74,4 +74,7 @@ public static class ParseCodes
     public const string InvalidCustomPrerequisite = "INS1044";
     /// <summary>A custom prerequisite detection rule is malformed.</summary>
     public const string InvalidDetectRule = "INS1045";
+
+    /// <summary>The bundle accent color is not a <c>#RRGGBB</c> value.</summary>
+    public const string InvalidBundleAccent = "INS1046";
 }
