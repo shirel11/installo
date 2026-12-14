@@ -25,7 +25,9 @@ internal static partial class Commands
         {
             if (!TryResolveYaml(ctx, arg, out var yaml))
                 return 1;
-            var parse = ProjectParser.ParseFile(yaml);
+            if (!TryParseOptions(ctx, out var parseOptions))
+                return 1;
+            var parse = ProjectParser.ParseFile(yaml, parseOptions);
             if (parse.HasErrors || parse.Project is not { } parsed)
             {
                 ctx.Print(parse.Diagnostics.ToList());

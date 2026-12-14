@@ -16,11 +16,13 @@ public static class Program
                          [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
           installo diff <old.msi> <new.msi> [--report <md>]
           installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
-          installo sign <file...> [<installo.yaml or folder>]
+                         [--profile <name>] [--var name=value]...
+                         [--profile <name>] [--var name=value]...
+          installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
-                         [--property NAME=VALUE]...
+                         [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
-          installo lint [<installo.yaml or folder>]
+          installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo import wix|msi <input> [-o <installo.yaml>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
@@ -157,6 +159,7 @@ public static class Program
                 flags["--force"] = "force";
                 break;
             case "build":
+                AddProfileOptions(values);
                 values["-o"] = "output";
                 values["--output"] = "output";
                 values["--intermediate"] = "intermediate";
@@ -174,6 +177,7 @@ public static class Program
                 values["--report"] = "report";
                 break;
             case "outputs":
+                AddProfileOptions(values);
                 flags["--sbom"] = "sbom";
                 flags["--psadt"] = "psadt";
                 flags["--answers"] = "answers";
@@ -181,8 +185,10 @@ public static class Program
                 values["--output"] = "output";
                 break;
             case "sign":
+                AddProfileOptions(values);
                 break;
             case "test":
+                AddProfileOptions(values);
                 values["--baseline"] = "baseline";
                 values["--timeout"] = "timeout";
                 values["--property"] = "property";
@@ -220,6 +226,8 @@ public static class Program
                 flags["--stdio"] = "stdio";
                 break;
             case "lint":
+                AddProfileOptions(values);
+                break;
             case "log":
             case "doctor":
             case "version":
@@ -229,6 +237,12 @@ public static class Program
         }
 
         return (values, flags);
+    }
+
+    private static void AddProfileOptions(Dictionary<string, string> values)
+    {
+        values["--profile"] = "profile";
+        values["--var"] = "var";
     }
 
     internal static string ToolVersion()

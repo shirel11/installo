@@ -55,6 +55,8 @@
       <_InstalloSettingLine Include="pfx=$(InstalloPfxFile)" />
       <_InstalloSettingLine Include="pfxEnv=$(InstalloPfxPasswordEnvVar)" />
       <_InstalloSettingLine Include="timestamp=$(InstalloTimestampUrl)" />
+      <_InstalloSettingLine Include="profile=$(InstalloProfile)" />
+      <_InstalloSettingLine Include="variables=$(InstalloVariables)" />
       <_InstalloSettingLine Include="baseline=$(_InstalloBaselineFull)" />
       <_InstalloSettingLine Include="outputs=$(InstalloOutputs)" />
       <_InstalloSettingLine Include="warnAsError=$(_InstalloTreatWarningsAsErrors);$(InstalloWarningsAsErrors)" />
@@ -99,6 +101,8 @@
         PfxPasswordEnvVar="$(InstalloPfxPasswordEnvVar)"
         TimestampUrl="$(InstalloTimestampUrl)"
         Baseline="$(_InstalloBaselineFull)"
+        Profile="$(InstalloProfile)"
+        Variables="$(InstalloVariables)"
         WriteOutputs="$(InstalloOutputs)"
         NativeDirectory="$(InstalloNativeDirectory)">
       <Output TaskParameter="MsiPath" PropertyName="_InstalloBuiltMsi" />

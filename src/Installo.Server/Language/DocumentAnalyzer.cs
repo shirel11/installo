@@ -23,7 +23,7 @@ public static class DocumentAnalyzer
         ParseResult parse;
         try
         {
-            parse = ProjectParser.Parse(text, filePath);
+            parse = ProjectParser.Parse(text, filePath, ParseOptions.ForEditor);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {

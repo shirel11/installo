@@ -15,10 +15,13 @@ public static partial class ProjectParser
     public const string FromAssembly = "from-assembly";
 
     /// <summary>Reads and parses a file.</summary>
-    public static ParseResult ParseFile(string path) => Parse(File.ReadAllText(path), path);
+    public static ParseResult ParseFile(string path, ParseOptions? options = null) => Parse(File.ReadAllText(path), path, options);
 
-    /// <summary>Parses YAML text. <paramref name="filePath"/> is used for diagnostics and to resolve relative paths.</summary>
-    public static ParseResult Parse(string yamlText, string filePath)
+    /// <summary>
+    /// Parses YAML text. <paramref name="filePath"/> is used for diagnostics and to resolve relative paths.
+    /// <paramref name="options"/> select a build profile and variable overrides for <c>${name}</c> references.
+    /// </summary>
+    public static ParseResult Parse(string yamlText, string filePath, ParseOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(yamlText);
         ArgumentException.ThrowIfNullOrEmpty(filePath);
@@ -44,6 +47,7 @@ public static partial class ProjectParser
             return new ParseResult(null, ctx.Diagnostics);
         }
 
+        ApplyVariables(ctx, root, filePath, options ?? new ParseOptions());
         var project = ReadProject(ctx, root, filePath);
         var hasErrors = ctx.Diagnostics.Any(d => d.Severity == Severity.Error);
         return new ParseResult(hasErrors ? null : project, ctx.Diagnostics);

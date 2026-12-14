@@ -116,6 +116,13 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1122"></a>`INS1122` | Error | `scripts[].when` has a value other than `install`, `uninstall` or `repair`, is an empty list, or repeats a value. |
 | <a id="ins1123"></a>`INS1123` | Error | `scripts[].condition` is not a well formed MSI condition (unbalanced quotes or parentheses, or a dangling operator). |
 | <a id="ins1124"></a>`INS1124` | Error | `scripts[].arguments` contains a line break or another control character. |
+| <a id="ins1130"></a>`INS1130` | Error | A `${name}` reference names a variable that is not declared under `variables`, in the selected profile or with `--var`. The message suggests the closest name. See [profiles](profiles.md). |
+| <a id="ins1131"></a>`INS1131` | Error | `--profile` (or `InstalloProfile`) names a profile that is not declared under `profiles`. The message lists the declared profiles. |
+| <a id="ins1132"></a>`INS1132` | Error | A `${git.*}` variable is used but Git is not installed, the YAML folder is not in a Git repository, or there is no tag for `git.tag` and `git.version`. Files that do not use Git variables never need Git. |
+| <a id="ins1133"></a>`INS1133` | Error | A `variables` or `profiles` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a reserved name (`git.*`, `env:*`) or a value that is not text. |
+| <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
+| <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
+| <a id="ins1136"></a>`INS1136` | Error | A `${env:NAME}` reference names an environment variable that is not set. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
