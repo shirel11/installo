@@ -69,15 +69,15 @@ public sealed class IisBuildTests : BuildTestBase
         Assert.Contains("HTTPS_PORT", secure);
         Assert.Contains(PackagePlanner_IisMajor, secure);
 
-        // Scaffold: scheduler, rollback and exec actions, hidden targets, sequence 5760 to 5762.
+        // Scaffold: scheduler, rollback and exec actions, hidden targets, sequence 5780 to 5782.
         var actions = Query(msi, "SELECT `Action`, `Type`, `Target` FROM `CustomAction`", 3);
         Assert.Contains(actions, a => a[0] == "InstalloIisSchedule" && a[1] == "1" && a[2] == "Installo_IisSchedule");
         Assert.Contains(actions, a => a[0] == "InstalloIisExec" && a[1] == "11265");
         Assert.Contains(actions, a => a[0] == "InstalloIisRollback" && a[1] == "11521");
         var sequence = Query(msi, "SELECT `Action`, `Condition`, `Sequence` FROM `InstallExecuteSequence`", 3);
-        Assert.Contains(sequence, s => s[0] == "InstalloIisSchedule" && s[2] == "5760");
-        Assert.Contains(sequence, s => s[0] == "InstalloIisRollback" && s[2] == "5761");
-        Assert.Contains(sequence, s => s[0] == "InstalloIisExec" && s[2] == "5762");
+        Assert.Contains(sequence, s => s[0] == "InstalloIisSchedule" && s[2] == "5780");
+        Assert.Contains(sequence, s => s[0] == "InstalloIisRollback" && s[2] == "5781");
+        Assert.Contains(sequence, s => s[0] == "InstalloIisExec" && s[2] == "5782");
 
         // Launch condition: AppSearch (before LaunchConditions) finds the IIS version in the 64-bit registry view.
         Assert.Contains(sequence, s => s[0] == "AppSearch" && s[2] == "50");

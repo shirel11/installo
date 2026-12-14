@@ -74,7 +74,8 @@ public static class NativeTables
     public static readonly TableDefinition UserCertificate = CertificateTable("InstalloUserCertificate");
 
     /// <summary>All custom tables.</summary>
-    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate];
+    // A property, not a field: Iis is declared below, so a field initializer would read it while still null.
+    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis];
 
     // PasswordProperty is the NAME of a hidden property, read by the scheduler at first install; the table never holds a secret.
     private static TableDefinition CertificateTable(string name) => new(name,
@@ -107,7 +108,6 @@ public static class NativeTables
         Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
 
     /// <summary>All custom tables.</summary>
-    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Iis];
 
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);
