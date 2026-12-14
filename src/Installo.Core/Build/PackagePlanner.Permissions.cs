@@ -20,7 +20,10 @@ namespace Installo.Core.Build;
 /// (genericAll, genericWrite, writeData, appendData, delete, changePermissions, takeOwnership, modify, full) on a Program Files folder that
 /// contains executables (INS3033); a service running as LocalSystem from a folder that ordinary users can write to (INS3034); changePermissions
 /// or takeOwnership (or full control) for Users, Everyone or Authenticated Users on any target (INS3035); a protected raw DACL without full
-/// control for SYSTEM or Administrators (INS3036).</para>
+/// control for SYSTEM or Administrators (INS3036). "Users" here means every trustee that is not SYSTEM, Administrators, LocalService,
+/// NetworkService or a service SID: Users, Everyone, Authenticated Users, Interactive and any explicit user or group. Raw SDDL is rejected
+/// when it contains a property reference, and warned about when it lets such a trustee write, delete or change permissions (INS3039).
+/// Config edits, firewall programs and scheduled task commands in a folder that ordinary users can write to get INS3038.</para>
 /// </remarks>
 internal sealed partial class PackagePlanner
 {
@@ -43,6 +46,12 @@ internal sealed partial class PackagePlanner
 
             if (permission.Sddl is not null)
             {
+                if (SddlBuilder.NonAdminWriters(permission.Sddl) is { Count: > 0 } writers)
+                {
+                    Report(Severity.Warning, BuildCodes.PermissionRawSddlNonAdmin,
+                        $"The raw SDDL for '{permission.Name}' lets {string.Join(", ", writers)} write, delete or change permissions. Raw SDDL is not reviewed like grants: only SYSTEM, Administrators or a service should be able to change what privileged code uses.");
+                }
+
                 var lockout = SddlBuilder.LockoutRisk(permission.Target, permission.Sddl);
                 if (lockout is not null)
                 {
@@ -55,7 +64,7 @@ internal sealed partial class PackagePlanner
             {
                 PermissionTarget.Registry => LockRegistry(permission.Name),
                 PermissionTarget.Service => LockService(permission.Name),
-                _ => LockPath(permission.Name, grants),
+                _ => LockPath(permission.Name, grants, permission.Sddl),
             };
             if (locked is null)
             {
@@ -86,6 +95,7 @@ internal sealed partial class PackagePlanner
         }
 
         WarnAboutSystemServices();
+        WarnAboutNativeTargets();
     }
 
     private bool TryResolveGrants(PermissionSpec permission, out List<ResolvedGrant> grants)
@@ -189,7 +199,7 @@ internal sealed partial class PackagePlanner
         return ("Registry", rowId, true);
     }
 
-    private (string Table, string Object, bool Container)? LockPath(string name, List<ResolvedGrant> grants)
+    private (string Table, string Object, bool Container)? LockPath(string name, List<ResolvedGrant> grants, string? rawSddl = null)
     {
         var text = name.Trim();
         if (text.StartsWith("[INSTALLDIR]", StringComparison.OrdinalIgnoreCase))
@@ -208,13 +218,13 @@ internal sealed partial class PackagePlanner
 
         if (FindFile(relative) is { } file)
         {
-            NoteWritable(relative, grants);
+            NoteWritable(relative, grants, rawSddl);
             return ("File", file.Key, false);
         }
 
         var node = EnsureDirectoryNode(segments);
         EnsureFolderLock(node);
-        NoteWritable(relative, grants);
+        NoteWritable(relative, grants, rawSddl);
         return ("CreateFolder", node.Id, true);
     }
 
@@ -269,9 +279,10 @@ internal sealed partial class PackagePlanner
         _rows.Add(MsiTables.CreateFolder, node.Id, component);
     }
 
-    private void NoteWritable(string relative, List<ResolvedGrant> grants)
+    private void NoteWritable(string relative, List<ResolvedGrant> grants, string? rawSddl = null)
     {
-        if (grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && PermissionRights.CanTamper(g.Mask)))
+        if (grants.Any(g => SddlBuilder.IsNonAdminTrustee(g.Trustee) && PermissionRights.CanTamper(g.Mask))
+            || (rawSddl is not null && SddlBuilder.NonAdminWriters(rawSddl).Count > 0))
         {
             _userWritablePaths.Add(relative);
         }
@@ -290,7 +301,7 @@ internal sealed partial class PackagePlanner
             }
         }
 
-        foreach (var grant in grants.Where(g => g.Trustee is "BU" or "AU" or "WD" && PermissionRights.CanChangeSecurity(g.Mask)
+        foreach (var grant in grants.Where(g => SddlBuilder.IsNonAdminTrustee(g.Trustee) && PermissionRights.CanChangeSecurity(g.Mask)
             && !(g.Trustee == "WD" && PermissionRights.IsFull(permission.Target, g.Mask))))
         {
             Report(Severity.Warning, BuildCodes.PermissionChangeSecurity,
@@ -298,7 +309,7 @@ internal sealed partial class PackagePlanner
         }
 
         if (permission.Target != PermissionTarget.Path || _layout.Root is not ("ProgramFilesFolder" or "ProgramFiles64Folder")
-            || !grants.Any(g => g.Trustee is "BU" or "WD" or "AU" && PermissionRights.CanTamper(g.Mask)))
+            || !grants.Any(g => SddlBuilder.IsNonAdminTrustee(g.Trustee) && PermissionRights.CanTamper(g.Mask)))
         {
             return;
         }
@@ -324,8 +335,74 @@ internal sealed partial class PackagePlanner
     {
         "BU" => "Users",
         "AU" => "Authenticated Users",
-        _ => "Everyone",
+        "IU" => "Interactive users",
+        "WD" => "Everyone",
+        _ => trustee.Trim('<', '>'),
     };
+
+    /// <summary>
+    /// Elevated native actions use files from these places: config edits run as SYSTEM and are refused at install time when the folder can be
+    /// written by ordinary users; a firewall rule or task points at a program that something privileged starts later.
+    /// </summary>
+    private bool IsUserWritableFolder(string relativePath, out string reason)
+    {
+        if (_userWritablePaths.Any(p => p.Length == 0 || relativePath.Equals(p, StringComparison.OrdinalIgnoreCase)
+            || relativePath.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase)))
+        {
+            reason = "a permission entry of the project lets ordinary users write there";
+            return true;
+        }
+
+        if (_layout.InUserProfile)
+        {
+            reason = "the install folder is inside a user profile";
+            return true;
+        }
+
+        if (_layout.Root == "CommonAppDataFolder")
+        {
+            reason = "sub folders of ProgramData inherit write access for Users by default";
+            return true;
+        }
+
+        reason = "";
+        return false;
+    }
+
+    private static readonly string[] UserWritableCommandPrefixes =
+    [
+        "%temp%", "%tmp%", "%localappdata%", "%appdata%", "%userprofile%", "%public%", "%programdata%", "%allusersprofile%", @"c:\users\", @"c:\programdata\", @"c:\windows\temp",
+    ];
+
+    private void WarnAboutNativeTargets()
+    {
+        foreach (var (what, relPath, elevated) in _nativeTargets)
+        {
+            if (elevated && _project.Scope == InstallScope.PerUser)
+            {
+                continue;
+            }
+
+            if (!IsUserWritableFolder(Path.GetDirectoryName(relPath) ?? "", out var reason))
+            {
+                continue;
+            }
+
+            Report(Severity.Warning, BuildCodes.NativeTargetUserWritable, elevated
+                ? $"{what} points into a folder that ordinary users can write to ({reason}). A privileged process could start a file they replaced. Install below Program Files or restrict the folder."
+                : $"{what} is in a folder that ordinary users can write to ({reason}). The installer edits config files with elevated rights and refuses to edit a file in such a folder, so the edit will fail at install time. Install below Program Files or restrict the folder to SYSTEM and Administrators.");
+        }
+
+        foreach (var (taskPath, command) in _taskCommands)
+        {
+            var lower = command.ToLowerInvariant();
+            if (UserWritableCommandPrefixes.Any(p => lower.StartsWith(p, StringComparison.Ordinal)))
+            {
+                Report(Severity.Warning, BuildCodes.NativeTargetUserWritable,
+                    $"The scheduled task '{taskPath}' runs '{command}', which is in a folder that ordinary users can write to. A privileged task could start a file they replaced. Run it from Program Files.");
+            }
+        }
+    }
 
     private static bool IsExecutable(string fileName) => ExecutableExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
 

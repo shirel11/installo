@@ -73,6 +73,8 @@
     <ClCompile Include="exports.cpp" />
     <ClCompile Include="firewall.cpp" />
     <ClCompile Include="jsonedit.cpp" />
+    <ClCompile Include="propstore.cpp" />
+    <ClCompile Include="safefile.cpp" />
     <ClCompile Include="scheduledtask.cpp" />
     <ClCompile Include="serviceright.cpp" />
     <ClCompile Include="urlacl.cpp" />

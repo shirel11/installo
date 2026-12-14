@@ -3,6 +3,7 @@
 // The logon settings come from the <Principal> element of the XML:
 //   LogonType ServiceAccount (SYSTEM, LOCAL SERVICE, NETWORK SERVICE), InteractiveToken, S4U and Group are supported;
 //   LogonType Password is not (the installer has no password to give).
+// Tasks are registered with the security descriptor D:P(A;;FA;;;SY)(A;;FA;;;BA), so only SYSTEM and Administrators can change or delete them.
 // Journal: line 1 is the state (added, replaced, removed); for replaced/removed the previous XML is stored in <idx>.xml.
 #include "common.h"
 
@@ -155,6 +156,7 @@ void RegisterFromXml(ITaskService* service, const TaskName& task, const std::wst
 
     Variant password;
     Variant sddl;
+    sddl.SetString(L"D:P(A;;FA;;;SY)(A;;FA;;;BA)");
     ComPtr<ITaskFolder> folder = OpenFolder(service, task.folder, true);
     ComPtr<IRegisteredTask> registered;
     hr = folder->RegisterTaskDefinition(Bstr(task.name), definition.Get(), TASK_CREATE_OR_UPDATE, userArg.get(), password.get(), logon, sddl.get(), &registered);

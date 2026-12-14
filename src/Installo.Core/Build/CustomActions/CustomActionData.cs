@@ -10,7 +10,8 @@ namespace Installo.Core.Build.CustomActions;
 /// record = pair *( U+001F pair )
 /// pair   = key "=" value
 /// </code>
-/// The pair is split at the first '='. Keys contain no '=', U+001E or U+001F; values contain no U+001E or U+001F.
+/// The pair is split at the first '='. Keys contain no '=', U+001E or U+001F; values contain no control character below U+0020 except tab,
+/// CR and LF (so never U+001E or U+001F). A key may appear only once per record (the native parser fails on a repeat).
 /// Nothing else needs escaping, so quotes, newlines, backslashes, brackets and any other Unicode text round trip.
 /// </summary>
 public static class CustomActionData
@@ -51,7 +52,7 @@ public static class CustomActionData
 
                 if (value is null || HasSeparator(value))
                 {
-                    throw new ArgumentException($"The value of '{key}' contains a reserved separator character (U+001E or U+001F) or is null.", nameof(records));
+                    throw new ArgumentException($"The value of '{key}' contains a control character (U+001E, U+001F or another below U+0020 except tab, CR and LF) or is null.", nameof(records));
                 }
 
                 if (!firstPair)
@@ -67,7 +68,8 @@ public static class CustomActionData
         return sb.ToString();
     }
 
-    /// <summary>Decodes the wire format. Pairs without '=' are ignored, like the native parser does.</summary>
+    /// <summary>Decodes the wire format. Pairs without '=' are ignored, like the native parser does; a repeated key in one record is an error, like there.</summary>
+    /// <exception cref="FormatException">A record repeats a key.</exception>
     public static IReadOnlyList<IReadOnlyDictionary<string, string>> Decode(string data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -85,7 +87,10 @@ public static class CustomActionData
                 var eq = pair.IndexOf('=');
                 if (eq > 0)
                 {
-                    record[pair[..eq]] = pair[(eq + 1)..];
+                    if (!record.TryAdd(pair[..eq], pair[(eq + 1)..]))
+                    {
+                        throw new FormatException($"The custom action data repeats the key '{pair[..eq]}'.");
+                    }
                 }
             }
 
@@ -95,5 +100,5 @@ public static class CustomActionData
         return records;
     }
 
-    private static bool HasSeparator(string text) => text.Contains(FieldSeparator) || text.Contains(RecordSeparator);
+    private static bool HasSeparator(string text) => text.Any(c => c < ' ' && c is not ('\t' or '\r' or '\n'));
 }

@@ -4,14 +4,18 @@
 //   data    = record *( U+001E record )
 //   record  = pair *( U+001F pair )
 //   pair    = key "=" value        (split at the FIRST '=', so values may contain '=')
-// Keys contain no '=', U+001E or U+001F. Values contain no U+001E or U+001F. No escaping is needed.
-// Every record produced by a scheduler carries the keys: Op (install|remove), Idx, Token, plus one key per table column.
+// Keys contain no '=', U+001E or U+001F. Values contain no control character below U+0020 except tab, CR and LF (so never U+001E or
+// U+001F). No escaping is needed because such characters are rejected when the data is built, and a key may appear only once per record.
+// Every record produced by a scheduler carries the keys: Op (install|remove), Idx, Token (32 upper case hex digits), ProductCode,
+// Mode (install|maintenance), plus one key per table column. In install mode it also carries "P.<NAME>" keys with the values of the
+// properties its templates reference. A template references a property with U+E000 NAME U+E001 (see ExpandRecord).
 #pragma once
 
 #include <windows.h>
 #include <msiquery.h>
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,6 +23,8 @@ namespace installo {
 
 constexpr wchar_t kFieldSeparator = L'\x1F';
 constexpr wchar_t kRecordSeparator = L'\x1E';
+constexpr wchar_t kRefOpen = L'\xE000';   // starts a property reference inside a template value
+constexpr wchar_t kRefClose = L'\xE001';  // ends a property reference inside a template value
 
 // Error carrying a human readable message. All failures inside the DLL are reported through this type.
 struct Error {
@@ -46,8 +52,31 @@ private:
     std::map<std::wstring, std::wstring> values_;
 };
 
+// Fails when a key appears twice in one record.
 std::vector<Record> ParseData(const std::wstring& data);
+// Fails when a key or value contains a separator or another disallowed control character.
 std::wstring EncodeData(const std::vector<Record>& records);
+
+// True when the text has no control character below U+0020 other than tab, CR and LF (this excludes U+001E and U+001F).
+bool IsSafeText(const std::wstring& text);
+// Token: exactly 32 upper case hex digits. Idx: 1 to 9 decimal digits. Property name: [A-Za-z_][A-Za-z0-9_.]* up to 72 characters.
+bool IsValidToken(const std::wstring& token);
+bool IsValidIdx(const std::wstring& idx);
+bool IsPropertyName(const std::wstring& name);
+// "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" (hex digits of either case).
+bool IsProductCode(const std::wstring& code);
+// Fails unless Op, Token, Idx, ProductCode and Mode are present and well formed.
+void ValidateRecord(const Record& record);
+
+// Prepares the text of a "Value" column: [NAME] property references become U+E000 NAME U+E001 markers (names are added to refs); other MSI
+// references ([#FileKey], [$Comp], [!File], [%ENV], [\x]) stay, and every other bracket or brace is escaped so that it stays literal.
+// needsFormat tells whether MsiFormatRecord must still run on the result. Exposed for tests.
+std::wstring ScanTemplate(const std::wstring& raw, std::set<std::wstring>& refs, bool& needsFormat);
+
+// Replaces the property references of a template record by their values: from the "P.<NAME>" keys of the record in install mode, from the
+// saved values (maintenance is a repair, modify or removal of an installed product) otherwise. Returns false and sets reason when a value is
+// missing. The result has no "P." keys and no references. Pure function, exposed for tests.
+bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstring>* saved, Record& expanded, std::wstring& reason);
 
 // Logging. Every message gets the prefix "Installo: ".
 void LogInfo(MSIHANDLE h, const std::wstring& message);
@@ -62,8 +91,44 @@ std::wstring FromUtf8(const std::string& text);
 std::vector<std::wstring> Split(const std::wstring& text, wchar_t separator);
 std::wstring Trim(const std::wstring& text);
 bool EqualsIgnoreCase(const std::wstring& a, const std::wstring& b);
+// Plain file helpers for files in the (administrator only) rollback journal. They refuse reparse points.
 std::string ReadAllBytes(const std::wstring& path);
 void WriteAllBytes(const std::wstring& path, const std::string& bytes);
+
+// A file that SYSTEM is about to change on behalf of a package. Opened once, without following links, and every read and write goes
+// through that one handle, so the file cannot be swapped for a link between the check and the write.
+// Open refuses (with a clear error): a path that is not a local absolute path, a reparse point (junction, symbolic link, mount point) on any
+// path component or on the file, a file with more than one hard link, a handle whose final path differs from the requested path, and (unless
+// disabled) a file whose folder grants write, modify or full control to Users, Everyone, Authenticated Users or Interactive.
+class VerifiedFile {
+public:
+    VerifiedFile() = default;
+    ~VerifiedFile();
+    VerifiedFile(VerifiedFile&& other) noexcept;
+    VerifiedFile& operator=(VerifiedFile&& other) noexcept;
+    VerifiedFile(const VerifiedFile&) = delete;
+    VerifiedFile& operator=(const VerifiedFile&) = delete;
+
+    static VerifiedFile Open(const std::wstring& path, bool requireProtectedFolder = true);
+    std::string ReadAll() const;
+    // Replaces the whole content through the open handle (write from the start, then SetEndOfFile).
+    void Replace(const std::string& bytes) const;
+
+private:
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+    std::wstring path_;
+};
+
+// True when the DACL of the folder gives write, modify or full control to Users, Everyone, Authenticated Users or Interactive
+// (or the folder has no DACL). Fails when the DACL cannot be read.
+bool IsFolderWritableByUsers(const std::wstring& folder);
+
+// Settings saved at first install under HKLM\SOFTWARE\Installo\Products\<ProductCode>\Properties (administrators and SYSTEM only).
+namespace propstore {
+bool Read(const std::wstring& productCode, std::map<std::wstring, std::wstring>& values);
+void Write(const std::wstring& productCode, const std::map<std::wstring, std::wstring>& values);
+void Purge(const std::wstring& productCode);
+}  // namespace propstore
 
 // RAII COM initialisation; tolerates a thread that is already initialised with another apartment model.
 class ComScope {
@@ -81,10 +146,12 @@ private:
 std::vector<BYTE> LookupAccountSid(const std::wstring& account);
 std::wstring SidToString(const std::vector<BYTE>& sid);
 
-// Rollback journal. Lives in a directory only administrators and SYSTEM can write
-// (%CommonProgramFiles%\Installo\Journal), so a standard user cannot plant files for SYSTEM to trust.
-// Files are named <token>.<idx>.<ext>.
+// Rollback journal. Lives in a directory only administrators and SYSTEM can access
+// (%CommonProgramFiles%\Installo\Journal, protected DACL), so a standard user cannot plant or read files.
+// Files are named <token>.<idx>.<ext>; token and idx are validated and the result is checked to stay inside the folder.
 namespace journal {
+// Builds the path inside dir from validated parts. Pure function, exposed for tests.
+std::wstring PathIn(const std::wstring& dir, const std::wstring& token, const std::wstring& idx, const wchar_t* ext);
 std::wstring PathFor(const Record& record, const wchar_t* ext);
 bool Exists(const std::wstring& path);
 void Write(const std::wstring& path, const std::string& content);
@@ -135,11 +202,19 @@ UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 // Sets a value in JSON text, preserving the rest of the text byte for byte. Exposed for tests.
 std::string SetValue(const std::string& text, const std::string& pointer, const std::string& valueType, const std::string& value);
+// Edits a file through a verified handle after saving its content to backup. Exposed for tests.
+void EditFile(const std::wstring& file, const std::wstring& pointer, const std::string& valueType, const std::string& value,
+              const std::wstring& backup, bool requireProtectedFolder);
 }  // namespace jsonedit
 namespace xmledit {
 UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
+// Sets the text of the nodes an XPath selects in XML bytes. Returns the number of nodes. Exposed for tests. Needs COM initialised.
+int EditBytes(const std::string& input, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces, std::string& output);
+// Edits a file through a verified handle after saving its content to backup. Exposed for tests.
+void EditFile(const std::wstring& file, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
+              const std::wstring& backup, bool requireProtectedFolder);
 }  // namespace xmledit
 UINT Commit(MSIHANDLE h);
 
