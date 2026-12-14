@@ -98,6 +98,9 @@ public sealed record InstalloProject(
     /// <summary>ETW provider manifests and performance counters registered at install.</summary>
     public InstrumentationSpec Instrumentation { get; init; } = new();
 
+    /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>
+    public InstancesSpec Instances { get; init; } = new();
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

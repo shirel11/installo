@@ -258,6 +258,9 @@
     "instrumentation": {
       "$ref": "#/$defs/instrumentation"
     },
+    "instances": {
+      "$ref": "#/$defs/instances"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -1061,6 +1064,32 @@
           "description": "Performance counter manifests: lodctr.exe /m at install, unlodctr.exe /m at uninstall.",
           "items": { "$ref": "#/$defs/perfCounterManifest" }
         }
+      }
+    },
+    "instances": {
+      "type": "object",
+      "description": "Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode.",
+      "additionalProperties": false,
+      "required": ["property", "list"],
+      "properties": {
+        "property": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "Public property the transform sets to the instance id, for example INSTANCEID. Service names and registry keys can use it as [INSTANCEID]." },
+        "list": {
+          "type": "array",
+          "description": "The extra instances. The default instance (no transform) always exists as well.",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/instance" }
+        }
+      }
+    },
+    "instance": {
+      "type": "object",
+      "description": "One extra instance.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,19}$", "description": "Instance id (1 to 20 letters, digits or underscore, starting with a letter). It is the value of the instance property and names the transform id.mst." },
+        "productName": { "type": "string", "maxLength": 255, "description": "Product name of the instance (Add or remove programs, Start menu folder, [ProductName] in installDir). Default: the product name." },
+        "installDir": { "type": "string", "description": "Install directory template of the instance. It must start with the same folder and have the same number of subfolders as the top level installDir. Default: the top level installDir (with the instance product name)." }
       }
     },
     "etwManifest": {
