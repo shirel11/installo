@@ -23,7 +23,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | `INS3xxx` | MSI builder, permission lint, custom pages, setup.exe bundle | the package builder |
 | `INS4xxx` | Upgrade Guard | comparison with the previous MSI |
 | `INS5xxx` | Signing | signtool and the signing pipeline |
-| `INS6xxx` | Outputs | Intune, winget, deployment guide |
+| `INS6xxx` | Outputs | Intune, winget, deployment guide, SBOM, PSADT, answer file |
 | `INS7xxx` | Sandbox lifecycle test | `installo test` |
 | `INS8xxx` | Log analysis and installed product check | `installo log`, `installo doctor` |
 | `ICExx` | MSI validation | Microsoft's ICE rules |
@@ -233,6 +233,18 @@ Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a wa
 | Code | Severity | Meaning |
 |---|---|---|
 | <a id="ins6001"></a>`INS6001` | Warning | `outputs.winget` is on but no installer URL is set, so the winget manifest contains a placeholder URL. Set `outputs.wingetInstallerUrl`. The parser reports the same situation earlier as INS1026. |
+
+SBOM, PSADT template and answer file (`outputs.sbom`, `outputs.psadt`, `outputs.answers`):
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins6301"></a>`INS6301` | Warning | Installed files could not be listed or hashed for the SBOM (missing source, unreadable file). Those files are not in the SBOM. |
+| <a id="ins6302"></a>`INS6302` | Info | The SBOM was written without a project file (`installo outputs <msi>` without a YAML), so it has no installed files. Pass the `installo.yaml`. |
+| <a id="ins6303"></a>`INS6303` | Warning | An installed `.deps.json` could not be read; its libraries are not in the SBOM. |
+| <a id="ins6304"></a>`INS6304` | Warning | `SOURCE_DATE_EPOCH` is not a number of seconds and was ignored. |
+| <a id="ins6310"></a>`INS6310` | Warning | The MSI could not be copied into the PSADT `Files` folder. Copy it by hand. |
+| <a id="ins6311"></a>`INS6311` | Info | A secret property is not set by the PSADT script; supply it from a secure source. |
+| <a id="ins6320"></a>`INS6320` | Info | A secret property is left empty in the answer file; set an environment variable with its name or pass it on the command line. |
 
 Transforms (`installo transform`):
 

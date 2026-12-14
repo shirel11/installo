@@ -123,6 +123,28 @@ public sealed class PipelineTests : IDisposable
         Assert.NotEmpty(Directory.GetFiles(Path.Combine(folder, "winget"), "*.yaml", SearchOption.AllDirectories));
     }
 
+
+    [Fact]
+    public async Task Outputs_flags_write_sbom_psadt_and_answers()
+    {
+        var yaml = WriteProject("x", "1.0.0");
+        var project = ProjectParser.ParseFile(yaml).Project!;
+        var msi = Path.Combine(_dir, "x", "out.msi");
+        Assert.True(MsiBuilder.Build(project, new BuildOptions(msi, Path.Combine(_dir, "x", "obj"))).Success);
+        var folder = Path.Combine(_dir, "x-outputs");
+
+        var plain = await Run("outputs", msi, yaml, "-o", folder);
+        Assert.True(plain.Code == 0, plain.Out + plain.Err);
+        Assert.Empty(Directory.GetFiles(folder, "*.cdx.json"));
+        Assert.False(Directory.Exists(Path.Combine(folder, "psadt")));
+
+        var r = await Run("outputs", msi, yaml, "-o", folder, "--sbom", "--psadt", "--answers");
+        Assert.True(r.Code == 0, r.Out + r.Err);
+        var sbom = Assert.Single(Directory.GetFiles(folder, "*.cdx.json"));
+        Assert.Contains("readme.txt", File.ReadAllText(sbom), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(folder, "psadt", "Invoke-AppDeployToolkit.ps1")));
+        Assert.Single(Directory.GetFiles(Path.Combine(folder, "answers"), "*-answers.properties"));
+    }
     [Fact]
     public void Wsb_is_well_formed_offline_and_maps_the_folder()
     {

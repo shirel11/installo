@@ -114,7 +114,7 @@ public static partial class ProjectParser
             return new OutputsSpec();
         }
 
-        var map = new MapReader(ctx, node, "outputs", "intune", "winget", "wingetPackageId", "wingetInstallerUrl", "guide");
+        var map = new MapReader(ctx, node, "outputs", "intune", "winget", "wingetPackageId", "wingetInstallerUrl", "guide", "sbom", "sbomFormat", "psadt", "answers");
         var winget = map.Bool("winget", false);
         var url = map.String("wingetInstallerUrl");
         if (winget && url is null)
@@ -124,7 +124,13 @@ public static partial class ProjectParser
                 map.Get("winget")!);
         }
 
-        return new OutputsSpec(map.Bool("intune", false), winget, map.String("wingetPackageId"), url, map.Bool("guide", true));
+        return new OutputsSpec(map.Bool("intune", false), winget, map.String("wingetPackageId"), url, map.Bool("guide", true))
+        {
+            Sbom = map.Bool("sbom", false),
+            SbomFormat = map.Enum("sbomFormat", SbomFormat.CycloneDx),
+            Psadt = map.Bool("psadt", false),
+            Answers = map.Bool("answers", false),
+        };
     }
 
     private static FirewallSpec? ReadFirewall(ParseContext ctx, YamlNode item, ISet<string> featureIds)

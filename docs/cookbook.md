@@ -18,6 +18,7 @@ Contents:
 - [Signing with Azure Artifact Signing](#signing-with-azure-artifact-signing)
 - [Signing with a PFX in CI](#signing-with-a-pfx-in-ci)
 - [Intune and winget outputs](#intune-and-winget-outputs)
+- [SBOM, PSADT template and answer file](#sbom-psadt-template-and-answer-file)
 - [Upgrade with a baseline](#upgrade-with-a-baseline)
 - [Troubleshoot a failed install with installo log](#troubleshoot-a-failed-install-with-installo-log)
 
@@ -587,6 +588,24 @@ After signing, `installo build` writes into `out\outputs`:
 - `<msi name>-deployment-guide.md`: product codes, SHA-256, install, uninstall and repair commands, and the public properties.
 
 Regenerate them for an existing MSI at any time with `installo outputs <msi> [<installo.yaml>]`.
+
+## SBOM, PSADT template and answer file
+
+```yaml
+outputs:
+  sbom: true
+  sbomFormat: both        # cycloneDx (default), spdx or both
+  psadt: true
+  answers: true
+```
+
+Written into `out\outputs` next to the other outputs:
+
+- `<msi name>.cdx.json` (CycloneDX 1.5) and/or `<msi name>.spdx.json` (SPDX 2.3). The product is the main component. Every installed file is listed with its SHA-256 and, for PE files, the version resource. The `prerequisites` are dependencies, and when an installed `<name>.deps.json` exists its NuGet libraries are listed with a `pkg:nuget/...` purl. The output is deterministic: the serial number is a UUID derived from the ProductCode and version, and there is no timestamp unless the environment variable `SOURCE_DATE_EPOCH` is set (SPDX, which requires a creation time, uses 1970-01-01T00:00:00Z without it).
+- `psadt\` with `Invoke-AppDeployToolkit.ps1` (PSAppDeployToolkit v4 style), the MSI in `Files\` and a README. It is a template you copy into your own PSADT 4 project; PSADT itself is not included. Install and repair run `Start-ADTMsiProcess` with the MSI and the project properties, uninstall uses the ProductCode, and PSADT writes its logs to its standard log folder.
+- `answers\` with `<msi name>-answers.properties` (every public property with type, default and description), and `<msi name>-install-with-answers.ps1` plus `.cmd`, which read the file and run msiexec with correctly quoted properties (msiexec has no response file option). Secret properties (password fields, PFX passwords, service passwords) are left empty; the script takes them from an environment variable of the same name.
+
+Write them for an existing MSI with `installo outputs <msi> <installo.yaml> --sbom --psadt --answers`. Codes: INS6301 to INS6320.
 
 ## Upgrade with a baseline
 

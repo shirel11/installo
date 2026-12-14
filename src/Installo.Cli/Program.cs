@@ -14,7 +14,7 @@ public static class Program
           installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
                          [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
           installo diff <old.msi> <new.msi> [--report <md>]
-          installo outputs <msi> [<installo.yaml>] [-o|--output <dir>]
+          installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers]
           installo sign <file...> [<installo.yaml or folder>]
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
@@ -169,6 +169,9 @@ public static class Program
                 values["--report"] = "report";
                 break;
             case "outputs":
+                flags["--sbom"] = "sbom";
+                flags["--psadt"] = "psadt";
+                flags["--answers"] = "answers";
                 values["-o"] = "output";
                 values["--output"] = "output";
                 break;

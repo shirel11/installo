@@ -314,6 +314,10 @@ Extra deployment outputs.
 | `wingetPackageId` | string | no | - | - | Override for the winget PackageIdentifier, for example Acme.Agent. |
 | `wingetInstallerUrl` | string | no | - | - | Public download URL of the MSI for the winget manifest. |
 | `guide` | boolean | no | `true` | - | Write the Markdown IT deployment guide. |
+| `sbom` | boolean | no | `false` | - | Write a software bill of materials (SBOM): the product, every installed file with SHA-256 and version, the prerequisites, and the NuGet libraries listed in installed .deps.json files. Deterministic; set SOURCE_DATE_EPOCH to add a timestamp. |
+| `sbomFormat` | string | no | `"cycloneDx"` | `cycloneDx`, `spdx`, `both` | SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both. |
+| `psadt` | boolean | no | `false` | - | Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself. |
+| `answers` | boolean | no | `false` | - | Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty. |
 
 No other keys are allowed.
 
