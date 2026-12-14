@@ -8,7 +8,14 @@ namespace Installo.Core.Build;
 /// <summary>Options for one MSI build.</summary>
 /// <param name="OutputPath">Full path of the .msi to write. Overwritten if it exists.</param>
 /// <param name="IntermediateDirectory">Scratch folder for cabinets and temp files. Created if missing.</param>
-public sealed record BuildOptions(string OutputPath, string IntermediateDirectory);
+public sealed record BuildOptions(string OutputPath, string IntermediateDirectory)
+{
+    /// <summary>
+    /// The previously released MSI. Files that already exist in it keep their File.Sequence numbers and new files are
+    /// numbered after the highest one, which minor upgrades and patches need. Null keeps the plain deterministic order.
+    /// </summary>
+    public string? BaselineMsi { get; init; }
+}
 
 /// <summary>Result of a build.</summary>
 /// <param name="Success">True when the MSI was written and no error diagnostic was produced.</param>
@@ -38,7 +45,7 @@ public static partial class MsiBuilder
         try
         {
             var scratch = Path.GetFullPath(options.IntermediateDirectory);
-            planner = new PackagePlanner(project, diagnostics, scratch);
+            planner = new PackagePlanner(project, diagnostics, scratch) { BaselineMsi = options.BaselineMsi };
             var plan = planner.Plan();
             if (plan is null)
             {

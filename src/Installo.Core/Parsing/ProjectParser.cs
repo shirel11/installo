@@ -65,7 +65,7 @@ public static partial class ProjectParser
         var product = productMap is null
             ? MissingProduct(map)
             : ReadProduct(ctx, new MapReader(ctx, productMap, "product", "name", "manufacturer", "version", "upgradeCode",
-                "description", "icon", "license", "helpUrl", "supportUrl", "language"));
+                "description", "icon", "license", "helpUrl", "supportUrl", "language", "productCode"));
 
         var features = ReadFeatures(ctx, map.Seq("features"));
         var featureIds = features.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
@@ -219,7 +219,39 @@ public static partial class ProjectParser
             map.String("helpUrl"),
             map.String("supportUrl"),
             map.Int("language", 1033),
-            fromAssembly);
+            fromAssembly)
+        {
+            ProductCode = ReadProductCode(ctx, map, upgradeCode),
+        };
+    }
+
+    // product.productCode: "auto" (or missing) derives a ProductCode per version (major upgrade); a GUID fixes it (minor upgrade / patch).
+    private static Guid? ReadProductCode(ParseContext ctx, MapReader map, Guid upgradeCode)
+    {
+        var text = map.String("productCode");
+        if (text is null || string.Equals(text.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var node = map.Get("productCode")!;
+        if (!Guid.TryParse(text, out var code) || code == Guid.Empty)
+        {
+            ctx.Error(ParseCodes.InvalidGuid,
+                $"'product.productCode' value '{text}' is not a valid GUID. Use 'auto' for a new ProductCode per version (major upgrade), or a GUID to keep it fixed (minor upgrade or patch). Example: {Guid.NewGuid().ToString().ToUpperInvariant()}",
+                node);
+            return null;
+        }
+
+        if (code == upgradeCode)
+        {
+            ctx.Error(Installo.Core.Build.MinorUpgradeCodes.ProductCodeIsUpgradeCode,
+                "'product.productCode' must not be the same GUID as 'product.upgradeCode'. The UpgradeCode identifies the product family, the ProductCode one specific product; use two different GUIDs.",
+                node);
+            return null;
+        }
+
+        return code;
     }
 
     private static IReadOnlyList<FeatureSpec> ReadFeatures(ParseContext ctx, YamlSequenceNode? seq)

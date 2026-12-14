@@ -94,10 +94,9 @@ internal sealed partial class PackagePlanner
 
         AssignDirectories(_root);
 
-        var sequence = 0;
         foreach (var file in files)
         {
-            AddFile(_filesByPath[file.RelPath], ++sequence);
+            AddFile(_filesByPath[file.RelPath]);
         }
 
         if (_layout.InUserProfile)
@@ -120,12 +119,13 @@ internal sealed partial class PackagePlanner
         }
     }
 
-    private void AddFile(FileEntry entry, int sequence)
+    private void AddFile(FileEntry entry)
     {
         var source = entry.Source;
         var hint = source.RelPath.Replace('\\', '_');
         entry.Key = Claim(_fileKeys, hint);
         entry.ComponentId = Claim(_componentIds, "c_" + hint);
+        var sequence = AllocateSequence(entry.Key);
 
         string? version = null;
         string? language = null;

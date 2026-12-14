@@ -217,11 +217,14 @@ public static class BuildPipeline
         if (HasErrors(all, false))
             return Finish(null);
 
-        // 4. Build.
+        // 4. Build. The baseline (if any) also fixes the File.Sequence numbers of existing files.
+        var baseline = options.BaselinePath is { } given
+            ? Path.GetFullPath(given)
+            : project.Upgrade.Baseline is { Length: > 0 } rel ? Path.GetFullPath(Path.Combine(yamlDir, rel)) : null;
         Progress($"[4/8] Building {show(msi)}");
         try
         {
-            var result = MsiBuilder.Build(project, new BuildOptions(msi, intermediate));
+            var result = MsiBuilder.Build(project, new BuildOptions(msi, intermediate) { BaselineMsi = baseline is not null && File.Exists(baseline) ? baseline : null });
             all.AddRange(result.Diagnostics);
             if (!result.Success || HasErrors(all, false))
                 return Finish(null);
@@ -244,9 +247,6 @@ public static class BuildPipeline
         }
 
         // 6. Upgrade Guard.
-        var baseline = options.BaselinePath is { } given
-            ? Path.GetFullPath(given)
-            : project.Upgrade.Baseline is { Length: > 0 } rel ? Path.GetFullPath(Path.Combine(yamlDir, rel)) : null;
         if (baseline is null)
             Progress("[6/8] Upgrade Guard: no baseline");
         else
@@ -256,7 +256,7 @@ public static class BuildPipeline
                 all.Add(new Diagnostic("INS4099", Severity.Error, $"The baseline MSI was not found: '{baseline}'."));
             else
             {
-                var guard = UpgradeGuard.Compare(baseline, msi);
+                var guard = UpgradeGuard.Compare(baseline, msi, minorUpgrade: project.Product.ProductCode is not null);
                 all.AddRange(guard);
                 report = msi + ".upgrade-report.md";
                 File.WriteAllText(report, UpgradeReport.ToMarkdown(baseline, msi, guard));

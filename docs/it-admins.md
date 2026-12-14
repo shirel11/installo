@@ -43,15 +43,27 @@ Transforms work with packages that use the embedded modern UI: the UI payload li
 
 ```powershell
 installo patch --baseline releases\Acme-1.4.0-x64.msi --target out\Acme-1.4.1-x64.msi `
-    -o releases\Acme-1.4.1.msp --align-product-code
+    -o releases\Acme-1.4.1.msp
 installo patch show releases\Acme-1.4.1.msp
 ```
 
 The result is a cumulative minor-upgrade patch for the baseline's ProductCode. Install it with `msiexec /p Acme-1.4.1.msp /qn` (or `REINSTALL=ALL REINSTALLMODE=omus` on the installed product).
 
-### Why `--align-product-code`
+### Setting up a project for patches
 
-Installo builds major-upgrade packages: every version gets its own ProductCode (derived from the UpgradeCode, version and platform). A patch updates an installed product in place, so the baseline and the target must share one ProductCode. YAML cannot express that today (there is no `productCode` key). With `--align-product-code`, Installo rewrites the ProductCode of a temporary copy of the target to the baseline's before creating the patch. The files you built are not changed. Without the flag you get INS6201 with this explanation.
+A patch updates an installed product in place, so the baseline and the target must share one ProductCode, and existing files must keep their File.Sequence numbers. In the YAML:
+
+```yaml
+product:
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93
+  productCode: 1B2C3D4E-5F60-4718-8293-A4B5C6D7E8F9   # fixed: minor upgrade / patch mode
+```
+
+Build every version with the previous MSI as baseline (`installo build --baseline releases\Acme-1.4.0-x64.msi`, or `upgrade.baseline`) and with the same output file name (`-o`). Installo then keeps the sequence numbers of existing files and numbers new files after the highest one, so the patch can be created. See [upgrades.md](upgrades.md#minor-upgrades-and-patches-fixed-productcode).
+
+### `--align-product-code` for older projects
+
+If the project still uses `productCode: auto` (a new ProductCode per version), the two builds differ and you get INS6201. `--align-product-code` rewrites the ProductCode of a temporary copy of the target to the baseline's before creating the patch. The files you built are not changed. Prefer the fixed `productCode` above; the flag stays for projects that were released as major upgrades.
 
 ### Checks before the patch is created
 
@@ -59,7 +71,7 @@ Like the Upgrade Guard, but for patching. All are errors:
 
 | Check | Code |
 |---|---|
-| Same ProductCode (or `--align-product-code`), UpgradeCode and platform | INS6201, 6202, 6209 |
+| Same ProductCode (fixed `product.productCode`, or `--align-product-code`), UpgradeCode and platform | INS6201, 6202, 6209 |
 | Version increased in the first three fields | INS6203 |
 | No component removed | INS6204 |
 | No component key path changed | INS6205 |
