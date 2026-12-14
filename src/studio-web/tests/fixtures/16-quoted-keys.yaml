@@ -1,0 +1,7 @@
+"product":
+  "name": Quoted Keys
+  'manufacturer': Acme
+  version: 1.0.0
+  upgradeCode: BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB
+"files":
+  - "source": app/

@@ -1,0 +1,9 @@
+product: {name: Mixed, manufacturer: Acme, version: 1.0.0, upgradeCode: 12121212-1212-1212-1212-121212121212}
+files:
+  - source: app/
+    exclude: ["*.pdb", '*.tmp']
+  - {source: docs/, target: docs}
+configEdits:
+  - file: config/app.json
+    path: /Logging/LogLevel/Default
+    value: "[LOG_LEVEL]"

@@ -1,0 +1,20 @@
+/* Global styles. Component styles live next to the components (Griffel). Logical properties only. */
+:root {
+  color-scheme: light dark;
+}
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: var(--installo-font-family, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif); font-size: 13px; line-height: 1.4; }
+code, .mono { font-family: var(--installo-font-mono, "Cascadia Code", Consolas, monospace); }
+/* Paths, GUIDs and code stay left-to-right inside right-to-left text. */
+.ltr { direction: ltr; unicode-bidi: isolate; }
+[dir="rtl"] .mirror { transform: scaleX(-1); }
+/* Visible focus for everything that is not a Fluent control (those bring their own). */
+:focus-visible { outline: 2px solid var(--installo-accent, Highlight); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; }
+  [aria-selected="true"], [aria-current="page"], [aria-current="step"] { outline: 2px solid Highlight; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
