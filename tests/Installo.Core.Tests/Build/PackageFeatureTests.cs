@@ -294,7 +294,7 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         var msi = BuildOk(project).OutputPath!;
 
         var urls = Query(msi, "SELECT `Url`, `Account`, `Rights`, `Component_` FROM `InstalloUrlAcl`", 4);
-        Assert.Equal(@"NT SERVICE\Alpha", urls.Single(u => u[0] == "http://+:8080/")[1]);
+        Assert.Equal(SddlBuilder.ServiceSid("Alpha"), urls.Single(u => u[0] == "http://+:8080/")[1]);
         Assert.Equal("BUILTIN\\Users", urls.Single(u => u[0] == "https://+:8443/")[1]);
         Assert.All(urls, u => Assert.Equal("Listen", u[2]));
         Assert.Single(urls.Select(u => u[3]).Distinct());

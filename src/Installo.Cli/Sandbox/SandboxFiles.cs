@@ -137,9 +137,9 @@ internal static class SandboxFiles
             error = $fatal
         }
         $json = ConvertTo-Json -InputObject $result -Depth 5
-        $tmp = Join-Path $root ('tmp-' + @@RESULT@@)
-        [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
-        Move-Item -LiteralPath $tmp -Destination (Join-Path $root @@RESULT@@) -Force
+        # Written directly: a rename onto the mapped folder can leave an empty file. The host retries partial reads.
+        [System.IO.File]::WriteAllText((Join-Path $root @@RESULT@@), $json, (New-Object System.Text.UTF8Encoding($false)))
+        Start-Sleep -Seconds 5
 
         if (-not $keepOpen) { shutdown.exe /s /t 0 }
         """;

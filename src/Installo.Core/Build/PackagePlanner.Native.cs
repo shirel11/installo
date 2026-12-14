@@ -216,6 +216,13 @@ internal sealed partial class PackagePlanner
         return profiles != 0;
     }
 
+    /// <summary>
+    /// Account text for a native custom action. <c>NT SERVICE\name</c> becomes the service SID string, because the
+    /// name only resolves once the service exists and the actions may run before InstallServices.
+    /// </summary>
+    private static string NativeAccount(string account) =>
+        account.StartsWith(@"NT SERVICE\", StringComparison.OrdinalIgnoreCase) ? Permissions.SddlBuilder.ServiceSid(account[11..]) : account;
+
     private List<ServiceRightSpec> BuildServiceRights()
     {
         var result = new List<ServiceRightSpec>();
@@ -227,7 +234,7 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
-            result.Add(new ServiceRightSpec(Claim(_otherIds, "sr_" + service.Name), executable.ComponentId, MapAccount(service.Account)!));
+            result.Add(new ServiceRightSpec(Claim(_otherIds, "sr_" + service.Name), executable.ComponentId, NativeAccount(MapAccount(service.Account)!)));
         }
 
         return result;
@@ -272,7 +279,7 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
-            result.Add(new UrlAclSpec(Claim(_otherIds, "url_" + reservation.Url), EnsureNativeComponent("urlacl", feature), reservation.Url, account));
+            result.Add(new UrlAclSpec(Claim(_otherIds, "url_" + reservation.Url), EnsureNativeComponent("urlacl", feature), reservation.Url, NativeAccount(account)));
         }
 
         return result;
