@@ -332,6 +332,15 @@
           "description": "Stable GUID that identifies this product family across versions. Generate once, never change.",
           "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$"
         },
+        "productCode": {
+          "type": "string",
+          "description": "'auto' (default): Installo derives a new ProductCode for every version, so each version is a major upgrade of the previous one. A GUID: the same ProductCode in every version, which makes upgrades minor upgrades or patches (same ProductCode, higher version, applied with 'installo patch' or 'msiexec /fvomus'). With a fixed ProductCode the major upgrade tables are not written. Windows Installer needs a new ProductCode when the .msi file name changes or a component is removed. Build later versions with --baseline so existing files keep their File.Sequence numbers.",
+          "default": "auto",
+          "anyOf": [
+            { "const": "auto" },
+            { "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$" }
+          ]
+        },
         "description": { "type": "string", "description": "Short description." },
         "icon": { "type": "string", "description": "Path to the product icon, relative to this file." },
         "license": { "type": "string", "description": "Path to a .rtf or .md license, relative to this file." },

@@ -51,7 +51,7 @@ public static class PatchGuard
         {
             Error(found, PatchCodes.ProductCodeDiffers,
                 $"The ProductCode differs ({baseline.Prop("ProductCode")} in the baseline, {target.Prop("ProductCode")} in the target). A patch updates the installed product in place, so both packages need the same ProductCode. "
-                + "Installo gives every version its own ProductCode (it builds major upgrades); pass --align-product-code to patch against the baseline's ProductCode.");
+                + "By default Installo derives a new ProductCode per version (major upgrade). Set 'product.productCode' to one fixed GUID in the YAML and rebuild both versions, or pass --align-product-code to patch against the baseline's ProductCode.");
         }
 
         if (!baseline.Prop("UpgradeCode").Equals(target.Prop("UpgradeCode"), StringComparison.OrdinalIgnoreCase))

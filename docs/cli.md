@@ -243,7 +243,7 @@ Transforms (MST) and patches (MSP) for IT admins. Full guide: [it-admins.md](it-
 installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>]... [--from <edited.msi>]
                    [--applies-to exact|family|any] [--no-ice] [--cub <path>]
 installo transform show <custom.mst> --msi <product.msi>
-installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]
+installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]   (not needed when both builds share a fixed product.productCode)
                [--display-name <t>] [--description <t>] [--classification <c>] [--more-info-url <u>] [--patchwiz <path>]
 installo patch show <update.msp>
 ```

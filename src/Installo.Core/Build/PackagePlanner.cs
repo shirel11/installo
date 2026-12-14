@@ -85,6 +85,7 @@ internal sealed partial class PackagePlanner
         }
 
         _layout = layout;
+        LoadBaselineSequences();
         ResolveVersion(files);
         ValidateUserProperties();
         if (HasErrors)
@@ -110,6 +111,8 @@ internal sealed partial class PackagePlanner
             BuildUi();
             BuildUpgrade();
             RegisterProductIcon();
+            CheckFixedProductCode();
+            ReportSequenceSummary();
             if (HasErrors)
             {
                 return null;
@@ -126,7 +129,7 @@ internal sealed partial class PackagePlanner
         var upgradeCode = _project.Product.UpgradeCode;
         var versionText = _version.ToString();
         var productSeed = $"product|{versionText}|{PlatformName}" + (_project.Upgrade.AllowSameVersionUpgrade ? "|" + contentHash : "");
-        var productCode = DeterministicGuid.CreateMsiString(upgradeCode, productSeed);
+        var productCode = ChooseProductCode(DeterministicGuid.CreateMsiString(upgradeCode, productSeed));
         var packageCode = DeterministicGuid.CreateMsiString(upgradeCode, $"package|{versionText}|{PlatformName}|{contentHash}");
 
         BuildProperties(productCode);
@@ -143,7 +146,7 @@ internal sealed partial class PackagePlanner
         return new PackagePlan
         {
             Rows = _rows,
-            CabinetFiles = _cabinetFiles,
+            CabinetFiles = OrderedCabinetFiles(),
             Codepage = Codepage,
             Template = $"{TemplatePlatform};{_project.Product.Language}",
             WordCount = perUserCapable ? 10 : 2,

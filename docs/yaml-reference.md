@@ -153,6 +153,7 @@ Product identity and metadata.
 | `manufacturer` | string | yes | - | min length 1 | Company name. |
 | `version` | string | yes | - | pattern `^(from-assembly\|\d{1,3}\.\d{1,3}\.\d{1,5}(\.\d{1,5})?)$` | major.minor.build[.revision] (major and minor up to 255, build and revision up to 65535), or 'from-assembly'. Upgrades ignore the 4th field. |
 | `upgradeCode` | string | yes | - | pattern `^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$` | Stable GUID that identifies this product family across versions. Generate once, never change. |
+| `productCode` | string | no | `"auto"` | - | 'auto' (default): Installo derives a new ProductCode for every version, so each version is a major upgrade of the previous one. A GUID: the same ProductCode in every version, which makes upgrades minor upgrades or patches (same ProductCode, higher version, applied with 'installo patch' or 'msiexec /fvomus'). With a fixed ProductCode the major upgrade tables are not written. Windows Installer needs a new ProductCode when the .msi file name changes or a component is removed. Build later versions with --baseline so existing files keep their File.Sequence numbers. |
 | `description` | string | no | - | - | Short description. |
 | `icon` | string | no | - | - | Path to the product icon, relative to this file. |
 | `license` | string | no | - | - | Path to a .rtf or .md license, relative to this file. |

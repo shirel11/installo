@@ -25,7 +25,14 @@ public sealed record ProductInfo(
     string? HelpUrl = null,
     string? SupportUrl = null,
     int Language = 1033,
-    bool VersionFromAssembly = false);
+    bool VersionFromAssembly = false)
+{
+    /// <summary>
+    /// Fixed ProductCode, or null for <c>auto</c>. Auto derives a new ProductCode for every version (major upgrade).
+    /// A fixed GUID keeps the same ProductCode in every version: minor upgrade or patch.
+    /// </summary>
+    public Guid? ProductCode { get; init; }
+}
 
 /// <summary>Files to install: a folder, a file or a glob.</summary>
 /// <param name="Source">Folder, file or glob, relative to the YAML file.</param>

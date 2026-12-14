@@ -19,7 +19,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | Range | Area | Source |
 |---|---|---|
 | `INS1xxx` | Parsing and schema (including `pages`, `prerequisites` and `bundle`) | the YAML parser |
-| `INS2xxx` | Identifiers and versions | reserved, no codes yet |
+| `INS2xxx` | Identifiers and versions | INS2050 |
 | `INS3xxx` | MSI builder, permission lint, custom pages, setup.exe bundle | the package builder |
 | `INS4xxx` | Upgrade Guard | comparison with the previous MSI |
 | `INS5xxx` | Signing | signtool and the signing pipeline |
@@ -108,7 +108,11 @@ Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes s
 
 ## INS2xxx: identifiers and versions
 
-Reserved for deterministic identifiers and version rules. Problems with the version are currently reported as INS1009 (malformed version) and INS1013 (revision ignored).
+Deterministic identifiers and version rules. Problems with the version are reported as INS1009 (malformed version) and INS1013 (revision ignored).
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins2050"></a>`INS2050` | Error | `product.productCode` is the same GUID as `product.upgradeCode`. Use two different GUIDs. |
 
 ## INS3xxx: building
 
@@ -194,6 +198,8 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3131"></a>`INS3131` | Error | The physical path of an IIS site, application or virtual directory is not a folder of the package. |
 | <a id="ins3132"></a>`INS3132` | Info | A launch condition was added: the install stops with a clear message when IIS is not turned on. |
 | <a id="ins3133"></a>`INS3133` | Warning | The package is 32-bit. On 64-bit Windows a 32-bit installer cannot reach the IIS configuration; use `platform: x64`. |
+| <a id="ins3140"></a>`INS3140` | Warning | The baseline MSI could not be read, so the File.Sequence numbers of existing files were not kept. |
+| <a id="ins3141"></a>`INS3141` | Info | File.Sequence numbers were kept from the baseline; new files were numbered after the highest one. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -217,6 +223,10 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4014"></a>`INS4014` | Warning | The default install directory changed. |
 | <a id="ins4015"></a>`INS4015` | Warning | A feature was removed or renamed. |
 | <a id="ins4016"></a>`INS4016` | Warning | A service was removed or renamed. |
+| <a id="ins4140"></a>`INS4140` | Warning | A fixed `product.productCode` is combined with a setting that means a new product per version (`upgrade.allowSameVersionUpgrade`), or with one that only applies to major upgrades (`upgrade.allowDowngrade`). |
+| <a id="ins4141"></a>`INS4141` | Info | A fixed `product.productCode` but no baseline MSI, so File.Sequence numbers cannot be kept. Build later versions with `--baseline`. |
+| <a id="ins4142"></a>`INS4142` | Warning | Fixed ProductCode, but the .msi file name differs from the baseline. Windows Installer needs a new ProductCode when the file name changes. Use the same name for every version (`-o`). |
+| <a id="ins4143"></a>`INS4143` | Error | Fixed ProductCode, but a component of the baseline is missing. Windows Installer needs a new ProductCode when a component is removed. |
 | <a id="ins4017"></a>`INS4017` | Warning | RemoveExistingProducts is missing. |
 | <a id="ins4018"></a>`INS4018` | Warning | RemoveExistingProducts runs after InstallFinalize. |
 | <a id="ins4130"></a>`INS4130` | Info | A site looks like an ASP.NET Core app. IIS needs the ASP.NET Core Hosting Bundle (the ASP.NET Core Module) on the target computer. The prerequisite catalog has the runtime only, so add the bundle as a custom prerequisite (see [IIS hosting](iis.md)). |
@@ -266,7 +276,7 @@ Patches (`installo patch`):
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `INS6201` | Error | Baseline and target have different ProductCodes (use `--align-product-code`). |
+| `INS6201` | Error | Baseline and target have different ProductCodes (set `product.productCode` to one GUID in the YAML, or use `--align-product-code`). |
 | `INS6202` | Error | Different UpgradeCodes. |
 | `INS6203` | Error | The version did not increase in the first three fields. |
 | `INS6204` | Error | A component of the baseline is missing from the target. |
