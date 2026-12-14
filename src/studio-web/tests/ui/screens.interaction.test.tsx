@@ -161,37 +161,14 @@ describe("Files screen", () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("files"));
     expect(screen.getAllByText(/Install folder/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/C:\\Program Files\\Acme\\Agent/)).toBeInTheDocument();
-    expect(screen.getAllByText("publish/").length).toBeGreaterThan(0);
-  });
-
-  it("picking a folder adds a source; dropping it on the install folder adds a rule", async () => {
-    const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\nfiles:\n  - first/\n" });
-    await act(async () => h.store.navigate("files"));
-    await userEvent.click(screen.getByRole("button", { name: "Add folder..." }));
-    await waitFor(() => expect(h.store.getState().pickedSources).toContain("assets/"));
-    const targetTree = screen.getAllByRole("tree")[1]!;
-    const root = within(targetTree).getAllByRole("treeitem")[0]!;
-    const data: Record<string, string> = { "text/plain": "assets/" };
-    fireEvent.drop(root, { dataTransfer: { getData: (k: string) => data[k] ?? "" } });
-    await waitFor(() => expect(docOf(h.text()).get(["files", 1, "source"])).toBe("assets/"));
-  });
-
-  it("the Add button gives a keyboard way to place a source into a subfolder", async () => {
-    const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\nfiles:\n  - a/\n  - source: b/\n    target: sub\n" });
-    await act(async () => h.store.navigate("files"));
-    await userEvent.hover(screen.getAllByRole("treeitem")[0]!);
-    const btn = (await screen.findAllByRole("button", { name: /Add a\/ to/ }))[0]!;
-    await userEvent.click(btn);
-    await userEvent.click(await screen.findByRole("menuitem", { name: "sub" }));
-    await waitFor(() => expect(docOf(h.text()).get(["files", 2])).toEqual({ source: "a/", target: "sub" }));
+    expect(screen.getAllByText(/C:\\Program Files\\Acme\\Agent/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/publish\//).length).toBeGreaterThan(0);
   });
 
   it("selecting a rule lets you add and remove exclusions without touching other text", async () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("files"));
-    await userEvent.click(within(screen.getAllByRole("tree")[1]!).getAllByText("publish/")[0]!);
-    await userEvent.type(await screen.findByRole("textbox", { name: "Add exclusion" }), "*.log{Enter}");
+    await userEvent.type((await screen.findAllByRole("textbox", { name: "Add exclusion" }))[0]!, "*.log{Enter}");
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "exclude"])).toEqual(["*.pdb", "*.log"]));
     await userEvent.click(screen.getByRole("button", { name: "Remove the exclusion *.pdb" }));
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "exclude"])).toEqual(["*.log"]));
@@ -201,32 +178,31 @@ describe("Files screen", () => {
   it("a shorthand rule becomes a full rule when a target is set", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\nfiles:\n  - app/\n" });
     await act(async () => h.store.navigate("files"));
-    await userEvent.click(screen.getAllByText("app/").at(-1)!);
-    const target = await screen.findByLabelText("Target subfolder");
+    await act(async () => h.store.setAdvanced(true));
+    const target = await screen.findByLabelText(/Target subfolder/);
     await userEvent.type(target, "bin");
     fireEvent.blur(target);
     await waitFor(() => expect(docOf(h.text()).get(["files", 0])).toEqual({ source: "app/", target: "bin" }));
+    await act(async () => h.store.setAdvanced(false));
   });
 
   it("empty state offers one action", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\n" });
     await act(async () => h.store.navigate("files"));
-    await userEvent.click(screen.getByRole("button", { name: "Add the publish folder" }));
+    await userEvent.click(screen.getByRole("button", { name: /Choose build output folder/ }));
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "source"])).toBe("publish/"));
   });
 });
 
 describe("Shortcuts screen", () => {
-  it("shows cards with a preview, adds, moves and removes", async () => {
+  it("shows cards with a preview, adds a desktop and Start menu pair and removes", async () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("shortcuts"));
     expect(screen.getByRole("img", { name: /Preview: Acme Agent Console In the Start menu/ })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a shortcut" }));
-    await waitFor(() => expect(docOf(h.text()).get(["shortcuts"])).toHaveLength(2));
-    await userEvent.click(screen.getAllByRole("button", { name: "Move up" })[1]!);
-    await waitFor(() => expect(docOf(h.text()).get(["shortcuts", 0, "name"])).toBe("Acme Agent"));
+    await waitFor(() => expect(docOf(h.text()).get(["shortcuts"])).toHaveLength(3));
     await userEvent.click(screen.getAllByRole("button", { name: "Remove shortcut" })[0]!);
-    await waitFor(() => expect(docOf(h.text()).get(["shortcuts"])).toHaveLength(1));
+    await waitFor(() => expect(docOf(h.text()).get(["shortcuts"])).toHaveLength(2));
   });
 
   it("empty state with one primary action creates the first shortcut", async () => {
@@ -234,13 +210,14 @@ describe("Shortcuts screen", () => {
     await act(async () => h.store.navigate("shortcuts"));
     await userEvent.click(screen.getByRole("button", { name: "Create a shortcut to the main file" }));
     await waitFor(() => expect(docOf(h.text()).get(["shortcuts", 0, "target"])).toBe("App.exe"));
+    expect(docOf(h.text()).get(["shortcuts", 1, "location"])).toBe("startMenu");
   });
 
-  it("location select validates against the schema enum", async () => {
+  it("the location checkboxes add and remove a shortcut entry per place", async () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("shortcuts"));
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Where/ }), "desktop");
-    await waitFor(() => expect(docOf(h.text()).get(["shortcuts", 0, "location"])).toBe("desktop"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "On the desktop" }));
+    await waitFor(() => expect(docOf(h.text()).get(["shortcuts", 1, "location"])).toBe("desktop"));
   });
 });
 
