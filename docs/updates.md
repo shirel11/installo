@@ -1,0 +1,183 @@
+# Built-in updates
+
+An optional `updates:` section installs a small updater, `Installo.Updater.exe`, together with your product. The updater reads a **signed JSON feed** over https, and when a newer version exists it downloads the MSI, checks it, and runs it as a **major upgrade**. There is no server to run: the feed and the MSI are plain files. GitHub Releases, Azure Blob Storage or any file server will do.
+
+Nothing runs by itself: no service, no scheduled task. Your application decides when to ask (see [Using it from your application](#using-it-from-your-application)).
+
+## In the YAML
+
+```yaml
+updates:
+  feed: https://downloads.example.com/acme/stable/feed.json
+  channel: stable          # optional, default stable
+  checkOnStart: true       # optional, default true: the app is meant to ask at start
+  publicKey: keys/update.pub.pem   # PEM public key, relative to the YAML file
+```
+
+| Key | Meaning |
+|---|---|
+| `feed` | https address of the feed. The signature is read from the same address plus `.sig`. Plain `http` is refused (`INS1250`). |
+| `channel` | Channel the product follows, for example `stable` or `beta`. The feed must be for the same channel, so keep one feed file per channel. |
+| `checkOnStart` | Stored in the updater configuration so the application knows it should ask at start. The updater does not start by itself. |
+| `publicKey` | Public key file (PEM) that verifies the feed signature: **ECDSA P-256** or **RSA 2048 bits or more**. A file with a private key is refused (`INS3250`). |
+
+The build adds the **Updater** folder to the install directory:
+
+| File | Purpose |
+|---|---|
+| `Updater\Installo.Updater.exe` (and the files it needs) | The updater. |
+| `Updater\installo-updater.json` | Settings written by the build: product name, channel, feed address, installed version, upgrade code, the text of the public key, `requireSignedMsi` and `checkOnStart`. |
+
+`requireSignedMsi` is `true` when the project has a `signing` section: the updater then also requires a valid Authenticode signature on the downloaded MSI.
+
+The build looks for the built updater in `INSTALLO_UPDATER_DIR`, then in the `updater` folder next to the tool, then in `src\Installo.Updater\bin\...` of a source checkout. Without it the build fails with `INS3251`. For a small, self-contained updater (no .NET on the customer machine):
+
+```
+dotnet publish src/Installo.Updater -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o artifacts/updater
+set INSTALLO_UPDATER_DIR=artifacts\updater
+```
+
+Sign the files in that folder with your certificate before building. The build does not sign them (`INS4251`).
+
+## The feed
+
+A feed is a UTF-8 JSON file, one per channel:
+
+```json
+{
+  "product": "Acme Agent",
+  "channel": "stable",
+  "version": "1.4.0",
+  "msiUrl": "https://downloads.example.com/acme/Acme-Agent-1.4.0-x64.msi",
+  "sha256": "9f2b0c5e7a1d4c3b8e6f0a2d4c6e8b0a1c3e5f7a9b1d3f5a7c9e1b3d5f7a9c1e",
+  "size": 18273645,
+  "releaseNotes": "Faster start. Fixes a crash when the network is down.",
+  "minimumVersion": "1.0.0"
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `product` | yes | Product name. Must equal the installed product name (case-insensitive). |
+| `channel` | yes | Must equal the channel of the product. |
+| `version` | yes | Version of the MSI: digits and dots, 2 to 4 parts (`1.4.0`). |
+| `msiUrl` | yes | https address of the MSI. |
+| `sha256` | yes | SHA-256 of the MSI, 64 hex characters. |
+| `size` | no | Size of the MSI in bytes. When present, the download is cut off beyond it and a different size is an error. |
+| `releaseNotes` | no | Plain text. |
+| `minimumVersion` | no | Lowest installed version that may update straight to this release. A lower installed version is told to install that version first. |
+| `rollback` | no | `true` allows this release to replace a **newer** installed version. Without it a lower version is never installed. |
+
+Unknown fields are ignored, so the format can grow.
+
+### The signature (detached file)
+
+The signature is a **detached file** next to the feed: `feed.json` and `feed.json.sig`. The `.sig` file holds one line of base64.
+
+- The bytes of `feed.json` are signed **exactly as they are**. There is no canonical form: publish the file byte for byte as `installo feed` wrote it, and do not re-save or re-format it.
+- ECDSA P-256 keys sign SHA-256 in the fixed-size form (r followed by s, 64 bytes). RSA keys sign SHA-256 with PKCS#1 v1.5. The type of the public key in the product decides which one is checked, so there is no algorithm field to attack.
+- The private key stays with you. It is never part of the project and never stored by Installo.
+
+Generate a key pair once (OpenSSL example):
+
+```
+openssl ecparam -name prime256v1 -genkey -noout -out update.key.pem
+openssl pkcs8 -topk8 -nocrypt -in update.key.pem -out update.key.pk8.pem
+openssl ec -in update.key.pem -pubout -out update.pub.pem
+```
+
+Commit `update.pub.pem`. Keep `update.key.pk8.pem` in your CI secret store.
+
+### Writing and signing the feed
+
+`installo feed` reads the version, the product name, the SHA-256 and the size from the built MSI, writes `feed.json` and `feed.json.sig`:
+
+```
+installo feed out/Acme-1.4.0-x64.msi --url https://downloads.example.com/acme/Acme-Agent-1.4.0-x64.msi --key-env UPDATE_SIGNING_KEY --channel stable --notes-file CHANGES.md -o publish/feed.json
+```
+
+The private key comes from an environment variable (its **name** is passed with `--key-env`; the value is the PEM text) or from a file (`--key-file`). See [the CLI reference](cli.md#installo-feed). Then upload `feed.json`, `feed.json.sig` and the MSI to the addresses you used.
+
+## What the updater checks
+
+Every step must pass. If one fails, nothing is installed and the message says which one.
+
+1. The feed address and the MSI address are https. Redirects that leave https are refused.
+2. The feed signature matches the public key of the product.
+3. The feed is for this product and this channel.
+4. The version is newer. An older version is refused unless the feed says `rollback: true`. The same version means nothing to do. A `minimumVersion` above the installed version is refused with a message.
+5. The MSI is downloaded to a new folder in `%TEMP%` and its size and SHA-256 must match the feed.
+6. The file is then **held open** by the updater (others may read it, nobody may change, rename or delete it). The SHA-256 is checked again on that open file, and with a `signing` section the Authenticode signature is checked on it (`WinVerifyTrust`, no revocation download, so it works offline). The installer starts from that same file while the lock is held.
+7. `msiexec /i <msi> /qb` runs (`/qn` with `--silent`). The MSI of an Installo product is a major upgrade, so it replaces the old version.
+
+Everything is verified before anything runs. The updater never runs a file it has not verified.
+
+## Command line
+
+```
+Installo.Updater --check [--config <installo-updater.json>]
+Installo.Updater --update [--silent] [--wait] [--config <installo-updater.json>]
+```
+
+| Mode | What it does |
+|---|---|
+| `--check` | Prints JSON and sets the exit code. Installs nothing. |
+| `--update` | Checks, downloads, verifies and starts the installer. Shows the basic installer progress. |
+| `--silent` | With `--update`: no installer window (`/qn`). |
+| `--wait` | With `--update`: wait until the installer finished and report its result. Without it the updater holds the package for up to 15 seconds after the installer started, then returns, so the product files can be replaced. |
+
+`--check` output (stdout):
+
+```json
+{
+  "updateAvailable": true,
+  "status": "available",
+  "currentVersion": "1.3.2",
+  "channel": "stable",
+  "version": "1.4.0",
+  "releaseNotes": "Faster start.",
+  "rollback": false
+}
+```
+
+`status` is `available`, `upToDate`, `downgradeRefused` or `error` (with `errorCode` and `error`).
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Up to date, or the installer ran successfully (including `1641` and `3010`, a restart is needed). |
+| `10` | `--check`: a newer version is available. |
+| `1` | A check or the download failed. Nothing was installed. |
+| `2` | Wrong command line. |
+| `3` | The installer ran and failed. |
+
+## Using it from your application
+
+Reference the small `Installo.Updates` library (`net8.0`, source in `src/Installo.Updates`). It runs the installed updater and reads its answer; it does no verification itself.
+
+```csharp
+using Installo.Updates;
+
+var updater = new UpdaterClient();          // finds Updater\Installo.Updater.exe next to the app
+if (updater.IsInstalled)
+{
+    UpdaterCheckInfo info = await updater.CheckAsync();
+    if (info.UpdateAvailable)
+    {
+        // Show info.Version and info.ReleaseNotes, ask the user, then:
+        updater.StartUpdate(silent: false);
+        Environment.Exit(0);                // let the installer replace the files
+    }
+}
+```
+
+Apps in another language can run `Installo.Updater.exe --check` and read the JSON and the exit code (`10` means an update exists).
+
+The same library has `UpdateChecker` (download and verify a feed), `UpdateFeed`, `FeedSignature` and `UpdaterConfig` for tools that want to work with feeds themselves.
+
+## Security notes
+
+- Trust comes from the **public key in the product** and, when you sign, the Authenticode signature. A feed or MSI that is changed on the server (or by a proxy) fails a check. An attacker who steals your feed private key can publish updates, so keep it in a secret store and rotate it by shipping a new public key in a release.
+- Replay: an old but correctly signed feed is not enough to force a downgrade, because lower versions are refused unless that feed says `rollback: true`. A rollback feed is something only you can sign.
+- The updater and `installo-updater.json` are in the install directory. For a **per-machine** install only administrators can change them. For a **per-user** install the user can, so the build warns (`INS4252`).
+- Without a `signing` section only the feed signature and the SHA-256 protect the download (`INS4250`). Sign your MSIs.
+- Delta updates (MSP) and scheduled checks are not part of this version.

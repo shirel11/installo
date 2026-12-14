@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Installo.Updates</RootNamespace>
+    <PackageId>Installo.Updates</PackageId>
+    <Description>Client library for Installo built-in updates: reads and verifies signed update feeds and starts the installed updater.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+</Project>

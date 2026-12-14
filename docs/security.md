@@ -153,3 +153,5 @@ The Embedded UI can show test buttons (`test-sql`, `test-port`, `test-http`, `te
 ## Supply chain
 
 This repository pins every third-party GitHub Action to a full commit SHA, publishes a software bill of materials (SBOM) with each release and runs with the minimum `permissions` the workflows need. The NuGet package is published only when a `NUGET_API_KEY` secret exists.
+
+**Built-in updates** (`updates`, see [Built-in updates](updates.md)): the updater verifies everything before it runs anything. The feed is accepted only with a valid detached signature (ECDSA P-256 or RSA) made with the private key that matches the public key stored in the product; the MSI must match the SHA-256 (and size) of that feed and, when the product has a `signing` section, carry a valid Authenticode signature. The package is held open by the updater while it is verified and while the installer starts, so it cannot be swapped in between. Only https is used, redirects that leave https are refused, and a lower version is refused unless the feed explicitly allows a rollback. The private key is only ever passed to `installo feed` (environment variable or file) and is never stored.

@@ -15,6 +15,9 @@ public sealed record BuildOptions(string OutputPath, string IntermediateDirector
     /// numbered after the highest one, which minor upgrades and patches need. Null keeps the plain deterministic order.
     /// </summary>
     public string? BaselineMsi { get; init; }
+
+    /// <summary>Folder with the built updater (<c>Installo.Updater.exe</c> and its files) for products with <c>updates:</c>. Null searches the default places (see <see cref="UpdaterLocator"/>).</summary>
+    public string? UpdaterDirectory { get; init; }
 }
 
 /// <summary>Result of a build.</summary>
@@ -45,7 +48,7 @@ public static partial class MsiBuilder
         try
         {
             var scratch = Path.GetFullPath(options.IntermediateDirectory);
-            planner = new PackagePlanner(project, diagnostics, scratch) { BaselineMsi = options.BaselineMsi };
+            planner = new PackagePlanner(project, diagnostics, scratch) { BaselineMsi = options.BaselineMsi, UpdaterDirectory = options.UpdaterDirectory };
             var plan = planner.Plan();
             if (plan is null)
             {

@@ -147,6 +147,7 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   eventLogs: "behavior",
   scripts: "behavior",
   signing: "build",
+  updates: "build",
   outputs: "build",
   variables: "build",
   profiles: "build",

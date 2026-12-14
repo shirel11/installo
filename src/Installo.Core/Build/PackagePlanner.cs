@@ -87,6 +87,7 @@ internal sealed partial class PackagePlanner
         _layout = layout;
         LoadBaselineSequences();
         ResolveVersion(files);
+        AddUpdater(files);
         ValidateUserProperties();
         if (HasErrors)
         {
