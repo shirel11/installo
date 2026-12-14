@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Installo Studio</AssemblyName>
+    <RootNamespace>Installo.Studio</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\installo-studio.ico</ApplicationIcon>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Product>Installo Studio</Product>
+    <Version>0.1.0</Version>
+    <Description>Visual editor for installo.yaml projects.</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The Fluent theme (ThemeMode) is marked experimental in WPF. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3719.77" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <InternalsVisibleTo Include="Installo.Studio.Tests" />
+    <Resource Include="Assets\installo-studio.ico" />
+  </ItemGroup>
+
+  <!-- The bundled web UI. It is built by src/studio-web and copied next to the exe when present. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\studio-web\dist\index.html')">
+    <Content Include="..\..\studio-web\dist\**\*" Link="studio-web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    dotnet publish also publishes the installo CLI into the "cli" subfolder, so the app finds its own
+    language server without a global tool. Set BundleCli=false to skip it.
+  -->
+  <Target Name="PublishBundledCli" AfterTargets="Publish" Condition="'$(BundleCli)' != 'false'">
+    <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\Installo.Cli\Installo.Cli.csproj"
+             Targets="Restore;Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)'))cli\;NoBuild=false;SelfContained=false;Restore=true" />
+  </Target>
+
+</Project>
