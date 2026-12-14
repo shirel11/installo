@@ -1,0 +1,66 @@
+# Installo build task for Azure Pipelines
+
+Builds an MSI from an `installo.yaml` file on a Windows agent. It mirrors the GitHub Action in `.github/actions/installo-build`: it installs the `Installo.Cli` dotnet tool, gets the native DLLs, runs `installo build` (optionally `lint` and `validate` too) and fails the job on any error.
+
+## Pipeline example
+
+```yaml
+pool:
+  vmImage: windows-latest
+
+steps:
+  - task: UseDotNet@2
+    inputs:
+      version: 10.x
+
+  - script: dotnet publish src/MyApp -c Release -o publish
+    displayName: Publish the app
+
+  - task: InstalloBuild@1
+    name: installo
+    inputs:
+      project: installer/installo.yaml
+      lint: true
+      validate: true
+      warnaserror: true
+      noSign: false
+      signingEnv: |
+        SIGNING_PFX_PASSWORD=$(PfxPassword)
+
+  - publish: $(installo.msiPath)
+    artifact: msi
+```
+
+## Inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `project` | `.` | Path of installo.yaml, or of the folder that contains it. |
+| `output` | | MSI path. Default: the out folder next to installo.yaml. |
+| `baseline` | | Previously released MSI for the Upgrade Guard. |
+| `lint` | `false` | Run `installo lint` before the build. |
+| `validate` | `false` | Run `installo validate` (ICE) on the built MSI. |
+| `noSign` | `false` | Skip signing. |
+| `warnaserror` | `false` | Treat warnings as errors. |
+| `extraArgs` | | Extra arguments for `installo build`. |
+| `signingEnv` | | `NAME=VALUE` lines set for the build only and masked in the log. |
+| `toolVersion` | latest | Version of the `Installo.Cli` tool. |
+| `toolSource` | | NuGet source to install the tool from. |
+| `nativeDir` | | Folder with the native DLLs (x86, x64, arm64). Otherwise the installo-native zip of a GitHub release is downloaded. |
+| `nativeRepo` | `installo/installo` | Repository whose release has the native zip. |
+| `nativeTag` | latest | Release tag of the native zip. |
+| `githubToken` | | Optional token for the download (secret variable). |
+
+Output variables (use a step `name`): `msiPath` and `outputsDir`.
+
+## Package the extension
+
+The extension is not published from this repository. To build the `.vsix` yourself:
+
+```
+npm install -g tfx-cli
+cd ci/azure-devops
+tfx extension create --manifest-globs vss-extension.json
+```
+
+Set your own `publisher` in `vss-extension.json` first. The agent needs the .NET 10 SDK (use `UseDotNet@2`) and internet access to NuGet.org and, for the native zip, GitHub, unless you set `nativeDir`.
