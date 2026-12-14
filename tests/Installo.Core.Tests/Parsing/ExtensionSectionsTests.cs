@@ -361,6 +361,13 @@ public class ExtensionSectionsTests
     }
 
     [Fact]
+    public void Permission_grant_account_with_property_reference_is_an_error()
+    {
+        var d = Single(Parse("permissions:\n  - { path: a, grant: { \"[APP_ADMINS]\": full } }"), ParseCodes.InvalidSddl);
+        Assert.Contains("property references are not supported", d.Message);
+    }
+
+    [Fact]
     public void Permission_needs_grant_or_sddl() =>
         AssertError("permissions:\n  - { path: a }", ParseCodes.MissingField, 9);
 

@@ -202,8 +202,13 @@ static void TemplateTests() {
     Report(refs.empty() && needsFormat && text.find(L"[\\[]") != std::wstring::npos, "JSON brackets are escaped, not treated as references");
 
     refs.clear();
-    text = ScanTemplate(L"[#File1] and [$Comp] and [%TEMP] and [\\[]", refs, needsFormat);
-    Report(refs.empty() && needsFormat && text == L"[#File1] and [$Comp] and [%TEMP] and [\\[]", "file, component, environment and escape references are kept for formatting");
+    text = ScanTemplate(L"[#File1] and [$Comp] and [\\[]", refs, needsFormat);
+    Report(refs.empty() && needsFormat && text == L"[#File1] and [$Comp] and [\\[]", "file, component and escape references are kept for formatting");
+
+    // An environment reference is never resolved live (a repair is started by a standard user): it stays literal text.
+    refs.clear();
+    text = ScanTemplate(L"[%TEMP]", refs, needsFormat);
+    Report(refs.empty() && needsFormat && text == L"[\\[]%TEMP[\\]]", "an environment reference is escaped to literal text");
 
     refs.clear();
     text = ScanTemplate(L"//add[@key='Port']/@value", refs, needsFormat);
@@ -231,6 +236,37 @@ static void TemplateTests() {
     Report(!ExpandRecord(maintenance, &partial, expanded, reason), "maintenance with a missing value fails");
     std::map<std::wstring, std::wstring> unsafe{{L"A", L"x"}, {L"B", std::wstring(L"y") + kFieldSeparator + L"Token=z"}};
     Report(!ExpandRecord(maintenance, &unsafe, expanded, reason), "a saved value with a control character is refused");
+
+    // N1: a name missing from the store takes the authored default (D. key), never the live/carried value, and is reported for saving.
+    Record upgrade = maintenance;
+    upgrade.Set(L"Value", std::wstring(L"v=") + kRefOpen + L"A" + kRefClose + L"/" + kRefOpen + L"NEWPROP" + kRefClose);
+    upgrade.Set(L"D.NEWPROP", L"authored");
+    upgrade.Set(L"D.A", L"authored");
+    upgrade.Set(L"P.NEWPROP", L"EVIL");
+    std::map<std::wstring, std::wstring> onlyA{{L"A", L"saved-a"}};
+    std::map<std::wstring, std::wstring> filled;
+    Report(ExpandRecord(upgrade, &onlyA, expanded, reason, &filled) && expanded.Get(L"Value") == L"v=saved-a/authored" &&
+               filled.size() == 1 && filled[L"NEWPROP"] == L"authored" && !expanded.Has(L"D.NEWPROP"),
+           "maintenance fills a name missing from the store with the authored default");
+    filled.clear();
+    Report(ExpandRecord(upgrade, nullptr, expanded, reason, &filled) && expanded.Get(L"Value") == L"v=authored/authored" && filled.size() == 2,
+           "maintenance without any store uses the authored defaults");
+    upgrade.Set(L"D.NEWPROP", std::wstring(L"x") + kFieldSeparator + L"y");
+    Report(!ExpandRecord(upgrade, &onlyA, expanded, reason), "an authored default with a control character is refused");
+    Record noDefault = maintenance;
+    Report(!ExpandRecord(noDefault, &onlyA, expanded, reason), "a missing name without an authored default still fails");
+
+    // N2: the "save" operation (written by the deferred action itself) is a valid record.
+    Record save = GoodRecord();
+    save.Set(L"Op", L"save");
+    save.Set(L"P.A", L"one");
+    bool saveOk = true;
+    try { ValidateRecord(save); } catch (const Error&) { saveOk = false; }
+    Report(saveOk, "a save record is valid");
+    save.Set(L"Op", L"purge");
+    bool badOk = true;
+    try { ValidateRecord(save); } catch (const Error&) { badOk = false; }
+    Report(!badOk, "an unknown operation is invalid");
 
     Record broken = GoodRecord();
     broken.Set(L"Value", std::wstring(1, kRefOpen) + L"NoClose");
@@ -285,9 +321,9 @@ static void FileTests() {
     WriteText(file, "{\"A\":1}");
 
     // A normal file in a folder only the owner can write is accepted, and read and replace go through the handle.
-    Report(OpensWith(file, true), "a normal file in a protected folder is accepted");
+    Report(OpensWith(file, false), "a normal file is accepted (the user temp folder is writable by its owner, so the folder check is off here)");
     {
-        const VerifiedFile verified = VerifiedFile::Open(file, true);
+        const VerifiedFile verified = VerifiedFile::Open(file, false);
         Report(verified.ReadAll() == "{\"A\":1}", "ReadAll reads through the handle");
         verified.Replace("{\"A\":22}");
         Report(verified.ReadAll() == "{\"A\":22}", "Replace writes through the handle");
@@ -333,7 +369,7 @@ static void FileTests() {
     const std::wstring editable = real + L"\\edit.json";
     const std::wstring editBackup = root + L"\\edit.bak";
     WriteText(editable, "{\n  \"Port\": 80\n}\n");
-    jsonedit::EditFile(editable, L"/Port", "Number", "8080", editBackup, true);
+    jsonedit::EditFile(editable, L"/Port", "Number", "8080", editBackup, false);
     Report(ReadAllBytes(editable) == "{\n  \"Port\": 8080\n}\n", "JSON edit through a verified handle");
     Report(ReadAllBytes(editBackup) == "{\n  \"Port\": 80\n}\n", "JSON edit saved the original bytes");
 
@@ -341,7 +377,7 @@ static void FileTests() {
     const std::wstring xmlFile = real + L"\\app.config";
     const std::wstring xmlBackup = root + L"\\xml.bak";
     WriteText(xmlFile, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration><appSettings><add key=\"Port\" value=\"80\"/><add key=\"Other\" value=\"x\"/></appSettings></configuration>");
-    xmledit::EditFile(xmlFile, L"//add[@key='Port']/@value", L"9000", L"", xmlBackup, true);
+    xmledit::EditFile(xmlFile, L"//add[@key='Port']/@value", L"9000", L"", xmlBackup, false);
     const std::string edited = ReadAllBytes(xmlFile);
     Report(edited.find("key=\"Port\" value=\"9000\"") != std::string::npos && edited.find("key=\"Other\" value=\"x\"") != std::string::npos,
            "XPath with brackets edits only the selected node");
@@ -373,7 +409,7 @@ static void FileTests() {
         ++failures;
     }
 
-    const wchar_t* readOnlySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;WD)";
+    const wchar_t* readOnlySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;WD)";
     const std::wstring readFolder = root + L"\\usersRead";
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(readOnlySddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
         SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
@@ -382,7 +418,7 @@ static void FileTests() {
         Report(!IsFolderWritableByUsers(readFolder), "read and execute for Users and Everyone is not writable");
     }
 
-    const wchar_t* modifySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(A;OICI;0x1301bf;;;AU)";
+    const wchar_t* modifySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;AU)";
     const std::wstring modifyFolder = root + L"\\authModify";
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(modifySddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
         SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
@@ -391,9 +427,28 @@ static void FileTests() {
         Report(IsFolderWritableByUsers(modifyFolder), "modify for Authenticated Users is writable");
     }
 
+    // Any trustee that is not SYSTEM, Administrators or TrustedInstaller with write access counts (here a made-up domain user SID).
+    const wchar_t* oneUserSddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;S-1-5-21-1111111111-2222222222-3333333333-1105)";
+    const std::wstring userFolder = root + L"\\oneUser";
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(oneUserSddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        CreateDirectoryW(userFolder.c_str(), &attributes);
+        LocalFree(descriptor);
+        Report(IsFolderWritableByUsers(userFolder), "write access for a single non-admin user is writable");
+    }
+
+    const wchar_t* adminOnlySddl = L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+    const std::wstring adminFolder = root + L"\\adminOnly";
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(adminOnlySddl, SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+        SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+        CreateDirectoryW(adminFolder.c_str(), &attributes);
+        LocalFree(descriptor);
+        Report(!IsFolderWritableByUsers(adminFolder), "SYSTEM and Administrators full control with Users read only is not writable");
+    }
+
     // Clean up (remove the link first so the junction target is not followed).
     RemoveDirectoryW(junction.c_str());
-    for (const std::wstring& dir : {openFolder, readFolder, modifyFolder}) {
+    for (const std::wstring& dir : {openFolder, readFolder, modifyFolder, userFolder, adminFolder}) {
         DeleteFileW((dir + L"\\app.json").c_str());
         RemoveDirectoryW(dir.c_str());
     }

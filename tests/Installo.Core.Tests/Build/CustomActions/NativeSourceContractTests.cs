@@ -107,6 +107,55 @@ public partial class NativeSourceContractTests
     }
 
     [Fact]
+    public void FirewallRemovesOnlyItsOwnRuleEvenWhenAForeignRuleHasTheSameName()
+    {
+        var source = SourceDirectory();
+        if (source is null)
+        {
+            return;
+        }
+
+        var text = File.ReadAllText(Path.Combine(source, "firewall.cpp"));
+        Assert.Contains("UniqueTempName", text);   // our rule is renamed (put_Name on our own object) before Remove by name
+        Assert.Contains("put_Name(Bstr(target))", text);
+        Assert.DoesNotContain("the package rule is left in place", text);
+        Assert.DoesNotContain("it is left in place", text);
+    }
+
+    [Fact]
+    public void InstallSettingsAreSavedByTheDeferredActionAndRolledBackNotSavedByTheCommitAction()
+    {
+        var source = SourceDirectory();
+        if (source is null)
+        {
+            return;
+        }
+
+        var text = File.ReadAllText(Path.Combine(source, "common.cpp"));
+        var commit = text[text.IndexOf("UINT Commit(MSIHANDLE h)", StringComparison.Ordinal)..];
+        Assert.DoesNotContain("propstore::Write", commit);          // a commit action does not run when rollback is disabled
+        Assert.Contains("SaveValues(record)", text);                 // RunExecute writes the store itself
+        Assert.Contains("propstore::Purge(it->Get(L\"ProductCode\"))", text);   // RunRollback deletes it on rollback of a first install
+        Assert.Contains("AuthoredDefault", text);                    // minor upgrade: gaps are filled from the Property table, not the live value
+        Assert.DoesNotContain("record.Set(L\"D.\" + name, GetProperty", text);
+    }
+
+    [Fact]
+    public void EnvironmentReferencesAreNotResolvedLiveByTheNativeActions()
+    {
+        var source = SourceDirectory();
+        if (source is null)
+        {
+            return;
+        }
+
+        var text = File.ReadAllText(Path.Combine(source, "common.cpp"));
+        var start = text.IndexOf("bool IsFileKeyReference", StringComparison.Ordinal);
+        var body = text[start..text.IndexOf('}', text.IndexOf("return IsPropertyName", start, StringComparison.Ordinal))];
+        Assert.DoesNotContain("L'%'", body);
+    }
+
+    [Fact]
     public void ExpandedAndPathColumnsMatchTheNativeKinds()
     {
         var source = SourceDirectory();

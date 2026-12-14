@@ -218,6 +218,7 @@ public static class NativeCustomActions
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
 
     private static readonly Regex ReferenceLike = new(@"\[(?:[#$!%][A-Za-z_][A-Za-z0-9_.]*|[A-Z_][A-Z0-9_.]*|ProductName|Manufacturer|ProductVersion|ProductCode|UpgradeCode|ProductLanguage|[A-Za-z0-9]+Folder)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex EnvironmentReference = new(@"\[%[^\]]*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex FileKeyOnly = new(@"^\[#[A-Za-z_][A-Za-z0-9_.]*\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>
@@ -296,6 +297,11 @@ public static class NativeCustomActions
         else if (expanded && text.Any(c => c is '\uE000' or '\uE001'))
         {
             problems.Add($"The {what} '{id}' has a private-use character (U+E000 or U+E001) in {column}, which the installer actions use internally.");
+        }
+        else if (expanded && EnvironmentReference.Match(text) is { Success: true } env)
+        {
+            problems.Add($"The {what} '{id}' has the environment reference {env.Value} in {column}. Environment references are not allowed in native action values: " +
+                         "they would be resolved again during a repair started by a standard user. Use a property instead.");
         }
     }
 

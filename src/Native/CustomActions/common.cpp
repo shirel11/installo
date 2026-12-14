@@ -101,12 +101,13 @@ ColumnKind KindOf(const std::wstring& column) {
 namespace {
 
 bool IsFileKeyReference(const std::wstring& inner) {
-    // "#" + identifier, "$" + identifier (component directory), "!" + identifier (short file path), "%" + name (environment).
-    if (inner.size() < 2 || (inner[0] != L'#' && inner[0] != L'$' && inner[0] != L'!' && inner[0] != L'%')) {
+    // "#" + identifier, "$" + identifier (component directory), "!" + identifier (short file path). Environment references ("[%NAME]") are not
+    // allowed: they would be resolved live at schedule time, also during a repair started by a standard user, so they stay literal text.
+    if (inner.size() < 2 || (inner[0] != L'#' && inner[0] != L'$' && inner[0] != L'!')) {
         return false;
     }
 
-    return inner[0] == L'%' || IsPropertyName(inner.substr(1));
+    return IsPropertyName(inner.substr(1));
 }
 
 }  // namespace
@@ -333,7 +334,7 @@ bool IsProductCode(const std::wstring& code) {
 
 void ValidateRecord(const Record& record) {
     const std::wstring op = record.Get(L"Op");
-    if (op != L"install" && op != L"remove") {
+    if (op != L"install" && op != L"remove" && op != L"save") {
         Fail(L"The custom action data has an invalid operation.");
     }
 
@@ -355,11 +356,12 @@ void ValidateRecord(const Record& record) {
     }
 }
 
-bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstring>* saved, Record& expanded, std::wstring& reason) {
+bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstring>* saved, Record& expanded, std::wstring& reason,
+                  std::map<std::wstring, std::wstring>* filled) {
     const bool maintenance = record.Get(L"Mode") == L"maintenance";
     Record result;
     for (const auto& pair : record.Values()) {
-        if (pair.first.compare(0, 2, L"P.") == 0) {
+        if (pair.first.compare(0, 2, L"P.") == 0 || pair.first.compare(0, 2, L"D.") == 0) {
             continue;
         }
 
@@ -384,6 +386,18 @@ bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstrin
                 if (saved != nullptr) {
                     const auto it = saved->find(name);
                     found = it == saved->end() ? nullptr : &it->second;
+                }
+
+                if (found == nullptr) {
+                    // Not in the saved values (a minor upgrade or patch added the reference): use the default the package was authored with
+                    // ("D." keys, read from the Property table by the scheduler), never the live value of the property.
+                    const auto it = record.Values().find(L"D." + name);
+                    if (it != record.Values().end()) {
+                        found = &it->second;
+                        if (filled != nullptr && IsSafeText(it->second)) {
+                            (*filled)[name] = it->second;
+                        }
+                    }
                 }
             } else {
                 const auto it = record.Values().find(L"P." + name);
@@ -820,6 +834,26 @@ void DeleteToken(const std::wstring& token) {
 
 }  // namespace journal
 
+namespace {
+
+// The value the package was authored with (Property table, with transforms applied), not the live value; empty when there is none.
+std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) {
+    if (!IsPropertyName(name)) {
+        return L"";
+    }
+
+    PMSIHANDLE view;
+    if (MsiDatabaseOpenViewW(database, (L"SELECT `Value` FROM `Property` WHERE `Property`='" + name + L"'").c_str(), &view) != ERROR_SUCCESS ||
+        MsiViewExecute(view, 0) != ERROR_SUCCESS) {
+        return L"";
+    }
+
+    PMSIHANDLE row;
+    return MsiViewFetch(view, &row) == ERROR_SUCCESS ? FetchString(row, 1) : L"";
+}
+
+}  // namespace
+
 UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
     try {
         PMSIHANDLE database = MsiGetActiveDatabase(h);
@@ -927,6 +961,8 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
 
                     record.Set(L"P." + name, value);
                     allReferenced[name] = value;
+                } else {
+                    record.Set(L"D." + name, AuthoredDefault(database, name));
                 }
             }
 
@@ -956,21 +992,28 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
             records.push_back(std::move(record));
         }
 
-        // The commit action cleans the journal, saves the install-time values (first install) and deletes them (uninstall).
+        // First install: the deferred action itself saves the install-time values (a commit action does not run when rollback is disabled,
+        // and the rollback action deletes them again). Op "save" carries them; it is not an item and has no journal.
+        if (!maintenance && !allReferenced.empty()) {
+            Record save;
+            save.Set(L"Op", L"save");
+            save.Set(L"Token", token);
+            save.Set(L"Idx", std::to_wstring(records.size()));
+            save.Set(L"ProductCode", productCode);
+            save.Set(L"Mode", mode);
+            for (const auto& pair : allReferenced) {
+                save.Set(L"P." + pair.first, pair.second);
+            }
+
+            records.push_back(std::move(save));
+        }
+
+        // The commit action cleans the journal and deletes the saved values on uninstall (best effort).
         Record commit;
         commit.Set(L"ProductCode", productCode);
         bool needCommit = false;
         if (!records.empty()) {
             commit.Set(L"Token", token);
-            needCommit = true;
-        }
-
-        if (!maintenance && !allReferenced.empty()) {
-            commit.Set(L"Save", L"1");
-            for (const auto& pair : allReferenced) {
-                commit.Set(L"P." + pair.first, pair.second);
-            }
-
             needCommit = true;
         }
 
@@ -1006,6 +1049,18 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
 
 namespace {
 
+// Writes the P. values of an "save" record to the store (first install). Fails the action when that does not work.
+void SaveValues(const Record& record) {
+    std::map<std::wstring, std::wstring> values;
+    for (const auto& pair : record.Values()) {
+        if (pair.first.compare(0, 2, L"P.") == 0 && IsPropertyName(pair.first.substr(2)) && IsSafeText(pair.second)) {
+            values[pair.first.substr(2)] = pair.second;
+        }
+    }
+
+    propstore::Write(record.Get(L"ProductCode"), values);
+}
+
 // Loads the saved values once for the records of one action. Returns null when nothing was saved.
 const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded) {
     if (record.Get(L"Mode") != L"maintenance") {
@@ -1014,7 +1069,17 @@ const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std:
 
     if (!loaded) {
         loaded = true;
-        if (!propstore::Read(record.Get(L"ProductCode"), storage)) {
+        try {
+            if (!propstore::Read(record.Get(L"ProductCode"), storage)) {
+                storage.clear();
+                return nullptr;
+            }
+        } catch (const Error&) {
+            // A removal must not depend on the store: without it the authored defaults are used.
+            if (record.Get(L"Op") != L"remove") {
+                throw;
+            }
+
             storage.clear();
             return nullptr;
         }
@@ -1034,10 +1099,18 @@ UINT RunExecute(MSIHANDLE h, const wchar_t* feature, RecordHandler apply) {
 
         std::map<std::wstring, std::wstring> storage;
         bool loaded = false;
+        std::map<std::wstring, std::wstring> filled;  // names that were missing from the store and got their authored default
+        std::wstring filledProduct;
         for (const Record& record : records) {
+            if (record.Get(L"Op") == L"save") {
+                SaveValues(record);
+                LogInfo(h, std::wstring(feature) + L": install settings saved.");
+                continue;
+            }
+
             Record expanded;
             std::wstring reason;
-            if (!ExpandRecord(record, LoadSaved(record, storage, loaded), expanded, reason)) {
+            if (!ExpandRecord(record, LoadSaved(record, storage, loaded), expanded, reason, record.Get(L"Op") == L"remove" ? nullptr : &filled)) {
                 if (record.Get(L"Op") == L"remove") {
                     LogInfo(h, std::wstring(feature) + L": item " + record.Get(L"Idx") + L" skipped: " + reason);
                     continue;
@@ -1046,8 +1119,18 @@ UINT RunExecute(MSIHANDLE h, const wchar_t* feature, RecordHandler apply) {
                 Fail(reason + L" Uninstall the product and install it again to change its settings.");
             }
 
+            if (!filled.empty()) {
+                filledProduct = record.Get(L"ProductCode");
+            }
+
             LogInfo(h, std::wstring(feature) + L": " + expanded.Get(L"Op") + L" item " + expanded.Get(L"Idx"));
             apply(h, expanded);
+        }
+
+        // Add the names a minor upgrade or patch introduced to the store. A failure here fails the action.
+        if (!filled.empty() && !filledProduct.empty()) {
+            propstore::Write(filledProduct, filled);
+            LogInfo(h, std::wstring(feature) + L": saved the package defaults of " + std::to_wstring(filled.size()) + L" new property reference(s).");
         }
 
         return ERROR_SUCCESS;
@@ -1080,6 +1163,13 @@ UINT RunRollback(MSIHANDLE h, const wchar_t* feature, RecordHandler undo) {
     // Undo in reverse order. A failing undo step is logged and the next one still runs.
     for (auto it = records.rbegin(); it != records.rend(); ++it) {
         try {
+            if (it->Get(L"Op") == L"save") {
+                // Rollback of a first install: the saved settings must not outlive the product.
+                propstore::Purge(it->Get(L"ProductCode"));
+                LogInfo(h, std::wstring(feature) + L": rollback: saved install settings deleted.");
+                continue;
+            }
+
             Record expanded;
             std::wstring reason;
             if (!ExpandRecord(*it, LoadSaved(*it, storage, loaded), expanded, reason)) {
@@ -1131,23 +1221,12 @@ UINT Commit(MSIHANDLE h) {
             if (record.Get(L"Purge") == L"1") {
                 propstore::Purge(productCode);
             }
-
-            if (record.Get(L"Save") == L"1") {
-                std::map<std::wstring, std::wstring> values;
-                for (const auto& pair : record.Values()) {
-                    if (pair.first.compare(0, 2, L"P.") == 0 && IsPropertyName(pair.first.substr(2)) && IsSafeText(pair.second)) {
-                        values[pair.first.substr(2)] = pair.second;
-                    }
-                }
-
-                propstore::Write(productCode, values);
-            }
         }
     } catch (const Error& e) {
-        // Failing to save the settings must not undo a finished install, but it must be visible: repair will then refuse to use them.
+        // Cleanup is best effort and must not undo a finished install.
         LogInfo(h, L"commit: " + e.message);
     } catch (...) {
-        LogInfo(h, L"commit: could not clean the rollback journal or save the install settings (ignored).");
+        LogInfo(h, L"commit: could not clean the rollback journal or delete the install settings (ignored).");
     }
 
     return ERROR_SUCCESS;

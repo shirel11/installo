@@ -1,5 +1,6 @@
 // Verified file access for the config edits (see VerifiedFile in common.h) and the folder permission check.
 #include <aclapi.h>
+#include <sddl.h>
 
 #include "common.h"
 
@@ -41,12 +42,31 @@ bool SidMatches(PSID sid, WELL_KNOWN_SID_TYPE type) {
     return EqualSid(sid, buffer) != FALSE;
 }
 
+bool SidIsText(PSID sid, const wchar_t* text) {
+    PSID other = nullptr;
+    if (ConvertStringSidToSidW(text, &other) == FALSE) {
+        return false;
+    }
+
+    const bool same = EqualSid(sid, other) != FALSE;
+    LocalFree(other);
+    return same;
+}
+
+// SYSTEM, Administrators and TrustedInstaller: the only trustees that may hold write access to a folder that SYSTEM edits files in.
+bool IsTrustedWriter(PSID sid) {
+    return SidMatches(sid, WinLocalSystemSid) || SidMatches(sid, WinBuiltinAdministratorsSid) ||
+           SidIsText(sid, L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+}
+
 }  // namespace
 
 bool IsFolderWritableByUsers(const std::wstring& folder) {
     PACL dacl = nullptr;
+    PSID owner = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    const DWORD error = GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor);
+    const DWORD error = GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &dacl,
+                                              nullptr, &descriptor);
     if (error != ERROR_SUCCESS) {
         FailWin32(L"Could not read the permissions of the folder '" + folder + L"'", error);
     }
@@ -70,8 +90,11 @@ bool IsFolderWritableByUsers(const std::wstring& folder) {
             }
 
             PSID sid = const_cast<DWORD*>(&ace->SidStart);
-            writable = SidMatches(sid, WinBuiltinUsersSid) || SidMatches(sid, WinWorldSid) || SidMatches(sid, WinAuthenticatedUserSid) ||
-                       SidMatches(sid, WinInteractiveSid);
+            // Any other trustee with write access counts (Users, Everyone, a domain group, a single user ...), not only the well known four.
+            // CREATOR OWNER and OWNER RIGHTS mean the owner, which is trusted only when the owner is an administrator.
+            const bool ownerRights = SidMatches(sid, WinCreatorOwnerSid) || SidIsText(sid, L"S-1-3-4");
+            const bool trusted = IsTrustedWriter(sid) || (ownerRights && owner != nullptr && IsTrustedWriter(owner));
+            writable = !trusted;
         }
     }
 
