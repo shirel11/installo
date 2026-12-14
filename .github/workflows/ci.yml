@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build-test:
+    name: Build and test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    # The ARM64 runner is optional: it must not block a pull request.
+    continue-on-error: ${{ matrix.optional }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            os: windows-latest
+            optional: false
+          - name: arm64
+            os: windows-11-arm
+            optional: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'nuget.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ runner.arch }}-
+
+      # build-native.ps1 finds MSBuild through vswhere, so the Visual Studio on the runner is used.
+      - name: Build native custom actions
+        shell: pwsh
+        run: ./src/Native/CustomActions/build-native.ps1
+
+      - name: Build native Embedded UI
+        shell: pwsh
+        run: ./src/Native/EmbeddedUi/build-native.ps1
+
+      - name: Restore
+        run: dotnet restore Installo.slnx
+
+      - name: Build
+        run: dotnet build Installo.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: >
+          dotnet test Installo.slnx --configuration Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.name }}
+          path: TestResults/**/*.trx
+          if-no-files-found: warn
+
+      - name: Upload native binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-${{ matrix.name }}
+          path: |
+            src/Native/CustomActions/bin/**/*.dll
+            src/Native/EmbeddedUi/bin/**/*.dll
+          if-no-files-found: warn
+
+  docs:
+    name: Docs checks
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Windows PowerShell 5.1, the same engine that produced the checked-in file.
+      - name: YAML reference is up to date
+        shell: powershell
+        run: ./tools/generate-yaml-reference.ps1 -Check
+
+      - name: Markdown links resolve
+        shell: pwsh
+        run: ./tools/check-links.ps1
+
+      - name: No em dash characters
+        shell: pwsh
+        run: ./tools/check-no-em-dash.ps1

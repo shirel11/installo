@@ -1,0 +1,175 @@
+name: Installo build
+description: Installs the Installo tool and builds an MSI from an installo.yaml file. Windows runners only.
+author: Shirel Shitrit and contributors
+
+branding:
+  icon: package
+  color: blue
+
+inputs:
+  project:
+    description: Path of installo.yaml, or of the folder that contains it.
+    required: false
+    default: '.'
+  output:
+    description: Path of the MSI to write. Default is the out folder next to installo.yaml.
+    required: false
+    default: ''
+  baseline:
+    description: Previously released MSI for the Upgrade Guard. Overrides upgrade.baseline in the YAML.
+    required: false
+    default: ''
+  no-sign:
+    description: Set to 'true' to skip signing even when the YAML has a signing section.
+    required: false
+    default: 'false'
+  warnaserror:
+    description: Set to 'true' to treat warnings as errors.
+    required: false
+    default: 'false'
+  extra-args:
+    description: Extra arguments appended to the installo build command line.
+    required: false
+    default: ''
+  signing-env:
+    description: >
+      Environment variables for signing, one NAME=VALUE per line, for example the PFX password or Azure
+      credentials taken from secrets. They are set only for the build process. You can also set them with
+      env on the step that uses this action.
+    required: false
+    default: ''
+  tool-version:
+    description: Version of the Installo.Cli dotnet tool to install. Empty installs the latest stable version.
+    required: false
+    default: ''
+  tool-source:
+    description: Optional NuGet source (feed URL or folder) to install the tool from.
+    required: false
+    default: ''
+  native-dir:
+    description: >
+      Folder with the native DLLs (subfolders x86, x64, arm64). Use it when you restored them yourself.
+      When empty, the installo-native zip of a release of native-repo is downloaded instead.
+    required: false
+    default: ''
+  native-repo:
+    description: Repository whose release holds the installo-native zip.
+    required: false
+    default: 'installo/installo'
+  native-tag:
+    description: Release tag to download the native DLLs from. Empty means the latest release.
+    required: false
+    default: ''
+  dotnet-version:
+    description: .NET SDK version to install.
+    required: false
+    default: '10.0.x'
+  github-token:
+    description: Token used to download the native zip from a release.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  msi-path:
+    description: Absolute path of the built MSI.
+    value: ${{ steps.build.outputs.msi-path }}
+  outputs-dir:
+    description: Folder with the Intune, winget and guide outputs, when they were written.
+    value: ${{ steps.build.outputs.outputs-dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Require Windows
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        echo "::error::Installo builds MSI packages with Windows Installer and needs a Windows runner."
+        exit 1
+
+    - name: Set up .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: ${{ inputs.dotnet-version }}
+
+    - name: Install Installo
+      shell: pwsh
+      env:
+        TOOL_VERSION: ${{ inputs.tool-version }}
+        TOOL_SOURCE: ${{ inputs.tool-source }}
+      run: |
+        $toolArgs = @('tool', 'update', '--global', 'Installo.Cli')
+        if ($env:TOOL_VERSION) { $toolArgs += @('--version', $env:TOOL_VERSION) }
+        if ($env:TOOL_SOURCE) { $toolArgs += @('--add-source', $env:TOOL_SOURCE) }
+        # "tool update" also installs the tool when it is missing.
+        dotnet @toolArgs
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install the Installo.Cli dotnet tool.' }
+        Join-Path $HOME '.dotnet/tools' >> $env:GITHUB_PATH
+
+    - name: Get native DLLs
+      id: native
+      shell: pwsh
+      env:
+        NATIVE_DIR: ${{ inputs.native-dir }}
+        NATIVE_REPO: ${{ inputs.native-repo }}
+        NATIVE_TAG: ${{ inputs.native-tag }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        if ($env:NATIVE_DIR) {
+          $dir = (Resolve-Path -LiteralPath $env:NATIVE_DIR).Path
+        } else {
+          $dir = Join-Path $env:RUNNER_TEMP 'installo-native'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $dl = @('release', 'download')
+          if ($env:NATIVE_TAG) { $dl += $env:NATIVE_TAG }
+          $dl += @('--repo', $env:NATIVE_REPO, '--pattern', 'installo-native-*.zip', '--dir', $dir, '--clobber')
+          gh @dl
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the native DLLs from $env:NATIVE_REPO." }
+          Get-ChildItem $dir -Filter 'installo-native-*.zip' | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath $dir -Force }
+        }
+        "INSTALLO_NATIVE_CA_DIR=$dir" >> $env:GITHUB_ENV
+        "INSTALLO_EMBEDDED_UI_DIR=$dir" >> $env:GITHUB_ENV
+
+    - name: Build MSI
+      id: build
+      shell: pwsh
+      env:
+        PROJECT: ${{ inputs.project }}
+        OUTPUT: ${{ inputs.output }}
+        BASELINE: ${{ inputs.baseline }}
+        NO_SIGN: ${{ inputs.no-sign }}
+        WARN_AS_ERROR: ${{ inputs.warnaserror }}
+        EXTRA_ARGS: ${{ inputs.extra-args }}
+        SIGNING_ENV: ${{ inputs.signing-env }}
+      run: |
+        $started = Get-Date
+        foreach ($line in ($env:SIGNING_ENV -split "`r?`n")) {
+          if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+            Write-Host "::add-mask::$($Matches[2])"
+            [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
+          }
+        }
+
+        $buildArgs = @('build', $env:PROJECT)
+        if ($env:OUTPUT) { $buildArgs += @('--output', $env:OUTPUT) }
+        if ($env:BASELINE) { $buildArgs += @('--baseline', $env:BASELINE) }
+        if ($env:NO_SIGN -eq 'true') { $buildArgs += '--no-sign' }
+        if ($env:WARN_AS_ERROR -eq 'true') { $buildArgs += '--warnaserror' }
+        if ($env:EXTRA_ARGS) { $buildArgs += ($env:EXTRA_ARGS -split '\s+' | Where-Object { $_ }) }
+
+        installo @buildArgs
+        if ($LASTEXITCODE -ne 0) { throw "installo build failed with exit code $LASTEXITCODE." }
+
+        if ($env:OUTPUT) {
+          $msi = (Resolve-Path -LiteralPath $env:OUTPUT).Path
+        } else {
+          $full = (Resolve-Path -LiteralPath $env:PROJECT).Path
+          $yamlDir = if (Test-Path -LiteralPath $full -PathType Container) { $full } else { Split-Path -Parent $full }
+          $msi = Get-ChildItem (Join-Path $yamlDir 'out') -Filter *.msi -File |
+            Where-Object { $_.LastWriteTime -ge $started.AddSeconds(-5) } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $msi) { throw 'The build succeeded but the MSI was not found in the out folder. Set the output input.' }
+        }
+        "msi-path=$msi" >> $env:GITHUB_OUTPUT
+        $outputs = Join-Path (Split-Path -Parent $msi) 'outputs'
+        if (Test-Path -LiteralPath $outputs) { "outputs-dir=$outputs" >> $env:GITHUB_OUTPUT }
