@@ -93,6 +93,7 @@
     <ClCompile Include="Net.cpp" />
     <ClCompile Include="Preview.cpp" Condition="'$(BsPreview)'=='true'" />
     <ClCompile Include="Probe.cpp" />
+    <ClCompile Include="Security.cpp" />
     <ClCompile Include="Strings.cpp" />
     <ClCompile Include="Ui.cpp" />
     <ClCompile Include="Util.cpp" />

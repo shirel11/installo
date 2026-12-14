@@ -1,7 +1,7 @@
 // Installo bootstrapper: developer preview. Compiled only by build-native.ps1 -Preview (INSTALLO_BS_PREVIEW); a normal build has none of this.
 //
 //   InstalloSetup.exe /preview page=welcome|prereqs|progress|finish|error|denied [lang=he] [dark=0|1] [rows=N] [scroll=DIPs|-1]
-//                     [focus=ROW] [pct=42] [dpi=96|144|192] [kind=verify|download|hash|signer|install|msi|cancelled] [reboot=1] [shot=C:\x.png]
+//                     [focus=ROW] [pct=42] [dpi=96|144|192] [kind=verify|download|hash|signer|product|root|large|install|msi|cancelled] [reboot=1] [shot=C:\x.png]
 //
 // It renders a fake manifest, never reads the container, never detects, installs or downloads, and with shot= writes a PNG and exits.
 #ifdef INSTALLO_BS_PREVIEW
@@ -121,6 +121,9 @@ int RunPreview(const Options& options)
         if (spec.kind == L"download") pr.failText = Trf(Str::HttpStatus, {L"404"});
         else if (spec.kind == L"hash") pr.failText = Trf(Str::HashMismatch, {name});
         else if (spec.kind == L"signer") pr.failText = Trf(Str::NamedError, {name, Trf(Str::SignerNotAccepted, {L"Unknown Publisher Ltd"})});
+        else if (spec.kind == L"product") pr.failText = Trf(Str::NamedError, {name, Trf(Str::ProductNotAccepted, {L"Microsoft Edge Update"})});
+        else if (spec.kind == L"root") pr.failText = Trf(Str::NamedError, {name, Trf(Str::NotMicrosoftRoot)});
+        else if (spec.kind == L"large") pr.failText = Trf(Str::DownloadTooLarge, {L"2.4 GB"});
         else if (spec.kind == L"install") pr.failText = Trf(Str::PrereqFailed, {name, L"1603"});
         else if (spec.kind == L"msi") pr.failText = Trf(Str::MsiFailed, {L"1603"});
         else if (spec.kind == L"cancelled")

@@ -229,6 +229,30 @@ private:
         return Fail(L"unexpected character");
     }
 
+    // Exactly four hex digits at the current position.
+    bool Hex4(unsigned& value)
+    {
+        if (pos_ + 4 > s_.size())
+        {
+            return false;
+        }
+
+        value = 0;
+        for (size_t i = 0; i < 4; i++)
+        {
+            const char h = s_[pos_ + i];
+            unsigned digit;
+            if (h >= '0' && h <= '9') digit = static_cast<unsigned>(h - '0');
+            else if (h >= 'a' && h <= 'f') digit = static_cast<unsigned>(h - 'a' + 10);
+            else if (h >= 'A' && h <= 'F') digit = static_cast<unsigned>(h - 'A' + 10);
+            else return false;
+            value = value * 16 + digit;
+        }
+
+        pos_ += 4;
+        return true;
+    }
+
     bool String(std::wstring& out)
     {
         pos_++; // opening quote
@@ -266,18 +290,32 @@ private:
             case 't': bytes.push_back('\t'); break;
             case 'u':
             {
-                if (pos_ + 4 > s_.size())
+                unsigned code = 0;
+                if (!Hex4(code))
                 {
                     return Fail(L"bad \\u escape");
                 }
 
-                unsigned code = static_cast<unsigned>(strtoul(s_.substr(pos_, 4).c_str(), nullptr, 16));
-                pos_ += 4;
-                if (code >= 0xD800 && code <= 0xDBFF && pos_ + 6 <= s_.size() && s_[pos_] == '\\' && s_[pos_ + 1] == 'u')
+                if (code >= 0xD800 && code <= 0xDBFF)
                 {
-                    const unsigned low = static_cast<unsigned>(strtoul(s_.substr(pos_ + 2, 4).c_str(), nullptr, 16));
-                    pos_ += 6;
+                    // a high surrogate must be followed by an escaped low surrogate (DC00 to DFFF)
+                    unsigned low = 0;
+                    if (pos_ + 2 > s_.size() || s_[pos_] != '\\' || s_[pos_ + 1] != 'u')
+                    {
+                        return Fail(L"unpaired surrogate");
+                    }
+
+                    pos_ += 2;
+                    if (!Hex4(low) || low < 0xDC00 || low > 0xDFFF)
+                    {
+                        return Fail(L"unpaired surrogate");
+                    }
+
                     code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                }
+                else if (code >= 0xDC00 && code <= 0xDFFF)
+                {
+                    return Fail(L"unpaired surrogate"); // a low surrogate without its high half
                 }
 
                 // encode as UTF-8
@@ -387,6 +425,7 @@ bool LoadManifest(const Json& root, Manifest& m, std::wstring& error)
             p.optional = j.Bool(L"optional");
             p.url = j.Str(L"url");
             p.sha256 = j.Str(L"sha256");
+            p.expectedProduct = j.Str(L"expectedProduct");
             p.fileName = SanitizeFileName(j.Str(L"fileName"));
             p.kind = j.Str(L"kind", L"exe");
             p.verifyAfterReboot = j.Bool(L"verifyAfterReboot");
@@ -452,6 +491,13 @@ bool LoadManifest(const Json& root, Manifest& m, std::wstring& error)
             if (p.id.empty() || p.fileName.empty() || (p.url.empty() && p.payload.empty()))
             {
                 error = L"A prerequisite in the bundle manifest is incomplete.";
+                return false;
+            }
+
+            // Defense in depth (the builder refuses this too): a download needs a pinned hash or accepted signers, else anything would run elevated.
+            if (p.payload.empty() && !p.url.empty() && p.sha256.empty() && p.signers.empty())
+            {
+                error = L"A prerequisite in the bundle manifest is downloaded without a SHA-256 or accepted signers.";
                 return false;
             }
 
