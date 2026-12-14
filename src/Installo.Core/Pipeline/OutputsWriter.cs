@@ -2,10 +2,12 @@ using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
 using Installo.Core.Model;
 using Installo.Core.Outputs;
+using Installo.Core.Outputs.Msix;
+using Installo.Core.Signing;
 
 namespace Installo.Core.Pipeline;
 
-/// <summary>Writes the deployment outputs (Intune, winget, guide, PDF guide, SBOM, PSADT, answer file, ADMX) of a finished MSI. Shared by the CLI and MSBuild.</summary>
+/// <summary>Writes the deployment outputs (Intune, winget, guide, PDF guide, SBOM, PSADT, answer file, ADMX, MSIX) of a finished MSI. Shared by the CLI and MSBuild.</summary>
 public static class OutputsWriter
 {
     /// <summary>
@@ -16,18 +18,29 @@ public static class OutputsWriter
     /// <param name="msi">The finished (and signed) MSI.</param>
     /// <param name="folder">Target folder.</param>
     /// <param name="spec">Which outputs to write.</param>
+    /// <param name="signing">Signing options for the MSIX (the MSI is already signed); null leaves the MSIX unsigned.</param>
     /// <returns>The files written and any diagnostics.</returns>
-    public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec)
+    public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec, SigningOptions? signing = null)
     {
         var core = WriteCore(project, msi, folder, spec);
-        if (!spec.Sbom && !spec.Psadt && !spec.Answers && !spec.GuidePdf && spec.Admx is null)
+        if (!spec.Sbom && !spec.Psadt && !spec.Answers && !spec.GuidePdf && spec.Admx is null && spec.Msix is null)
             return core;
 
         var diagnostics = core.Diagnostics.ToList();
+        var files = core.Files.ToList();
+        var info = MsiInfo.Read(msi);
         var timestamp = spec.Sbom ? SbomWriter.TimestampFromEnvironment(diagnostics) : null;
-        var extra = ExtraOutputsWriter.Write(project, MsiInfo.Read(msi), folder, spec, timestamp);
+        var extra = ExtraOutputsWriter.Write(project, info, folder, spec, timestamp);
         diagnostics.AddRange(extra.Diagnostics);
-        return new OutputsResult(core.Files.Concat(extra.Files).ToList(), diagnostics);
+        files.AddRange(extra.Files);
+        if (spec.Msix is { } msix)
+        {
+            var result = MsixWriter.Write(project, info, folder, msix, signing);
+            diagnostics.AddRange(result.Diagnostics);
+            files.AddRange(result.Files);
+        }
+
+        return new OutputsResult(files, diagnostics);
     }
 
     private static OutputsResult WriteCore(InstalloProject project, string msi, string folder, OutputsSpec spec)

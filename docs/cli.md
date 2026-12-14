@@ -111,10 +111,10 @@ installo diff <old.msi> <new.msi> [--report <md>]
 
 ### `installo outputs`
 
-Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. These three are always written by this command. The PDF guide, the SBOM, the PSADT template and the answer file are written when `outputs:` in the YAML enables them, or when you pass the matching flag. The ADMX/ADML templates (`outputs.admx`) are written when the YAML has them.
+Regenerates the Intune package, the winget manifests and the deployment guide for an existing MSI. These three are always written by this command. The PDF guide, the SBOM, the PSADT template, the answer file and the MSIX are written when `outputs:` in the YAML enables them, or when you pass the matching flag. The ADMX/ADML templates (`outputs.admx`) are written when the YAML has them.
 
 ```
-installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers] [--pdf]
+installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers] [--pdf] [--msix] [--no-sign]
 ```
 
 | Option | Description |
@@ -124,8 +124,10 @@ installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] 
 | `--psadt` | Also write the PSAppDeployToolkit v4 template. |
 | `--answers` | Also write the answer file and the install scripts. |
 | `--pdf` | Also write the deployment guide as a PDF (`outputs.guide.pdf`). Skipped with INS6340 when the text has non-Latin characters. |
+| `--msix` | Also write an `.msix` next to the MSI (`outputs.msix`), packed with `makeappx.exe` and signed with the `signing` section. Needs the YAML. See [msix.md](msix.md). |
+| `--no-sign` | Do not sign the MSIX. |
 
-Pass the YAML to get the description, the winget package id and the installer URL from `outputs:`. Without it, a minimal project is rebuilt from the facts stored in the MSI.
+Pass the YAML to get the description, the winget package id, the installer URL and the MSIX settings from `outputs:`. Without it, a minimal project is rebuilt from the facts stored in the MSI.
 
 ### `installo sign`
 

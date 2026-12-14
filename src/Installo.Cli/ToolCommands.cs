@@ -65,6 +65,7 @@ internal static partial class Commands
         var info = MsiInfo.Read(msi);
         Installo.Core.Model.InstalloProject project;
         Installo.Core.Model.OutputsSpec spec = new();
+        SigningOptions? signing = null;
         if (ctx.Args.Positionals.Count == 2)
         {
             if (!TryResolveYaml(ctx, ctx.Args.Positionals[1], out var yaml))
@@ -82,6 +83,13 @@ internal static partial class Commands
 
             project = parse.Project;
             spec = project.Outputs;
+            if (project.Signing is not null && !ctx.Args.Has("no-sign"))
+            {
+                var (options, error) = SigningMapper.Map(project.Signing, Path.GetDirectoryName(yaml)!);
+                if (error is not null)
+                    all.Add(error);
+                signing = options;
+            }
         }
         else
             project = OutputsRunner.FromMsi(info);
@@ -97,7 +105,8 @@ internal static partial class Commands
             Psadt = spec.Psadt || ctx.Args.Has("psadt"),
             Answers = spec.Answers || ctx.Args.Has("answers"),
             GuidePdf = spec.GuidePdf || ctx.Args.Has("pdf"),
-        });
+            Msix = spec.Msix ?? (ctx.Args.Has("msix") ? new Installo.Core.Model.MsixSpec() : null),
+        }, signing);
         all.AddRange(result.Diagnostics);
 
         ctx.Print(all);
