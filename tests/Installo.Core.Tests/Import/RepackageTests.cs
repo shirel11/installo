@@ -329,4 +329,16 @@ public sealed class RepackageTests : IDisposable
         Assert.All(problems, p => Assert.Equal(Severity.Warning, p.Severity));
         Assert.Equal(result.Yaml, File.ReadAllText(Path.Combine(output, "installo.yaml")).Replace("\r\n", "\n"));
     }
+
+    [Theory]
+    [InlineData(@"SOFTWARE\Classes\Installer\Products\4CEE2FDEEE2A04C54B3F53FAB630B81B")]
+    [InlineData(@"SOFTWARE\Classes\Installer\UpgradeCodes\55C1A7E3D2B0A6F4C918D5E2B7A4F601")]
+    [InlineData(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Appraiser")]
+    [InlineData(@"SOFTWARE\Microsoft\Wbem\CIMOM")]
+    public void Windows_bookkeeping_seen_in_a_real_capture_is_noise(string key) =>
+        Assert.NotNull(RepackageNoise.RegistryReason("HKLM", key));
+
+    [Fact]
+    public void Application_keys_are_not_noise() =>
+        Assert.Null(RepackageNoise.RegistryReason("HKLM", @"SOFTWARE\Installo Samples\Feature Demo"));
 }

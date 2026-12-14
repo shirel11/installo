@@ -56,6 +56,9 @@ public static partial class RepackageNoise
         (@"\Microsoft\Windows\ConnectedDevicesPlatform\", "Windows system data"),
         (@"\Microsoft\Windows\Sqm\", "Windows telemetry"),
         (@"\sbx\", "Installo Sandbox working folder"),
+        (@"\Microsoft\DiagnosticLogCSP\", "Windows telemetry"),
+        (@"\ConnectedDevicesPlatform\", "Windows system data"),
+        (@"\Microsoft\Windows\UsrClass.dat", "Windows user registry hive"),
     ];
 
     private static readonly (string Prefix, string Reason)[] RegistryPrefixes =
@@ -106,6 +109,18 @@ public static partial class RepackageNoise
         (@"SOFTWARE\Microsoft\Speech", "Windows speech data"),
         (@"SOFTWARE\Microsoft\Office\16.0\Common\ServicesManagerCache", "Office cache"),
         (@"SOFTWARE\Classes\Local Settings\", "MUI cache and app state"),
+        (@"SOFTWARE\Classes\Installer\", "Windows Installer bookkeeping"),
+        (@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags", "Windows compatibility telemetry"),
+        (@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Notifications", "Windows notifications"),
+        (@"SOFTWARE\Microsoft\DiagnosticLogCSP", "Windows telemetry"),
+        (@"SOFTWARE\Microsoft\IdentityCRL", "Windows sign-in state"),
+        (@"SOFTWARE\Microsoft\Provisioning", "Windows provisioning"),
+        (@"SOFTWARE\Microsoft\RADAR", "Windows diagnostics"),
+        (@"SOFTWARE\Microsoft\RemovalTools", "Windows Malicious Software Removal Tool"),
+        (@"SOFTWARE\Microsoft\Wbem", "WMI bookkeeping"),
+        (@"SOFTWARE\Microsoft\Windows\CurrentVersion\Fcon", "Windows system data"),
+        (@"SOFTWARE\Microsoft\Windows\CurrentVersion\UFH", "Windows system data"),
+        (@"SOFTWARE\Microsoft\Windows\CurrentVersion\VFUProvider", "Windows system data"),
         (@"SOFTWARE\Classes\AppX", "Windows app packages"),
         (@"SOFTWARE\Classes\ActivatableClasses", "Windows app packages"),
         (@"SOFTWARE\Classes\PackagedCom", "Windows app packages"),
