@@ -302,7 +302,7 @@ public static class BuildPipeline
         {
             Progress("[8/8] Writing outputs");
             var folder = Path.Combine(Path.GetDirectoryName(msi)!, "outputs");
-            var outputs = OutputsWriter.Write(project, msi, folder, project.Outputs);
+            var outputs = OutputsWriter.Write(project, msi, folder, project.Outputs, signing);
             all.AddRange(outputs.Diagnostics);
             written.AddRange(outputs.Files);
         }

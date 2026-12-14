@@ -64,6 +64,7 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE. Run `installo init` 
 - **Troubleshooting.** `installo log` turns a verbose `msiexec` log into the failing action, the likely cause and a fix, and `installo doctor` checks a product that is already installed (cached MSI, broken components, duplicate versions). See the [cookbook](docs/cookbook.md#troubleshoot-a-failed-install-with-installo-log).
 - **Editor support.** `installo serve` is a language server (diagnostics, hover, completion) and automation server for editors and for [Installo Studio](docs/STUDIO.md). The protocol is documented in [`src/Installo.Server/PROTOCOL.md`](src/Installo.Server/PROTOCOL.md).
 - **Fonts and certificates.** Install `.ttf`, `.otf` and `.ttc` fonts, and add `.cer` or `.pfx` certificates to Windows certificate stores, with removal on uninstall only for what the package added. A PFX password is given at install time, never stored. See the [cookbook](docs/cookbook.md#fonts-and-certificates) and [security](docs/security.md#certificates-and-pfx-files).
+- **MSIX.** `outputs.msix` also writes an `.msix` (Desktop Bridge, full trust) next to the MSI, with the manifest, logos, file associations and protocols, packed with `makeappx.exe` and signed like the MSI. What an MSIX cannot do is reported. See [MSIX](docs/msix.md).
 - **Clear diagnostics.** Every message has a stable `INSxxxx` code, a file and line, and an explanation. See [diagnostics](docs/diagnostics.md).
 
 ### What the installer looks like

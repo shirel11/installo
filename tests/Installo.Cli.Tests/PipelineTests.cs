@@ -146,6 +146,36 @@ public sealed class PipelineTests : IDisposable
         Assert.Single(Directory.GetFiles(Path.Combine(folder, "answers"), "*-answers.properties"));
     }
     [Fact]
+    public async Task Outputs_msix_flag_writes_the_report_and_packs_or_leaves_the_layout()
+    {
+        var yaml = WriteProject("m", "1.0.0");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "hostname.exe"), Path.Combine(_dir, "m", "payload", "Pipe.exe"));
+        File.AppendAllText(yaml, "shortcuts:\n  - name: Pipe App\n    target: Pipe.exe\noutputs:\n  guide: false\n");
+        var project = ProjectParser.ParseFile(yaml).Project!;
+        var msi = Path.Combine(_dir, "m", "out.msi");
+        Assert.True(MsiBuilder.Build(project, new BuildOptions(msi, Path.Combine(_dir, "m", "obj"))).Success);
+        var folder = Path.Combine(_dir, "m-outputs");
+
+        var r = await Run("outputs", msi, yaml, "-o", folder, "--msix");
+        Assert.True(r.Code == 0, r.Out + r.Err);
+        Assert.Contains("INS6401", r.Out, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(folder, "msix-report.md")));
+        Assert.True(File.Exists(Path.ChangeExtension(msi, ".msix")) || File.Exists(Path.Combine(folder, "msix-layout", "AppxManifest.xml")));
+
+        var plain = await Run("outputs", msi, yaml, "-o", Path.Combine(_dir, "m-plain"));
+        Assert.True(plain.Code == 0, plain.Out + plain.Err);
+        Assert.False(File.Exists(Path.Combine(_dir, "m-plain", "msix-report.md")));
+    }
+
+    [Fact]
+    public async Task Outputs_msix_without_a_yaml_asks_for_the_project_file()
+    {
+        var msi = BuildMsi("n", "1.0.0");
+        var r = await Run("outputs", msi, "-o", Path.Combine(_dir, "n-outputs"), "--msix");
+        Assert.NotEqual(0, r.Code);
+        Assert.Contains("INS6406", r.Out + r.Err, StringComparison.Ordinal);
+    }
+    [Fact]
     public void Wsb_is_well_formed_offline_and_maps_the_folder()
     {
         var doc = XDocument.Parse(SandboxFiles.BuildWsb(@"C:\Temp\a & b"));

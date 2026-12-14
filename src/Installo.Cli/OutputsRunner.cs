@@ -9,8 +9,8 @@ namespace Installo.Cli;
 internal static class OutputsRunner
 {
     /// <summary>Writes the outputs enabled in <paramref name="spec"/> into <paramref name="folder"/> (see <see cref="Installo.Core.Pipeline.OutputsWriter"/>).</summary>
-    public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec) =>
-        Installo.Core.Pipeline.OutputsWriter.Write(project, msi, folder, spec);
+    public static OutputsResult Write(InstalloProject project, string msi, string folder, OutputsSpec spec, Installo.Core.Signing.SigningOptions? signing = null) =>
+        Installo.Core.Pipeline.OutputsWriter.Write(project, msi, folder, spec, signing);
 
     /// <summary>Builds a minimal project from the facts stored in an MSI, for <c>outputs</c> without a YAML file.</summary>
     public static InstalloProject FromMsi(MsiInfo info)

@@ -23,7 +23,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | `INS3xxx` | MSI builder, permission lint, custom pages, setup.exe bundle | the package builder |
 | `INS4xxx` | Upgrade Guard | comparison with the previous MSI |
 | `INS5xxx` | Signing | signtool and the signing pipeline |
-| `INS6xxx` | Outputs | Intune, winget, deployment guide, SBOM, PSADT, answer file |
+| `INS6xxx` | Outputs | Intune, winget, deployment guide, SBOM, PSADT, answer file, MSIX |
 | `INS7xxx` | Sandbox lifecycle test | `installo test` |
 | `INS8xxx` | Log analysis, installed product check and MSI explanation | `installo log`, `installo doctor`, `installo explain` |
 | `ICExx` | MSI validation | Microsoft's ICE rules |
@@ -144,6 +144,10 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1191"></a>`INS1191` | Error | Two `outputs.admx` policies have the same name. |
 | <a id="ins1192"></a>`INS1192` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
 | <a id="ins1193"></a>`INS1193` | Error | An `outputs.admx` registry location is invalid: the hive is not HKLM, HKCU or both, or a key is empty, starts or ends with a backslash, or has a double backslash. |
+| <a id="ins1194"></a>`INS1194` | Error | `outputs.msix.identityName` is not a valid package name: use 3 to 50 letters, digits, dots and hyphens. |
+| <a id="ins1195"></a>`INS1195` | Error | `outputs.msix.publisher` is not a distinguished name such as `CN=Acme Ltd`. |
+| <a id="ins1196"></a>`INS1196` | Error | An `outputs.msix.capabilities` entry is not a capability name (letters and digits, starting with a letter). |
+| <a id="ins1197"></a>`INS1197` | Error | `outputs.msix.minVersion` is not four numbers such as `10.0.17763.0`. |
 | <a id="ins1170"></a>`INS1170` | Error | A `mergeModules` file does not have the `.msm` extension. |
 | <a id="ins1171"></a>`INS1171` | Error | `mergeModules[].language` is not a language id from 0 to 65535. |
 | <a id="ins1172"></a>`INS1172` | Error | `mergeModules[].directory` is not `INSTALLDIR` or a relative folder path (no `..`, drive letter or invalid characters). |
@@ -367,6 +371,49 @@ SBOM, PSADT template, answer file, ADMX templates and PDF guide (`outputs.sbom`,
 | <a id="ins6320"></a>`INS6320` | Info | A secret property is left empty in the answer file; set an environment variable with its name or pass it on the command line. |
 | <a id="ins6330"></a>`INS6330` | Warning | An `outputs.admx` policy writes to a key outside `Software\Policies` (or `Software\Microsoft\Windows\CurrentVersion\Policies`). Windows does not remove such a value when the policy is removed. |
 | <a id="ins6340"></a>`INS6340` | Info | The PDF deployment guide (`outputs.guide.pdf`, `--pdf`) was not written because the text has a character the standard PDF fonts cannot show (for example Hebrew). The Markdown guide has the full text. |
+
+### INS64xx: MSIX
+
+The MSIX output (`outputs.msix`, `installo outputs --msix`). See [msix.md](msix.md).
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins6401"></a>`INS6401` | Warning | No `outputs.msix.publisher`, so `CN=<manufacturer>` is used. The publisher must equal the subject of the signing certificate. |
+| <a id="ins6402"></a>`INS6402` | Info | `makeappx.exe` was not found (Windows SDK, or `INSTALLO_MAKEAPPX`). The MSIX was not packed; the unpacked folder `msix-layout` is left in the outputs folder. |
+| <a id="ins6403"></a>`INS6403` | Error | `makeappx.exe` failed; its output follows. |
+| <a id="ins6404"></a>`INS6404` | Info | The MSIX is not signed (no `signing` section, or `--no-sign`). Windows installs only signed packages. |
+| <a id="ins6405"></a>`INS6405` | Error | The package has no `.exe`, so no application can be declared. |
+| <a id="ins6406"></a>`INS6406` | Error | The MSIX needs the project file: pass the `installo.yaml` to `installo outputs`. |
+| <a id="ins6407"></a>`INS6407` | Error | The package folder could not be written. |
+| <a id="ins6409"></a>`INS6409` | Warning | A file uses a name the MSIX reserves (`AppxManifest.xml`, `AppxBlockMap.xml`, `[Content_Types].xml`, `Assets\Square44x44Logo.png` and the other generated logos) and is left out. |
+| <a id="ins6410"></a>`INS6410` | Info | `product.icon` is not set or not a usable `.ico`, so the logos are a plain colored square. |
+| <a id="ins6412"></a>`INS6412` | Info | Files are placed at the package root, not under `VFS`. |
+| <a id="ins6413"></a>`INS6413` | Info | The install scope is not used: an MSIX installs per user. |
+| <a id="ins6414"></a>`INS6414` | Info | An MSIX has no features; the files of all features are included. |
+| <a id="ins6415"></a>`INS6415` | Info | A program that only serves a file association or protocol became an application without a Start menu entry. |
+| <a id="ins6420"></a>`INS6420` | Info | A shortcut was not converted: its target is not an installed `.exe`, it is a desktop or startup shortcut, or it has arguments or a start-in folder. |
+| <a id="ins6423"></a>`INS6423` | Info | Extra verbs, arguments and icons of file associations and protocols are not converted. |
+| <a id="ins6430"></a>`INS6430` | Warning | `services` are not part of the MSIX. |
+| <a id="ins6431"></a>`INS6431` | Warning | `registry` values are not written. |
+| <a id="ins6432"></a>`INS6432` | Warning | `environment` changes are not applied. |
+| <a id="ins6433"></a>`INS6433` | Warning | `scripts` do not run. |
+| <a id="ins6434"></a>`INS6434` | Warning | `iis` is not applied. |
+| <a id="ins6435"></a>`INS6435` | Warning | `certificates` are not added to the stores. |
+| <a id="ins6436"></a>`INS6436` | Warning | `fonts` are not registered. |
+| <a id="ins6437"></a>`INS6437` | Warning | `com` registration is not part of the package. |
+| <a id="ins6438"></a>`INS6438` | Warning | ETW providers and performance counters (`instrumentation`) are not registered. |
+| <a id="ins6439"></a>`INS6439` | Warning | `firewall` rules and `urlReservations` are not created. |
+| <a id="ins6440"></a>`INS6440` | Warning | `scheduledTasks` are not created. |
+| <a id="ins6441"></a>`INS6441` | Warning | `permissions` are not applied. |
+| <a id="ins6442"></a>`INS6442` | Warning | `configEdits` and `iniFiles` are not applied. |
+| <a id="ins6443"></a>`INS6443` | Warning | `eventLogs` sources are not registered. |
+| <a id="ins6444"></a>`INS6444` | Warning | `contextMenu` entries are not created. |
+| <a id="ins6445"></a>`INS6445` | Warning | `mergeModules` are not merged. |
+| <a id="ins6446"></a>`INS6446` | Warning | `prerequisites` are not installed. |
+| <a id="ins6447"></a>`INS6447` | Warning | `instances` are not supported. |
+| <a id="ins6448"></a>`INS6448` | Info | The installer UI, properties, features and upgrade settings do not exist in an MSIX. |
+
+Signing the MSIX uses the same codes as the MSI (INS5001 to INS5005). A publisher that differs from the certificate subject shows up as INS5003 with the `signtool` message.
 
 Transforms (`installo transform`):
 
