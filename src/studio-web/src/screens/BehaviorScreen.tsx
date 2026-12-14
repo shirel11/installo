@@ -5,6 +5,7 @@ import type { PathSegment } from "../doc/yamlDoc";
 import { rootSchema } from "../schema";
 import type { TFunction } from "../i18n";
 import { useStore, useStudio, useT } from "../state/context";
+import { InstancesSection, SqlSection } from "./system/sql";
 import { BoolField, ListSection, ListTextField, MapEditor, NumberField, SecretNameField, text, useItems, useSystemStyles } from "./system/parts";
 
 const useStyles = makeStyles({
@@ -415,6 +416,9 @@ export function BehaviorScreen() {
             )}
           </ListSection>
         </Advanced>
+
+        <SqlSection />
+        <InstancesSection />
       </div>
     </Screen>
   );

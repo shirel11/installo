@@ -2,6 +2,7 @@ import { Advanced, Grid, Screen } from "../components/layout";
 import { SelectField, TextField } from "../components/fields";
 import { useT } from "../state/context";
 import { ComSection, IisSection } from "./system/iisCom";
+import { InstrumentationSection } from "./system/instrumentation";
 import { ListSection, ListTextField, PasswordPropertyField, text, useSystemStyles } from "./system/parts";
 
 const ACCOUNTS = ["LocalService", "NetworkService", "LocalSystem"];
@@ -107,6 +108,7 @@ export function ServicesScreen() {
       </ListSection>
       <IisSection />
       <ComSection />
+      <InstrumentationSection />
     </Screen>
   );
 }
