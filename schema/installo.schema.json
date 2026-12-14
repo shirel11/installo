@@ -726,6 +726,45 @@
           "default": false,
           "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
         },
+        "msix": {
+          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder.",
+          "default": false,
+          "oneOf": [
+            { "type": "boolean" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["publisher"],
+              "properties": {
+                "publisher": {
+                  "type": "string",
+                  "description": "Publisher distinguished name, for example CN=Acme Ltd, O=Acme Ltd, C=US. It must equal the subject of the signing certificate, otherwise Windows rejects the signed package. With msix: true (or --msix and no section) CN=<manufacturer> is used, with a warning (INS6401)."
+                },
+                "identityName": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][-.A-Za-z0-9]{1,48}[A-Za-z0-9]$",
+                  "description": "Package identity name: 3 to 50 letters, digits, dots and hyphens. Default: <Manufacturer>.<Product> without other characters."
+                },
+                "publisherDisplayName": {
+                  "type": "string",
+                  "description": "Publisher name shown to users. Default: the manufacturer."
+                },
+                "capabilities": {
+                  "type": "array",
+                  "description": "Capability names, for example internetClient. runFullTrust is always added because every application runs with full trust.",
+                  "default": ["runFullTrust"],
+                  "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]*$" }
+                },
+                "minVersion": {
+                  "type": "string",
+                  "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$",
+                  "default": "10.0.17763.0",
+                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809."
+                }
+              }
+            }
+          ]
+        },
         "admx": {
           "type": "object",
           "description": "Write Group Policy templates (admx\\<Product>.admx and admx\\en-US\\<Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\\Policies\\<Manufacturer>\\<Product> unless a key is given.",
