@@ -1,10 +1,9 @@
 import { Button, Select, Spinner, Switch, makeStyles, tokens } from "@fluentui/react-components";
 import { ArrowClockwise16Regular } from "@fluentui/react-icons";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { RpcFailure } from "../../host/client";
 import type { Locale } from "../../host/protocol";
 import { useStore, useStudio, useT } from "../../state/context";
-import { PREVIEW_PAGE, type BuiltIn } from "./flow";
 
 /** Command that builds the preview DLL (from `src/Installo.Server/PROTOCOL.md`). */
 export const BUILD_PREVIEW_COMMAND = "src\\Native\\EmbeddedUi\\build-native.ps1 -Preview";
@@ -18,6 +17,10 @@ interface PreviewResult {
   width: number;
   height: number;
   cached?: boolean;
+  /** True when the server could not read the project and drew sample text. */
+  usedSample?: boolean;
+  /** Why sample text was used (a short English message, or `noDocument`). */
+  reason?: string | null;
 }
 
 type State =
@@ -51,8 +54,12 @@ const useStyles = makeStyles({
   note: { margin: 0, color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
 });
 
-/** Live preview of a built-in screen, drawn by the real embedded UI through `installo/preview`. */
-export function PreviewPane({ page, pageName }: { page: BuiltIn; pageName: string }) {
+/**
+ * Live preview of one screen, drawn by the real embedded UI through `installo/preview` with the open project.
+ * `page` is the name the server accepts: a built-in name such as `welcome`, or `custom:<id>` for a custom page.
+ * `fallback` (the sketch of a custom page) is shown below whenever the real image is not available.
+ */
+export function PreviewPane({ page, pageName, fallback }: { page: string; pageName: string; fallback?: ReactNode }) {
   const s = useStudio();
   const store = useStore();
   const t = useT();
@@ -75,7 +82,7 @@ export function PreviewPane({ page, pageName }: { page: BuiltIn; pageName: strin
     }
     let current = true;
     setState((old) => ({ kind: "loading", previous: old.kind === "ok" ? old.result : old.kind === "loading" ? old.previous : undefined }));
-    const params: Record<string, unknown> = { page: PREVIEW_PAGE[page], lang, dark, scale, platform };
+    const params: Record<string, unknown> = { page, lang, dark, scale, platform };
     if (page === "progress") params.percent = 42;
     if (page === "ready") params.shield = shield;
     const timer = setTimeout(() => {
@@ -99,7 +106,8 @@ export function PreviewPane({ page, pageName }: { page: BuiltIn; pageName: strin
       current = false;
       clearTimeout(timer);
     };
-  }, [store, page, lang, dark, scale, platform, shield, serverKnownMissing, attempt]);
+    // The server reads the open document, so a change of its text draws the page again.
+  }, [store, page, lang, dark, scale, platform, shield, serverKnownMissing, attempt, s.text]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const shown = state.kind === "ok" ? state.result : state.kind === "loading" ? state.previous : undefined;
@@ -163,7 +171,13 @@ export function PreviewPane({ page, pageName }: { page: BuiltIn; pageName: strin
           </div>
         )}
       </div>
-      <p className={styles.note}>{t("experience.preview.sample")}</p>
+      {shown?.usedSample && (
+        <p className={styles.note} role="note">
+          {t("experience.preview.sample")}
+          {shown.reason && shown.reason !== "noDocument" && <> <bdi className="ltr">{shown.reason}</bdi></>}
+        </p>
+      )}
+      {fallback && state.kind !== "ok" && !(state.kind === "loading" && shown) && fallback}
     </div>
   );
 }
