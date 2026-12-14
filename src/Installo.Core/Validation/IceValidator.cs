@@ -140,9 +140,16 @@ public static unsafe class IceValidator
         IceNative.MsiSetExternalUIRecord(&OnMessage, IceNative.FilterMask, 0, &previous);
         try
         {
-            Check(
-                IceNative.MsiOpenPackageEx(packagePath, IceNative.OpenPackageNormal, out uint package),
-                "MsiOpenPackageEx");
+            // 1618: another install (often Windows Update) holds the installer mutex; wait up to two minutes for it.
+            uint package = 0;
+            uint openRc = IceNative.MsiOpenPackageEx(packagePath, IceNative.OpenPackageNormal, out package);
+            for (int attempt = 0; openRc == 1618 && attempt < 60; attempt++)
+            {
+                Thread.Sleep(2000);
+                openRc = IceNative.MsiOpenPackageEx(packagePath, IceNative.OpenPackageNormal, out package);
+            }
+
+            Check(openRc, "MsiOpenPackageEx");
             try
             {
                 // Flag 0 on purpose: with MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE the engine is "restricted" and refuses the
