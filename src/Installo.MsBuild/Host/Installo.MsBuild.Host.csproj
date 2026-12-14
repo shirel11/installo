@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Installo.MsBuild.Host</AssemblyName>
+    <RootNamespace>Installo.MsBuild.Host</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Framework-dependent on purpose: the package stays small and uses the .NET runtime that already runs dotnet build. -->
+    <SelfContained>false</SelfContained>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Installo.Core\Installo.Core.csproj" />
+  </ItemGroup>
+
+</Project>

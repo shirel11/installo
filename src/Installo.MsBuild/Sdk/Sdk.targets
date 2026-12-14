@@ -1,0 +1,42 @@
+<Project>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="..\build\Installo.Build.Core.targets" Condition="'$(_InstalloBuildTargetsImported)' != 'true'" />
+
+  <!-- There is nothing to compile; the MSI is the build product. -->
+  <Target Name="CoreCompile" />
+  <Target Name="CreateManifestResourceNames" />
+  <Target Name="GenerateBuildDependencyFile" />
+  <Target Name="_CheckForInvalidConfigurationAndPlatform" />
+
+  <!-- Referenced projects are published by InstalloPublishReferences (when Publish="true") or just built; their assemblies are never referenced. -->
+  <ItemGroup>
+    <ProjectReference Update="@(ProjectReference)" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <!-- Projects that are published are not built a second time by the normal reference resolution. -->
+  <Target Name="_InstalloSkipBuildOfPublished" BeforeTargets="AssignProjectConfiguration;_SplitProjectReferencesByFileExistence;ResolveProjectReferences">
+    <ItemGroup>
+      <ProjectReference Update="@(ProjectReference)" BuildReference="false" Condition="'%(ProjectReference.Publish)' == 'true'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Publish every ProjectReference marked Publish="true" into $(InstalloPublishRoot)<project name>\. Optional metadata: RuntimeIdentifier, SelfContained. -->
+  <Target Name="InstalloPublishReferences">
+    <ItemGroup>
+      <_InstalloPubRef Include="@(ProjectReference)" Condition="'%(ProjectReference.Publish)' == 'true'" />
+      <_InstalloPubRef Update="@(_InstalloPubRef)" Rid="$(InstalloRuntimeIdentifier)" />
+      <_InstalloPubRef Update="@(_InstalloPubRef)" Rid="%(_InstalloPubRef.RuntimeIdentifier)" Condition="'%(_InstalloPubRef.RuntimeIdentifier)' != ''" />
+    </ItemGroup>
+    <MSBuild Projects="@(_InstalloPubRef->'%(FullPath)')"
+             Targets="Restore"
+             Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid());RuntimeIdentifier=%(_InstalloPubRef.Rid)" />
+    <MSBuild Projects="@(_InstalloPubRef->'%(FullPath)')"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=%(_InstalloPubRef.Rid);PublishDir=$(InstalloPublishRoot)%(_InstalloPubRef.Filename)\" />
+  </Target>
+
+  <!-- Build: referenced projects are built/published, then the MSI. -->
+  <Target Name="_InstalloSdkBuild" AfterTargets="CoreBuild" DependsOnTargets="InstalloPublishReferences;InstalloBuildPackage" />
+
+</Project>
