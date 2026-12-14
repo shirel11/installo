@@ -76,8 +76,8 @@ function Get-AllowedText($node) {
     $ref = Get-RefName $node
     if ($ref) { $target = $defs.$ref; if (Test-Has $target 'enum') { return "see [$ref](#$($ref.ToLowerInvariant()))" } }
     if (Test-Has $target 'const') { $parts += ('`' + (Format-Value $target.const) + '`') }
-    if (Test-Has $target 'enum') { $parts += (($target.enum | ForEach-Object { '`' + $_ + '`' }) -join ', ') }
-    if (Test-Has $target 'pattern') { $parts += ('pattern `' + $target.pattern + '`') }
+    if (Test-Has $target 'enum') { $parts += ((@($target.enum | ForEach-Object { [string]$_ } | Select-Object -Unique) | ForEach-Object { '`' + $_ + '`' }) -join ', ') }
+    if (Test-Has $target 'pattern') { $parts += ('pattern `' + ($target.pattern -replace '\|', '\|') + '`') }
     if (Test-Has $target 'minLength') { $parts += "min length $($target.minLength)" }
     if (Test-Has $target 'minItems') { $parts += "at least $($target.minItems) item(s)" }
     if (Test-Has $target 'minProperties') { $parts += "at least $($target.minProperties) entry" }
@@ -110,7 +110,7 @@ function Get-Description($node) {
     $text = ''
     if (Test-Has $node 'description') { $text = [string]$node.description }
     elseif ($ref -and (Test-Has $defs.$ref 'description')) { $text = [string]$defs.$ref.description }
-    return ($text -replace '\|', '\|' -replace '\r?\n', ' ').Trim()
+    return ($text -replace '\|', '\|' -replace '<', '&lt;' -replace '\r?\n', ' ').Trim()
 }
 
 function Escape-Cell([string] $text) { return ($text -replace '\|', '\|') }
@@ -148,7 +148,34 @@ Find-Refs $schemaJson ''
 $sb = New-Object System.Text.StringBuilder
 function Add-Line([string] $line = '') { [void]$sb.Append($line).Append("`n") }
 
-function Add-ObjectTable($node) {
+# Objects written inline in the schema (not through $ref): the value itself, the items of a list, and the alternatives of a oneOf.
+# Each one gets its own table after the table of the parent, so keys such as bundle.offline or a custom prerequisite's arguments are documented.
+function Get-InlineObjects($value, [string] $path) {
+    $found = New-Object System.Collections.Generic.List[object]
+    $label = {
+        param($alt)
+        if (Test-Has $alt 'required') { return ' with ' + (($alt.required | ForEach-Object { '`' + $_ + '`' }) -join ' and ') }
+        return ''
+    }
+    if (Test-Has $value 'properties') { $found.Add(@{ Heading = $path; Path = $path; Node = $value }) }
+    if (Test-Has $value 'oneOf') {
+        foreach ($alt in $value.oneOf) {
+            if (Test-Has $alt 'properties') { $found.Add(@{ Heading = $path + (& $label $alt); Path = $path; Node = $alt }) }
+        }
+    }
+    if (Test-Has $value 'items') {
+        $items = $value.items
+        if (Test-Has $items 'properties') { $found.Add(@{ Heading = $path + '[]'; Path = $path + '[]'; Node = $items }) }
+        if (Test-Has $items 'oneOf') {
+            foreach ($alt in $items.oneOf) {
+                if (Test-Has $alt 'properties') { $found.Add(@{ Heading = $path + '[]' + (& $label $alt); Path = $path + '[]'; Node = $alt }) }
+            }
+        }
+    }
+    return $found
+}
+
+function Add-ObjectTable($node, [string] $path = '') {
     $requiredNames = @()
     if (Test-Has $node 'required') { $requiredNames = @($node.required) }
     Add-Line '| Key | Type | Required | Default | Allowed values | Description |'
@@ -169,6 +196,16 @@ function Add-ObjectTable($node) {
     if ((Test-Has $node 'additionalProperties') -and ($node.additionalProperties -is [bool]) -and (-not $node.additionalProperties)) {
         Add-Line 'No other keys are allowed.'
         Add-Line
+    }
+    foreach ($p in $node.properties.PSObject.Properties) {
+        $childPath = if ($path) { "$path.$($p.Name)" } else { $p.Name }
+        foreach ($inline in (Get-InlineObjects $p.Value $childPath)) {
+            Add-Line ('### ' + $inline.Heading)
+            Add-Line
+            $inlineDesc = Get-Description $inline.Node
+            if ($inlineDesc) { Add-Line $inlineDesc; Add-Line }
+            Add-ObjectTable $inline.Node $inline.Path
+        }
     }
 }
 
@@ -210,7 +247,7 @@ foreach ($name in $order) {
     $desc = Get-Description $def
     if ($desc) { Add-Line $desc; Add-Line }
     if (Test-Has $def 'properties') {
-        Add-ObjectTable $def
+        Add-ObjectTable $def $name
     }
     elseif (Test-Has $def 'enum') {
         Add-Line 'Allowed values:'
