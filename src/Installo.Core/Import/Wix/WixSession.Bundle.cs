@@ -153,7 +153,7 @@ internal sealed partial class WixSession
         return slug.Length == 0 ? "item" : slug;
     }
 
-    private static string? MatchCatalog(string h)
+    internal static string? MatchCatalog(string h)
     {
         bool Has(params string[] words) => words.Any(w => h.Contains(w, StringComparison.Ordinal));
 

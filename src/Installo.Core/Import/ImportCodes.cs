@@ -25,6 +25,10 @@ public static class ImportCodes
     public const string FileNotExtracted = "INS9021";
     /// <summary>The UpgradeCode of the MSI was kept; changing it would break upgrades of installed copies.</summary>
     public const string UpgradeCodeKept = "INS9022";
+    /// <summary>The source file is not a valid Inno Setup script or Visual Studio setup project (for example unbalanced braces).</summary>
+    public const string SourceMalformed = "INS9050";
+    /// <summary>The UpgradeCode was taken from the Inno Setup AppId; installed Inno copies are not upgraded by the MSI.</summary>
+    public const string UpgradeCodeFromAppId = "INS9051";
     /// <summary>The generated YAML does not parse; this is a bug in the importer.</summary>
     public const string GeneratedYamlInvalid = "INS9030";
 }

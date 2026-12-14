@@ -73,6 +73,7 @@ public static partial class YamlProjectWriter
         WriteList(w, "registry", project.Registry, WriteRegistry);
         WriteList(w, "environment", project.Environment, (x, e) => WriteEnvironment(x, e, project.Scope));
         WriteList(w, "services", project.Services, WriteService);
+        WriteList(w, "scripts", project.Scripts, WriteScript);
         WriteList(w, "firewall", project.Firewall, WriteFirewall);
         WriteList(w, "urlReservations", project.UrlReservations, WriteUrlReservation);
         WriteList(w, "scheduledTasks", project.ScheduledTasks, WriteScheduledTask);
@@ -199,6 +200,34 @@ public static partial class YamlProjectWriter
         {
             w.Line(2, "dependencies: " + Flow(s.Dependencies));
         }
+    }
+
+    private static void WriteScript(Writer w, ScriptSpec s)
+    {
+        w.Item("run: " + Scalar(s.Run));
+        Optional(w, 2, "arguments", s.Arguments);
+        if (s.When.Count != 1 || s.When[0] != ScriptPhase.Install)
+        {
+            w.Line(2, "when: " + (s.When.Count == 1 ? Name(s.When[0]) : Flow(s.When.Select(Name))));
+        }
+
+        if (s.IgnoreExitCode)
+        {
+            w.Line(2, "ignoreExitCode: true");
+        }
+
+        if (s.Impersonate)
+        {
+            w.Line(2, "impersonate: true");
+        }
+
+        if (s.DuringUpgrade)
+        {
+            w.Line(2, "duringUpgrade: true");
+        }
+
+        Optional(w, 2, "condition", s.Condition);
+        Optional(w, 2, "feature", s.Feature);
     }
 
     private static void WriteFirewall(Writer w, FirewallSpec f)

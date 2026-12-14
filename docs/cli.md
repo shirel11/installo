@@ -174,6 +174,23 @@ With `--format json` the result (steps, exit codes, leftovers, assertions and, w
 
 Assertions from the project's `expect` list are evaluated inside the Sandbox and printed as PASS, FAIL, ERROR or SKIP lines with what was found. Any FAIL or ERROR (INS7010, INS7011) fails the test. See [Testing](testing.md) for the `expect` keys.
 
+### `installo import`
+
+Turns an existing installer source into an `installo.yaml` and an `import-report.md` (what mapped cleanly, what was approximated, what could not be mapped).
+
+```
+installo import wix <Product.wxs | folder> [-o installo.yaml]
+installo import msi <file.msi>             [-o installo.yaml]
+installo import inno <script.iss | folder>   [-o installo.yaml]
+installo import vdproj <Setup.vdproj | folder> [-o installo.yaml]
+```
+
+| Option | Description |
+|---|---|
+| `-o <installo.yaml>` | Where to write the YAML. The report is written next to it. Default: `installo.yaml` in the folder of the input. |
+
+`inno` and `vdproj` are best-effort importers: see [Migrating from Inno Setup](migrating-from-inno.md) and [Migrating from a Visual Studio setup project](migrating-from-vdproj.md). `wix` and `msi` are described in [Migrating from WiX](migrating-from-wix.md). The UpgradeCode is kept when the source has one; a generated one is marked with a loud comment at the top of the YAML.
+
 ### `installo log`
 
 Analyzes a verbose Windows Installer log (`msiexec /l*v`) and says in plain language why it failed. It only reads the file.
