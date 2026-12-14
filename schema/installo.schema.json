@@ -225,7 +225,7 @@
         "pattern": { "type": "string", "description": ".NET regular expression the value must match (modern UI only)." },
         "min": { "type": "integer", "minimum": 0, "description": "Minimum of a number field (modern UI only)." },
         "max": { "type": "integer", "minimum": 0, "description": "Maximum of a number field (modern UI only)." },
-        "hint": { "type": "string", "description": "Help text under the input (modern UI only)." }
+        "hint": { "type": "string", "description": "Help text under the input." }
       }
     },
     "pageAction": {

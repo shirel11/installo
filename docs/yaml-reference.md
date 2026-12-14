@@ -424,7 +424,7 @@ One input. Its value is stored in the public property named by id.
 | `pattern` | string | no | - | - | .NET regular expression the value must match (modern UI only). |
 | `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
 | `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
-| `hint` | string | no | - | - | Help text under the input (modern UI only). |
+| `hint` | string | no | - | - | Help text under the input. |
 
 No other keys are allowed.
 

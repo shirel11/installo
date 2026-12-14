@@ -247,7 +247,7 @@ The task is registered on install and removed on uninstall, with rollback.
 
 A `pages:` section adds wizard pages between the install folder page and the Ready page. Every field is a public property, so the same values can be set silently on the `msiexec` command line. This page asks for a database server, shows the SQL login fields only when they are needed, and has a button that tries the connection before the install starts.
 
-![Custom database page in the modern UI, English](screenshots/custom-en-light.png)
+![Custom database page in the modern UI, English](screenshots/custom-en-dark.png)
 ![The same page in Hebrew, laid out right to left](screenshots/custom-he-dark.png)
 
 ```yaml

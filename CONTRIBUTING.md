@@ -29,9 +29,10 @@ Warnings are errors, so the build must be clean.
 ```powershell
 ./src/Native/CustomActions/build-native.ps1    # x86, x64 and ARM64 when installed
 ./src/Native/EmbeddedUi/build-native.ps1       # same, plus -Preview for developer-only previews
+./src/Native/Bootstrapper/build-native.ps1     # setup.exe (InstalloSetup.exe)
 ```
 
-Outputs are written to `src/Native/CustomActions/bin/<arch>` and `src/Native/EmbeddedUi/bin/<arch>/Release`. Tests that need them skip with a message when they are missing. Platforms whose C++ toolset is not installed are skipped by the scripts.
+Outputs are written to `src/Native/CustomActions/bin/<arch>` `src/Native/EmbeddedUi/bin/<arch>/Release` and `src/Native/Bootstrapper/bin/<arch>/Release`. Tests that need them skip with a message when they are missing. Platforms whose C++ toolset is not installed are skipped by the scripts.
 
 ### Docs tooling
 

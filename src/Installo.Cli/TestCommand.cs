@@ -114,7 +114,7 @@ internal static partial class Commands
         foreach (var d in diagnostics.Where(d => d.Severity == Severity.Warning).Take(MaxLeftoversShown))
             ctx.Out.WriteLine(ctx.Printer.FormatText(d));
         if (result.Leftovers.Count > MaxLeftoversShown)
-            ctx.Out.WriteLine($"... and {result.Leftovers.Count - MaxLeftoversShown} more leftovers (see results.json in the logs folder's parent).");
+            ctx.Out.WriteLine($"... and {result.Leftovers.Count - MaxLeftoversShown} more leftovers (see results.json in the logs folder).");
 
         ctx.Out.WriteLine($"Logs: {logs}");
         ctx.Out.WriteLine(result.Success
