@@ -53,7 +53,8 @@ internal static partial class Commands
             }
         }
 
-        var minutes = DefaultTimeoutMinutes;
+        // Each msiexec run in the offline Sandbox can wait about 2 minutes on the signature check; the extra steps need more time.
+        var minutes = DefaultTimeoutMinutes + (ctx.Args.Has("modify") ? 10 : 0) + (ctx.Args.Has("rollback") ? 5 : 0);
         if (ctx.Args.Get("timeout") is { } t && (!int.TryParse(t, out minutes) || minutes <= 0))
         {
             ctx.Err.WriteLine("error: --timeout must be a positive number of minutes.");

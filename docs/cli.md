@@ -149,7 +149,7 @@ installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--t
 |---|---|
 | `--baseline <old.msi>` | Install this version first, then upgrade. Default: `upgrade.baseline`. |
 | `--keep-open` | Leave the Sandbox window open after the run so you can inspect the machine. |
-| `--timeout <minutes>` | How long to wait for results. Default 15. |
+| `--timeout <minutes>` | How long to wait for results. Default 15, plus 10 with `--modify` and 5 with `--rollback`. |
 | `--modify` | After the install, remove the optional features (`msiexec /i <msi> REMOVE=<ids>`) and add them back (`ADDLOCAL=<ids>`). Needs a package with more than one feature and at least one that is not required; otherwise it is skipped with a warning. |
 | `--rollback` | Add a run that forces a failure late in the install and checks that the machine is clean afterwards (see [Testing](testing.md#modify-and-rollback)). |
 | `--property NAME=VALUE` | Pass an MSI public property to `msiexec` on the install (or upgrade) step. Repeat for more. `NAME` must be a public property: upper case letters, digits, `_` and `.`, starting with a letter or `_`, at most 72 characters. The value may contain anything. |
