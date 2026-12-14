@@ -1,4 +1,5 @@
 using Installo.Core.Build;
+using Installo.Core.Bundle;
 using Installo.Core.Diagnostics;
 using Installo.Core.Lint;
 using Installo.Core.Model;
@@ -136,8 +137,18 @@ internal static partial class Commands
                 return Finish(null);
         }
 
+        // Bundle (setup.exe): after the MSI is signed (it embeds the signed MSI), and it is signed last.
+        string? bundle = null;
+        if (project.Prerequisites.Count > 0)
+        {
+            ctx.Progress("[7/8] Building the setup.exe bundle");
+            bundle = BuildBundle(project, msi, signing, all);
+            if (bundle is null || HasErrors(all, false))
+                return Finish(null);
+        }
+
         // 8. Outputs, after signing.
-        List<string>? written = null;
+        List<string>? written = bundle is null ? null : [bundle];
         if (ctx.Args.Has("no-outputs"))
             ctx.Progress("[8/8] Outputs: skipped");
         else
@@ -146,10 +157,33 @@ internal static partial class Commands
             var folder = Path.Combine(Path.GetDirectoryName(msi)!, "outputs");
             var outputs = OutputsRunner.Write(project, msi, folder, project.Outputs);
             all.AddRange(outputs.Diagnostics);
-            written = outputs.Files.ToList();
+            (written ??= []).AddRange(outputs.Files);
         }
 
         return Finish(msi, written);
+    }
+
+    // Builds the bundle next to the MSI and signs it (the payload is appended first, then Authenticode signs the whole file).
+    private static string? BuildBundle(InstalloProject project, string msi, SigningOptions? signing, List<Diagnostic> all)
+    {
+        var stub = BootstrapperLocator.Find(project.Platform.ToString());
+        if (stub is null)
+        {
+            all.Add(new Diagnostic(BundleCodes.BootstrapperMissing, Severity.Error,
+                $"The bootstrapper (InstalloSetup.exe, {project.Platform.ToString().ToLowerInvariant()}) was not found. Run src/Native/Bootstrapper/build-native.ps1 or set {BootstrapperLocator.DirectoryVariable}."));
+            return null;
+        }
+
+        var output = Path.Combine(Path.GetDirectoryName(msi)!, BundleBuilder.DefaultFileName(project));
+        var result = BundleBuilder.Build(project, msi, output, new BundleOptions(stub.FullName, project.Bundle.Offline));
+        all.AddRange(result.Diagnostics);
+        if (!result.Success || result.OutputPath is null)
+            return null;
+
+        if (signing is not null)
+            all.AddRange(SigningPipeline.SignPackage(result.OutputPath, signing));
+
+        return result.OutputPath;
     }
 
     /// <summary>Default MSI path: <c>out/&lt;name&gt;-&lt;version&gt;-&lt;platform&gt;.msi</c> next to the YAML file.</summary>
