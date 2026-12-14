@@ -113,4 +113,12 @@ public static class ParseCodes
     public const string InvalidAdmxShape = "INS1192";
     /// <summary>An ADMX registry location is not valid (hive, key or value name).</summary>
     public const string InvalidAdmxRegistry = "INS1193";
+    /// <summary>An <c>outputs.msix.identityName</c> is not a valid package identity name.</summary>
+    public const string InvalidMsixIdentity = "INS1194";
+    /// <summary>An <c>outputs.msix.publisher</c> is not a distinguished name such as <c>CN=Acme</c>.</summary>
+    public const string InvalidMsixPublisher = "INS1195";
+    /// <summary>An <c>outputs.msix.capabilities</c> entry is not a valid capability name.</summary>
+    public const string InvalidMsixCapability = "INS1196";
+    /// <summary>An <c>outputs.msix.minVersion</c> is not a four-part Windows version.</summary>
+    public const string InvalidMsixVersion = "INS1197";
 }

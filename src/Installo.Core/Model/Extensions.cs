@@ -76,6 +76,37 @@ public sealed record OutputsSpec(
 
     /// <summary>Group Policy templates (ADMX and ADML) for the application's own settings; null writes none.</summary>
     public AdmxSpec? Admx { get; init; }
+
+    /// <summary>MSIX package settings (YAML <c>outputs.msix</c>); null writes no MSIX.</summary>
+    public MsixSpec? Msix { get; init; }
+}
+
+/// <summary>Settings of the MSIX output (YAML <c>outputs.msix</c>).</summary>
+public sealed record MsixSpec
+{
+    /// <summary>Default capability: full trust (Desktop Bridge).</summary>
+    public const string DefaultCapability = "runFullTrust";
+
+    /// <summary>Default minimum Windows version: Windows 10 1809.</summary>
+    public const string DefaultMinVersion = "10.0.17763.0";
+
+    /// <summary>Package identity name; derived from manufacturer and product when null.</summary>
+    public string? IdentityName { get; init; }
+
+    /// <summary>
+    /// Publisher distinguished name, for example <c>CN=Acme Ltd</c>. It must equal the subject of the signing certificate.
+    /// Null means <c>CN=&lt;manufacturer&gt;</c>, with a warning.
+    /// </summary>
+    public string? Publisher { get; init; }
+
+    /// <summary>Publisher name shown to users; the manufacturer when null.</summary>
+    public string? PublisherDisplayName { get; init; }
+
+    /// <summary>Capability names; <see cref="DefaultCapability"/> when empty.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>Minimum Windows version (four parts); <see cref="DefaultMinVersion"/> when null.</summary>
+    public string? MinVersion { get; init; }
 }
 
 /// <summary>SBOM file format (YAML <c>outputs.sbomFormat</c>).</summary>
