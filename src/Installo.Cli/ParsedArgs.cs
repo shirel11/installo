@@ -4,6 +4,7 @@ namespace Installo.Cli;
 internal sealed class ParsedArgs
 {
     private readonly Dictionary<string, string?> _options = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _all = new(StringComparer.Ordinal);
 
     /// <summary>Positional arguments in order.</summary>
     public List<string> Positionals { get; } = [];
@@ -13,6 +14,9 @@ internal sealed class ParsedArgs
 
     /// <summary>True when the option (long name, for example <c>--force</c>) was given.</summary>
     public bool Has(string name) => _options.ContainsKey(name);
+
+    /// <summary>Every value of a key/value option that was given more than once, in order.</summary>
+    public IReadOnlyList<string> GetAll(string name) => _all.TryGetValue(name, out var list) ? list : [];
 
     /// <summary>Value of a key/value option, or null.</summary>
     public string? Get(string name) => _options.GetValueOrDefault(name);
@@ -49,7 +53,12 @@ internal sealed class ParsedArgs
                 if (inline is null)
                     result.Error = $"Option {name} needs a value.";
                 else
+                {
                     result._options[key] = inline;
+                    if (!result._all.TryGetValue(key, out var all))
+                        result._all[key] = all = [];
+                    all.Add(inline);
+                }
             }
             else if (a.StartsWith('-') && a.Length > 1)
                 result.Error = $"Unknown option {a}.";

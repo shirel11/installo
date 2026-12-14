@@ -197,6 +197,42 @@ Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a wa
 |---|---|---|
 | <a id="ins6001"></a>`INS6001` | Warning | `outputs.winget` is on but no installer URL is set, so the winget manifest contains a placeholder URL. Set `outputs.wingetInstallerUrl`. The parser reports the same situation earlier as INS1026. |
 
+Transforms (`installo transform`):
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `INS6101` | Error | A property name is not public (it has lower case letters). Only upper case names can be set from outside the package. |
+| `INS6102` | Warning | The property is used by a custom action but is not in `SecureCustomProperties`, so elevated installs ignore the value. |
+| `INS6103` | Warning | The property is not defined in the MSI; the transform adds it, but it only matters if something reads it. |
+| `INS6105` | Error | The feature to disable does not exist. |
+| `INS6106` | Error | The modified database has no differences, so no transform was written. |
+| `INS6107` | Error | An MSI or MST could not be read or written. |
+| `INS6108` | Error | The transform could not be applied to the MSI. |
+| `INS6109` | Warning | ICE validation of the transformed package was skipped (no `darice.cub`). |
+| `INS6110` | Error | Nothing to change was requested. |
+| `INS6111` | Info | An empty value removes the property. |
+
+Patches (`installo patch`):
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `INS6201` | Error | Baseline and target have different ProductCodes (use `--align-product-code`). |
+| `INS6202` | Error | Different UpgradeCodes. |
+| `INS6203` | Error | The version did not increase in the first three fields. |
+| `INS6204` | Error | A component of the baseline is missing from the target. |
+| `INS6205` | Error | A component key path changed. |
+| `INS6206` | Error | A file moved to another component. |
+| `INS6207` | Error | A new file has a sequence number that is not after all baseline files. |
+| `INS6208` | Error | An existing file has a different sequence number in the target. |
+| `INS6209` | Error | The platform differs. |
+| `INS6210` | Error | `PatchWiz.dll` was not found (Windows SDK, component "MSI Tools"). |
+| `INS6211` | Error | PatchWiz failed; the message carries its error code and log. |
+| `INS6212` | Error | An MSI or MSP could not be read. |
+| `INS6213` | Info | The target ProductCode was rewritten to the baseline one in a temporary copy. |
+| `INS6220` | Error | The patch could not be applied to an administrative image of the baseline. |
+| `INS6221` | Error | The patched administrative image differs from an image of the target. |
+| `INS6222` | Warning | Offline patch validation could not run. |
+
 ## INS7xxx: Sandbox lifecycle test
 
 | Code | Severity | Meaning |

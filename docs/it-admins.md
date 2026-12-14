@@ -1,0 +1,95 @@
+# Transforms and patches for IT admins
+
+Two commands cover the usual IT needs after a package is built: customizing it for one site without rebuilding (a transform, `.mst`) and updating machines that already have it (a patch, `.msp`). Both use the Windows Installer APIs (`msi.dll`) directly. Nothing is installed.
+
+## Transforms: `installo transform`
+
+```powershell
+installo transform Acme-1.4.0-x64.msi -o site.mst `
+    --set LICENSEKEY=ABCD-1234 --set SERVERURL=https://corp.example/api `
+    --set ARPNOREMOVE=1 --disable-feature Samples
+msiexec /i Acme-1.4.0-x64.msi TRANSFORMS=site.mst /qn
+```
+
+| Option | Meaning |
+|---|---|
+| `--set PROP=value` | Set a public property (repeat as needed). An empty value removes the property. |
+| `--disable-feature F` | Set the feature's install level to 0 so it is not installed. |
+| `--from edited.msi` | Diff a hand-edited copy of the package (for example from Orca) against the original. `--set` and `--disable-feature` are applied on top of it. |
+| `--applies-to` | Which products the transform accepts: `exact` (default: same language, ProductCode, UpgradeCode and version), `family` (same language and UpgradeCode, any version) or `any`. |
+| `--no-ice` | Skip the ICE check of the transformed package. |
+
+Rules checked when the transform is created:
+
+- Property names must be public (upper case only). `ProductName` is rejected (INS6101), `PRODUCTNAME` is accepted.
+- A property used by a custom action must be listed in `SecureCustomProperties`, otherwise elevated installs ignore it (INS6102, warning). In an Installo project, every property under `properties:` is added to it.
+- A property the package does not define gets a warning (INS6103): a typo is the usual cause.
+
+Windows Installer enforces the `--applies-to` rules when the transform is used in an install (`TRANSFORMS=`), not when it is applied by tools, so a wrong-product transform fails at install time.
+
+After writing the transform, Installo applies it to a temporary copy and runs ICE on the result.
+
+### See what a transform does
+
+```powershell
+installo transform show site.mst --msi Acme-1.4.0-x64.msi
+```
+
+prints the validation settings and one line per changed row (table, key, column, current value, new value). `--format json` prints the same as JSON.
+
+Transforms work with packages that use the embedded modern UI: the UI payload lives in the package and is untouched by a property transform.
+
+## Patches: `installo patch`
+
+```powershell
+installo patch --baseline releases\Acme-1.4.0-x64.msi --target out\Acme-1.4.1-x64.msi `
+    -o releases\Acme-1.4.1.msp --align-product-code
+installo patch show releases\Acme-1.4.1.msp
+```
+
+The result is a cumulative minor-upgrade patch for the baseline's ProductCode. Install it with `msiexec /p Acme-1.4.1.msp /qn` (or `REINSTALL=ALL REINSTALLMODE=omus` on the installed product).
+
+### Why `--align-product-code`
+
+Installo builds major-upgrade packages: every version gets its own ProductCode (derived from the UpgradeCode, version and platform). A patch updates an installed product in place, so the baseline and the target must share one ProductCode. YAML cannot express that today (there is no `productCode` key). With `--align-product-code`, Installo rewrites the ProductCode of a temporary copy of the target to the baseline's before creating the patch. The files you built are not changed. Without the flag you get INS6201 with this explanation.
+
+### Checks before the patch is created
+
+Like the Upgrade Guard, but for patching. All are errors:
+
+| Check | Code |
+|---|---|
+| Same ProductCode (or `--align-product-code`), UpgradeCode and platform | INS6201, 6202, 6209 |
+| Version increased in the first three fields | INS6203 |
+| No component removed | INS6204 |
+| No component key path changed | INS6205 |
+| No file moved between components | INS6206 |
+| New files have a file sequence after all baseline files, existing files keep theirs | INS6207, 6208 |
+
+Note on sequences: Installo numbers files in path order. A new file that sorts before existing ones (for example `aaa.txt` next to `readme.txt`) renumbers every file after it, and the patch check reports it (INS6207 and INS6208). A new file that sorts after all existing paths is fine. This is a property of the builder today; the guard reports it instead of the builder changing.
+
+### How the patch is built: PatchWiz
+
+Patches are created with `UiCreatePatchPackageEx` from **PatchWiz.dll**, driven by a generated patch creation database (`.pcp`). PatchWiz is not part of Windows. It ships with the Windows SDK:
+
+1. Install the Windows SDK (any 10.0.x) and select the component **MSI Tools** (it installs Orca, MsiVal2 and PatchWiz).
+2. Installo finds `C:\Program Files (x86)\Windows Kits\10\bin\<version>\<arch>\PatchWiz.dll` for the architecture of the running process (newest SDK first).
+3. Or set `INSTALLO_PATCHWIZ` (or pass `--patchwiz <path>`) to the full path of a `PatchWiz.dll` that matches the process architecture.
+
+If it is missing you get INS6210 with these steps.
+
+PatchWiz needs uncompressed images, so Installo extracts the baseline and target to temporary administrative images (`msiexec /a` equivalent: files are copied, nothing is installed or registered), builds the patch from them and deletes them.
+
+### Offline validation
+
+Unless `--no-validate` is given, Installo applies the patch to a fresh administrative image of the baseline (under the temp folder) and compares every file with an administrative image of the target (SHA-256). Differences are INS6221. This checks the patch contents; it does not install anything on the machine.
+
+### `installo patch show`
+
+Prints title, manufacturer, patch code, classification, whether it can be removed, the target ProductCodes and the sequencing rows (family, sequence, whether it supersedes earlier patches).
+
+## Limits
+
+- No `--add-registry` for transforms yet; edit a copy with Orca and use `--from` for table-level changes.
+- Patches are cumulative per baseline: create a patch from the original release to the newest build, not chains.
+- The patch targets the ProductCode of the baseline you pass; it does not apply to other versions.
