@@ -119,7 +119,7 @@ bool VerifySigner(const std::wstring& path, const std::vector<std::wstring>& sig
     WinVerifyTrust(nullptr, &action, &data);
     if (status != 0)
     {
-        error = Format(L"The Authenticode signature is not valid (0x%08lX).", static_cast<unsigned long>(status));
+        error = Err(Str::SignatureInvalid, {Format(L"0x%08lX", static_cast<unsigned long>(status))});
         return false;
     }
 
@@ -132,7 +132,7 @@ bool VerifySigner(const std::wstring& path, const std::vector<std::wstring>& sig
         }
     }
 
-    error = L"The file is signed by '" + signer + L"', which is not an accepted publisher.";
+    error = Err(Str::SignerNotAccepted, {signer});
     return false;
 }
 

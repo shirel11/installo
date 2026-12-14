@@ -4,11 +4,11 @@ namespace Installo.Core.Tests.Bundle;
 
 internal static class NativeStub
 {
-    public static string? Find(string arch)
+    public static string? Find(string arch, string exe = "InstalloSetup.exe")
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            var candidate = Path.Combine(dir.FullName, "src", "Native", "Bootstrapper", "bin", arch, "Release", "InstalloSetup.exe");
+            var candidate = Path.Combine(dir.FullName, "src", "Native", "Bootstrapper", "bin", arch, "Release", exe);
             if (File.Exists(candidate))
             {
                 return candidate;
@@ -19,15 +19,15 @@ internal static class NativeStub
     }
 }
 
-/// <summary>A fact that is reported as skipped when the bootstrapper for <c>arch</c> was not built.</summary>
+/// <summary>A fact that is reported as skipped when the bootstrapper (or another native exe of it) for <c>arch</c> was not built.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class NativeStubFactAttribute : FactAttribute
 {
-    public NativeStubFactAttribute(string arch)
+    public NativeStubFactAttribute(string arch, string exe = "InstalloSetup.exe")
     {
-        if (NativeStub.Find(arch) is null)
+        if (NativeStub.Find(arch, exe) is null)
         {
-            Skip = $"InstalloSetup.exe ({arch}) is not built. Run src/Native/Bootstrapper/build-native.ps1 first.";
+            Skip = $"{exe} ({arch}) is not built. Run src/Native/Bootstrapper/build-native.ps1 first.";
         }
     }
 }
@@ -47,6 +47,42 @@ public sealed class NativeBootstrapperTests
 
     [NativeStubFact("x64")]
     public void X64IsAGui64BitExecutable() => Verify("x64", 0x8664, 0x20B);
+
+    // The developer preview (build-native.ps1 -Preview) is compiled out of the shipping build: its switch string must not be in the exe.
+    [NativeStubFact("x86")]
+    public void X86ReleaseBuildHasNoPreviewSwitch() => AssertNoPreview("x86");
+
+    [NativeStubFact("x64")]
+    public void X64ReleaseBuildHasNoPreviewSwitch() => AssertNoPreview("x64");
+
+    private static void AssertNoPreview(string arch)
+    {
+        var bytes = File.ReadAllBytes(NativeStub.Find(arch)!);
+        Assert.False(Contains(bytes, Encoding.Unicode.GetBytes("preview")), $"{arch}: the exe contains the /preview switch; rebuild without -Preview.");
+        Assert.False(Contains(bytes, Encoding.Unicode.GetBytes("INSTALLO_BS_PREVIEW")), $"{arch}: the exe contains a preview marker.");
+    }
+
+    private static bool Contains(byte[] haystack, byte[] needle)
+    {
+        // case insensitive for the ASCII letters of the UTF-16 needle
+        for (var i = 0; i <= haystack.Length - needle.Length; i++)
+        {
+            var match = true;
+            for (var j = 0; j < needle.Length && match; j++)
+            {
+                var a = haystack[i + j];
+                var b = needle[j];
+                match = a == b || (a is >= (byte)'A' and <= (byte)'Z' && a + 32 == b) || (b is >= (byte)'A' and <= (byte)'Z' && b + 32 == a);
+            }
+
+            if (match)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static void Verify(string arch, ushort machine, ushort magic)
     {
