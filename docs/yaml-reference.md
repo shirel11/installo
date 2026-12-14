@@ -38,6 +38,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
+| [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
+| [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
@@ -68,6 +70,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
+| `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
+| `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
@@ -389,6 +393,36 @@ A simple level or a detailed right (case-insensitive). Generic and standard righ
 Allowed values:
 
 `genericAll`, `genericRead`, `genericWrite`, `genericExecute`, `delete`, `readPermissions`, `changePermissions`, `takeOwnership`, `synchronize`, `read`, `modify`, `full`, `readData`, `listDirectory`, `writeData`, `createFiles`, `appendData`, `createSubdirectories`, `readExtendedAttributes`, `writeExtendedAttributes`, `execute`, `traverse`, `deleteChild`, `readAttributes`, `writeAttributes`, `keyRead`, `keyWrite`, `keyAll`, `queryValue`, `setValue`, `createSubkeys`, `enumerateSubkeys`, `notify`, `createLink`, `serviceQueryConfig`, `serviceChangeConfig`, `serviceQueryStatus`, `serviceEnumerateDependents`, `serviceStart`, `serviceStop`, `servicePauseContinue`, `serviceInterrogate`, `serviceUserDefinedControl`, `start-stop`
+
+## font
+
+Used by: `fonts`.
+
+A font file to install.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `file` | string | yes | - | - | Font file relative to the YAML file: .ttf, .otf or .ttc. The file name (not the extension) may contain * or ? to match several fonts in one folder. |
+| `title` | string | no | - | - | Font title used for the registration. Read from the font file when omitted. Not allowed with a wildcard in file. |
+| `feature` | string | no | - | - | Id of the owning feature. |
+
+No other keys are allowed.
+
+## certificate
+
+Used by: `certificates`.
+
+A certificate to add to a Windows certificate store. Adding to LocalMachine needs a per-machine package; LocalMachine\Root gives a security warning at build time.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `file` | string | yes | - | - | Certificate file relative to the YAML file: .cer, .crt, .pem or .der (public certificate), or .pfx or .p12 (certificate with private key). |
+| `store` | enum | yes | - | `root`, `ca`, `my`, `trustedPeople`, `trustedPublisher` | Store: root (Trusted Root Certification Authorities), ca (Intermediate CAs), my (Personal), trustedPeople, trustedPublisher. |
+| `location` | enum | no | `"localMachine"` | `localMachine`, `currentUser` | localMachine (needs a per-machine package, runs as SYSTEM) or currentUser (the user who runs the installer). |
+| `passwordProperty` | string | no | `"CERT_PASSWORD"` | pattern `^[A-Z_][A-Z0-9_.]*$` | PFX only: name of the public property that holds the PFX password at install time (msiexec /i app.msi CERT_PASSWORD=...). The password is never written to the YAML file, the MSI or the log. |
+| `feature` | string | no | - | - | Id of the owning feature. |
+
+No other keys are allowed.
 
 ## page
 

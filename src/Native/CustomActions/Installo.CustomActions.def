@@ -17,4 +17,11 @@ EXPORTS
     Installo_XmlEditSchedule
     Installo_XmlEditExecute
     Installo_XmlEditRollback
+    Installo_CertificateSchedule
+    Installo_CertificateExecute
+    Installo_CertificateRollback
+    Installo_UserCertificateSchedule
+    Installo_UserCertificateExecute
+    Installo_UserCertificateRollback
+    Installo_UserCertificateCommit
     Installo_Commit
