@@ -87,7 +87,9 @@ bool RevocationUnreachable(long status);
 std::wstring FileIdText(HANDLE file);
 /// True when `held` (an open handle of the exe the container is read from) is the file this process was started from: its identity equals that of
 /// the file the loader mapped (which follows a rename). On false `error` says why. When the mapped file cannot be queried it logs and returns true.
-bool IsRunningImage(HANDLE held, std::wstring& error);
+// failClosed (used by the elevated child): when the identity of the running image cannot be determined the check fails instead of passing.
+// mappedName is a test hook that replaces the name the loader reports.
+bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed = false, const wchar_t* mappedName = nullptr);
 /// True when both paths name the same file (same volume and file id). Opens both with read sharing only.
 bool SameFile(const std::wstring& a, const std::wstring& b);
 

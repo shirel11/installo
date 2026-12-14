@@ -408,6 +408,13 @@ public static partial class ProjectParser
                 continue;
             }
 
+            if (account.Contains('['))
+            {
+                ctx.Error(ParseCodes.InvalidSddl,
+                    $"The grant account '{account}' contains '[': property references are not supported in permission accounts (a property value must never decide who gets access).", k);
+                continue;
+            }
+
             var valueNodes = v switch
             {
                 YamlScalarNode scalar => [scalar],

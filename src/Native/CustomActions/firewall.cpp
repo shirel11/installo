@@ -3,8 +3,9 @@
 // Direction (In|Out), Action (Allow|Block), Profiles ("All" or a comma list of Domain,Private,Public), RemoteAddresses.
 // Port applies to local ports for inbound rules and to remote ports for outbound rules.
 // Every rule the package adds gets the grouping "Installo <ProductCode>", and only rules with that grouping are ever changed or removed.
-// A rule with the same name that has no such grouping (somebody else's) is left alone: install adds the package rule next to it and logs it.
-// Remove deletes by name, so when a foreign rule shares the name the package rule is not removed (that could delete the wrong one); it is logged.
+// A rule with the same name that has no such grouping (somebody else's) is never touched: install adds the package rule next to it and logs it.
+// INetFwRules::Remove deletes by name, so when a foreign rule shares the name our rule is first renamed to a unique temporary name (put_Name on
+// our own rule object) and that name is removed, so the foreign rule is never the one deleted and our rule never outlives the product.
 // Rollback: an added rule is removed. A rule removed on uninstall is added again from the same definition.
 #include "common.h"
 
@@ -45,7 +46,8 @@ struct NameMatches {
 };
 
 // Counts the rules called name: ours (grouping equals grouping) and somebody else's.
-NameMatches CountRules(INetFwRules* rules, const std::wstring& name, const std::wstring& grouping) {
+// firstOwned (optional) receives the first rule of ours that was found.
+NameMatches CountRules(INetFwRules* rules, const std::wstring& name, const std::wstring& grouping, ComPtr<INetFwRule>* firstOwned = nullptr) {
     NameMatches result;
     ComPtr<IUnknown> unknown;
     if (FAILED(rules->get__NewEnum(&unknown)) || unknown == nullptr) {
@@ -68,6 +70,10 @@ NameMatches CountRules(INetFwRules* rules, const std::wstring& name, const std::
                 BSTR group = nullptr;
                 const std::wstring current = SUCCEEDED(rule->get_Grouping(&group)) ? TakeBstr(group) : L"";
                 if (current == grouping) {
+                    if (result.owned == 0 && firstOwned != nullptr) {
+                        *firstOwned = rule;
+                    }
+
                     ++result.owned;
                 } else {
                     ++result.foreign;
@@ -81,27 +87,53 @@ NameMatches CountRules(INetFwRules* rules, const std::wstring& name, const std::
     return result;
 }
 
-// Removes our rule called name. Returns false (and removes nothing) when there is none, or when a foreign rule shares the name.
+// A name that cannot belong to any other rule, used to remove one of our rules without touching a foreign rule of the same name.
+std::wstring UniqueTempName() {
+    GUID guid{};
+    if (FAILED(CoCreateGuid(&guid))) {
+        Fail(L"Could not create a temporary firewall rule name.");
+    }
+
+    wchar_t text[64]{};
+    StringFromGUID2(guid, text, 64);
+    return L"Installo-removing-" + std::wstring(text);
+}
+
+// Removes our rules called name (only rules of our grouping are ever removed). Returns false when there is none.
 bool RemoveOwnedRule(MSIHANDLE h, INetFwRules* rules, const std::wstring& name, const std::wstring& grouping) {
-    const NameMatches matches = CountRules(rules, name, grouping);
-    if (matches.owned == 0) {
-        return false;
-    }
-
-    if (matches.foreign > 0) {
-        LogInfo(h, L"firewall rule '" + name + L"' shares its name with a rule of another owner; the package rule is left in place.");
-        return false;
-    }
-
+    bool removed = false;
     // Remove deletes one rule per call; loop in case duplicates of ours exist (bounded).
-    for (int i = 0; i < 32 && CountRules(rules, name, grouping).owned > 0; ++i) {
-        const HRESULT hr = rules->Remove(Bstr(name));
+    for (int i = 0; i < 32; ++i) {
+        ComPtr<INetFwRule> owned;
+        const NameMatches matches = CountRules(rules, name, grouping, &owned);
+        if (matches.owned == 0 || owned == nullptr) {
+            break;
+        }
+
+        std::wstring target = name;
+        if (matches.foreign > 0) {
+            target = UniqueTempName();
+            const HRESULT renamed = owned->put_Name(Bstr(target));
+            if (FAILED(renamed)) {
+                FailHr(L"Could not remove the firewall rule '" + name + L"' (another rule has the same name)", renamed);
+            }
+
+            LogInfo(h, L"firewall rule '" + name + L"' shares its name with a rule of another owner; only the package rule is removed.");
+        }
+
+        const HRESULT hr = rules->Remove(Bstr(target));
         if (FAILED(hr)) {
+            if (target != name) {
+                owned->put_Name(Bstr(name));  // best effort: give the rule its name back
+            }
+
             FailHr(L"Could not remove the firewall rule '" + name + L"'", hr);
         }
+
+        removed = true;
     }
 
-    return true;
+    return removed;
 }
 
 long ParseProfiles(const std::wstring& text) {
@@ -219,13 +251,10 @@ void Apply(MSIHANDLE h, const Record& r) {
     const std::wstring grouping = GroupingOf(r);
     const std::wstring state = journal::PathFor(r, L"state");
     if (r.Get(L"Op") == L"remove") {
-        const NameMatches matches = CountRules(rules.Get(), name, grouping);
-        if (matches.owned > 0 && matches.foreign == 0) {
+        if (CountRules(rules.Get(), name, grouping).owned > 0) {
             journal::Write(state, "removed");
             RemoveOwnedRule(h, rules.Get(), name, grouping);
             LogInfo(h, L"firewall rule removed: " + name);
-        } else if (matches.owned > 0) {
-            LogInfo(h, L"firewall rule '" + name + L"' shares its name with a rule of another owner; it is left in place.");
         }
 
         return;
@@ -234,11 +263,6 @@ void Apply(MSIHANDLE h, const Record& r) {
     const NameMatches matches = CountRules(rules.Get(), name, grouping);
     if (matches.foreign > 0) {
         LogInfo(h, L"a firewall rule named '" + name + L"' that this package did not create exists; it is left alone and the package rule is added next to it.");
-    }
-
-    if (matches.owned > 0 && matches.foreign > 0) {
-        LogInfo(h, L"firewall rule already present: " + name);  // cannot replace by name without risking the foreign rule
-        return;
     }
 
     journal::Write(state, "added");

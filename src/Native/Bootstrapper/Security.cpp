@@ -43,9 +43,21 @@ std::wstring MaskCommandLine(const std::wstring& commandLine)
 {
     std::wstring out, token;
     bool quoted = false;
+    bool maskNext = false; // "PROP= value": the value is the next token
     auto flush = [&]()
     {
         if (token.empty()) return;
+        if (maskNext)
+        {
+            maskNext = false;
+            if (token.front() != L'/' && token.find(L'=') == std::wstring::npos)
+            {
+                out += L"***";
+                token.clear();
+                return;
+            }
+        }
+
         std::wstring bare = token;
         // "PROP=value" as one quoted token
         if (bare.size() >= 2 && bare.front() == L'"') bare.erase(0, 1);
@@ -59,6 +71,7 @@ std::wstring MaskCommandLine(const std::wstring& commandLine)
         if (!StartsWithChar(bare, L'/', L'-') && isName)
         {
             out += bare.substr(0, eq) + L"=***";
+            maskNext = eq + 1 == bare.size() && token.back() != L'"';
         }
         else
         {
@@ -300,7 +313,7 @@ bool SameFile(const std::wstring& a, const std::wstring& b)
 // renamed after it started and another file put at the old path), so the identity (volume and file id) of the handle we hold is compared with
 // the identity of the file the loader mapped (GetMappedFileName follows renames). The handle stays open without write or delete sharing, so
 // from here on the image cannot be replaced or renamed under us.
-bool IsRunningImage(HANDLE held, std::wstring& error)
+bool IsRunningImage(HANDLE held, std::wstring& error, bool failClosed, const wchar_t* mappedName)
 {
     const std::wstring heldId = FileIdText(held);
     if (heldId.empty())
@@ -310,11 +323,22 @@ bool IsRunningImage(HANDLE held, std::wstring& error)
     }
 
     wchar_t mapped[1024] = {};
-    const DWORD n = K32GetMappedFileNameW(GetCurrentProcess(), GetModuleHandleW(nullptr), mapped, _countof(mapped));
+    DWORD n = K32GetMappedFileNameW(GetCurrentProcess(), GetModuleHandleW(nullptr), mapped, _countof(mapped));
+    if (mappedName != nullptr) // test hook: pretend the loader reported this name
+    {
+        wcsncpy_s(mapped, mappedName, _TRUNCATE);
+        n = static_cast<DWORD>(wcslen(mapped));
+    }
+
     if (n == 0 || n >= _countof(mapped))
     {
-        Log(L"image identity: the mapped file name is not available (%lu); only the path was checked", GetLastError());
-        return true;
+        Log(L"image identity: the mapped file name is not available (%lu)%s", GetLastError(), failClosed ? L"; refused" : L"; only the path was checked");
+        if (failClosed)
+        {
+            error = L"Cannot confirm that the setup file is the running image.";
+        }
+
+        return !failClosed;
     }
 
     // \Device\HarddiskVolume3\... opens through the global root of the object namespace.
@@ -322,8 +346,13 @@ bool IsRunningImage(HANDLE held, std::wstring& error)
     HANDLE image = CreateFileW(name.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (image == INVALID_HANDLE_VALUE)
     {
-        Log(L"image identity: cannot open the mapped file (%lu); only the path was checked", GetLastError());
-        return true;
+        Log(L"image identity: cannot open the mapped file (%lu)%s", GetLastError(), failClosed ? L"; refused" : L"; only the path was checked");
+        if (failClosed)
+        {
+            error = L"Cannot confirm that the setup file is the running image.";
+        }
+
+        return !failClosed;
     }
 
     const std::wstring imageId = FileIdText(image);
