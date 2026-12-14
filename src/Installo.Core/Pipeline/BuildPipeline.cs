@@ -1,4 +1,4 @@
-﻿using Installo.Core.Build;
+﻿﻿using Installo.Core.Build;
 using Installo.Core.Bundle;
 using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
@@ -91,6 +91,12 @@ public sealed record BuildPipelineOptions(string YamlPath)
     /// <summary>YAML text to build instead of the file on disk (an editor with unsaved changes). Paths still resolve against <see cref="YamlPath"/>.</summary>
     public string? Text { get; init; }
 
+    /// <summary>Build profile (a name under <c>profiles</c> in the YAML) whose variable values apply.</summary>
+    public string? Profile { get; init; }
+
+    /// <summary>Variable values that win over the profile and the YAML <c>variables</c> (<c>--var name=value</c>).</summary>
+    public IReadOnlyDictionary<string, string>? Variables { get; init; }
+
     /// <summary>Checked between steps; a step that is running is not interrupted.</summary>
     public CancellationToken CancellationToken { get; init; }
 
@@ -174,7 +180,8 @@ public static class BuildPipeline
 
         // 1. Parse.
         Progress($"[1/8] Parsing {show(yaml)}");
-        var parse = options.Text is null ? ProjectParser.ParseFile(yaml) : ProjectParser.Parse(options.Text, yaml);
+        var parseOptions = new ParseOptions { Profile = options.Profile, Variables = options.Variables };
+        var parse = options.Text is null ? ProjectParser.ParseFile(yaml, parseOptions) : ProjectParser.Parse(options.Text, yaml, parseOptions);
         all.AddRange(parse.Diagnostics);
         if (parse.HasErrors || parse.Project is not { } parsed)
             return Finish(null);

@@ -81,6 +81,12 @@ namespace Installo.MsBuild
         /// <summary>Previous MSI for the Upgrade Guard.</summary>
         public string? Baseline { get; set; }
 
+        /// <summary>Build profile: a name under <c>profiles</c> in the YAML whose variable values apply.</summary>
+        public string? Profile { get; set; }
+
+        /// <summary>Variable values that win over the profile, as <c>name=value</c> items separated by semicolons.</summary>
+        public string? Variables { get; set; }
+
         /// <summary>False skips the Intune, winget and guide outputs.</summary>
         public bool WriteOutputs { get; set; } = true;
 
@@ -171,6 +177,8 @@ namespace Installo.MsBuild
             yield return "PfxPasswordEnvVar=" + PfxPasswordEnvVar;
             yield return "TimestampUrl=" + TimestampUrl;
             yield return "Baseline=" + Baseline;
+            yield return "Profile=" + Profile;
+            yield return "Variables=" + Variables;
             yield return "WriteOutputs=" + (WriteOutputs ? "true" : "false");
             yield return "NativeDirectory=" + NativeDirectory;
         }

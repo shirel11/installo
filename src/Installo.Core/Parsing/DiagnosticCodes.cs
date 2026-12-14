@@ -90,4 +90,19 @@ public static class ParseCodes
     public const string InvalidExpectRegistry = "INS1104";
     /// <summary>An <c>expect[].minVersion</c> is not a version with two to four numeric fields.</summary>
     public const string InvalidExpectVersion = "INS1105";
+
+    /// <summary>A <c>${name}</c> reference names a variable that is not declared (not in <c>variables</c>, the profile or <c>--var</c>).</summary>
+    public const string UnknownVariable = "INS1130";
+    /// <summary>The requested build profile is not declared under <c>profiles</c>.</summary>
+    public const string UnknownProfile = "INS1131";
+    /// <summary>A <c>${git.*}</c> variable is used but Git is not installed, the folder is not a repository, or there is no tag.</summary>
+    public const string GitUnavailable = "INS1132";
+    /// <summary>A <c>variables</c> or <c>profiles</c> section is malformed (bad name, reserved name, value that is not text).</summary>
+    public const string InvalidVariableDefinition = "INS1133";
+    /// <summary>Variables refer to each other in a circle.</summary>
+    public const string CircularVariable = "INS1134";
+    /// <summary>A <c>${</c> reference is not closed or has no name.</summary>
+    public const string MalformedVariableReference = "INS1135";
+    /// <summary>A <c>${env:NAME}</c> reference names an environment variable that is not set.</summary>
+    public const string EnvironmentVariableNotSet = "INS1136";
 }
