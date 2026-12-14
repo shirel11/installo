@@ -47,7 +47,7 @@ internal static class IceCubLocator
             CubName);
     }
 
-    private static string? KitsBin()
+    internal static string? KitsBin()
     {
         string root = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         string bin = Path.Combine(root, "Windows Kits", "10", "bin");
@@ -93,7 +93,7 @@ internal static class IceCubLocator
     }
 
     /// <summary>Version folders under the SDK bin directory, newest first.</summary>
-    private static IEnumerable<string> VersionDirs(string bin) =>
+    internal static IEnumerable<string> VersionDirs(string bin) =>
         Directory.EnumerateDirectories(bin)
             .Select(d => (Dir: d, Version: Version.TryParse(Path.GetFileName(d), out Version? v) ? v : null))
             .Where(x => x.Version is not null)
