@@ -21,6 +21,7 @@ public static class Program
           installo lint [<installo.yaml or folder>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
+          installo serve [--stdio]
           installo version
 
         Global options:
@@ -119,6 +120,7 @@ public static class Program
             "test" => Commands.Test(ctx),
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
+            "serve" => Commands.Serve(ctx),
             _ => Commands.Version(ctx),
         };
     }
@@ -169,6 +171,9 @@ public static class Program
             case "validate":
                 values["--cub"] = "cub";
                 values["--suppress"] = "suppress";
+                break;
+            case "serve":
+                flags["--stdio"] = "stdio";
                 break;
             case "lint":
             case "log":
