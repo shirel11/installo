@@ -93,6 +93,10 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1103"></a>`INS1103` | Error | `expect[].http` is not an `http://` or `https://` URL to `localhost`, `127.0.0.1` or `[::1]`. The Sandbox test only reaches the machine itself. |
 | <a id="ins1104"></a>`INS1104` | Error | `expect[].registry` does not start with `HKLM`, `HKCU`, `HKCR` or `HKU` followed by a key path. |
 | <a id="ins1105"></a>`INS1105` | Error | `expect[].minVersion` is not a version with two to four numeric fields, for example `1.4.0`. |
+| <a id="ins1080"></a>`INS1080` | Error | A font file in `fonts` is not a `.ttf`, `.otf` or `.ttc` file (the extension cannot contain a wildcard). |
+| <a id="ins1081"></a>`INS1081` | Error | A certificate file in `certificates` is not a `.cer`, `.crt`, `.pem`, `.der`, `.pfx` or `.p12` file. |
+| <a id="ins1082"></a>`INS1082` | Error | `certificates[].passwordProperty` is not a valid public property name (UPPER CASE letters, digits, `_` and `.`). |
+| <a id="ins1083"></a>`INS1083` | Error | `certificates[].passwordProperty` is set for a file that is not a PFX. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -172,6 +176,14 @@ Reserved for deterministic identifiers and version rules. Problems with the vers
 | <a id="ins3111"></a>`INS3111` | Error | The `icon` of a file association, protocol or context menu entry is not among the installed files. |
 | <a id="ins3112"></a>`INS3112` | Error | A shell entry produces a registry key longer than 255 characters, or the derived ProgId is not valid. Set `progId` explicitly. |
 | <a id="ins3113"></a>`INS3113` | Error | Two shell entries write the same registry key (same ProgId, extension, scheme or menu id). |
+| <a id="ins3120"></a>`INS3120` | Error | A font file is missing, unreadable, matched no files, or is not a valid font. |
+| <a id="ins3121"></a>`INS3121` | Error | Fonts cannot be installed by a dual-purpose package. Use `scope: perMachine` or `scope: perUser`. |
+| <a id="ins3122"></a>`INS3122` | Error | Two fonts would be installed with the same file name. |
+| <a id="ins3123"></a>`INS3123` | Error | A certificate file is missing, unreadable, not a certificate, or not a valid PFX (PKCS#12) file. |
+| <a id="ins3124"></a>`INS3124` | Error | A `localMachine` certificate needs a per-machine package (`scope: perMachine`). |
+| <a id="ins3125"></a>`INS3125` | Error | The same certificate is listed twice for the same store and location. |
+| <a id="ins3126"></a>`INS3126` | Error | The PFX password property is also defined in `properties` (that would store the password in the MSI) or is reserved. |
+| <a id="ins3127"></a>`INS3127` | Error | A certificate entry could not be turned into installer rows. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -198,6 +210,10 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4017"></a>`INS4017` | Warning | RemoveExistingProducts is missing. |
 | <a id="ins4018"></a>`INS4018` | Warning | RemoveExistingProducts runs after InstallFinalize. |
 | <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
+| <a id="ins4120"></a>`INS4120` | Warning | A certificate is added to `LocalMachine\Root`: every user and service on the machine trusts everything it issues. |
+| <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |
+| <a id="ins4122"></a>`INS4122` | Warning | A certificate is added to `CurrentUser\Root`: Windows asks the user to confirm, so the install is not silent. |
+| <a id="ins4123"></a>`INS4123` | Warning | A PFX is stored inside the MSI: the private key is protected only by the PFX password. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

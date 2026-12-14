@@ -129,6 +129,8 @@ const TOPIC_OF_KEY: Record<string, Topic> = {
   scheduledTasks: "behavior",
   configEdits: "behavior",
   permissions: "behavior",
+  fonts: "behavior",
+  certificates: "behavior",
   properties: "behavior",
   signing: "build",
   outputs: "build",

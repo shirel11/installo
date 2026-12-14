@@ -62,6 +62,15 @@ public static class NativeCustomActions
     /// <summary>Custom action type: DLL from Binary table, commit, deferred, no impersonation, hidden target (1 + 512 + 1024 + 2048 + 8192).</summary>
     public const int TypeCommit = 1 | 512 | 1024 | 2048 | HideTarget;
 
+    /// <summary>Custom action type: DLL from Binary table, deferred, impersonating the installing user, hidden target (1 + 1024 + 8192). For CurrentUser features.</summary>
+    public const int TypeDeferredUser = 1 | 1024 | HideTarget;
+
+    /// <summary>Custom action type: DLL from Binary table, rollback, deferred, impersonating the installing user, hidden target (1 + 256 + 1024 + 8192).</summary>
+    public const int TypeRollbackUser = 1 | 256 | 1024 | HideTarget;
+
+    /// <summary>Custom action type: DLL from Binary table, commit, deferred, impersonating the installing user, hidden target (1 + 512 + 1024 + 8192).</summary>
+    public const int TypeCommitUser = 1 | 512 | 1024 | HideTarget;
+
     /// <summary>Name of the commit action and of the property that carries its data.</summary>
     public const string CommitAction = "InstalloCommit";
 
@@ -74,8 +83,11 @@ public static class NativeCustomActions
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_.]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The features: name, table, first sequence number (scheduler, rollback and execute use base, base+1, base+2).</summary>
-    private sealed record Feature(string Name, TableDefinition Table, int Sequence)
+    private sealed record Feature(string Name, TableDefinition Table, int Sequence, bool User = false)
     {
+        /// <summary>Commit action of a feature that runs as the installing user (it cleans that user's rollback journal).</summary>
+        public string Commit => $"Installo{Name}Commit";
+
         public string Schedule => $"Installo{Name}Schedule";
 
         public string Rollback => $"Installo{Name}Rollback";
@@ -91,7 +103,10 @@ public static class NativeCustomActions
     private static readonly Feature XmlEdit = new("XmlEdit", NativeTables.XmlEdit, 5745);
     private static readonly Feature ScheduledTask = new("ScheduledTask", NativeTables.ScheduledTask, 5950);
 
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, ScheduledTask];
+    private static readonly Feature Certificate = new("Certificate", NativeTables.Certificate, 5760);
+    private static readonly Feature UserCertificate = new("UserCertificate", NativeTables.UserCertificate, 5770, User: true);
+
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, ScheduledTask];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
@@ -109,7 +124,8 @@ public static class NativeCustomActions
 
     /// <summary>Names of every function the DLL must export (what <c>CustomAction.Target</c> refers to).</summary>
     public static IReadOnlyList<string> ExportedFunctionNames { get; } =
-        [.. Features.SelectMany(f => new[] { $"Installo_{f.Name}Schedule", $"Installo_{f.Name}Execute", $"Installo_{f.Name}Rollback" }), CommitExport];
+        [.. Features.SelectMany(f => new[] { $"Installo_{f.Name}Schedule", $"Installo_{f.Name}Execute", $"Installo_{f.Name}Rollback" }),
+            .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport];
 
     /// <summary>
     /// Finds the built DLL for a package platform. Search order: <c>%INSTALLO_NATIVE_CA_DIR%\&lt;platform&gt;</c>,
@@ -162,6 +178,8 @@ public static class NativeCustomActions
             (Firewall, [.. specs.FirewallRules.Select(Row)]),
             (JsonEdit, [.. specs.JsonEdits.Select(Row)]),
             (XmlEdit, [.. specs.XmlEdits.Select(Row)]),
+            (Certificate, [.. specs.Certificates.Where(c => !c.CurrentUser).Select(c => c.ToRow())]),
+            (UserCertificate, [.. specs.Certificates.Where(c => c.CurrentUser).Select(c => c.ToRow())]),
             (ScheduledTask, [.. specs.ScheduledTasks.Select(Row)]),
         };
         rowsByFeature.RemoveAll(f => f.Rows.Count == 0);
@@ -182,14 +200,20 @@ public static class NativeCustomActions
         foreach (var (feature, _) in rowsByFeature)
         {
             customActions.Add(ActionRow(feature.Schedule, TypeImmediate, $"Installo_{feature.Name}Schedule"));
-            customActions.Add(ActionRow(feature.Rollback, TypeRollback, $"Installo_{feature.Name}Rollback"));
-            customActions.Add(ActionRow(feature.Execute, TypeDeferred, $"Installo_{feature.Name}Execute"));
+            customActions.Add(ActionRow(feature.Rollback, feature.User ? TypeRollbackUser : TypeRollback, $"Installo_{feature.Name}Rollback"));
+            customActions.Add(ActionRow(feature.Execute, feature.User ? TypeDeferredUser : TypeDeferred, $"Installo_{feature.Name}Execute"));
 
             // Scheduler first, then the rollback action, then the execute action (rollback must precede the work it undoes).
             // The deferred rows only run when the scheduler found work: it sets the property named like the action.
             sequence.Add([feature.Schedule, null, feature.Sequence]);
             sequence.Add([feature.Rollback, $"{feature.Rollback}<>\"\"", feature.Sequence + 1]);
             sequence.Add([feature.Execute, $"{feature.Execute}<>\"\"", feature.Sequence + 2]);
+            if (feature.User)
+            {
+                // The user commit action deletes that user's rollback journal after a successful install.
+                customActions.Add(ActionRow(feature.Commit, TypeCommitUser, $"Installo_{feature.Name}Commit"));
+                sequence.Add([feature.Commit, $"{feature.Commit}<>\"\"", feature.Sequence + 3]);
+            }
         }
 
         customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
@@ -276,6 +300,13 @@ public static class NativeCustomActions
             Literal("XML edit", s.Id, "XPath", s.XPath);
             Expanded("XML edit", s.Id, "Value", s.Value);
             Literal("XML edit", s.Id, "Namespaces", s.Namespaces);
+        }
+
+        foreach (var s in specs.Certificates)
+        {
+            Literal("certificate", s.Id, "Name", s.Name);
+            Literal("certificate", s.Id, "Store", s.Store);
+            Literal("certificate", s.Id, "PasswordProperty", s.PasswordProperty);
         }
 
         return problems;

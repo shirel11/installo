@@ -257,6 +257,7 @@ internal sealed partial class PackagePlanner
         "StopServices" or "DeleteServices" or "InstallServices" or "StartServices" =>
             _rows.Has(MsiTables.ServiceInstall) || _rows.Has(MsiTables.ServiceControl),
         "LaunchConditions" => _rows.Has(MsiTables.LaunchCondition),
+        "RegisterFonts" or "UnregisterFonts" => _rows.Has(MsiTables.Font),
         _ when action.EndsWith("Dlg", StringComparison.Ordinal) => false,
         _ => !TableDependentActions.Contains(action),
     };

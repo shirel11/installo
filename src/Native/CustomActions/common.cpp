@@ -984,6 +984,27 @@ UINT RunSchedule(MSIHANDLE h, const ScheduleSpec& spec) {
                 continue;
             }
 
+            // A secret (the PFX password): the table names a public property; its value is read now (first install only) and carried as
+            // "Password". It is never a template reference, so it is not saved in the install settings store, and it is empty during
+            // maintenance. Wrappers that use it remove it from the rollback data (see certificate.cpp). The property must be hidden.
+            const std::wstring secretName = record.Get(L"PasswordProperty");
+            if (!secretName.empty()) {
+                if (!IsPropertyName(secretName)) {
+                    Fail(std::wstring(L"The password property name in ") + spec.table + L" row '" + rowKey + L"' is not valid.");
+                }
+
+                if (!maintenance && std::wstring(op) == L"install") {
+                    const std::wstring secret = GetProperty(h, secretName.c_str());
+                    if (!IsSafeText(secret)) {
+                        Fail(L"The property " + secretName + L" contains a control character, which is not allowed. Installation stopped.");
+                    }
+
+                    if (!secret.empty()) {
+                        record.Set(L"Password", secret);
+                    }
+                }
+            }
+
             record.Set(L"Op", op);
             record.Set(L"Token", token);
             record.Set(L"Idx", std::to_wstring(records.size()));
