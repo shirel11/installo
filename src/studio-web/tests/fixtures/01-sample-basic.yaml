@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+schemaVersion: 1
+
+product:
+  name: Acme Agent
+  manufacturer: Acme Ltd
+  version: 1.4.0
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93
+  description: Background agent that syncs data with the Acme cloud.
+  helpUrl: https://example.com/acme-agent/help
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Acme\\Agent"
+
+files:
+  - source: publish/
+    exclude: ["*.pdb"]
+  - source: config/appsettings.default.json
+    target: config
+
+shortcuts:
+  - name: Acme Agent Console
+    target: AcmeAgent.Console.exe
+    location: startMenu
+    description: Open the Acme Agent console
+
+registry:
+  - root: HKLM
+    key: Software\Acme\Agent
+    name: InstallChannel
+    value: stable
+    type: string
+
+environment:
+  - name: ACME_AGENT_HOME
+    value: "[INSTALLDIR]"
+    action: set
+
+services:
+  - name: AcmeAgent
+    displayName: Acme Agent
+    description: Syncs data with the Acme cloud.
+    executable: AcmeAgent.Service.exe
+    account: NT SERVICE\AcmeAgent
+    start: delayedAuto
+
+ui:
+  style: modern
+  launchAfterInstall: AcmeAgent.Console.exe
+
+firewall:
+  - name: Acme Agent
+    program: AcmeAgent.Service.exe
+    port: "8080"
+    protocol: tcp
+    direction: in
+    profiles: "domain,private"
+    remoteAddresses: LocalSubnet
+
+permissions:
+  - path: logs
+    grant:
+      Users: modify
+      NT SERVICE\AcmeAgent: full
+  - service: AcmeAgent
+    grant:
+      Users: start-stop
+  # Detailed rights: a list per account (see schema for the full vocabulary per target).
+  - path: data
+    grant:
+      Users: [readData, writeData, appendData, readAttributes, execute]
+  - registry: HKLM\Software\Acme\Agent
+    grant:
+      Users: [keyRead, queryValue, enumerateSubkeys]
+  # Raw SDDL escape hatch: written as is, SYSTEM and Administrators are not added automatically.
+  - path: config
+    sddl: "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
+
+configEdits:
+  - file: config/appsettings.default.json
+    path: /Logging/LogLevel/Default
+    value: "[LOG_LEVEL]"
+    type: string
+
+properties:
+  LOG_LEVEL: Information
+
+outputs:
+  intune: true
+  winget: true
+  wingetPackageId: Acme.Agent
+  wingetInstallerUrl: https://example.com/downloads/acme-agent-1.4.0.msi
+  guide: true
+
+upgrade:
+  allowDowngrade: false

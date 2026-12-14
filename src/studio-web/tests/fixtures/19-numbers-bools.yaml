@@ -1,0 +1,15 @@
+product:
+  name: Typed
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD
+  language: 1033
+files:
+  - source: app/
+upgrade:
+  allowDowngrade: false
+  allowSameVersionUpgrade: true
+firewall:
+  - name: Typed
+    port: 8080
+    protocol: tcp

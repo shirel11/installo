@@ -1,0 +1,13 @@
+product:
+  name: Block Text
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: 44444444-4444-4444-4444-444444444444
+  description: |
+    First line of the description.
+    Second line.
+  helpUrl: >-
+    https://example.com/help
+    /page
+files:
+  - source: app/

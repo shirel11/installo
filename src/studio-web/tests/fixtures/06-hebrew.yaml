@@ -1,0 +1,19 @@
+# קובץ פרויקט להתקנת מערכת
+product:
+  name: מערכת ניהול משרד
+  manufacturer: חברת אקמה בע"מ
+  version: 3.1.0
+  upgradeCode: ABCDEFAB-1234-5678-9ABC-DEF012345678
+  description: "סוכן רקע שמסנכרן נתונים מול הענן # לא הערה"
+  language: 1037 # עברית
+
+files:
+  - source: publish/
+    exclude:
+      - "*.pdb"
+      - "*.xml"
+
+shortcuts:
+  - name: פתח את המערכת
+    target: Office.exe
+    description: מפעיל את המערכת

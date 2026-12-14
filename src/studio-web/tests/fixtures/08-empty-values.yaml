@@ -1,0 +1,12 @@
+product:
+  name: Empty Things
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: 33333333-3333-3333-3333-333333333333
+  description:
+  icon:
+files:
+  - source: app/
+shortcuts:
+registry: []
+ui:

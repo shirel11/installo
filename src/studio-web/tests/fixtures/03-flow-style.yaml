@@ -1,0 +1,6 @@
+product: {name: Acme Agent, manufacturer: Acme Ltd, version: 1.4.0, upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93}
+platform: x64
+scope: perMachine
+files: [{source: publish/, target: bin}, {source: config/}]
+shortcuts: [{name: Console, target: Console.exe}]
+ui: {style: modern}

@@ -1,0 +1,14 @@
+installDir: "[ProgramFiles64Folder]\\Acme\\Typed"
+product:
+  name: Win Paths
+  manufacturer: Acme
+  version: 1.0.0
+  upgradeCode: EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE
+files:
+  - source: ..\build\out\
+    target: bin\tools
+registry:
+  - root: HKLM
+    key: Software\Acme\Typed
+    name: Channel
+    value: stable
