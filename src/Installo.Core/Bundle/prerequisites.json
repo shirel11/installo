@@ -1,0 +1,987 @@
+{
+  "schema": 1,
+  "generated": "2026-12-14",
+  "entries": [
+    {
+      "id": "dotnet-runtime-8",
+      "displayName": ".NET Runtime 8",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/8.0/dotnet-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-8-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 8,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/8.0/dotnet-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-8-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 8,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/8.0/dotnet-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-8-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 8,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dotnet-runtime-9",
+      "displayName": ".NET Runtime 9",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/9.0/dotnet-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-9-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 9,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/9.0/dotnet-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-9-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 9,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/9.0/dotnet-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-9-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 9,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dotnet-runtime-10",
+      "displayName": ".NET Runtime 10",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/10.0/dotnet-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-10-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 10,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/10.0/dotnet-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-10-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 10,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/10.0/dotnet-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-runtime-10-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.NETCore.App",
+                "major": 10,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dotnet-desktop-8",
+      "displayName": ".NET Desktop Runtime 8",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-8-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 8,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-8-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 8,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-8-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 8,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dotnet-desktop-9",
+      "displayName": ".NET Desktop Runtime 9",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/9.0/windowsdesktop-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-9-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 9,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/9.0/windowsdesktop-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-9-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 9,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/9.0/windowsdesktop-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-9-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 9,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "dotnet-desktop-10",
+      "displayName": ".NET Desktop Runtime 10",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-10-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 10,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-10-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 10,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "dotnet-desktop-10-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.WindowsDesktop.App",
+                "major": 10,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "aspnetcore-8",
+      "displayName": "ASP.NET Core Runtime 8",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/8.0/aspnetcore-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-8-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 8,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/8.0/aspnetcore-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-8-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 8,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/8.0/aspnetcore-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-8-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 8,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "aspnetcore-9",
+      "displayName": "ASP.NET Core Runtime 9",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/9.0/aspnetcore-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-9-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 9,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/9.0/aspnetcore-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-9-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 9,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/9.0/aspnetcore-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-9-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 9,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "aspnetcore-10",
+      "displayName": "ASP.NET Core Runtime 10",
+      "aliases": [],
+      "family": "dotnet",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/dotnet/core/install/windows",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "aka.ms evergreen link (redirects to the latest servicing release), verified by Authenticode signature. Detection: registry HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\<arch>\\sharedfx\\<framework> (value names are versions; 32-bit view for x86) with fallback to the documented folder %ProgramFiles%\\dotnet\\shared\\<framework>\\<version>. The registry layout is not described on Learn (taken from dotnet/runtime installer sources), the folder layout is.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/dotnet/10.0/aspnetcore-runtime-win-x64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-10-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 10,
+                "arch": "x64"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/dotnet/10.0/aspnetcore-runtime-win-x86.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-10-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 10,
+                "arch": "x86"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/dotnet/10.0/aspnetcore-runtime-win-arm64.exe",
+          "sha256": null,
+          "fileName": "aspnetcore-10-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "dotnetSharedFramework",
+                "framework": "Microsoft.AspNetCore.App",
+                "major": 10,
+                "arch": "arm64"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "vcredist-2015-2022",
+      "displayName": "Microsoft Visual C++ 2015-2022 Redistributable",
+      "aliases": [
+        "vcredist-2022",
+        "vcredist-2015",
+        "vcredist-14",
+        "vcredist"
+      ],
+      "family": "vcredist",
+      "silentArgs": "/install /quiet /norestart",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+      "urlVerified": true,
+      "detectionVerified": true,
+      "notes": "Latest supported v14 permalinks (documented on Learn, also used by VS 2017-2026). Detection key HKLM\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\<arch>: Installed=1 and Version >= 14.30 (VS 2022 17.0); this is the widely documented layout, the Learn page itself only links the command-line options page. Exit 1638 and 0x80070666 mean a newer version is already present.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/vc14/vc_redist.x64.exe",
+          "sha256": null,
+          "fileName": "vc_redist.x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "64",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64",
+                "value": "Installed",
+                "op": "dwordEquals",
+                "data": "1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "64",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64",
+                "value": "Version",
+                "op": "versionAtLeast",
+                "data": "14.30.0.0"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/vc14/vc_redist.x86.exe",
+          "sha256": null,
+          "fileName": "vc_redist.x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "32",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86",
+                "value": "Installed",
+                "op": "dwordEquals",
+                "data": "1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "32",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x86",
+                "value": "Version",
+                "op": "versionAtLeast",
+                "data": "14.30.0.0"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/vc14/vc_redist.arm64.exe",
+          "sha256": null,
+          "fileName": "vc_redist.arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "64",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\ARM64",
+                "value": "Installed",
+                "op": "dwordEquals",
+                "data": "1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "64",
+                "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\ARM64",
+                "value": "Version",
+                "op": "versionAtLeast",
+                "data": "14.30.0.0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "webview2",
+      "displayName": "Microsoft Edge WebView2 Runtime",
+      "aliases": [
+        "webview2-evergreen"
+      ],
+      "family": "webview2",
+      "silentArgs": "/silent /install",
+      "successExitCodes": [
+        0,
+        3010,
+        1641,
+        1638,
+        2147944038
+      ],
+      "rebootExitCodes": [
+        3010,
+        1641
+      ],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": false,
+      "docs": "https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution",
+      "urlVerified": true,
+      "detectionVerified": true,
+      "notes": "Evergreen bootstrapper (fwlink 2124703, serves MicrosoftEdgeWebview2Setup.exe). Detection and silent arguments are quoted from the distribution page: pv under EdgeUpdate\\Clients\\{F3017226-...} in HKLM (WOW6432Node on 64-bit Windows, which is the 32-bit view) or HKCU, version greater than 0.0.0.0. Elevated run gives a per-machine install.",
+      "platforms": {
+        "x64": {
+          "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+          "sha256": null,
+          "fileName": "MicrosoftEdgeWebview2Setup.exe",
+          "detection": {
+            "match": "any",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "32",
+                "key": "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKCU",
+                "view": "default",
+                "key": "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+          "sha256": null,
+          "fileName": "MicrosoftEdgeWebview2Setup.exe",
+          "detection": {
+            "match": "any",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "32",
+                "key": "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKCU",
+                "view": "default",
+                "key": "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+          "sha256": null,
+          "fileName": "MicrosoftEdgeWebview2Setup.exe",
+          "detection": {
+            "match": "any",
+            "rules": [
+              {
+                "type": "registryValue",
+                "hive": "HKLM",
+                "view": "32",
+                "key": "SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              },
+              {
+                "type": "registryValue",
+                "hive": "HKCU",
+                "view": "default",
+                "key": "Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                "value": "pv",
+                "op": "versionAtLeast",
+                "data": "0.0.0.1"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "windows-app-sdk-2.7",
+      "displayName": "Windows App SDK 2.7 Runtime",
+      "aliases": [
+        "windows-app-sdk",
+        "windowsappsdk"
+      ],
+      "family": "windows-app-sdk",
+      "silentArgs": "--quiet",
+      "successExitCodes": [
+        0
+      ],
+      "rebootExitCodes": [],
+      "signers": [
+        "Microsoft Corporation"
+      ],
+      "requiresAdmin": true,
+      "docs": "https://learn.microsoft.com/windows/apps/windows-app-sdk/deploy-unpackaged-apps",
+      "urlVerified": true,
+      "detectionVerified": false,
+      "notes": "Latest stable at the time of writing is 2.7.2 (downloads page); the versioned aka.ms links are pinned, the hash is not pinned in the catalog (Authenticode signature is checked, and offline bundles record the hash at build time). Silent switch --quiet and exit codes 0x0, 0x80073d06, 0x80070005 are documented. Detection by package family (FindPackagesByPackageFamily) is documented as the approach, but the exact 2.x family name 'Microsoft.WindowsAppRuntime.2.7_8wekyb3d8bbwe' follows the 1.x naming and is UNVERIFIED. Needs elevation for a system-wide install.",
+      "platforms": {
+        "x64": {
+          "url": "https://aka.ms/windowsappsdk/2.7/2.7.2/windowsappruntimeinstall-x64.exe",
+          "sha256": null,
+          "fileName": "windowsappruntimeinstall-x64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "appxPackageFamily",
+                "packageFamily": "Microsoft.WindowsAppRuntime.2.7_8wekyb3d8bbwe"
+              }
+            ]
+          }
+        },
+        "x86": {
+          "url": "https://aka.ms/windowsappsdk/2.7/2.7.2/windowsappruntimeinstall-x86.exe",
+          "sha256": null,
+          "fileName": "windowsappruntimeinstall-x86.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "appxPackageFamily",
+                "packageFamily": "Microsoft.WindowsAppRuntime.2.7_8wekyb3d8bbwe"
+              }
+            ]
+          }
+        },
+        "arm64": {
+          "url": "https://aka.ms/windowsappsdk/2.7/2.7.2/windowsappruntimeinstall-arm64.exe",
+          "sha256": null,
+          "fileName": "windowsappruntimeinstall-arm64.exe",
+          "detection": {
+            "match": "all",
+            "rules": [
+              {
+                "type": "appxPackageFamily",
+                "packageFamily": "Microsoft.WindowsAppRuntime.2.7_8wekyb3d8bbwe"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
