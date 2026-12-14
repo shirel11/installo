@@ -46,3 +46,13 @@ contextMenu:
     program: ShellDemo.cmd
     arguments: '/inspect "%1"'
     extensions: [.txt]
+
+# Checked by `installo test` in Windows Sandbox after install, and checked gone after uninstall.
+expect:
+  - registry: HKCU\Software\Classes\InstalloShellDemo.Document\shell\open\command
+  - registry: HKCU\Software\Classes\.ishell\OpenWithProgids
+    name: InstalloShellDemo.Document
+  - registry: HKCU\Software\Classes\installodemo
+    name: URL Protocol
+  - registry: HKCU\Software\Classes\Directory\Background\shell\OpenwithShellDemo\command
+  - registry: HKCU\Software\Classes\SystemFileAssociations\.txt\shell\InspectShellDemo\command
