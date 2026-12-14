@@ -64,6 +64,9 @@ public sealed record InstalloProject(
     /// <summary>Custom wizard pages.</summary>
     public IReadOnlyList<PageSpec> Pages { get; init; } = [];
 
+    /// <summary>Assertions checked by <c>installo test</c> inside the Windows Sandbox.</summary>
+    public IReadOnlyList<ExpectSpec> Expect { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

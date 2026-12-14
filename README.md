@@ -53,7 +53,7 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE. Run `installo init` 
 - **Signing.** Certificate store, PFX file, Azure Artifact Signing or any command. Files inside the package are signed before packaging, then the MSI, then hashes are computed.
 - **Custom wizard pages.** A `pages:` section adds typed fields (text, password, number, port, path, choice, checkbox, url, email), conditions, validation and test buttons (SQL connection, port, HTTP, folder) to the installer. Every field is a public property, so silent installs set it on the command line. See the [cookbook](docs/cookbook.md#custom-pages-with-a-sql-test-button).
 - **Prerequisites and `setup.exe`.** List `.NET`, `VC++`, WebView2 or the Windows App SDK by id, or add your own installers and drivers with detection rules. Installo builds a small native `setup.exe` that detects what is missing, installs it, verifies it afterwards (exit code 20701 when it is not there), then runs the MSI. Downloads are pinned by SHA-256 or checked by signer. See the [cookbook](docs/cookbook.md#prerequisites-net-and-vc) and [security](docs/security.md#setupexe-bootstrapper).
-- **Sandbox lifecycle test.** `installo test` installs, upgrades, repairs and uninstalls the MSI in a throwaway Windows Sandbox and reports anything left behind. It keeps the msiexec log of each step, a script transcript and `results.json`.
+- **Sandbox lifecycle test.** `installo test` installs, upgrades, repairs and uninstalls the MSI in a throwaway Windows Sandbox and reports anything left behind. It keeps the msiexec log of each step, a script transcript and `results.json`. An `expect:` list adds your own assertions (file version, registry value, service running, a program or localhost URL answering, a listening port) that are checked inside the Sandbox. See [testing](docs/testing.md).
 - **Troubleshooting.** `installo log` turns a verbose `msiexec` log into the failing action, the likely cause and a fix, and `installo doctor` checks a product that is already installed (cached MSI, broken components, duplicate versions). See the [cookbook](docs/cookbook.md#troubleshoot-a-failed-install-with-installo-log).
 - **Editor support.** `installo serve` is a language server (diagnostics, hover, completion) and automation server for editors and for [Installo Studio](docs/STUDIO.md). The protocol is documented in [`src/Installo.Server/PROTOCOL.md`](src/Installo.Server/PROTOCOL.md).
 - **Clear diagnostics.** Every message has a stable `INSxxxx` code, a file and line, and an explanation. See [diagnostics](docs/diagnostics.md).
@@ -145,6 +145,7 @@ Not available yet: patches (MSP) and the visual editor ([Installo Studio](docs/S
 - [Getting started](docs/getting-started.md)
 - [YAML reference](docs/yaml-reference.md) (generated from the schema)
 - [Cookbook](docs/cookbook.md): recipes for common packages
+- [Testing](docs/testing.md): the Sandbox test and `expect` assertions
 - [CLI reference](docs/cli.md): commands, options, exit codes
 - [Diagnostics](docs/diagnostics.md): every `INS` code
 - [Upgrades](docs/upgrades.md)

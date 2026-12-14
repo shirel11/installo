@@ -77,4 +77,17 @@ public static class ParseCodes
 
     /// <summary>The bundle accent color is not a <c>#RRGGBB</c> value.</summary>
     public const string InvalidBundleAccent = "INS1046";
+
+    /// <summary>An <c>expect</c> entry does not have exactly one assertion kind (file, registry, service, run, http, port, shortcut, environment).</summary>
+    public const string ExpectKindCount = "INS1100";
+    /// <summary>An <c>expect[].after</c> entry is not install, upgrade or repair.</summary>
+    public const string InvalidExpectPhase = "INS1101";
+    /// <summary>A number in an <c>expect</c> entry is outside its allowed range (timeoutSeconds, status, port).</summary>
+    public const string ExpectNumberOutOfRange = "INS1102";
+    /// <summary>An <c>expect[].http</c> URL is not an http or https URL to localhost, 127.0.0.1 or [::1].</summary>
+    public const string InvalidExpectUrl = "INS1103";
+    /// <summary>An <c>expect[].registry</c> key does not start with HKLM, HKCU, HKCR or HKU and a key path.</summary>
+    public const string InvalidExpectRegistry = "INS1104";
+    /// <summary>An <c>expect[].minVersion</c> is not a version with two to four numeric fields.</summary>
+    public const string InvalidExpectVersion = "INS1105";
 }

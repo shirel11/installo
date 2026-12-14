@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
+using Installo.Core.Model;
 
 namespace Installo.Cli.Sandbox;
 
@@ -23,14 +25,17 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
     /// <summary>Items the install added, as <c>kind:name</c> (file, reg, uninstall, service, task, env, firewall).</summary>
     public IReadOnlyList<string> Installed { get; init; } = [];
 
+    /// <summary>Outcomes of the <c>expect</c> assertions, empty when the project has none.</summary>
+    public IReadOnlyList<SandboxAssertion> Assertions { get; init; } = [];
+
     /// <summary>Installed items counted by kind, for example "file 9, service 1, task 1".</summary>
     public string InstalledSummary => string.Join(", ", Installed
         .GroupBy(i => i.Split(':', 2)[0])
         .OrderBy(g => g.Key, StringComparer.Ordinal)
         .Select(g => $"{g.Key} {g.Count()}"));
 
-    /// <summary>True when every step succeeded, nothing is left behind and the script did not fail.</summary>
-    public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0;
+    /// <summary>True when every step succeeded, nothing is left behind, no assertion failed and the script did not fail.</summary>
+    public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0 && !Assertions.Any(a => a.Failed);
 
     /// <summary>Parses <c>results.json</c>.</summary>
     public static SandboxResult Parse(string json)
@@ -46,8 +51,16 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
         var items = root.TryGetProperty("installed", out var i) && i.ValueKind == JsonValueKind.Array
             ? i.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
             : [];
-        return new SandboxResult(steps, installed, leftovers, error) { Installed = items };
+        var assertions = root.TryGetProperty("assertions", out var a) && a.ValueKind == JsonValueKind.Array
+            ? a.EnumerateArray().Select(x => new SandboxAssertion(
+                x.TryGetProperty("index", out var index) ? index.GetInt32() : 0,
+                Text(x, "description"), Text(x, "phase"), Text(x, "status"), Text(x, "actual"), Text(x, "message"))).ToList()
+            : [];
+        return new SandboxResult(steps, installed, leftovers, error) { Installed = items, Assertions = assertions };
     }
+
+    private static string Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 }
 
 /// <summary>Prepares the shared folder, starts Windows Sandbox and waits for the result file.</summary>
@@ -70,8 +83,17 @@ internal static class SandboxRunner
         "Enable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -All), then restart. " +
         "It needs Windows Pro or Enterprise and hardware virtualization turned on in the BIOS.";
 
-    /// <summary>Copies the MSI files, writes the script and the <c>.wsb</c>. Returns the <c>.wsb</c> path.</summary>
-    public static string Prepare(string workFolder, string msi, string? baseline, string manufacturer, bool keepOpen)
+    /// <summary>Copies the MSI files, writes the script, the optional <c>expect.json</c> and the <c>.wsb</c>. Returns the <c>.wsb</c> path.</summary>
+    /// <param name="workFolder">Host folder that is mapped into the Sandbox.</param>
+    /// <param name="msi">MSI under test.</param>
+    /// <param name="baseline">Older MSI to install first, or null.</param>
+    /// <param name="manufacturer">Manufacturer, used to scope the registry snapshot.</param>
+    /// <param name="keepOpen">True to leave the Sandbox running after the script ends.</param>
+    /// <param name="expect">Assertions from the YAML, or null. Written as JSON data, never as script text.</param>
+    /// <param name="platform">Platform of the project, used to resolve <c>[ProgramFiles]</c>.</param>
+    /// <param name="scope">Scope of the project, used to resolve <c>[ProgramFiles]</c>.</param>
+    public static string Prepare(string workFolder, string msi, string? baseline, string manufacturer, bool keepOpen,
+        IReadOnlyList<ExpectSpec>? expect = null, Platform platform = Platform.X64, InstallScope scope = InstallScope.PerMachine)
     {
         Directory.CreateDirectory(workFolder);
         Directory.CreateDirectory(Path.Combine(workFolder, "logs"));
@@ -83,6 +105,11 @@ internal static class SandboxRunner
         {
             baselineName = "baseline-" + Path.GetFileName(baseline);
             File.Copy(baseline, Path.Combine(workFolder, baselineName), overwrite: true);
+        }
+
+        if (expect is { Count: > 0 })
+        {
+            File.WriteAllText(Path.Combine(workFolder, SandboxExpect.FileName), SandboxExpect.BuildJson(expect, platform, scope), new UTF8Encoding(false));
         }
 
         File.WriteAllText(Path.Combine(workFolder, SandboxFiles.ScriptName), SandboxFiles.BuildScript(msiName, baselineName, manufacturer, keepOpen), SandboxFiles.ScriptEncoding);
