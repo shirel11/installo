@@ -78,6 +78,27 @@ public sealed class MsiLogAnalyzerTests : IDisposable
     }
 
     [Fact]
+    public void Custom_action_error_beats_later_rollback_note()
+    {
+        // Shape of a real failed install: a 5-digit custom action error, then an internal note during rollback.
+        var path = Path.Combine(_dir, "ca.log");
+        File.WriteAllLines(path,
+        [
+            "Action start 13:07:35: InstallFinalize.",
+            "MSI (s) (9C!F8) [13:07:35:449]: Product: Acme -- Error 27001. Installo error 27001: UrlAcl: account not resolved.",
+            "CustomAction InstalloUrlAclExec returned actual error code 1603",
+            "MSI (s) (9C:10) [13:07:35:600]: Note: 1: 2265 2:  3: -2147287035 ",
+            "Action ended 13:07:35: InstallFinalize. Return value 3.",
+            "MSI (s) (9C:10) [13:07:35:694]: MainEngineThread is returning 1603",
+        ]);
+
+        var a = MsiLogAnalyzer.Analyze(path);
+
+        Assert.Equal(27001, a.PrimaryError?.Code);
+        Assert.Contains("UrlAcl", a.PrimaryError!.Message);
+    }
+
+    [Fact]
     public void Failure_tail_redacts_secrets_in_free_text()
     {
         var a = MsiLogAnalyzer.Analyze(Load("fail1603", "utf8"));

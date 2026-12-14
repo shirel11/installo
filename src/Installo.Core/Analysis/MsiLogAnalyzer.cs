@@ -48,6 +48,7 @@ public static partial class MsiLogAnalyzer
         var starts = new Dictionary<string, (int Line, TimeSpan Time)>(StringComparer.OrdinalIgnoreCase);
         var actions = new List<LogAction>();
         var errors = new List<LogError>();
+        var messageLines = new HashSet<int>(); // lines of real "Error N." messages, preferred over internal notes
         var props = new Dictionary<string, (string Scope, string Value)>(StringComparer.OrdinalIgnoreCase);
         var filesInUse = new List<FileInUse>();
         var restart = new List<string>();
@@ -119,6 +120,7 @@ public static partial class MsiLogAnalyzer
             {
                 var code = int.Parse(er.Groups["c"].Value);
                 AddError(errors, code, er.Groups["m"].Value, i + 1);
+                messageLines.Add(i + 1);
                 if (code is 1721 or 1722 or 1723 && CustomActionDetail().Match(line) is { Success: true } d)
                 {
                     caName ??= d.Groups["a"].Value;
@@ -201,7 +203,10 @@ public static partial class MsiLogAnalyzer
         if (outcome == LogOutcome.Failed)
         {
             if (failureIdx >= 0)
-                primary = redactedErrors.LastOrDefault(e => e.Line <= failureIdx + 1 && e.Line >= failureIdx + 1 - 60);
+            {
+                var window = redactedErrors.Where(e => e.Line <= failureIdx + 1 && e.Line >= failureIdx + 1 - 60).ToList();
+                primary = window.LastOrDefault(e => messageLines.Contains(e.Line)) ?? window.LastOrDefault();
+            }
             primary ??= redactedErrors.FirstOrDefault();
             if (primary is null && mutexBusy)
                 primary = new LogError(1618, "Another installation is in progress.", 0);
@@ -312,7 +317,7 @@ public static partial class MsiLogAnalyzer
     [GeneratedRegex(@"^Action ended (?<t>\d{1,2}:\d{2}:\d{2}): (?<n>.+?)\. Return value (?<r>\d+)\.")]
     private static partial Regex ActionEnd();
 
-    [GeneratedRegex(@"\bError (?<c>\d{4})\.\s*(?<m>.*)$")]
+    [GeneratedRegex(@"\bError (?<c>\d{4,5})\.\s*(?<m>.*)$")]
     private static partial Regex Error();
 
     [GeneratedRegex(@"Note: 1: (?<c>\d{4}) (?<m>.*)$")]
