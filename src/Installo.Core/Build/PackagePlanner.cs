@@ -138,6 +138,7 @@ internal sealed partial class PackagePlanner
         var productCode = ChooseProductCode(DeterministicGuid.CreateMsiString(upgradeCode, productSeed));
         var packageCode = DeterministicGuid.CreateMsiString(upgradeCode, $"package|{versionText}|{PlatformName}|{contentHash}");
 
+        BuildInstances(productSeed);
         BuildProperties(productCode);
         MergeModuleProperties();
         BuildIconRows();
@@ -164,6 +165,8 @@ internal sealed partial class PackagePlanner
             Comments = _project.Product.Description,
             Timestamp = Timestamp(),
             Ui = _uiOptions,
+            InstanceProperty = _instanceProperty,
+            Instances = _instancePlans,
         };
     }
 
@@ -335,12 +338,12 @@ internal sealed partial class PackagePlanner
         }
     }
 
-    private static bool IsPublicPropertyName(string name) =>
+    internal static bool IsPublicPropertyName(string name) =>
         name.Length is > 0 and <= 72
         && (name[0] is (>= 'A' and <= 'Z') or '_')
         && name.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '.');
 
-    private static bool IsReservedPropertyName(string name) =>
+    internal static bool IsReservedPropertyName(string name) =>
         name.StartsWith("INSTALLO_", StringComparison.Ordinal)
         || name is "ALLUSERS" or "MSIINSTALLPERUSER" or "INSTALLLEVEL" or "INSTALLDIR" or "TARGETDIR" or "REINSTALL" or "REINSTALLMODE"
             or "ARPNOMODIFY" or "ARPPRODUCTICON" or "ARPHELPLINK" or "ARPURLINFOABOUT" or "ARPCOMMENTS";

@@ -100,6 +100,8 @@ public sealed record InstalloProject(
 
     /// <summary>Merge modules (.msm) merged into the package.</summary>
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
+    /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>
+    public InstancesSpec Instances { get; init; } = new();
 
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;

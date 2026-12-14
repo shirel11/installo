@@ -55,6 +55,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`iis`](#top-level-keys) | object ([iis](#iis)) | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | [`com`](#top-level-keys) | object ([com](#com)) | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | [`instrumentation`](#top-level-keys) | object ([instrumentation](#instrumentation)) | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
+| [`instances`](#top-level-keys) | object ([instances](#instances)) | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 ## Top-level keys
@@ -100,6 +101,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `iis` | object ([iis](#iis)) | no | - | - | IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall. |
 | `com` | object ([com](#com)) | no | - | - | COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\Software\Classes, dual-purpose packages HKMU\Software\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view. |
 | `instrumentation` | object ([instrumentation](#instrumentation)) | no | - | - | ETW provider manifests and performance counters, registered with the system tools (wevtutil.exe, lodctr.exe) by deferred LocalSystem custom actions. Each item has a rollback action: a failed install unregisters it, a failed uninstall registers it again. Uninstall actions run before the files are removed and are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
+| `instances` | object ([instances](#instances)) | no | - | - | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
 
 No other keys are allowed.
@@ -1027,5 +1029,32 @@ A performance counter manifest.
 | `manifest` | string | yes | - | - | Installed manifest (.man or .xml) with a counters section, relative to the install folder (it must be one of the installed files). The install folder is passed to lodctr as the folder of the counter DLL. |
 | `feature` | string | no | - | - | Id of a feature: registered only when it is installed locally, unregistered when it is removed. |
 | `duringUpgrade` | boolean | no | `false` | - | Also unregister when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set). |
+
+No other keys are allowed.
+
+## instances
+
+Used by: `instances`.
+
+Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `property` | string | yes | - | pattern `^[A-Z_][A-Z0-9_.]*$` | Public property the transform sets to the instance id, for example INSTANCEID. Service names and registry keys can use it as [INSTANCEID]. |
+| `list` | list of object ([instance](#instance)) | yes | - | at least 1 item(s) | The extra instances. The default instance (no transform) always exists as well. |
+
+No other keys are allowed.
+
+## instance
+
+Used by: `instances.list`.
+
+One extra instance.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Za-z][A-Za-z0-9_]{0,19}$` | Instance id (1 to 20 letters, digits or underscore, starting with a letter). It is the value of the instance property and names the transform id.mst. |
+| `productName` | string | no | - | - | Product name of the instance (Add or remove programs, Start menu folder, [ProductName] in installDir). Default: the product name. |
+| `installDir` | string | no | - | - | Install directory template of the instance. It must start with the same folder and have the same number of subfolders as the top level installDir. Default: the top level installDir (with the instance product name). |
 
 No other keys are allowed.

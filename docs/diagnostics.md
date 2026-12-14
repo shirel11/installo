@@ -131,6 +131,11 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1150"></a>`INS1150` | Error | An `instrumentation` `manifest` or `resourceFile` is not a relative path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
 | <a id="ins1151"></a>`INS1151` | Error | An `instrumentation` `manifest` is not a `.man` or `.xml` file, or a `resourceFile` is not a `.dll` or `.exe` file. |
 | <a id="ins1152"></a>`INS1152` | Error | The same manifest is listed twice in `etwManifests` or twice in `perfCounters`. |
+| <a id="ins1160"></a>`INS1160` | Error | `instances.property` is missing, is not an UPPER CASE public property name, is reserved (for example `INSTALLDIR`, `MSINEWINSTANCE`, `TRANSFORMS`), or is also defined under `properties`. |
+| <a id="ins1161"></a>`INS1161` | Error | An instance `id` is missing or not valid: 1 to 20 letters, digits or `_`, starting with a letter. |
+| <a id="ins1162"></a>`INS1162` | Error | The same instance `id` is listed twice (compared without regard to case). |
+| <a id="ins1163"></a>`INS1163` | Error | `instances` has no `list`, or the list is empty. |
+| <a id="ins1164"></a>`INS1164` | Error | An instance `productName` is blank or longer than 255 characters, or an `installDir` is blank. |
 | <a id="ins1133"></a>`INS1133` | Error | A `variables` or `profiles` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a reserved name (`git.*`, `env:*`) or a value that is not text. |
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
@@ -263,6 +268,12 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3207"></a>`INS3207` | Error | The `MergeModule.CABinet` of a module is missing, cannot be extracted, or lacks a file of the `File` table. |
 | <a id="ins3208"></a>`INS3208` | Error | A module sequence action cannot be placed: unknown `BaseAction`, no free sequence number, a fixed number already in use, or the action name already exists. |
 | <a id="ins3209"></a>`INS3209` | Warning | A property of a merge module was not merged because the package already defines it with another value. |
+| <a id="ins3190"></a>`INS3190` | Error | The `installDir` of an instance is not valid, or starts with another folder or has another number of subfolders than the top level `installDir` (the instance transform only renames folders). |
+| <a id="ins3191"></a>`INS3191` | Error | An instance transform could not be created or embedded in the MSI. |
+| <a id="ins3192"></a>`INS3192` | Warning | An instance installs into the same folder as the default instance or another instance, so they overwrite each other's files. |
+| <a id="ins3193"></a>`INS3193` | Warning | An instance has the same product name as the default instance or another instance, so Add or remove programs shows identical entries. |
+| <a id="ins3194"></a>`INS3194` | Warning | The product has a fixed `productCode` (minor upgrade mode) and `instances`: instance product codes stay the same in every version, so instances cannot be upgraded by a major upgrade. |
+| <a id="ins3195"></a>`INS3195` | Info | The commands that install each instance (`MSINEWINSTANCE=1 TRANSFORMS=:id.mst`) and the ProductCode of each. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -315,6 +326,14 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4200"></a>`INS4200` | Warning | A merge module writes to `HKEY_LOCAL_MACHINE` but the package is per-user. |
 | <a id="ins4201"></a>`INS4201` | Info | A merge module has custom actions, which run code during install and uninstall. Review them. |
 | <a id="ins4202"></a>`INS4202` | Info | The language of a merge module differs from `product.language`. |
+| <a id="ins4190"></a>`INS4190` | Warning | A service name does not contain the instance property (for example `[INSTANCEID]`), so a second instance cannot install a service with the same name. |
+| <a id="ins4191"></a>`INS4191` | Warning | A firewall rule name is the same in every instance: removing one instance removes the rule of all of them. |
+| <a id="ins4192"></a>`INS4192` | Warning | A registry key does not contain the instance property, so instances overwrite each other's values. |
+| <a id="ins4193"></a>`INS4193` | Warning | A scheduled task, URL reservation or Event Log source is machine-wide and the same in every instance. |
+| <a id="ins4194"></a>`INS4194` | Warning | An IIS application pool or site has the same name in every instance. |
+| <a id="ins4195"></a>`INS4195` | Warning | A file association or URL protocol is registered by every instance; the last one installed wins. |
+| <a id="ins4196"></a>`INS4196` | Warning | A machine environment variable is changed by every instance. |
+| <a id="ins4197"></a>`INS4197` | Warning | Shortcuts have the same names in every instance and an instance without `productName` uses the same Start menu folder. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

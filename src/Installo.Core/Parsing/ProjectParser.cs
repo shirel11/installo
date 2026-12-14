@@ -58,7 +58,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "com", "instrumentation", "mergeModules");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "com", "instrumentation", "mergeModules", "instances");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -123,6 +123,7 @@ public static partial class ProjectParser
         var com = ReadCom(ctx, map.Map("com"));
         var instrumentation = ReadInstrumentation(ctx, map.Map("instrumentation"), featureIds);
         var mergeModules = ReadMergeModules(ctx, map.Seq("mergeModules"), featureIds);
+        var instances = ReadInstances(ctx, map.Map("instances"), properties);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -152,6 +153,7 @@ public static partial class ProjectParser
             Com = com,
             Instrumentation = instrumentation,
             MergeModules = mergeModules,
+            Instances = instances,
         };
     }
 

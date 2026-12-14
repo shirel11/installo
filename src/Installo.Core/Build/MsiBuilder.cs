@@ -67,6 +67,10 @@ public static partial class MsiBuilder
         {
             return Fail(diagnostics, BuildCodes.CabinetFailed, "The cabinet could not be created: " + ex.Message);
         }
+        catch (InstanceTransformException ex)
+        {
+            return Fail(diagnostics, InstanceCodes.TransformFailed, "An instance transform could not be created: " + ex.Message);
+        }
         catch (MsiException ex)
         {
             return Fail(diagnostics, BuildCodes.MsiWriteFailed, "The MSI database could not be written: " + ex.Message);
