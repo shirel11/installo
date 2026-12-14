@@ -61,6 +61,21 @@ internal sealed class RowSet
         _rows[table.Name].Add(row);
     }
 
+    /// <summary>Finds the row that has the same primary key as <paramref name="values"/>, or null when there is none.</summary>
+    public object?[]? FindByKey(TableDefinition table, object?[] values)
+    {
+        if (!_rows.TryGetValue(table.Name, out var rows))
+        {
+            return null;
+        }
+
+        var keyColumns = Enumerable.Range(0, table.Columns.Count).Where(i => table.Columns[i].PrimaryKey).ToList();
+        return rows.FirstOrDefault(row => keyColumns.All(i => KeyText(row[i]) == KeyText(values[i] is string { Length: 0 } ? null : values[i])));
+    }
+
+    private static string KeyText(object? value) =>
+        value switch { null => "\u0002", FileInfo f => f.FullName, _ => Convert.ToString(value, CultureInfo.InvariantCulture)! };
+
     /// <summary>Creates a table with no rows, for tables Windows Installer reads even when empty (AppSearch needs Signature).</summary>
     public void Ensure(TableDefinition table)
     {

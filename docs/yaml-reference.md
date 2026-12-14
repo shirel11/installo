@@ -43,6 +43,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
+| [`mergeModules`](#top-level-keys) | list of object ([mergeModule](#mergemodule)) | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
@@ -87,6 +88,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
+| `mergeModules` | list of object ([mergeModule](#mergemodule)) | no | - | - | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
@@ -562,6 +564,21 @@ A simple level or a detailed right (case-insensitive). Generic and standard righ
 Allowed values:
 
 `genericAll`, `genericRead`, `genericWrite`, `genericExecute`, `delete`, `readPermissions`, `changePermissions`, `takeOwnership`, `synchronize`, `read`, `modify`, `full`, `readData`, `listDirectory`, `writeData`, `createFiles`, `appendData`, `createSubdirectories`, `readExtendedAttributes`, `writeExtendedAttributes`, `execute`, `traverse`, `deleteChild`, `readAttributes`, `writeAttributes`, `keyRead`, `keyWrite`, `keyAll`, `queryValue`, `setValue`, `createSubkeys`, `enumerateSubkeys`, `notify`, `createLink`, `serviceQueryConfig`, `serviceChangeConfig`, `serviceQueryStatus`, `serviceEnumerateDependents`, `serviceStart`, `serviceStop`, `servicePauseContinue`, `serviceInterrogate`, `serviceUserDefinedControl`, `start-stop`
+
+## mergeModule
+
+Used by: `mergeModules`.
+
+A merge module (.msm) to merge into the package.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `file` | string | yes | - | pattern `\.[mM][sS][mM]$` | The .msm file, relative to the YAML file. |
+| `feature` | string | no | - | - | Id of the feature that installs the module components. The first feature (the main feature) when omitted. |
+| `directory` | string | no | - | - | Where the module root folder goes: INSTALLDIR (default) or a folder path below it, for example shared\lib. |
+| `language` | integer | no | `0` | - | Language id (LCID) the module must have. 0 accepts the module language. |
+
+No other keys are allowed.
 
 ## font
 

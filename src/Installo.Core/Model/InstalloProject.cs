@@ -98,6 +98,9 @@ public sealed record InstalloProject(
     /// <summary>ETW provider manifests and performance counters registered at install.</summary>
     public InstrumentationSpec Instrumentation { get; init; } = new();
 
+    /// <summary>Merge modules (.msm) merged into the package.</summary>
+    public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

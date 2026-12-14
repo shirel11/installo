@@ -139,6 +139,10 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1191"></a>`INS1191` | Error | Two `outputs.admx` policies have the same name. |
 | <a id="ins1192"></a>`INS1192` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
 | <a id="ins1193"></a>`INS1193` | Error | An `outputs.admx` registry location is invalid: the hive is not HKLM, HKCU or both, or a key is empty, starts or ends with a backslash, or has a double backslash. |
+| <a id="ins1170"></a>`INS1170` | Error | A `mergeModules` file does not have the `.msm` extension. |
+| <a id="ins1171"></a>`INS1171` | Error | `mergeModules[].language` is not a language id from 0 to 65535. |
+| <a id="ins1172"></a>`INS1172` | Error | `mergeModules[].directory` is not `INSTALLDIR` or a relative folder path (no `..`, drive letter or invalid characters). |
+| <a id="ins1173"></a>`INS1173` | Error | The same merge module file is listed twice in `mergeModules`. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -249,6 +253,16 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3181"></a>`INS3181` | Error | The `resourceFile` of an ETW manifest is not among the installed files. |
 | <a id="ins3182"></a>`INS3182` | Error | The command line of an `instrumentation` item is longer than the 255 characters the CustomAction table allows. |
 | <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
+| <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
+| <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
+| <a id="ins3202"></a>`INS3202` | Error | A merge module is configurable (`ModuleSubstitution` or `ModuleConfiguration` has rows). Configurable modules are not supported. |
+| <a id="ins3203"></a>`INS3203` | Error | A module needs another module (`ModuleDependency`) that is not in `mergeModules`, or whose version is too low. |
+| <a id="ins3204"></a>`INS3204` | Error | A module excludes (`ModuleExclusion`) another module that is merged. |
+| <a id="ins3205"></a>`INS3205` | Error | A module row has the same key as an existing row with different data, a file key is already in use, or the same module is merged twice. |
+| <a id="ins3206"></a>`INS3206` | Error | A module table is not supported (no definition, not listed in `ModuleIgnoreTable`), has an unexpected layout, or holds an invalid row. |
+| <a id="ins3207"></a>`INS3207` | Error | The `MergeModule.CABinet` of a module is missing, cannot be extracted, or lacks a file of the `File` table. |
+| <a id="ins3208"></a>`INS3208` | Error | A module sequence action cannot be placed: unknown `BaseAction`, no free sequence number, a fixed number already in use, or the action name already exists. |
+| <a id="ins3209"></a>`INS3209` | Warning | A property of a merge module was not merged because the package already defines it with another value. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -298,6 +312,9 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4180"></a>`INS4180` | Info | An ETW manifest has no `resourceFile`, so `wevtutil` uses the `resourceFileName` and `messageFileName` written in the manifest: they must be the full paths of the installed file. |
 | <a id="ins4181"></a>`INS4181` | Info | Performance counters are registered machine-wide with `lodctr.exe`; the counter DLL must stay in the install folder while they are registered. |
 | <a id="ins4182"></a>`INS4182` | Warning | `instrumentation` is registered by LocalSystem commands that need administrator rights, but the package is per-user. |
+| <a id="ins4200"></a>`INS4200` | Warning | A merge module writes to `HKEY_LOCAL_MACHINE` but the package is per-user. |
+| <a id="ins4201"></a>`INS4201` | Info | A merge module has custom actions, which run code during install and uninstall. Review them. |
+| <a id="ins4202"></a>`INS4202` | Info | The language of a merge module differs from `product.language`. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
