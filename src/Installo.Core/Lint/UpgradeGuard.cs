@@ -14,7 +14,14 @@ public static class UpgradeGuard
     private const string RemoveExisting = "RemoveExistingProducts";
 
     /// <summary>Compares <paramref name="currentMsi"/> (the new build) against <paramref name="previousMsi"/> (the released one).</summary>
-    public static IReadOnlyList<Diagnostic> Compare(string previousMsi, string currentMsi)
+    /// <param name="previousMsi">The released MSI.</param>
+    /// <param name="currentMsi">The new build.</param>
+    /// <param name="minorUpgrade">
+    /// True when the project has a fixed <c>product.productCode</c> (minor upgrade or patch). The same ProductCode is then expected
+    /// instead of an error, the major upgrade sequence checks are skipped, and the Windows Installer rules that need a new
+    /// ProductCode (another .msi file name, a removed component) are checked.
+    /// </param>
+    public static IReadOnlyList<Diagnostic> Compare(string previousMsi, string currentMsi, bool minorUpgrade = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(previousMsi);
         ArgumentException.ThrowIfNullOrWhiteSpace(currentMsi);
@@ -31,19 +38,27 @@ public static class UpgradeGuard
         }
 
         var found = new List<Diagnostic>();
-        CheckIdentity(previous, current, found);
+        CheckIdentity(previous, current, found, minorUpgrade);
         CheckPlatformAndScope(previous, current, found);
         CheckComponents(previous, current, found);
         CheckFiles(previous, current, found);
         CheckLayout(previous, current, found);
-        CheckUpgradeSequence(previous, current, found);
+        if (minorUpgrade)
+        {
+            CheckMinorUpgradeRules(previous, current, found);
+        }
+        else
+        {
+            CheckUpgradeSequence(previous, current, found);
+        }
+
         return found;
     }
 
     private static void Add(List<Diagnostic> list, string code, Severity severity, string message) =>
         list.Add(new Diagnostic(code, severity, message));
 
-    private static void CheckIdentity(MsiSnapshot prev, MsiSnapshot cur, List<Diagnostic> found)
+    private static void CheckIdentity(MsiSnapshot prev, MsiSnapshot cur, List<Diagnostic> found, bool minorUpgrade)
     {
         if (!SameGuid(prev.Prop("UpgradeCode"), cur.Prop("UpgradeCode")))
         {
@@ -81,7 +96,7 @@ public static class UpgradeGuard
             }
         }
 
-        if (versionChanged && SameGuid(prev.Prop("ProductCode"), cur.Prop("ProductCode")))
+        if (versionChanged && !minorUpgrade && SameGuid(prev.Prop("ProductCode"), cur.Prop("ProductCode")))
         {
             Add(found, UpgradeCodes.ProductCodeUnchanged, Severity.Error,
                 $"The ProductCode {cur.Prop("ProductCode")} is the same in both versions although the version changed. A major upgrade needs a new ProductCode for every version, otherwise Windows Installer treats the new package as a repair of the installed product. Generate a new ProductCode for each released version.");
@@ -264,6 +279,32 @@ public static class UpgradeGuard
         {
             Add(found, UpgradeCodes.ServiceChanged, Severity.Warning,
                 $"Service(s) {string.Join(", ", removedServices.Select(s => $"'{s}'"))} are no longer installed under that name (removed or renamed). Clients, dependent services and recovery settings refer to the service name, so a rename leaves the old service stopped or orphaned. Keep the service name stable.");
+        }
+    }
+
+    /// <summary>Windows Installer minor upgrade rules: changes that need a new ProductCode cannot ship with the old one.</summary>
+    private static void CheckMinorUpgradeRules(MsiSnapshot prev, MsiSnapshot cur, List<Diagnostic> found)
+    {
+        if (!SameGuid(prev.Prop("ProductCode"), cur.Prop("ProductCode")))
+        {
+            Add(found, UpgradeCodes.ProductCodeUnchanged, Severity.Warning,
+                $"The project has a fixed 'product.productCode', but the baseline has ProductCode {prev.Prop("ProductCode")} and this build {cur.Prop("ProductCode")}. A minor upgrade or patch only works when both are the same: use the baseline's ProductCode.");
+        }
+
+        var (oldName, newName) = (System.IO.Path.GetFileName(prev.Path), System.IO.Path.GetFileName(cur.Path));
+        if (oldName.Length > 0 && !oldName.Equals(newName, StringComparison.OrdinalIgnoreCase))
+        {
+            Add(found, UpgradeCodes.MsiFileNameChanged, Severity.Warning,
+                $"The MSI file name changed from '{oldName}' to '{newName}'. Windows Installer requires a new ProductCode when the .msi file name changes (the installed product is found by its cached source name). Keep the same file name for every version, for example with -o.");
+        }
+
+        foreach (var component in prev.Components)
+        {
+            if (cur.Component(component.Id) is null)
+            {
+                Add(found, UpgradeCodes.ComponentRemovedSameProduct, Severity.Error,
+                    $"Component {component.Id} exists in the baseline but not in this build. Windows Installer requires a new ProductCode when a component is removed from an existing feature, and a minor upgrade or patch cannot remove it. Keep the component, or use 'productCode: auto' and ship a major upgrade.");
+            }
         }
     }
 

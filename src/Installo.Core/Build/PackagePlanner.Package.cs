@@ -55,6 +55,12 @@ internal sealed partial class PackagePlanner
     /// </summary>
     private void BuildUpgrade()
     {
+        if (FixedProductCode)
+        {
+            // Minor upgrade / patch mode: the ProductCode never changes, so there is no major upgrade to run.
+            return;
+        }
+
         var code = DeterministicGuid.ToMsiString(_project.Product.UpgradeCode);
         var version = $"{_version.Major}.{_version.Minor}.{_version.Build}";
         const int migrateFeatures = 1, onlyDetect = 2, minInclusive = 256, maxInclusive = 512;
@@ -207,7 +213,7 @@ internal sealed partial class PackagePlanner
     }
 
     private void BuildMedia() =>
-        _rows.Add(MsiTables.Media, 1, _cabinetFiles.Count, null, "#" + PackagePlan.CabinetStreamName, null, null);
+        _rows.Add(MsiTables.Media, 1, LastSequence, null, "#" + PackagePlan.CabinetStreamName, null, null);
 
     /// <summary>
     /// Sequence tables. Only standard actions whose tables the package actually uses are listed; dialog actions are left
@@ -225,8 +231,15 @@ internal sealed partial class PackagePlanner
         {
             upgradeCommon.Add(new StandardAction("AppSearch", 50)); // before LaunchConditions (100): finds the IIS version
         }
+        var upgradeCommon = FixedProductCode
+            ? []
+            : new[]
+            {
+                new StandardAction("FindRelatedProducts", 25),
+                new StandardAction("MigrateFeatureStates", 1200),
+            };
 
-        var execExtras = upgradeCommon.Append(new StandardAction("RemoveExistingProducts", 1410)).ToList();
+        var execExtras = (FixedProductCode ? upgradeCommon : upgradeCommon.Append(new StandardAction("RemoveExistingProducts", 1410))).ToList();
         if (_rows.Has(MsiTables.MsiServiceConfig))
         {
             execExtras.Add(new StandardAction("MsiConfigureServices", 5850, "VersionNT"));

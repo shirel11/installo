@@ -39,6 +39,10 @@ public static class UpgradeCodes
     public const string RemoveExistingMissing = "INS4017";
     /// <summary>RemoveExistingProducts runs after InstallFinalize.</summary>
     public const string RemoveExistingTooLate = "INS4018";
+    /// <summary>The MSI file name changed although the ProductCode is the same.</summary>
+    public const string MsiFileNameChanged = "INS4142";
+    /// <summary>A component was removed although the ProductCode is the same.</summary>
+    public const string ComponentRemovedSameProduct = "INS4143";
     /// <summary>An MSI file could not be read.</summary>
     public const string Unreadable = "INS4099";
 }

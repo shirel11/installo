@@ -18,6 +18,25 @@ Two options change the behavior:
 | `upgrade.allowDowngrade` | Installing an older version over a newer one is allowed. The newer product is removed like an older one. |
 | `upgrade.allowSameVersionUpgrade` | Reinstalling the same version counts as an upgrade (the version range becomes inclusive). The ProductCode then also depends on the package content, so a rebuilt MSI with the same version is treated as a different product. |
 
+## Minor upgrades and patches: fixed ProductCode
+
+`product.productCode` decides which kind of upgrade a project builds:
+
+| `productCode` | ProductCode | Kind of upgrade | How users get the new version |
+|---|---|---|---|
+| `auto` (default, or omitted) | New for every version | Major upgrade | Run the new MSI. The old product is removed and the new one installed. |
+| A GUID | Same in every version | Minor upgrade or patch | `installo patch` creates an MSP, or `msiexec /i new.msi REINSTALL=ALL REINSTALLMODE=vomus` (`/fvomus`) on the installed product. Running the new MSI alone is a repair of the installed product, not an upgrade. |
+
+With a fixed ProductCode Installo does not write the major upgrade tables (`Upgrade`, `FindRelatedProducts`, `RemoveExistingProducts`), because the product never replaces a different one. The Upgrade Guard then expects the same ProductCode (INS4004 is not raised).
+
+Windows Installer rules for keeping a ProductCode, checked against the baseline:
+
+- Keep the same `.msi` file name in every version (INS4142 warns).
+- Do not remove components (INS4143 is an error). Use `productCode: auto` for a release that does.
+- Raise the version in the first three fields.
+
+Also needed for patches: **existing files keep their File.Sequence numbers**. Build with the previous MSI as baseline (`installo build --baseline <previous.msi>` or `upgrade.baseline`). Files that existed keep their number, new files get numbers after the highest baseline number (the cabinet stays one cabinet, in sequence order, `Media.LastSequence` is the highest number), and removed files leave gaps. Without a baseline the numbers are 1..n in the deterministic file order, so adding a file that sorts early renumbers the files after it and breaks patches. Component GUIDs come from the UpgradeCode, platform and target path, so they stay the same across versions. See [it-admins.md](it-admins.md#patches-installo-patch).
+
 ## Why the 4th version field is ignored
 
 Windows Installer compares only the first three fields of `ProductVersion` (`major.minor.build`) when it decides about upgrades. `1.4.0.1` and `1.4.0.2` look identical to it, so an MSI that differs only in the 4th field is not an upgrade and will not be offered as one.
