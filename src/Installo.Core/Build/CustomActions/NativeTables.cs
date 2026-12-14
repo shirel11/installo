@@ -67,8 +67,29 @@ public static class NativeTables
         LongText("Value", ColumnCategory.Formatted, nullable: true),
         Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
 
+    /// <summary>Table read by the IIS scheduler (application pools, sites, applications and virtual directories, one row each).</summary>
+    public static readonly TableDefinition Iis = new("InstalloIis",
+        Key("Iis"),
+        ComponentColumn(),
+        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir"),
+        Text("Name", 255, ColumnCategory.Text),
+        Text("Path", 255, ColumnCategory.Text, nullable: true),
+        Text("PhysicalPath", 255, ColumnCategory.Formatted, nullable: true),
+        Text("AppPool", 255, ColumnCategory.Text, nullable: true),
+        LongText("Bindings", ColumnCategory.Formatted, nullable: true),
+        Text("Runtime", 8, ColumnCategory.Text, nullable: true, set: "none;v4.0"),
+        Text("Pipeline", 16, ColumnCategory.Text, nullable: true, set: "integrated;classic"),
+        Text("Identity", 32, ColumnCategory.Text, nullable: true, set: "ApplicationPoolIdentity;LocalService;NetworkService;LocalSystem;SpecificUser"),
+        Text("Account", 255, ColumnCategory.Formatted, nullable: true),
+        Text("PasswordProperty", 72, ColumnCategory.Text, nullable: true),
+        Text("StartMode", 16, ColumnCategory.Text, nullable: true, set: "OnDemand;AlwaysRunning"),
+        Text("IdleMinutes", 8, ColumnCategory.Text, nullable: true),
+        Text("RecycleMinutes", 8, ColumnCategory.Text, nullable: true),
+        Text("RecycleAt", 255, ColumnCategory.Text, nullable: true),
+        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
+
     /// <summary>All custom tables.</summary>
-    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit];
+    public static IReadOnlyList<TableDefinition> All { get; } = [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Iis];
 
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);

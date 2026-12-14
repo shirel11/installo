@@ -34,6 +34,7 @@ internal sealed partial class PackagePlanner
         var urls = BuildUrlReservations();
         var tasks = BuildScheduledTasks();
         var (json, xml) = BuildConfigEdits();
+        var iis = BuildIis();
         if (HasErrors)
         {
             return;
@@ -47,9 +48,10 @@ internal sealed partial class PackagePlanner
             ScheduledTasks = tasks,
             JsonEdits = json,
             XmlEdits = xml,
+            IisItems = iis,
         };
 
-        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count == 0)
+        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + iis.Count == 0)
         {
             return;
         }

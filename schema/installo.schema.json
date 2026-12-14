@@ -173,6 +173,9 @@
         ]
       }
     },
+    "iis": {
+      "$ref": "#/$defs/iis"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -515,6 +518,86 @@
           "default": true,
           "description": "Write the Markdown IT deployment guide."
         }
+      }
+    },
+    "iis": {
+      "type": "object",
+      "description": "IIS hosting for ASP.NET Core and classic sites (per-machine packages only): application pools, new sites, and applications or virtual directories below an existing site. IIS must be turned on before the install. Only objects this package created are removed on uninstall.",
+      "additionalProperties": false,
+      "properties": {
+        "appPools": {
+          "type": "array",
+          "description": "Application pools.",
+          "items": { "$ref": "#/$defs/iisAppPool" }
+        },
+        "sites": {
+          "type": "array",
+          "description": "New sites. The physical path is a folder below the install folder.",
+          "items": { "$ref": "#/$defs/iisSite" }
+        },
+        "applications": {
+          "type": "array",
+          "description": "Applications or virtual directories below a site (an existing site such as Default Web Site, or a site defined in this section).",
+          "items": { "$ref": "#/$defs/iisApplication" }
+        }
+      }
+    },
+    "iisAppPool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9 ._-]{1,64}$", "description": "Pool name (letters, digits, space, '.', '_' and '-')." },
+        "managedRuntime": { "enum": ["none", "v4.0"], "default": "none", "description": "none (no managed code, the right choice for ASP.NET Core) or v4.0 (classic ASP.NET 4.x)." },
+        "pipeline": { "enum": ["integrated", "classic"], "default": "integrated", "description": "Managed pipeline mode." },
+        "identity": { "type": "string", "default": "ApplicationPoolIdentity", "description": "ApplicationPoolIdentity, LocalService, NetworkService, LocalSystem, or an account written DOMAIN\\user, .\\user or user@domain (then 'password' is required). LocalSystem gives a warning." },
+        "password": { "type": "string", "pattern": "^\\[[A-Z_][A-Z0-9_.]*\\]$", "description": "Password of an account identity, written as a property such as \"[POOL_PASSWORD]\". The property is hidden (kept out of the log) and set on the msiexec command line. Never write the password itself." },
+        "startMode": { "enum": ["onDemand", "alwaysRunning"], "default": "onDemand", "description": "When the worker process starts." },
+        "idleTimeoutMinutes": { "type": "integer", "minimum": 0, "maximum": 43200, "description": "Minutes without requests before the worker process stops. 0 keeps it running. Omit for the IIS default (20)." },
+        "recycleMinutes": { "type": "integer", "minimum": 0, "maximum": 525600, "description": "Periodic restart interval in minutes. 0 turns the interval off. Omit for the IIS default (1740)." },
+        "recycleAt": { "type": "array", "items": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }, "description": "Daily restart times, HH:mm. When given without recycleMinutes the interval is turned off." },
+        "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "A pool with this name that exists before the install: fail stops the install with a clear message, reuse uses it as it is. A pool that existed is never removed on uninstall." },
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+      }
+    },
+    "iisBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "protocol": { "enum": ["http", "https"], "default": "http", "description": "Binding protocol." },
+        "ip": { "type": "string", "default": "*", "description": "IP address, * for all." },
+        "port": { "type": ["integer", "string"], "description": "Port, or a property such as \"[HTTPS_PORT]\". Default 80 for http and 443 for https." },
+        "host": { "type": "string", "description": "Host name such as www.example.com or *.example.com, or a property. Omit for any host." },
+        "certificate": { "type": "string", "description": "https only (required): 40 digit SHA-1 thumbprint of a certificate in the computer store, or a property such as \"[CERT_THUMBPRINT]\". The certificate must be installed before this package." },
+        "certificateStore": { "enum": ["My", "WebHosting"], "default": "My", "description": "https only: the computer store that holds the certificate." },
+        "requireSni": { "type": "boolean", "default": false, "description": "https only: require Server Name Indication. Needs host." }
+      }
+    },
+    "iisSite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path", "bindings"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9 ._-]{1,64}$", "description": "Site name." },
+        "path": { "type": "string", "description": "Folder below the install folder, for example web or [INSTALLDIR]web. Use . for the install folder itself. The folder must contain installed files." },
+        "appPool": { "type": "string", "description": "Application pool of the site (a pool of this section or an existing one). Omit for the IIS default." },
+        "bindings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/iisBinding" }, "description": "Bindings of the site." },
+        "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it)." },
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+      }
+    },
+    "iisApplication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["site", "path", "physicalPath"],
+      "properties": {
+        "site": { "type": "string", "description": "Site name, for example Default Web Site." },
+        "path": { "type": "string", "pattern": "^(/[A-Za-z0-9._~ -]+)+$", "description": "URL path such as /acme (no trailing slash)." },
+        "physicalPath": { "type": "string", "description": "Folder below the install folder, for example web or [INSTALLDIR]web. Use . for the install folder itself." },
+        "appPool": { "type": "string", "description": "Application pool (applications only). Omit to use the pool of the site." },
+        "type": { "enum": ["application", "virtualDirectory"], "default": "application", "description": "application, or a virtual directory below the root application of the site." },
+        "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "An application or virtual directory with this path that exists before the install: fail or reuse." },
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
       }
     },
     "firewallRule": {

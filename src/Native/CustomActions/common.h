@@ -218,6 +218,29 @@ int EditBytes(const std::string& input, const std::wstring& xpath, const std::ws
 void EditFile(const std::wstring& file, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
               const std::wstring& backup, bool requireProtectedFolder);
 }  // namespace xmledit
+namespace iis {
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+// One binding of a site, as carried in the Bindings column ("protocol|ip|port|host|thumbprint|store|sni", entries separated by ';').
+struct Binding {
+    std::wstring protocol;    // http or https (lower case)
+    std::wstring ip;          // * or an IP address
+    std::wstring port;        // 1 to 65535
+    std::wstring host;        // may be empty
+    std::wstring thumbprint;  // https only: 40 hexadecimal digits
+    std::wstring store;       // https only: My or WebHosting
+    bool sni = false;
+};
+// Parses and validates the Bindings column (fails with a readable message). Exposed for tests.
+std::vector<Binding> ParseBindings(const std::wstring& text);
+// "ip:port:host" for IIS ("[ip]:port:host" for IPv6). Exposed for tests.
+std::wstring BindingInformation(const Binding& binding);
+// Minutes as an IIS time span ("00:20:00", "1.05:00:00"). Exposed for tests.
+std::wstring TimeSpanFromMinutes(unsigned minutes);
+// Puts records in execution order: save record first, then pools, sites, applications, virtual directories (reversed for removals). Exposed for tests.
+void OrderRecords(std::vector<Record>& records);
+}  // namespace iis
 UINT Commit(MSIHANDLE h);
 
 }  // namespace installo

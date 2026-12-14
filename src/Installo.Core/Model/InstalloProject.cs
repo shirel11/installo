@@ -64,6 +64,9 @@ public sealed record InstalloProject(
     /// <summary>Custom wizard pages.</summary>
     public IReadOnlyList<PageSpec> Pages { get; init; } = [];
 
+    /// <summary>IIS application pools, sites and applications (per-machine only).</summary>
+    public IisSpec Iis { get; init; } = new();
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 

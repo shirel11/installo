@@ -461,6 +461,55 @@ static void FileTests() {
     RemoveDirectoryW(root.c_str());
 }
 
+// ---------------------------------------------------------------- IIS data (no IIS is touched)
+
+static void IisTests() {
+    const std::wstring thumb = L"0123456789ABCDEF0123456789abcdef01234567";
+    const auto bindings = iis::ParseBindings(L"http|*|80|acme.example.com|||0;https|::1|8443||" + thumb + L"|WebHosting|1");
+    Report(bindings.size() == 2, "iis: two bindings are parsed");
+    Report(bindings.size() == 2 && iis::BindingInformation(bindings[0]) == L"*:80:acme.example.com", "iis: binding information of an http binding");
+    Report(bindings.size() == 2 && iis::BindingInformation(bindings[1]) == L"[::1]:8443:", "iis: an IPv6 address is bracketed");
+    Report(bindings.size() == 2 && bindings[1].sni && bindings[1].store == L"WebHosting", "iis: sni flag and store are read");
+    Report(iis::ParseBindings(L"https|*|443||" + thumb + L"||0")[0].store == L"My", "iis: the store defaults to My");
+
+    Report(Throws([&] { iis::ParseBindings(L""); }), "iis: no binding is refused");
+    Report(Throws([&] { iis::ParseBindings(L"ftp|*|21|||0"); }), "iis: unknown protocol is refused");
+    Report(Throws([&] { iis::ParseBindings(L"http|*|0||||0"); }), "iis: port 0 is refused");
+    Report(Throws([&] { iis::ParseBindings(L"http|*|70000||||0"); }), "iis: port above 65535 is refused");
+    Report(Throws([&] { iis::ParseBindings(L"http|*|80|bad host|||0"); }), "iis: a host name with a space is refused");
+    Report(Throws([&] { iis::ParseBindings(L"https|*|443||||0"); }), "iis: https without a thumbprint is refused");
+    Report(Throws([&] { iis::ParseBindings(L"https|*|443||ABC||0"); }), "iis: a short thumbprint is refused");
+    Report(Throws([&] { iis::ParseBindings(L"http|*|80||" + thumb + L"||0"); }), "iis: a certificate on http is refused");
+    Report(Throws([&] { iis::ParseBindings(L"http|*|80|||0"); }), "iis: a binding with too few fields is refused");
+    // A property value that smuggles in a separator changes the field count, so it cannot add a binding.
+    Report(Throws([&] { iis::ParseBindings(L"http|*|80|a;http|*|81||||0"); }), "iis: an injected separator is refused");
+    Report(Throws([&] { iis::ParseBindings(L"https|*|443||" + thumb + L"|Other|0"); }), "iis: an unknown certificate store is refused");
+
+    Report(iis::TimeSpanFromMinutes(20) == L"00:20:00", "iis: 20 minutes");
+    Report(iis::TimeSpanFromMinutes(0) == L"00:00:00", "iis: 0 minutes");
+    Report(iis::TimeSpanFromMinutes(1740) == L"1.05:00:00", "iis: 1740 minutes is 1 day 5 hours");
+
+    auto make = [](const wchar_t* op, const wchar_t* kind, const wchar_t* name) {
+        Record r;
+        r.Set(L"Op", op);
+        r.Set(L"Kind", kind);
+        r.Set(L"Name", name);
+        return r;
+    };
+    std::vector<Record> install{make(L"install", L"App", L"a"), make(L"install", L"Site", L"s"), make(L"install", L"Pool", L"p"), make(L"install", L"VDir", L"v")};
+    Record save;
+    save.Set(L"Op", L"save");
+    install.insert(install.begin(), save);
+    iis::OrderRecords(install);
+    Report(install.size() == 5 && install[0].Get(L"Op") == L"save" && install[1].Get(L"Kind") == L"Pool" && install[2].Get(L"Kind") == L"Site" &&
+               install[3].Get(L"Kind") == L"App" && install[4].Get(L"Kind") == L"VDir",
+           "iis: install order is save, pool, site, app, virtual directory");
+    std::vector<Record> remove{make(L"remove", L"Pool", L"p"), make(L"remove", L"VDir", L"v"), make(L"remove", L"Site", L"s"), make(L"remove", L"App", L"a")};
+    iis::OrderRecords(remove);
+    Report(remove[0].Get(L"Kind") == L"VDir" && remove[1].Get(L"Kind") == L"App" && remove[2].Get(L"Kind") == L"Site" && remove[3].Get(L"Kind") == L"Pool",
+           "iis: removal order is the reverse");
+}
+
 int main() {
     ComScope com;
     JsonTests();
@@ -468,6 +517,7 @@ int main() {
     IdentityTests();
     TemplateTests();
     FileTests();
+    IisTests();
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -66,6 +66,7 @@
   <ItemGroup>
     <ClCompile Include="SelfTest.cpp" />
     <ClCompile Include="..\common.cpp" />
+    <ClCompile Include="..\iis.cpp" />
     <ClCompile Include="..\jsonedit.cpp" />
     <ClCompile Include="..\propstore.cpp" />
     <ClCompile Include="..\safefile.cpp" />
