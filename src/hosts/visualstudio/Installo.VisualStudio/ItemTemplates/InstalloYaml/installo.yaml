@@ -1,0 +1,20 @@
+﻿# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json
+schemaVersion: 1
+
+product:
+  name: My Product
+  manufacturer: My Company
+  version: 1.0.0
+  upgradeCode: $guid1$
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: publish/
+    exclude: ["*.pdb"]
+
+shortcuts:
+  - name: My Product
+    target: MyProduct.exe
+    location: startMenu

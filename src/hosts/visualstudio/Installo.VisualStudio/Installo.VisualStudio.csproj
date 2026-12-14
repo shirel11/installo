@@ -1,0 +1,134 @@
+﻿<Project>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <!--
+    Installo for Visual Studio 2022 and 2026 (VSIX). Built with MSBuild.exe (build.ps1), NOT with `dotnet build`:
+    the VSSDK build tools need the Visual Studio MSBuild. This project is not part of Installo.slnx.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Installo.VisualStudio</RootNamespace>
+    <AssemblyName>Installo.VisualStudio</AssemblyName>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodebase>true</UseCodebase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>false</IncludeDebugSymbolsInVSIXContainer>
+    <IncludeDebugSymbolsInLocalVSIXDeployment>false</IncludeDebugSymbolsInLocalVSIXDeployment>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CopyOutputSymbolsToOutputDirectory>false</CopyOutputSymbolsToOutputDirectory>
+    <!-- Never install into the developer's Visual Studio as a side effect of a build. -->
+    <DeployExtension>false</DeployExtension>
+    <DeployVSTemplates>false</DeployVSTemplates>
+    <CreateVsixContainer>true</CreateVsixContainer>
+    <VsixOutputName>Installo.VisualStudio</VsixOutputName>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+    <!-- VS in-proc code uses the legacy threading analyzers on purpose; the rules that need VS 17.x only are off. -->
+    <NoWarn>$(NoWarn);VSTHRD010;VSTHRD100;VSTHRD200;VSSDK007;CS1591</NoWarn>
+    <StudioWebDist>$(MSBuildThisFileDirectory)..\..\..\studio-web\dist</StudioWebDist>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Pinned. The 17.0 SDK is the lowest common denominator: the extension then loads in VS 17.0 and later, including 18.x. -->
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.0.32112.339" ExcludeAssets="runtime">
+      <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.14.2094" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2792.45" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Installo.VisualStudio.Core\Installo.VisualStudio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <VSCTCompile Include="Installo.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
+    <Content Include="Resources\icon.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="..\..\..\..\LICENSE" Link="LICENSE.txt">
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <EmbeddedResource Update="VSPackage.resx">
+      <MergeWithCTO>true</MergeWithCTO>
+      <ManifestResourceName>VSPackage</ManifestResourceName>
+    </EmbeddedResource>
+    <None Include="source.extension.vsixmanifest">
+      <SubType>Designer</SubType>
+    </None>
+    <!-- The item template, shipped unzipped: Extensions\...\ItemTemplates\Installo\InstalloYaml\ -->
+    <Content Include="ItemTemplates\InstalloYaml\installo.vstemplate">
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <VSIXSubPath>ItemTemplates\InstalloYaml</VSIXSubPath>
+    </Content>
+    <Content Include="ItemTemplates\InstalloYaml\installo.yaml">
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <VSIXSubPath>ItemTemplates\InstalloYaml</VSIXSubPath>
+    </Content>
+    <Content Include="ItemTemplates\InstalloYaml\icon.png">
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <VSIXSubPath>ItemTemplates\InstalloYaml</VSIXSubPath>
+    </Content>
+    <EmbeddedResource Include="ItemTemplates\InstalloYaml\installo.yaml">
+      <LogicalName>Installo.VisualStudio.Template.installo.yaml</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!-- WebView2 native loader, one folder per architecture (the VSIX targets amd64 and arm64; x86 is not offered by VS 2022 or later). -->
+  <ItemGroup>
+    <Content Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.2792.45\runtimes\win-x64\native\WebView2Loader.dll" Condition="Exists('$(NuGetPackageRoot)microsoft.web.webview2\1.0.2792.45\runtimes\win-x64\native\WebView2Loader.dll')">
+      <Link>runtimes\win-x64\native\WebView2Loader.dll</Link>
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <VSIXSubPath>runtimes\win-x64\native</VSIXSubPath>
+    </Content>
+    <Content Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.2792.45\runtimes\win-arm64\native\WebView2Loader.dll" Condition="Exists('$(NuGetPackageRoot)microsoft.web.webview2\1.0.2792.45\runtimes\win-arm64\native\WebView2Loader.dll')">
+      <Link>runtimes\win-arm64\native\WebView2Loader.dll</Link>
+      <IncludeInVSIX>true</IncludeInVSIX>
+      <VSIXSubPath>runtimes\win-arm64\native</VSIXSubPath>
+    </Content>
+  </ItemGroup>
+
+  <!--
+    The studio-web bundle (src/studio-web/dist) is packed into the VSIX under Studio\ when it exists.
+    When it does not, the editor shows a placeholder page (same behavior as the VS Code host).
+  -->
+  <Target Name="IncludeStudioWeb" BeforeTargets="GetVsixSourceItems;BeforeBuild" Condition="Exists('$(StudioWebDist)\index.html')">
+    <ItemGroup>
+      <_StudioFile Include="$(StudioWebDist)\**\*" />
+      <Content Include="@(_StudioFile)" Link="Studio\%(RecursiveDir)%(Filename)%(Extension)">
+        <IncludeInVSIX>true</IncludeInVSIX>
+        <VSIXSubPath>Studio\%(RecursiveDir)</VSIXSubPath>
+      </Content>
+    </ItemGroup>
+    <Message Importance="high" Text="Installo: packing the studio-web bundle from $(StudioWebDist)" />
+  </Target>
+  <Target Name="WarnNoStudioWeb" BeforeTargets="BeforeBuild" Condition="!Exists('$(StudioWebDist)\index.html')">
+    <Message Importance="high" Text="Installo: src/studio-web/dist not found, the VSIX will show a placeholder page in the visual editor." />
+  </Target>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+  <!-- The VSSDK targets come from the Microsoft.VSSDK.BuildTools package (no Visual Studio workload needed). -->
+  <Import Project="$(VsSDKInstall)\Microsoft.VsSDK.targets" Condition="Exists('$(VsSDKInstall)\Microsoft.VsSDK.targets')" />
+
+</Project>
+
+
+
+
+
+
