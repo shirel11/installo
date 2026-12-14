@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Shell integration sample: file association, URL protocol and context menu entries.
+# The handler is a small .cmd so the sample needs no build. Install it in Windows Sandbox, then see the checks in
+# docs/cookbook.md (section "File associations, URL protocols and context menu").
+schemaVersion: 1
+
+product:
+  name: Installo Shell Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 5B7E0C1A-3D24-4F6B-9A8E-6C2D1F0B4E75
+  description: Registers a file type, a URL protocol and context menu entries.
+
+platform: x64
+scope: perUser
+installDir: "[ProgramFiles]\\Installo Shell Demo"
+
+files:
+  - source: app/
+
+fileAssociations:
+  - extensions: [.ishell, .ishellx]
+    progId: InstalloShellDemo.Document
+    description: Installo shell demo document
+    program: ShellDemo.cmd
+    icon: ShellDemo.ico
+    contentType: application/x-installo-shell-demo
+    verbs:
+      - name: print
+        label: "&Print with Shell Demo"
+        arguments: '/print "%1"'
+
+protocols:
+  - scheme: installodemo
+    description: "URL:Installo Shell Demo"
+    program: ShellDemo.cmd
+    icon: ShellDemo.ico
+
+contextMenu:
+  - name: Open with Shell Demo
+    program: ShellDemo.cmd
+    icon: ShellDemo.ico
+    on: [allFiles, folders, background]
+  - name: Inspect with Shell Demo
+    id: InspectShellDemo
+    program: ShellDemo.cmd
+    arguments: '/inspect "%1"'
+    extensions: [.txt]

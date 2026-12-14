@@ -64,6 +64,15 @@ public sealed record InstalloProject(
     /// <summary>Custom wizard pages.</summary>
     public IReadOnlyList<PageSpec> Pages { get; init; } = [];
 
+    /// <summary>File associations.</summary>
+    public IReadOnlyList<FileAssociationSpec> FileAssociations { get; init; } = [];
+
+    /// <summary>URL protocol handlers.</summary>
+    public IReadOnlyList<ProtocolSpec> Protocols { get; init; } = [];
+
+    /// <summary>Classic Explorer context menu entries.</summary>
+    public IReadOnlyList<ContextMenuSpec> ContextMenu { get; init; } = [];
+
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;
 
