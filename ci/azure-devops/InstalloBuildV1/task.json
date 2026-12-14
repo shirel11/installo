@@ -1,0 +1,155 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Microsoft/azure-pipelines-task-lib/master/tasks.schema.json",
+  "id": "85cfef8e-1be6-4040-8269-02edcec110b6",
+  "name": "InstalloBuild",
+  "friendlyName": "Installo build",
+  "description": "Installs the Installo tool and builds an MSI from an installo.yaml file. Windows agents only.",
+  "helpMarkDown": "Builds an MSI package without WiX. See the README of the extension for a pipeline example.",
+  "category": "Package",
+  "author": "Shirel Shitrit and contributors",
+  "version": { "Major": 1, "Minor": 0, "Patch": 0 },
+  "instanceNameFormat": "Installo build $(project)",
+  "demands": [ "Agent.OS -equals Windows_NT" ],
+  "groups": [
+    { "name": "advanced", "displayName": "Advanced", "isExpanded": false }
+  ],
+  "inputs": [
+    {
+      "name": "project",
+      "type": "string",
+      "label": "Project",
+      "defaultValue": ".",
+      "required": false,
+      "helpMarkDown": "Path of installo.yaml, or of the folder that contains it."
+    },
+    {
+      "name": "output",
+      "type": "string",
+      "label": "Output MSI",
+      "defaultValue": "",
+      "required": false,
+      "helpMarkDown": "Path of the MSI to write. Default is the out folder next to installo.yaml."
+    },
+    {
+      "name": "baseline",
+      "type": "string",
+      "label": "Baseline MSI",
+      "defaultValue": "",
+      "required": false,
+      "helpMarkDown": "Previously released MSI for the Upgrade Guard. Overrides upgrade.baseline in the YAML."
+    },
+    {
+      "name": "lint",
+      "type": "boolean",
+      "label": "Run lint first",
+      "defaultValue": "false",
+      "required": false,
+      "helpMarkDown": "Run 'installo lint' before the build. The task fails when lint reports errors."
+    },
+    {
+      "name": "validate",
+      "type": "boolean",
+      "label": "Validate the built MSI",
+      "defaultValue": "false",
+      "required": false,
+      "helpMarkDown": "Run 'installo validate' (ICE) on the built MSI. The build already validates unless extraArgs has --no-validate."
+    },
+    {
+      "name": "noSign",
+      "type": "boolean",
+      "label": "Skip signing",
+      "defaultValue": "false",
+      "required": false,
+      "helpMarkDown": "Skip signing even when the YAML has a signing section."
+    },
+    {
+      "name": "warnaserror",
+      "type": "boolean",
+      "label": "Treat warnings as errors",
+      "defaultValue": "false",
+      "required": false
+    },
+    {
+      "name": "extraArgs",
+      "type": "string",
+      "label": "Extra arguments",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Extra arguments appended to the installo build command line."
+    },
+    {
+      "name": "signingEnv",
+      "type": "multiLine",
+      "label": "Signing environment",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Environment variables for signing, one NAME=VALUE per line, for example values from secret variables. They are set only for the build process and masked in the log."
+    },
+    {
+      "name": "toolVersion",
+      "type": "string",
+      "label": "Tool version",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Version of the Installo.Cli dotnet tool to install. Empty installs the latest stable version."
+    },
+    {
+      "name": "toolSource",
+      "type": "string",
+      "label": "Tool NuGet source",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Optional NuGet source (feed URL or folder) to install the tool from."
+    },
+    {
+      "name": "nativeDir",
+      "type": "string",
+      "label": "Native DLL folder",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Folder with the native DLLs (subfolders x86, x64, arm64). When empty, the installo-native zip of a release of nativeRepo is downloaded."
+    },
+    {
+      "name": "nativeRepo",
+      "type": "string",
+      "label": "Native DLL repository",
+      "defaultValue": "installo/installo",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "GitHub repository whose release holds the installo-native zip."
+    },
+    {
+      "name": "nativeTag",
+      "type": "string",
+      "label": "Native DLL release tag",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Release tag to download the native DLLs from. Empty means the latest release."
+    },
+    {
+      "name": "githubToken",
+      "type": "string",
+      "label": "GitHub token",
+      "defaultValue": "",
+      "required": false,
+      "groupName": "advanced",
+      "helpMarkDown": "Optional token for the native zip download (use a secret variable). Avoids GitHub rate limits."
+    }
+  ],
+  "outputVariables": [
+    { "name": "msiPath", "description": "Absolute path of the built MSI." },
+    { "name": "outputsDir", "description": "Folder with the Intune, winget and guide outputs, when they were written." }
+  ],
+  "execution": {
+    "PowerShell3": {
+      "target": "installo-build.ps1"
+    }
+  },
+  "messages": {}
+}

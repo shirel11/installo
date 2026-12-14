@@ -17,6 +17,20 @@ internal static partial class Commands
     /// <summary>Writes a starter installo.yaml.</summary>
     public static int Init(CommandContext ctx)
     {
+        if (ctx.Args.Has("list-templates"))
+        {
+            foreach (var (templateName, description) in ProjectTemplates.All)
+                ctx.Out.WriteLine($"{templateName,-20} {description}");
+            return 0;
+        }
+
+        var template = ctx.Args.Get("template");
+        if (template is not null && !ProjectTemplates.Exists(template))
+        {
+            ctx.Err.WriteLine($"error: unknown template '{template}'. Run 'installo init --list-templates' to see the names.");
+            return 1;
+        }
+
         var dir = Path.GetFullPath(ctx.Args.Get("dir") ?? ".");
         var file = Path.Combine(dir, "installo.yaml");
         if (File.Exists(file) && !ctx.Args.Has("force"))
@@ -28,7 +42,10 @@ internal static partial class Commands
         var name = ctx.Args.Get("name") ?? new DirectoryInfo(dir).Name;
         var manufacturer = ctx.Args.Get("manufacturer") ?? "My Company";
         Directory.CreateDirectory(dir);
-        File.WriteAllText(file, InitTemplate.Render(name, manufacturer, Guid.NewGuid()));
+        var exe = ctx.Args.Get("exe") ?? ProjectTemplates.Identifier(name) + ".exe";
+        File.WriteAllText(file, template is null
+            ? InitTemplate.Render(name, manufacturer, Guid.NewGuid())
+            : ProjectTemplates.Render(template, name, manufacturer, Guid.NewGuid(), exe));
 
         ctx.Out.WriteLine($"Created {ctx.Printer.RelativePath(file)}");
         ctx.Out.WriteLine("Next steps:");

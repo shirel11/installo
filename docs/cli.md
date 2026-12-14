@@ -22,10 +22,11 @@ These work with every command.
 
 ### `installo init`
 
-Writes a commented starter `installo.yaml` with a fresh `upgradeCode`.
+Writes a commented starter `installo.yaml` with a fresh `upgradeCode`. With `--template` it starts from a template for a kind of app (see [templates](templates.md)).
 
 ```
-installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
+installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--template <t>] [--exe <file>] [--force]
+installo init --list-templates
 ```
 
 | Option | Description |
@@ -33,6 +34,9 @@ installo init [--name <n>] [--manufacturer <m>] [--dir <folder>] [--force]
 | `--name <n>` | Product name. Default: the name of the target folder. |
 | `--manufacturer <m>` | Manufacturer. Default: `My Company`. |
 | `--dir <folder>` | Folder to write into. Default: the current folder. |
+| `--template <t>` | Start from a template: `wpf`, `winforms`, `winui3`, `service`, `aspnetcore-iis`, `aspnetcore-kestrel`, `worker`, `console`, `vsto`, `cpp`. |
+| `--exe <file>` | Executable name written into the template. Default: the product name without spaces, plus `.exe`. |
+| `--list-templates` | Print the template names and exit. |
 | `--force` | Overwrite an existing `installo.yaml`. Without it the command fails instead. |
 
 ### `installo lint`

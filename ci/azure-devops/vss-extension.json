@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "installo-build",
+  "publisher": "installo",
+  "version": "1.0.0",
+  "name": "Installo",
+  "description": "Build MSI packages from YAML with Installo, without WiX.",
+  "public": false,
+  "categories": [ "Azure Pipelines" ],
+  "tags": [ "msi", "installer", "windows", "packaging" ],
+  "targets": [ { "id": "Microsoft.VisualStudio.Services" } ],
+  "content": { "details": { "path": "README.md" } },
+  "files": [ { "path": "InstalloBuildV1" } ],
+  "contributions": [
+    {
+      "id": "installo-build-task",
+      "type": "ms.vss-distributed-task.task",
+      "targets": [ "ms.vss-distributed-task.tasks" ],
+      "properties": { "name": "InstalloBuildV1" }
+    }
+  ]
+}
