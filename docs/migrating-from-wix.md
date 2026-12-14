@@ -93,6 +93,8 @@ Each line names the WiX file and line (or MSI table and row) and, where one exis
 | INS9022 | UpgradeCode kept from the MSI |
 | INS9030 | Generated YAML is invalid (importer bug, please report) |
 | INS9040 | Nothing to import |
+| INS9050 | Not an Inno Setup script or a valid .vdproj file (see [Inno Setup](migrating-from-inno.md) and [setup projects](migrating-from-vdproj.md)) |
+| INS9051 | UpgradeCode taken from the Inno Setup AppId |
 
 ## After the import
 
