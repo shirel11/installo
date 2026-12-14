@@ -39,10 +39,10 @@ const Entry kTable[] = {
     {L"Installing %PRODUCT%", L"מתקין את %PRODUCT%"},
     {L"Please wait. This can take a few minutes.", L"אנא המתן. פעולה זו עשויה להימשך מספר דקות."},
     {L"Preparing...", L"מתכונן..."},
-    {L"Downloading %NAME%", L"מוריד את %NAME%"},
-    {L"Installing %NAME%", L"מתקין את %NAME%"},
+    {L"Downloading %1", L"מוריד את %1"},
+    {L"Installing %1", L"מתקין את %1"},
     {L"Installing %PRODUCT%", L"מתקין את %PRODUCT%"},
-    {L"Verifying %NAME%", L"מאמת את %NAME%"},
+    {L"Verifying %1", L"מאמת את %1"},
     {L"Step %1 of %2", L"שלב %1 מתוך %2"},
     {L"The %PRODUCT% installer is running in its own window.", L"מתקין %PRODUCT% פועל בחלון נפרד."},
 
@@ -60,15 +60,69 @@ const Entry kTable[] = {
     {L"Setup", L"התקנה"},
     {L"/s", L"/s"},
     {L"This file does not contain an installer payload.", L"קובץ זה אינו מכיל חבילת התקנה."},
+
+    {L"Waiting for administrator permission...", L"ממתין לאישור מנהל המערכת..."},
+    {L"Log file:", L"קובץ יומן:"},
+    {L"Usage: setup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]",
+     L"שימוש: \u202Asetup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]\u202C"},
+    {L"Unknown argument: %1", L"ארגומנט לא מוכר: %1"},
+    {L"Unknown or incomplete option: %1", L"אפשרות לא מוכרת או לא שלמה: %1"},
+
+    {L"Cannot create a protected work folder in %TEMP%.", L"לא ניתן ליצור תיקיית עבודה מוגנת בתיקיית הקבצים הזמניים של Windows."},
+    {L"The MSI is missing from the setup file.", L"חבילת ה-MSI חסרה בקובץ ההתקנה."},
+    {L"Cancelled.", L"בוטל."},
+    {L"The payload '%1' is missing from the setup file.", L"החבילה '%1' חסרה בקובץ ההתקנה."},
+    {L"The driver payload '%1' is invalid or missing from the setup file.", L"חבילת מנהל ההתקן '%1' אינה תקינה או חסרה בקובץ ההתקנה."},
+    {L"The driver .inf entry is invalid.", L"קובץ ה-inf של מנהל ההתקן אינו תקין."},
+    {L"The SHA-256 of '%1' does not match the expected value.", L"ערך ה-SHA-256 של '%1' אינו תואם לערך הצפוי."},
+    {L"%1: %2", L"%1: %2"},
+    {L"The Authenticode signature is not valid (%1).", L"חתימת Authenticode אינה תקפה (%1)."},
+    {L"The file is signed by '%1', which is not an accepted publisher.", L"הקובץ חתום על ידי '%1', שאינו מפרסם מורשה."},
+    {L"%1 failed with exit code %2.", L"ההתקנה של %1 נכשלה עם קוד יציאה %2."},
+    {L"%1 reported success (exit code %2) but was not found:\n%3", L"%1 דיווח על הצלחה (קוד יציאה %2) אך לא נמצא במחשב:\n%3"},
+    {L"The installer returned exit code %1.", L"תוכנית ההתקנה החזירה קוד יציאה %1."},
+
+    {L"Only https download links are allowed: %1", L"מותרים רק קישורי הורדה מסוג https: %1"},
+    {L"WinHTTP is not available (error %1).", L"WinHTTP אינו זמין (שגיאה %1)."},
+    {L"Cannot connect to %1 (error %2).", L"לא ניתן להתחבר אל %1 (שגיאה %2)."},
+    {L"Cannot create the request (error %1).", L"לא ניתן ליצור את בקשת ההורדה (שגיאה %1)."},
+    {L"The download request failed (error %1).", L"בקשת ההורדה נכשלה (שגיאה %1)."},
+    {L"The server answered HTTP %1.", L"השרת השיב HTTP %1."},
+    {L"Cannot create '%1' (error %2).", L"לא ניתן ליצור את '%1' (שגיאה %2)."},
+    {L"The download was interrupted (error %1).", L"ההורדה נקטעה (שגיאה %1)."},
+    {L"Cannot write the download (error %1).", L"לא ניתן לכתוב את הקובץ שהורד (שגיאה %1)."},
+    {L"The payload '%1' does not match its SHA-256 (the setup file is damaged or was modified).", L"החבילה '%1' אינה תואמת לערך ה-SHA-256 שלה (קובץ ההתקנה פגום או שונה)."},
+    {L"Cannot extract '%1' (error %2).", L"לא ניתן לחלץ את '%1' (שגיאה %2)."},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(Str::Count), "string table out of sync with enum Str");
 
 bool g_hebrew = false;
 
+// Replaces %1 .. %9 with the arguments, each wrapped in a directional embedding (see Isolate) when isolate is set.
+std::wstring Fill(const wchar_t* text, std::initializer_list<std::wstring> args, bool isolate)
+{
+    std::wstring s = text ? text : L"";
+    int n = 1;
+    for (const auto& a : args)
+    {
+        if (n > 9) break;
+        const std::wstring token = L"%" + std::to_wstring(n++);
+        const std::wstring value = isolate ? Isolate(a) : a;
+        for (size_t at = s.find(token); at != std::wstring::npos; at = s.find(token, at + value.size()))
+        {
+            s.replace(at, token.size(), value);
+        }
+    }
+
+    return s;
+}
+
 } // namespace
 
 void SetLanguage(bool hebrew) { g_hebrew = hebrew; }
+
+bool IsHebrew() { return g_hebrew; }
 
 const wchar_t* Tr(Str id)
 {
@@ -81,14 +135,43 @@ const wchar_t* Tr(Str id)
     return g_hebrew ? kTable[i].he : kTable[i].en;
 }
 
+// DirectWrite and the Windows message boxes implement the Unicode 6.0 bidi algorithm: no isolates (FSI/PDI, those came in 6.3), but the
+// directional embeddings work. The embedding direction follows the first strong character, so a Hebrew name keeps its word order and a
+// Latin one ("Visual C++ 2015-2022 (x64)", ".NET 8.0", a path) keeps its leading and trailing punctuation in place.
+std::wstring Isolate(const std::wstring& s)
+{
+    if (!g_hebrew || s.empty())
+    {
+        return s;
+    }
+
+    bool rtl = false;
+    for (wchar_t c : s)
+    {
+        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF))
+        {
+            rtl = true;
+            break;
+        }
+
+        if (iswalpha(c))
+        {
+            break;
+        }
+    }
+
+    return std::wstring(1, rtl ? L'\u202B' : L'\u202A') + s + L'\u202C'; // RLE or LRE ... PDF
+}
+
 std::wstring Expand(const wchar_t* text, const std::wstring& product, const std::wstring& version)
 {
     std::wstring s = text ? text : L"";
+    const std::wstring p = Isolate(product), v = Isolate(version);
     const struct
     {
         const wchar_t* token;
         const std::wstring& value;
-    } map[] = {{L"%PRODUCT%", product}, {L"%VERSION%", version}};
+    } map[] = {{L"%PRODUCT%", p}, {L"%VERSION%", v}};
     for (const auto& m : map)
     {
         const size_t len = wcslen(m.token);
@@ -100,5 +183,20 @@ std::wstring Expand(const wchar_t* text, const std::wstring& product, const std:
 
     return s;
 }
+
+std::wstring Trf(Str id, std::initializer_list<std::wstring> args) { return Fill(Tr(id), args, true); }
+
+std::wstring Err(Str id, std::initializer_list<std::wstring> args)
+{
+    const size_t i = static_cast<size_t>(id);
+    if (i < static_cast<size_t>(Str::Count))
+    {
+        Log(L"error: %s", Fill(kTable[i].en, args, false).c_str());
+    }
+
+    return Trf(id, args);
+}
+
+UINT MessageBoxDirection() { return g_hebrew ? (MB_RTLREADING | MB_RIGHT) : 0u; }
 
 } // namespace bs

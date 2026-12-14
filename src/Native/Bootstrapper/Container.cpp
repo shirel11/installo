@@ -259,7 +259,7 @@ bool Container::ExtractTo(const Entry& e, const std::wstring& path, std::wstring
     HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
     {
-        error = Format(L"Cannot create '%s' (error %lu).", path.c_str(), GetLastError());
+        error = Err(Str::CannotCreateFile, {path, std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -271,7 +271,7 @@ bool Container::ExtractTo(const Entry& e, const std::wstring& path, std::wstring
     {
         if (cancel && cancel->load())
         {
-            error = L"Cancelled.";
+            error = Err(Str::CancelledText);
             ok = false;
             break;
         }
@@ -286,12 +286,12 @@ bool Container::ExtractTo(const Entry& e, const std::wstring& path, std::wstring
     unsigned char actual[32];
     if (ok && (!h.Finish(actual) || memcmp(actual, e.sha256, 32) != 0))
     {
-        error = L"The payload '" + e.name + L"' does not match its SHA-256 (the setup file is damaged or was modified).";
+        error = Err(Str::PayloadHashMismatch, {e.name});
         ok = false;
     }
     else if (!ok && error.empty())
     {
-        error = Format(L"Cannot extract '%s' (error %lu).", e.name.c_str(), GetLastError());
+        error = Err(Str::CannotExtract, {e.name, std::to_wstring(GetLastError())});
     }
 
     CloseHandle(out);

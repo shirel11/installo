@@ -37,7 +37,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     uc.lpszExtraInfo = nullptr;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS)
     {
-        error = L"Only https download links are allowed: " + url;
+        error = Err(Str::HttpsOnly, {url});
         return false;
     }
 
@@ -51,7 +51,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     session.h = WinHttpOpen(L"InstalloSetup/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session.h)
     {
-        error = Format(L"WinHTTP is not available (error %lu).", GetLastError());
+        error = Err(Str::WinHttpUnavailable, {std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -63,7 +63,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     connection.h = WinHttpConnect(session.h, host, uc.nPort, 0);
     if (!connection.h)
     {
-        error = Format(L"Cannot connect to %s (error %lu).", host, GetLastError());
+        error = Err(Str::CannotConnect, {host, std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -71,7 +71,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     request.h = WinHttpOpenRequest(connection.h, L"GET", target.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!request.h)
     {
-        error = Format(L"Cannot create the request (error %lu).", GetLastError());
+        error = Err(Str::RequestCreateFailed, {std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -81,7 +81,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
 
     if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.h, nullptr))
     {
-        error = Format(L"The download request failed (error %lu).", GetLastError());
+        error = Err(Str::RequestFailed, {std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -89,7 +89,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     WinHttpQueryHeaders(request.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
     if (status != 200)
     {
-        error = Format(L"The server answered HTTP %lu.", status);
+        error = Err(Str::HttpStatus, {std::to_wstring(status)});
         return false;
     }
 
@@ -103,7 +103,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
     {
-        error = Format(L"Cannot create '%s' (error %lu).", path.c_str(), GetLastError());
+        error = Err(Str::CannotCreateFile, {path, std::to_wstring(GetLastError())});
         return false;
     }
 
@@ -115,7 +115,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
     {
         if (cancel.load())
         {
-            error = L"Cancelled.";
+            error = Err(Str::CancelledText);
             ok = false;
             break;
         }
@@ -123,7 +123,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
         DWORD got = 0;
         if (!WinHttpReadData(request.h, buffer.data(), static_cast<DWORD>(buffer.size()), &got))
         {
-            error = Format(L"The download was interrupted (error %lu).", GetLastError());
+            error = Err(Str::DownloadInterrupted, {std::to_wstring(GetLastError())});
             ok = false;
             break;
         }
@@ -136,7 +136,7 @@ bool DownloadOnce(const std::wstring& url, const std::wstring& path, DownloadPro
         DWORD written = 0;
         if (!WriteFile(out, buffer.data(), got, &written, nullptr) || written != got)
         {
-            error = Format(L"Cannot write the download (error %lu).", GetLastError());
+            error = Err(Str::CannotWriteDownload, {std::to_wstring(GetLastError())});
             ok = false;
             break;
         }
