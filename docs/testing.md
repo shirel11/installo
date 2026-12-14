@@ -70,10 +70,20 @@ Text values may contain `[INSTALLDIR]`, `[ProgramFiles64Folder]`, `[CommonAppDat
 - The verbose `msiexec` logs in the `logs` folder show properties that are not listed in `MsiHiddenProperties`. Add secret properties to `MsiHiddenProperties` in your project, or delete the logs folder after the run.
 - `installo serve` accepts the same data as an optional `properties` object in `installo/test`.
 
+## Modify and rollback
+
+Two optional runs extend the lifecycle. Both are off by default, so the plain test is unchanged.
+
+`installo test --modify` runs after the install step. It removes every optional feature (not `required`, not disabled) with `msiexec /i <msi> REMOVE=<ids> /qn`, then adds them back with `ADDLOCAL=<ids>`. They appear as the steps `modify-remove` and `modify-add`, each with its exit code and log. The feature list comes from the project's `features`, or from the Feature table of the MSI when you test a bare `.msi`. With a single feature, or when every feature is required, the option is skipped with a warning.
+
+After the remove step the script compares the machine with the state after install. The results (`modify` section) list the files that went away. The test fails (INS7020) when a file that only the removed features install is still there, and (INS7021) when a file that the remove step deleted is not back after the add step. A feature that is off by default (`default: false`) is not installed at first, so removing it changes nothing and the add step then installs it.
+
+`installo test --rollback` adds a last run on the clean machine, after uninstall. The command builds a transform on the host (`rollback.mst`) that adds a deferred custom action, `InstalloForceRollback`, to the install sequence one step before `InstallFinalize`. The action runs `cmd.exe /c exit 1`, so it fails after the files and registry entries are already written. The script installs with `TRANSFORMS=rollback.mst`, expects exit code 1603 and takes a snapshot before and after. Anything that the failed install left behind is reported (INS7023). The step `rollback` passes only with exit code 1603, and INS7022 appears when the forced failure did not run (for example the install failed earlier for another reason). The transform works for any MSI that has an `InstallFinalize` row and does not change your MSI.
+
 ## Good to know
 
 - The assertions run as the Sandbox user with administrator rights. Networking in the Sandbox is off, but `localhost` works.
 - A program started by `run` may write files (logs, caches) into the install directory. Uninstall does not remove files it did not install, so they can show up as leftovers (INS7003). Use `--version` style commands, or point the program at a temp folder.
 - Values from the YAML are never pasted into the PowerShell script. `installo test` writes them as data to `expect.json` next to the script, and the script reads that file and passes the values to .NET and WMI APIs. Program arguments are handed to the process directly, not through a shell.
 
-Diagnostics: parse errors are [INS1100 to INS1105](diagnostics.md#ins1xxx-parsing), test results are [INS7010 to INS7012](diagnostics.md#ins7xxx-sandbox-lifecycle-test).
+Diagnostics: parse errors are [INS1100 to INS1105](diagnostics.md#ins1xxx-parsing), test results are [INS7010 to INS7012 and INS7020 to INS7023](diagnostics.md#ins7xxx-sandbox-lifecycle-test).

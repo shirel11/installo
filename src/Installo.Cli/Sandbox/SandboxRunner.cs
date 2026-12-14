@@ -6,14 +6,26 @@ using Installo.Core.Model;
 namespace Installo.Cli.Sandbox;
 
 /// <summary>One lifecycle step and its msiexec exit code.</summary>
-/// <param name="Name">baseline-install, install, upgrade, repair or uninstall.</param>
-/// <param name="ExitCode">msiexec exit code; 0 and 3010 (reboot required) count as success.</param>
+/// <param name="Name">baseline-install, install, upgrade, modify-remove, modify-add, repair, uninstall or rollback.</param>
+/// <param name="ExitCode">msiexec exit code; 0 and 3010 (reboot required) count as success, except for the rollback step, which must end with 1603.</param>
 /// <param name="Log">Verbose log file name inside the logs folder.</param>
 internal sealed record SandboxStep(string Name, int ExitCode, string Log)
 {
-    /// <summary>True for exit codes 0 and 3010.</summary>
-    public bool Succeeded => ExitCode is 0 or 3010;
+    /// <summary>True for exit codes 0 and 3010; for the rollback step (a forced failure) true for 1603.</summary>
+    public bool Succeeded => Name == SandboxMatrix.RollbackStep ? ExitCode == SandboxMatrix.RollbackExitCode : ExitCode is 0 or 3010;
 }
+
+/// <summary>What the <c>--modify</c> steps found.</summary>
+/// <param name="Removed">Feature ids that were removed and added back.</param>
+/// <param name="FilesGone">Installed files that were gone after the remove step.</param>
+/// <param name="StillPresent">Files of the removed features that were still there after the remove step (a failure).</param>
+/// <param name="NotRestored">Files that the remove step deleted and the add step did not bring back (a failure).</param>
+internal sealed record SandboxModify(IReadOnlyList<string> Removed, IReadOnlyList<string> FilesGone, IReadOnlyList<string> StillPresent, IReadOnlyList<string> NotRestored);
+
+/// <summary>What the <c>--rollback</c> run found.</summary>
+/// <param name="Triggered">True when the forced failure ran (the log shows the custom action failing).</param>
+/// <param name="Leftovers">Items present after the rolled back install that were not there before it.</param>
+internal sealed record SandboxRollback(bool Triggered, IReadOnlyList<string> Leftovers);
 
 /// <summary>What the script inside the sandbox reported.</summary>
 /// <param name="Steps">Lifecycle steps in order.</param>
@@ -28,6 +40,12 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
     /// <summary>Outcomes of the <c>expect</c> assertions, empty when the project has none.</summary>
     public IReadOnlyList<SandboxAssertion> Assertions { get; init; } = [];
 
+    /// <summary>Result of the modify steps, or null when <c>--modify</c> was not used.</summary>
+    public SandboxModify? Modify { get; init; }
+
+    /// <summary>Result of the rollback run, or null when <c>--rollback</c> was not used.</summary>
+    public SandboxRollback? Rollback { get; init; }
+
     /// <summary>Installed items counted by kind, for example "file 9, service 1, task 1".</summary>
     public string InstalledSummary => string.Join(", ", Installed
         .GroupBy(i => i.Split(':', 2)[0])
@@ -35,7 +53,9 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
         .Select(g => $"{g.Key} {g.Count()}"));
 
     /// <summary>True when every step succeeded, nothing is left behind, no assertion failed and the script did not fail.</summary>
-    public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0 && !Assertions.Any(a => a.Failed);
+    public bool Success => Error.Length == 0 && Steps.Count > 0 && Steps.All(s => s.Succeeded) && Leftovers.Count == 0 && !Assertions.Any(a => a.Failed)
+        && (Modify is null || (Modify.StillPresent.Count == 0 && Modify.NotRestored.Count == 0))
+        && (Rollback is null || (Rollback.Triggered && Rollback.Leftovers.Count == 0));
 
     /// <summary>Parses <c>results.json</c>.</summary>
     public static SandboxResult Parse(string json)
@@ -56,8 +76,19 @@ internal sealed record SandboxResult(IReadOnlyList<SandboxStep> Steps, int Insta
                 x.TryGetProperty("index", out var index) ? index.GetInt32() : 0,
                 Text(x, "description"), Text(x, "phase"), Text(x, "status"), Text(x, "actual"), Text(x, "message"))).ToList()
             : [];
-        return new SandboxResult(steps, installed, leftovers, error) { Installed = items, Assertions = assertions };
+        SandboxModify? modify = root.TryGetProperty("modify", out var m) && m.ValueKind == JsonValueKind.Object
+            ? new SandboxModify(Strings(m, "removed"), Strings(m, "filesGone"), Strings(m, "stillPresent"), Strings(m, "notRestored"))
+            : null;
+        SandboxRollback? rollback = root.TryGetProperty("rollback", out var r) && r.ValueKind == JsonValueKind.Object
+            ? new SandboxRollback(r.TryGetProperty("triggered", out var t) && t.ValueKind == JsonValueKind.True, Strings(r, "leftovers"))
+            : null;
+        return new SandboxResult(steps, installed, leftovers, error) { Installed = items, Assertions = assertions, Modify = modify, Rollback = rollback };
     }
+
+    private static List<string> Strings(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
+            : [];
 
     private static string Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
@@ -93,9 +124,11 @@ internal static class SandboxRunner
     /// <param name="platform">Platform of the project, used to resolve <c>[ProgramFiles]</c>.</param>
     /// <param name="scope">Scope of the project, used to resolve <c>[ProgramFiles]</c>.</param>
     /// <param name="properties">Public properties for the install and upgrade steps, or null. Written as <c>properties.json</c>; callers must call <see cref="SandboxProperties.Delete"/> when the run ends.</param>
+    /// <param name="modify">Features for the modify steps, or null. Written as <c>modify.json</c>.</param>
+    /// <param name="rollback">True to add the rollback run; writes <c>rollback.mst</c> (throws <see cref="InvalidOperationException"/> when it cannot be built).</param>
     public static string Prepare(string workFolder, string msi, string? baseline, string manufacturer, bool keepOpen,
         IReadOnlyList<ExpectSpec>? expect = null, Platform platform = Platform.X64, InstallScope scope = InstallScope.PerMachine,
-        IReadOnlyDictionary<string, string>? properties = null)
+        IReadOnlyDictionary<string, string>? properties = null, SandboxModifyPlan? modify = null, bool rollback = false)
     {
         Directory.CreateDirectory(workFolder);
         Directory.CreateDirectory(Path.Combine(workFolder, "logs"));
@@ -115,7 +148,9 @@ internal static class SandboxRunner
         }
 
         SandboxProperties.Write(workFolder, properties);
-        File.WriteAllText(Path.Combine(workFolder, SandboxFiles.ScriptName), SandboxFiles.BuildScript(msiName, baselineName, manufacturer, keepOpen), SandboxFiles.ScriptEncoding);
+        SandboxMatrix.Write(workFolder, msi, modify, rollback);
+        File.WriteAllText(Path.Combine(workFolder, SandboxFiles.ScriptName),
+            SandboxFiles.BuildScript(msiName, baselineName, manufacturer, keepOpen, modify is not null, rollback), SandboxFiles.ScriptEncoding);
         var wsb = Path.Combine(workFolder, "installo-test.wsb");
         File.WriteAllText(wsb, SandboxFiles.BuildWsb(workFolder));
         return wsb;

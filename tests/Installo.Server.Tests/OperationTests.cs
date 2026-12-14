@@ -478,6 +478,44 @@ public sealed class OperationTests : IDisposable
     }
 
     [Fact]
+    public async Task Test_passes_modify_and_rollback_to_the_host_and_reports_their_results()
+    {
+        var msi = BuildMsi("t2m", "1.0.0");
+        SandboxTestRequest? seen = null;
+        var hooks = new ServerHooks
+        {
+            RunSandboxTest = (request, _, _) =>
+            {
+                seen = request;
+                return new SandboxTestResult(false, @"C:\logs",
+                    [new SandboxTestStep("install", 0, true, "install.log"), new SandboxTestStep("rollback", 1603, true, "rollback.log")], [], "")
+                {
+                    Modify = new SandboxTestModify(["Docs"], [], ["file:C:\\P\\readme.txt"], []),
+                    Rollback = new SandboxTestRollback(false, ["file:C:\\P\\left.dll"]),
+                };
+            },
+        };
+        await using var client = new TestClient(new ServerOptions { Hooks = hooks });
+        await client.InitializeAsync();
+
+        await client.RequestAsync("installo/test", "{\"msi\":" + Json(msi) + "}");
+        Assert.False(seen!.Modify);
+        Assert.False(seen.Rollback);
+
+        var response = await client.RequestAsync("installo/test", "{\"msi\":" + Json(msi) + ",\"modify\":true,\"rollback\":true}");
+        Assert.True(seen.Modify);
+        Assert.True(seen.Rollback);
+        var result = TestClient.Result(response);
+        Assert.Equal("rollback", result.GetProperty("steps")[1].GetProperty("name").GetString());
+        Assert.Equal("readme.txt", Path.GetFileName(result.GetProperty("modify").GetProperty("stillPresent")[0].GetString()!.Replace('\\', '/')));
+        Assert.False(result.GetProperty("rollback").GetProperty("triggered").GetBoolean());
+        var codes = result.GetProperty("diagnostics").EnumerateArray().Select(d => d.GetProperty("code").GetString()).ToArray();
+        Assert.Contains("INS7020", codes);
+        Assert.Contains("INS7022", codes);
+        Assert.Contains("INS7023", codes);
+    }
+
+    [Fact]
     public async Task A_sandbox_that_cannot_start_is_reported_with_its_reason()
     {
         var msi = BuildMsi("t3", "1.0.0");
