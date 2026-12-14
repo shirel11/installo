@@ -1,5 +1,7 @@
+using Installo.Core.Cab;
 using Installo.Core.Diagnostics;
 using Installo.Core.Model;
+using Installo.Core.Msi;
 
 namespace Installo.Core.Build;
 
@@ -15,9 +17,77 @@ public sealed record BuildOptions(string OutputPath, string IntermediateDirector
 public sealed record BuildResult(bool Success, string? OutputPath, IReadOnlyList<Diagnostic> Diagnostics);
 
 /// <summary>Turns an <see cref="InstalloProject"/> into an MSI package.</summary>
+/// <remarks>
+/// The work is done in two steps: <c>PackagePlanner</c> resolves the project into table rows without touching msi.dll
+/// (so all user mistakes surface as diagnostics before anything is written), then <c>MsiPackageWriter</c> creates the
+/// cabinet and the database in a temporary file that is moved to the output path only when everything succeeded.
+/// </remarks>
 public static partial class MsiBuilder
 {
     /// <summary>Builds the MSI. Never throws for user mistakes; they come back as diagnostics.</summary>
-    public static BuildResult Build(InstalloProject project, BuildOptions options) =>
-        throw new NotImplementedException("Wave 2: builder agent.");
+    public static BuildResult Build(InstalloProject project, BuildOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.OutputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.IntermediateDirectory);
+
+        var diagnostics = new List<Diagnostic>();
+        string? temporary = null;
+        try
+        {
+            var plan = new PackagePlanner(project, diagnostics).Plan();
+            if (plan is null)
+            {
+                return new BuildResult(false, null, diagnostics);
+            }
+
+            var intermediate = Path.GetFullPath(options.IntermediateDirectory);
+            var output = Path.GetFullPath(options.OutputPath);
+            Directory.CreateDirectory(intermediate);
+            Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+
+            temporary = Path.Combine(intermediate, "installo-" + Guid.NewGuid().ToString("N") + ".msi");
+            MsiPackageWriter.Write(plan, temporary, intermediate);
+            File.Move(temporary, output, overwrite: true);
+            temporary = null;
+            return new BuildResult(true, output, diagnostics);
+        }
+        catch (CabinetException ex)
+        {
+            return Fail(diagnostics, BuildCodes.CabinetFailed, "The cabinet could not be created: " + ex.Message);
+        }
+        catch (MsiException ex)
+        {
+            return Fail(diagnostics, BuildCodes.MsiWriteFailed, "The MSI database could not be written: " + ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Fail(diagnostics, BuildCodes.MsiWriteFailed, "A file operation failed: " + ex.Message);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return Fail(diagnostics, BuildCodes.InternalError, $"Unexpected error ({ex.GetType().Name}): {ex.Message}");
+        }
+        finally
+        {
+            if (temporary is not null)
+            {
+                try
+                {
+                    File.Delete(temporary);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The half-written file stays in the scratch folder; the output path was never touched.
+                }
+            }
+        }
+    }
+
+    private static BuildResult Fail(List<Diagnostic> diagnostics, string code, string message)
+    {
+        diagnostics.Add(new Diagnostic(code, Severity.Error, message));
+        return new BuildResult(false, null, diagnostics);
+    }
 }

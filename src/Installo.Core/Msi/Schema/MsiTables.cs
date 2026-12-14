@@ -65,7 +65,7 @@ public static class MsiTables
         Col("Version", ColumnType.Char, 72, ColumnCategory.Version, nullable: true, keyTable: "File", keyColumn: 1),
         Col("Language", ColumnType.Char, 20, ColumnCategory.Language, nullable: true),
         Col("Attributes", ColumnType.Short, 0, null, nullable: true, min: 0, max: 32767),
-        Col("Sequence", ColumnType.Short, 0, null, min: 1, max: 32767));
+        Col("Sequence", ColumnType.Long, 0, null, min: 1, max: 2147483647));
 
     /// <summary>The <c>MsiFileHash</c> table.</summary>
     public static readonly TableDefinition MsiFileHash = new("MsiFileHash",
@@ -79,7 +79,7 @@ public static class MsiTables
     /// <summary>The <c>Media</c> table.</summary>
     public static readonly TableDefinition Media = new("Media",
         Col("DiskId", ColumnType.Short, 0, null, pk: true, min: 1, max: 32767),
-        Col("LastSequence", ColumnType.Short, 0, null, min: 0, max: 32767),
+        Col("LastSequence", ColumnType.Long, 0, null, min: 0, max: 2147483647),
         Col("DiskPrompt", ColumnType.Char, 64, ColumnCategory.Text, nullable: true, localizable: true),
         Col("Cabinet", ColumnType.Char, 255, ColumnCategory.Cabinet, nullable: true),
         Col("VolumeLabel", ColumnType.Char, 32, ColumnCategory.Text, nullable: true),
