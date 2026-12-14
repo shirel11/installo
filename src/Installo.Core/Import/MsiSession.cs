@@ -87,25 +87,7 @@ internal sealed partial class MsiSession(string msiPath, MsiImportOptions option
 
     // ---- table access ----
 
-    private static List<string?[]> Rows(MsiDatabase db, string table, params string[] columns)
-    {
-        var rows = new List<string?[]>();
-        if (!db.TableExists(table))
-        {
-            return rows;
-        }
-
-        var sql = $"SELECT {string.Join(", ", columns.Select(c => $"`{c}`"))} FROM `{table}`";
-        foreach (var record in db.Query(sql))
-        {
-            using (record)
-            {
-                rows.Add(Enumerable.Range(1, columns.Length).Select(record.GetString).ToArray());
-            }
-        }
-
-        return rows;
-    }
+    private static List<string?[]> Rows(MsiDatabase db, string table, params string[] columns) => db.ReadRows(table, columns);
 
     private static int Int(string? text) => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
 
