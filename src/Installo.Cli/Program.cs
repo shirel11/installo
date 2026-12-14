@@ -26,6 +26,7 @@ public static class Program
           installo import wix|msi <input> [-o <installo.yaml>]
           installo log <msi-log> [--format json]
           installo doctor <productCode|upgradeCode|name> [--format json]
+          installo explain <msi> [--format json]
           installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>] [--from <edited.msi>]
                              [--applies-to exact|family|any] [--no-ice]   |   transform show <mst> --msi <product.msi>
           installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]   |   patch show <msp>
@@ -128,6 +129,7 @@ public static class Program
             "test" => Commands.Test(ctx),
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
+            "explain" => Commands.Explain(ctx),
             "serve" => Commands.Serve(ctx),
             "import" => Commands.Import(ctx),
             "transform" => Commands.Transform(ctx),
@@ -230,6 +232,7 @@ public static class Program
                 break;
             case "log":
             case "doctor":
+            case "explain":
             case "version":
                 break;
             default:
