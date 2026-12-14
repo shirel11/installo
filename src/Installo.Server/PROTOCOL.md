@@ -214,14 +214,33 @@ Cancellable (the server stops waiting; the Sandbox window is left to the user).
 Renders one page of the embedded installer UI to PNG with the developer preview build of `InstalloEmbeddedUi.dll`,
 in a separate `rundll32` process (a crash of the DLL cannot take the server down).
 
-Params: `{ "page": "welcome", "lang": "en", "dark": false, "scale": 1.0, "platform": "x64", "percent": 42,
-"upgradeFromOld": false, "shield": false }`.
-`page` is one of `welcome`, `license`, `folder`, `ready`, `maint`, `progress`, `ok`, `fail`, `cancel`.
-`lang` is `en` or `he`. Only `page` and `lang` are required.
+Params: `{ "uri": "file:///.../installo.yaml", "page": "welcome", "lang": "en", "dark": false, "scale": 1.0,
+"platform": "x64", "percent": 42, "upgradeFromOld": false, "shield": false }`.
+`page` is one of `welcome`, `license`, `folder`, `ready`, `maint`, `progress`, `ok`, `fail`, `cancel`, or
+`custom:<id>` for a page of the project's `pages:` list (the id must match `^[A-Za-z_][A-Za-z0-9_]{0,71}$` and exist
+in the document, otherwise `-32602`). Only `page` is required. `lang` is `en` or `he`; when it is missing, the product
+language of the document decides (Hebrew gives `he`, everything else `en`).
 
-Result: `{ "mimeType": "image/png", "png": "<base64>", "width": 640, "height": 480, "cached": false }`.
+`uri` (or `path`, or `text`, resolved like the other `installo/*` methods: the open document wins over the file) selects the
+project to draw. The page is drawn with the real data of that project, derived by the same code as the build: product
+name, version, manufacturer, the default install folder, `ui.logo`, the license (`.rtf` as is, `.md` and `.txt` converted)
+and the custom pages (the same `pages.json` the build embeds). The shield on the Ready page follows `scope` (`shield`
+is used only when there is no project). Logo and license paths resolve against the folder of the YAML file and are used
+only when the file exists with the expected extension (`.png`, `.rtf`, `.md`, `.txt`); otherwise they are left out and
+named in `warnings`. When there is no document, or it does not parse, sample text is drawn instead and `usedSample` says so.
 
-- Results are cached by a hash of all inputs and of the DLL file (path, size, write time).
+Result: `{ "mimeType": "image/png", "png": "<base64>", "width": 640, "height": 480, "cached": false,
+"usedSample": false, "reason": null, "sampleParts": [], "style": "modern", "warnings": [] }`.
+
+- `usedSample` is true when the whole page shows sample text; `reason` is then `noDocument` (no `uri`, `path` or `text`) or a
+  short message such as `The document could not be parsed: ...`. `sampleParts` lists the parts that are sample text
+  (`all`, or `license` when the project has no license file but the License page was asked for). A custom page cannot be
+  drawn without a readable document (`-32602`).
+- `style` is the `ui.style` of the project (`modern`, `classic` or `none`); the preview always draws the modern UI.
+- Results are cached by a hash of all inputs: the page options, the DLL file (path, size, write time), and for a project
+  the product fields, install folder, shield, the logo file (path, size, write time), and the contents of the license and of
+  the page definition. An edit of the document that changes none of these is served from the cache.
+- The project reaches the DLL in a scratch file (the DLL splits its command line at spaces), which is deleted after the render.
 - A request waits 150 ms before it starts; a newer request with the same inputs replaces it and the older one
   answers `-32800`. Up to two renders run at the same time.
 - A render that takes more than 10 seconds is killed (`-32010`, `data.reason` `previewTimeout`).

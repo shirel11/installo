@@ -196,17 +196,31 @@ describe("Experience screen: custom pages", () => {
     await waitFor(() => expect(h.text()).toMatch(/options: \[Windows, SQL, Token\]/), wait);
   });
 
-  it("draws a schematic of the page instead of calling the preview", async () => {
+  it("asks the server to draw the custom page and shows its image, not the sketch", async () => {
     const h = await open();
     await userEvent.click(flowOptions()[3]!);
-    const sketch = screen.getByRole("group", { name: "Sketch of the page Database connection" });
+    expect(await screen.findByRole("img", { name: "Preview of the screen Database connection" }, wait)).toHaveAttribute("src", expect.stringContaining(PNG));
+    await waitFor(() => expect(h.host.previews.at(-1)).toEqual({ page: "custom:database", lang: "en", dark: false, scale: 1, platform: "x64" }), wait);
+    expect(screen.queryByRole("group", { name: "Sketch of the page Database connection" })).toBeNull();
+    expect(screen.queryByText(/sample product text/)).toBeNull();
+  });
+
+  it("falls back to the schematic of the page when the preview is not available", async () => {
+    await open({ reply: (p) => (String(p.page).startsWith("custom") ? { error: { code: -32010, message: "Rendering took too long.", data: { reason: "previewTimeout" } } } : ok()) });
+    await userEvent.click(flowOptions()[3]!);
+    const sketch = await screen.findByRole("group", { name: "Sketch of the page Database connection" }, wait);
     expect(within(sketch).getByText("Server *")).toBeInTheDocument();
     expect(within(sketch).getByText("Authentication")).toBeInTheDocument();
     expect(within(sketch).getByText("Windows")).toBeInTheDocument(); // radio choice
-    expect(screen.getByText(/cannot draw your own pages yet/)).toBeInTheDocument();
+    expect(screen.getByText(/shown because the live preview is not available/)).toBeInTheDocument();
+  });
+
+  it("does not ask the server for a custom page whose id is not valid yet", async () => {
+    const h = await open({ text: YAML.replace("id: extras", "id: 9 bad") });
+    await userEvent.click(flowOptions()[4]!);
+    expect(screen.getByRole("group", { name: "Sketch of the page Extras" })).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 500));
-    expect(h.host.previews.every((p) => !String(p.page).startsWith("custom"))).toBe(true);
-    expect(screen.queryByRole("img", { name: /Preview of the screen/ })).toBeNull();
+    expect(h.host.previews.every((p) => !String(p.page).includes("bad"))).toBe(true);
   });
 });
 
@@ -229,6 +243,18 @@ describe("Experience screen: live preview", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Dark" }));
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Size" }), "1.5");
     await waitFor(() => expect(h.host.previews.at(-1)).toEqual({ page: "ok", lang: "he", dark: true, scale: 1.5, platform: "x64" }), wait);
+  });
+
+  it("says so only when the server drew sample text, and why", async () => {
+    await open({ reply: () => ({ result: { mimeType: "image/png", png: PNG, width: 640, height: 480, cached: false, usedSample: true, reason: "The document could not be parsed: line 3" } }) });
+    expect(await screen.findByText(/preview uses sample product text/, {}, wait)).toBeInTheDocument();
+    expect(screen.getByText("The document could not be parsed: line 3")).toBeInTheDocument();
+  });
+
+  it("shows no sample note when the project was drawn", async () => {
+    await open({ reply: () => ({ result: { mimeType: "image/png", png: PNG, width: 640, height: 480, cached: false, usedSample: false } }) });
+    await screen.findByRole("img", { name: "Preview of the screen Welcome" }, wait);
+    expect(screen.queryByText(/sample product text/)).toBeNull();
   });
 
   it("uses the project's platform and no shield for a per-user install", async () => {

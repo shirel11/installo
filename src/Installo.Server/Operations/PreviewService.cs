@@ -3,28 +3,41 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Installo.Core.Build.EmbeddedUi;
 using Installo.Server.Protocol;
 
 namespace Installo.Server.Operations;
 
 /// <summary>Inputs of one preview render.</summary>
-/// <param name="Page">welcome, license, folder, ready, maint, progress, ok, fail or cancel.</param>
+/// <param name="Page">welcome, license, folder, ready, maint, progress, ok, fail, cancel, or <c>custom:&lt;id&gt;</c> for a custom page of the project.</param>
 /// <param name="Language">en or he.</param>
 /// <param name="Dark">Dark theme.</param>
 /// <param name="Scale">Requested scale (1 = 100 percent). Passed to the DLL as <c>scale=</c>.</param>
 /// <param name="Platform">x86, x64 or arm64: which build of the DLL to use.</param>
 /// <param name="Percent">Progress percent for the progress page.</param>
 /// <param name="UpgradeFromOld">Show the page as an upgrade over an older version.</param>
-/// <param name="ShowShield">Show the elevation shield.</param>
-internal sealed record PreviewRequest(string Page, string Language, bool Dark, double Scale, string Platform, int? Percent, bool UpgradeFromOld, bool ShowShield);
+/// <param name="ShowShield">Show the elevation shield (ignored when <paramref name="Project"/> is set: the project's scope decides).</param>
+/// <param name="Project">The real project to draw, or null to draw sample text.</param>
+/// <param name="SampleReason">Why sample text is used (set when <paramref name="Project"/> is null).</param>
+internal sealed record PreviewRequest(
+    string Page,
+    string Language,
+    bool Dark,
+    double Scale,
+    string Platform,
+    int? Percent,
+    bool UpgradeFromOld,
+    bool ShowShield,
+    EmbeddedUiPreviewData? Project = null,
+    string? SampleReason = null);
 
 /// <summary>
 /// Renders embedded UI pages to PNG by running the developer preview export of <c>InstalloEmbeddedUi.dll</c> in a
 /// separate <c>rundll32</c> process, so that a crash of the DLL never takes the editor down. Results are cached by a
 /// hash of all inputs, including the identity of the DLL file.
 /// </summary>
-internal sealed class PreviewService
+internal sealed partial class PreviewService
 {
     private const string ExportName = "PreviewEmbeddedUI";
     private const int MaxCacheEntries = 128;
@@ -32,6 +45,9 @@ internal sealed class PreviewService
     {
         "welcome", "license", "folder", "ready", "maint", "progress", "ok", "fail", "cancel",
     };
+
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]{0,71}$", RegexOptions.CultureInvariant)]
+    private static partial Regex PageIdPattern();
 
     private readonly ServerOptions _options;
     private readonly ConcurrentDictionary<string, byte[]> _cache = new(StringComparer.Ordinal);
@@ -44,10 +60,7 @@ internal sealed class PreviewService
     /// <summary>Renders (or fetches from cache) one page. Returns the JSON result object.</summary>
     public async Task<object> RenderAsync(PreviewRequest request, CancellationToken cancellationToken)
     {
-        if (!Pages.Contains(request.Page))
-        {
-            throw new RpcException(RpcErrors.InvalidParams, $"Unknown page '{request.Page}'. Use one of: {string.Join(", ", Pages)}.");
-        }
+        ValidatePage(request);
 
         if (request.Language is not ("en" or "he"))
         {
@@ -58,7 +71,7 @@ internal sealed class PreviewService
         var key = Hash(dll, request);
         if (_cache.TryGetValue(key, out var hit))
         {
-            return Result(hit, cached: true);
+            return Result(hit, cached: true, request);
         }
 
         // Debounce: a newer request for the same inputs replaces this one while it waits.
@@ -77,7 +90,7 @@ internal sealed class PreviewService
             {
                 if (_cache.TryGetValue(key, out hit))
                 {
-                    return Result(hit, cached: true);
+                    return Result(hit, cached: true, request);
                 }
 
                 var png = await RunPreviewProcessAsync(dll, request, mine.Token).ConfigureAwait(false);
@@ -87,7 +100,7 @@ internal sealed class PreviewService
                 }
 
                 _cache[key] = png;
-                return Result(png, cached: false);
+                return Result(png, cached: false, request);
             }
             finally
             {
@@ -97,6 +110,35 @@ internal sealed class PreviewService
         finally
         {
             _latest.TryRemove(new KeyValuePair<string, CancellationTokenSource>(key, mine));
+        }
+    }
+
+    private static void ValidatePage(PreviewRequest request)
+    {
+        if (request.Page.StartsWith("custom:", StringComparison.Ordinal))
+        {
+            var id = request.Page[7..];
+            if (!PageIdPattern().IsMatch(id))
+            {
+                throw new RpcException(RpcErrors.InvalidParams, $"'{id}' is not a valid custom page id.");
+            }
+
+            if (request.Project is null)
+            {
+                throw new RpcException(RpcErrors.InvalidParams, $"Custom page '{id}' cannot be drawn: the project could not be read ({request.SampleReason ?? "no document"}).");
+            }
+
+            if (!request.Project.PageIds.Contains(id, StringComparer.Ordinal))
+            {
+                throw new RpcException(RpcErrors.InvalidParams, $"The project has no custom page '{id}'.");
+            }
+
+            return;
+        }
+
+        if (!Pages.Contains(request.Page))
+        {
+            throw new RpcException(RpcErrors.InvalidParams, $"Unknown page '{request.Page}'. Use one of: {string.Join(", ", Pages)}, or custom:<id>.");
         }
     }
 
@@ -149,9 +191,13 @@ internal sealed class PreviewService
         Directory.CreateDirectory(folder);
         var shot = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".png");
         var pct = request.Percent is { } p ? $" pct={p.ToString(CultureInfo.InvariantCulture)}" : "";
+        var inputs = new List<string>();
+        var config = request.Project is { } project ? WriteProjectFiles(folder, project, inputs) : null;
         var arguments = $"\"{dll.FullName}\",{ExportName} page={request.Page} lang={request.Language} dark={(request.Dark ? 1 : 0)}"
             + $" scale={request.Scale.ToString("0.##", CultureInfo.InvariantCulture)}{pct}"
-            + $" old={(request.UpgradeFromOld ? 1 : 0)} shield={(request.ShowShield ? 1 : 0)} shot={shot}";
+            + $" old={(request.UpgradeFromOld ? 1 : 0)} shield={(Shield(request) ? 1 : 0)}"
+            + (config is null ? "" : $" config={config}")
+            + $" shot={shot}";
 
         using var process = new Process();
         process.StartInfo = new ProcessStartInfo(Rundll32(request.Platform), arguments) { UseShellExecute = false, CreateNoWindow = false };
@@ -184,16 +230,69 @@ internal sealed class PreviewService
         }
         finally
         {
-            try
+            foreach (var file in inputs.Append(shot))
             {
-                File.Delete(shot);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A leftover scratch image is harmless.
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A leftover scratch file is harmless.
+                }
             }
         }
     }
+
+    private static bool Shield(PreviewRequest request) => request.Project?.NeedsElevation ?? request.ShowShield;
+
+    /// <summary>
+    /// The DLL splits its command line at spaces, so the project goes in a scratch file of UTF-8 <c>key=value</c> lines. The license
+    /// and the page definition are written next to it. Logo and license paths were resolved and checked by <see cref="EmbeddedUiPreviewData"/>.
+    /// Returns the path of the config file; every file created is added to <paramref name="created"/>.
+    /// </summary>
+    private static string WriteProjectFiles(string folder, EmbeddedUiPreviewData project, List<string> created)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var lines = new List<string>
+        {
+            "product=" + OneLine(project.ProductName),
+            "version=" + OneLine(project.Version),
+            "vendor=" + OneLine(project.Manufacturer),
+        };
+        if (project.InstallDir.Length > 0)
+        {
+            lines.Add("dir=" + OneLine(project.InstallDir));
+        }
+
+        if (project.LogoPath is not null)
+        {
+            lines.Add("logo=" + OneLine(project.LogoPath));
+        }
+
+        if (project.LicenseRtf is not null)
+        {
+            var license = Path.Combine(folder, id + ".license.rtf");
+            File.WriteAllBytes(license, project.LicenseRtf);
+            created.Add(license);
+            lines.Add("license=" + license);
+        }
+
+        if (project.PagesJson is not null)
+        {
+            var pages = Path.Combine(folder, id + ".pages.json");
+            File.WriteAllBytes(pages, project.PagesJson);
+            created.Add(pages);
+            lines.Add("pages=" + pages);
+        }
+
+        var config = Path.Combine(folder, id + ".cfg");
+        File.WriteAllLines(config, lines, new UTF8Encoding(false));
+        created.Add(config);
+        return config;
+    }
+
+    private static string OneLine(string value) => value.Replace('\r', ' ').Replace('\n', ' ');
 
     private static string ScratchFolder()
     {
@@ -234,23 +333,50 @@ internal sealed class PreviewService
 
     private static string Hash(FileInfo dll, PreviewRequest r)
     {
-        var text = string.Join(
-            '|',
-            dll.FullName,
-            dll.Length.ToString(CultureInfo.InvariantCulture),
-            dll.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture),
-            r.Page,
-            r.Language,
-            r.Dark ? "1" : "0",
-            r.Scale.ToString("R", CultureInfo.InvariantCulture),
-            r.Platform,
-            r.Percent?.ToString(CultureInfo.InvariantCulture) ?? "",
-            r.UpgradeFromOld ? "1" : "0",
-            r.ShowShield ? "1" : "0");
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string? text)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text ?? "");
+            hash.AppendData(BitConverter.GetBytes(bytes.Length));
+            hash.AppendData(bytes);
+        }
+
+        Add(dll.FullName);
+        Add(dll.Length.ToString(CultureInfo.InvariantCulture));
+        Add(dll.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
+        Add(r.Page);
+        Add(r.Language);
+        Add(r.Dark ? "1" : "0");
+        Add(r.Scale.ToString("R", CultureInfo.InvariantCulture));
+        Add(r.Platform);
+        Add(r.Percent?.ToString(CultureInfo.InvariantCulture));
+        Add(r.UpgradeFromOld ? "1" : "0");
+        Add(Shield(r) ? "1" : "0");
+        if (r.Project is not { } p)
+        {
+            Add("sample");
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+
+        Add(p.ProductName);
+        Add(p.Version);
+        Add(p.Manufacturer);
+        Add(p.InstallDir);
+        Add(p.LogoPath);
+        if (p.LogoPath is not null)
+        {
+            // The logo is read by the DLL, so a changed file must not be served from the cache.
+            var logo = new FileInfo(p.LogoPath);
+            Add(logo.Length.ToString(CultureInfo.InvariantCulture));
+            Add(logo.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
+        }
+
+        Add(p.LicenseRtf is null ? null : Convert.ToHexString(SHA256.HashData(p.LicenseRtf)));
+        Add(p.PagesJson is null ? null : Convert.ToHexString(SHA256.HashData(p.PagesJson)));
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static object Result(byte[] png, bool cached)
+    private static object Result(byte[] png, bool cached, PreviewRequest request)
     {
         // PNG: 8 byte signature, then IHDR with big endian width and height.
         int width = 0, height = 0;
@@ -260,6 +386,29 @@ internal sealed class PreviewService
             height = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
         }
 
-        return new { mimeType = "image/png", png = Convert.ToBase64String(png), width, height, cached };
+        var project = request.Project;
+        var sampleParts = new List<string>();
+        if (project is null)
+        {
+            sampleParts.Add("all");
+        }
+        else if (request.Page == "license" && project.LicenseRtf is null)
+        {
+            sampleParts.Add("license");
+        }
+
+        return new
+        {
+            mimeType = "image/png",
+            png = Convert.ToBase64String(png),
+            width,
+            height,
+            cached,
+            usedSample = project is null,
+            reason = project is null ? request.SampleReason : null,
+            sampleParts,
+            style = project is null ? null : project.Style.ToString().ToLowerInvariant(),
+            warnings = project?.Warnings ?? [],
+        };
     }
 }
