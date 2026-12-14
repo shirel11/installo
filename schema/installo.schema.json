@@ -252,6 +252,9 @@
     "iis": {
       "$ref": "#/$defs/iis"
     },
+    "com": {
+      "$ref": "#/$defs/com"
+    },
     "bundle": {
       "type": "object",
       "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
@@ -1039,6 +1042,91 @@
           "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed."
         }
       }
+    },
+    "com": {
+      "type": "object",
+      "description": "COM registration written as plain Registry rows (no SelfReg table, no regsvr32): classes, type libraries and interfaces. The rows belong to the component of the server file, so they are installed, repaired and removed with it. Per-machine packages write HKEY_CLASSES_ROOT, per-user packages HKCU\\Software\\Classes, dual-purpose packages HKMU\\Software\\Classes. A 64-bit package writes the 64-bit registry view, an x86 package the 32-bit view.",
+      "additionalProperties": false,
+      "properties": {
+        "classes": {
+          "type": "array",
+          "description": "COM classes (CLSID keys with InprocServer32 or LocalServer32, ProgIds and the TypeLib link).",
+          "items": { "$ref": "#/$defs/comClass" }
+        },
+        "typeLibs": {
+          "type": "array",
+          "description": "Type libraries (TypeLib keys).",
+          "items": { "$ref": "#/$defs/comTypeLib" }
+        },
+        "interfaces": {
+          "type": "array",
+          "description": "Interfaces that need marshalling (Interface keys with ProxyStubClsid32 and TypeLib).",
+          "items": { "$ref": "#/$defs/comInterface" }
+        }
+      }
+    },
+    "comClass": {
+      "type": "object",
+      "description": "A COM class.",
+      "additionalProperties": false,
+      "required": ["clsid", "file"],
+      "properties": {
+        "clsid": { "type": "string", "description": "Class id (GUID). Unique in the file." },
+        "file": { "type": "string", "description": "Installed server file, relative to the install folder (it must be one of the installed files): .dll or .ocx (in-process) or .exe (local server)." },
+        "type": {
+          "$ref": "#/$defs/comServerType",
+          "description": "Server kind. Default: inprocServer32 for .dll and .ocx, localServer32 for .exe."
+        },
+        "threadingModel": {
+          "$ref": "#/$defs/comThreadingModel",
+          "description": "ThreadingModel of an in-process server. Default: Apartment.",
+          "default": "apartment"
+        },
+        "progId": { "type": "string", "description": "ProgId such as Acme.Widget.1: letters, digits, '_' and dots, at most 39 characters. Also writes the ProgId key with its CLSID subkey." },
+        "versionIndependentProgId": { "type": "string", "description": "Version independent ProgId such as Acme.Widget. Needs progId; writes a CurVer key that points to progId." },
+        "description": { "type": "string", "description": "Description: the default value of the CLSID key and of the ProgId keys." },
+        "typeLib": { "type": "string", "description": "Id of a library declared in typeLibs; written as the TypeLib value of the class." },
+        "dotnet": {
+          "type": "boolean",
+          "description": "A managed class, registered like regasm /codebase: InprocServer32 is mscoree.dll and the values Class, Assembly, RuntimeVersion and CodeBase are written. Needs assembly and class; in-process only.",
+          "default": false
+        },
+        "assembly": { "type": "string", "description": "Full assembly name of a .NET class, for example Acme.Widgets, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null." },
+        "class": { "type": "string", "description": "Full type name of a .NET class, for example Acme.Widgets.Widget." },
+        "runtimeVersion": { "type": "string", "description": "CLR version of a .NET class. Default: v4.0.30319." }
+      }
+    },
+    "comTypeLib": {
+      "type": "object",
+      "description": "A type library.",
+      "additionalProperties": false,
+      "required": ["id", "file", "version"],
+      "properties": {
+        "id": { "type": "string", "description": "Library id (LIBID, GUID). Unique in the file." },
+        "file": { "type": "string", "description": "Installed file that holds the library: .tlb, .dll, .ocx or .exe, relative to the install folder (it must be one of the installed files)." },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "Version as major.minor, for example 1.0 (each number from 0 to 65535)." },
+        "language": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Locale id (LCID) as a decimal number. 0 is neutral." },
+        "description": { "type": "string", "description": "Description: the default value of the version key." },
+        "helpDirectory": { "type": "string", "description": "Folder with the help files, relative to the install folder; written as HELPDIR." }
+      }
+    },
+    "comInterface": {
+      "type": "object",
+      "description": "An interface registered for marshalling.",
+      "additionalProperties": false,
+      "required": ["iid", "name", "typeLib"],
+      "properties": {
+        "iid": { "type": "string", "description": "Interface id (GUID). Unique in the file." },
+        "name": { "type": "string", "description": "Interface name, for example IWidget." },
+        "typeLib": { "type": "string", "description": "Id of the library (declared in typeLibs) that describes the interface. Its version is written next to the TypeLib value." },
+        "proxyStub": { "type": "string", "description": "Class id of the proxy and stub. Default: {00020424-0000-0000-C000-000000000046}, the OLE Automation marshaler." }
+      }
+    },
+    "comServerType": {
+      "enum": ["inprocServer32", "localServer32"]
+    },
+    "comThreadingModel": {
+      "enum": ["apartment", "free", "both", "neutral"]
     },
     "scriptPhase": {
       "enum": [

@@ -119,6 +119,15 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1130"></a>`INS1130` | Error | A `${name}` reference names a variable that is not declared under `variables`, in the selected profile or with `--var`. The message suggests the closest name. See [profiles](profiles.md). |
 | <a id="ins1131"></a>`INS1131` | Error | `--profile` (or `InstalloProfile`) names a profile that is not declared under `profiles`. The message lists the declared profiles. |
 | <a id="ins1132"></a>`INS1132` | Error | A `${git.*}` variable is used but Git is not installed, the YAML folder is not in a Git repository, or there is no tag for `git.tag` and `git.version`. Files that do not use Git variables never need Git. |
+| <a id="ins1140"></a>`INS1140` | Error | A `com` `file` or `helpDirectory` is not a relative path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
+| <a id="ins1141"></a>`INS1141` | Error | A `com.classes[].progId` or `versionIndependentProgId` is not `Component.Name` (letters, digits, `_` and dots, starting with a letter, at most 39 characters), or a version independent ProgId has no `progId`. |
+| <a id="ins1142"></a>`INS1142` | Error | A `com` class id, library id or interface id is not a GUID, or is used twice in its list. |
+| <a id="ins1143"></a>`INS1143` | Error | The .NET fields of a COM class do not fit: `dotnet: true` needs `assembly` and `class` and an in-process server; `assembly`, `class` and `runtimeVersion` need `dotnet: true`. |
+| <a id="ins1144"></a>`INS1144` | Error | A `com.typeLibs[].version` is not `major.minor` (two numbers from 0 to 65535), or `language` is above 65535. |
+| <a id="ins1145"></a>`INS1145` | Error | A COM class or interface names a `typeLib` that is not declared in `com.typeLibs`. |
+| <a id="ins1146"></a>`INS1146` | Error | A COM interface has no `typeLib`, or its `name` contains a control character. |
+| <a id="ins1147"></a>`INS1147` | Error | The `type` of a COM class does not fit its file (`inprocServer32` needs `.dll` or `.ocx`, `localServer32` needs `.exe`), or it cannot be derived from the extension. |
+| <a id="ins1148"></a>`INS1148` | Error | `threadingModel` is set for a `localServer32` class, which has none. |
 | <a id="ins1133"></a>`INS1133` | Error | A `variables` or `profiles` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a reserved name (`git.*`, `env:*`) or a value that is not text. |
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
@@ -227,6 +236,8 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3160"></a>`INS3160` | Error | The `run` file of a `scripts` entry is not among the installed files. |
 | <a id="ins3161"></a>`INS3161` | Error | The command line of a script is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
 | <a id="ins3162"></a>`INS3162` | Error | Too many scripts: at most 90 uninstall and 180 install or repair actions fit the sequence numbers Installo reserves for them. |
+| <a id="ins3170"></a>`INS3170` | Error | The `file` of a COM class or type library is not among the installed files. |
+| <a id="ins3171"></a>`INS3171` | Error | A ProgId or version independent ProgId is registered by more than one COM class. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -271,6 +282,8 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4160"></a>`INS4160` | Info | Scripts run as LocalSystem unless `impersonate: true`: full rights on the machine, but no access to the user's profile or mapped drives. |
 | <a id="ins4161"></a>`INS4161` | Info | An install or repair script has `ignoreExitCode: true`, so a failing script does not stop the install. |
 | <a id="ins4162"></a>`INS4162` | Warning | A script runs as LocalSystem (no `impersonate`) in a per-user package, which has no administrator rights. |
+| <a id="ins4170"></a>`INS4170` | Info | A per-user (or dual-purpose) package registers COM under `HKCU\Software\Classes`: only the installing user can create the objects; services and other users do not see them. |
+| <a id="ins4171"></a>`INS4171` | Info | A .NET COM class is registered through `mscoree.dll` with a CodeBase: the type must be COM visible and `assembly` and `class` must match the assembly. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
