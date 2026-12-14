@@ -115,9 +115,9 @@ public sealed class CliTests : IDisposable
         var colored = await Run(true, _ => null, "lint", path);
         var plain = await Run(true, n => n == "NO_COLOR" ? "1" : null, "lint", path);
         var flag = await Run(true, null, "lint", path, "--no-color");
-        Assert.Contains("\u001b", colored.Out);
-        Assert.DoesNotContain("\u001b", plain.Out);
-        Assert.DoesNotContain("\u001b", flag.Out);
+        Assert.True(colored.Out.Contains((char)27));
+        Assert.False(plain.Out.Contains((char)27));
+        Assert.False(flag.Out.Contains((char)27));
     }
 
     [Fact]
