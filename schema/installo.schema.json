@@ -119,6 +119,68 @@
       "type": "array",
       "description": "Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property.",
       "items": { "$ref": "#/$defs/page" }
+    },
+    "prerequisites": {
+      "type": "array",
+      "description": "Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty.",
+      "items": {
+        "oneOf": [
+          { "type": "string", "enum": ["dotnet-runtime-8", "dotnet-runtime-9", "dotnet-runtime-10", "dotnet-desktop-8", "dotnet-desktop-9", "dotnet-desktop-10", "aspnetcore-8", "aspnetcore-9", "aspnetcore-10", "vcredist-2015-2022", "webview2", "windows-app-sdk-2.7"] },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "enum": ["dotnet-runtime-8", "dotnet-runtime-9", "dotnet-runtime-10", "dotnet-desktop-8", "dotnet-desktop-9", "dotnet-desktop-10", "aspnetcore-8", "aspnetcore-9", "aspnetcore-10", "vcredist-2015-2022", "webview2", "windows-app-sdk-2.7"] },
+              "optional": { "type": "boolean", "default": false, "description": "The user may untick it on the prerequisites page." },
+              "verifyAfterReboot": { "type": "boolean", "default": false, "description": "When detection still fails after a restart-required result, warn and force a restart prompt instead of failing." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "description": "A custom prerequisite: exactly one of source, url (with sha256) or driver.",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "description": "Display name." },
+              "source": { "type": "string", "description": "exe, msi or msu file embedded in setup.exe (relative to the project folder)." },
+              "url": { "type": "string", "pattern": "^https://", "description": "https download link; needs sha256. Embedded instead when bundle.offline is true." },
+              "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+              "type": { "enum": ["exe", "msi", "msu"], "description": "Installer kind; derived from the file name when omitted." },
+              "driver": { "type": "string", "pattern": "\\.[iI][nN][fF]$", "description": "Driver .inf; its whole folder (inf, sys, cat) is embedded and installed with pnputil /add-driver /install." },
+              "arguments": { "type": "string", "description": "Silent installer arguments. msi defaults to /qn /norestart." },
+              "successCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Exit codes that mean success." },
+              "rebootCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Success codes that mean a restart is needed (deferred to the end)." },
+              "detect": {
+                "description": "Rules that tell whether it is installed (also used to verify after the install). A list means all must pass; use { any: [...] } for OR.",
+                "oneOf": [
+                  { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "all": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+                      "any": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } }
+                    }
+                  }
+                ]
+              },
+              "optional": { "type": "boolean", "default": false },
+              "requiresAdmin": { "type": "boolean", "default": true },
+              "verifyAfterReboot": { "type": "boolean", "default": false }
+            }
+          }
+        ]
+      }
+    },
+    "bundle": {
+      "type": "object",
+      "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
+      "additionalProperties": false,
+      "properties": {
+        "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
+        "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." }
+      }
     }
   },
   "$defs": {
@@ -175,6 +237,39 @@
         "run": { "enum": ["test-sql", "test-port", "test-http", "test-path"], "description": "Built-in check to run." },
         "arguments": { "type": "string", "description": "Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]." }
       }
+    },
+    "prerequisiteRule": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "registry": {
+          "type": "object", "additionalProperties": false, "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^(HKLM|HKCU|HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER)\\\\" },
+            "value": { "type": "string" }, "equals": { "type": "string" },
+            "minVersion": { "type": "string", "pattern": "^\\d+(\\.\\d+){0,3}$" },
+            "view": { "enum": ["32", "64", 32, 64] }
+          }
+        },
+        "file": {
+          "type": "object", "additionalProperties": false, "required": ["path"],
+          "properties": { "path": { "type": "string", "description": "May start with [ProgramFilesFolder], [ProgramFiles64Folder], [SystemFolder], [System64Folder], [WindowsFolder], [CommonAppDataFolder], [LocalAppDataFolder], [AppDataFolder] or use %ENV%." }, "minVersion": { "type": "string" } }
+        },
+        "msiProduct": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "productCode": { "type": "string" }, "upgradeCode": { "type": "string" }, "minVersion": { "type": "string" } }
+        },
+        "service": {
+          "type": "object", "additionalProperties": false, "required": ["name"],
+          "properties": { "name": { "type": "string" }, "state": { "enum": ["exists", "running"] } }
+        },
+        "driver": {
+          "type": "object", "additionalProperties": false, "required": ["inf"],
+          "properties": { "inf": { "type": "string", "description": "Original .inf file name, matched in the Driver Store." }, "minVersion": { "type": "string" } }
+        }
+      },
+      "additionalProperties": false
     },
     "product": {
       "type": "object",

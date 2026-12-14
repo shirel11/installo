@@ -60,4 +60,18 @@ public static class ParseCodes
     public const string PermissionGrantAndSddl = "INS1027";
     /// <summary>A raw permission SDDL string cannot be parsed.</summary>
     public const string InvalidSddl = "INS1028";
+
+    /// <summary>A prerequisite id is not in the catalog.</summary>
+    public const string UnknownPrerequisite = "INS1040";
+    /// <summary>The same prerequisite is listed twice.</summary>
+    public const string DuplicatePrerequisite = "INS1041";
+    /// <summary>bundle.fileName is not a plain .exe file name.</summary>
+    public const string InvalidBundleFileName = "INS1042";
+    /// <summary>Warning: a bundle section exists but there are no prerequisites, so no setup.exe is produced.</summary>
+    public const string BundleWithoutPrerequisites = "INS1043";
+
+    /// <summary>A custom prerequisite (name, source, url, driver, arguments, codes) is malformed.</summary>
+    public const string InvalidCustomPrerequisite = "INS1044";
+    /// <summary>A custom prerequisite detection rule is malformed.</summary>
+    public const string InvalidDetectRule = "INS1045";
 }
