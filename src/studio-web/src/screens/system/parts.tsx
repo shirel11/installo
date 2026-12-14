@@ -6,6 +6,7 @@ import { Section } from "../../components/layout";
 import type { PathSegment } from "../../doc/yamlDoc";
 import type { StringKey } from "../../i18n";
 import { useStore, useStudio, useT } from "../../state/context";
+import { newGuid } from "../guid";
 
 const useStyles = makeStyles({
   list: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalL },
@@ -20,6 +21,9 @@ const useStyles = makeStyles({
   mapValue: { flex: "2 1 260px", minWidth: 0 },
   mapRemove: { marginTop: tokens.spacingVerticalXXL },
   bool: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
+  fieldset: { border: "none", margin: 0, padding: 0, minWidth: 0 },
+  legend: { padding: 0, fontWeight: tokens.fontWeightSemibold, marginBottom: tokens.spacingVerticalXS },
+  checks: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: tokens.spacingHorizontalL },
 });
 
 export const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -31,11 +35,22 @@ export function useItems(section: string): Array<Record<string, unknown>> {
   return (Array.isArray(v) ? v : []).map((x) => (isObj(x) ? x : {}));
 }
 
+/** The items of the list at `path` (for example ["iis", "sites"]) as plain objects. */
+export function useItemsAt(path: readonly PathSegment[]): Array<Record<string, unknown>> {
+  const { doc } = useStudio();
+  const v = doc.get(path);
+  return (Array.isArray(v) ? v : []).map((x) => (isObj(x) ? x : {}));
+}
+
 export const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "");
 
 export interface ListSectionProps {
   /** Top-level YAML key, for example "registry". */
   section: string;
+  /** Path of the list when it is not a top-level key, for example ["iis", "sites"]. */
+  path?: readonly PathSegment[];
+  /** Inside a card: a bold caption instead of a section with a heading. */
+  inline?: boolean;
   title: string;
   emptyText: string;
   addLabel: string;
@@ -50,16 +65,18 @@ export interface ListSectionProps {
 }
 
 /** A list section: heading, one sentence when empty, "Add", and one card per item with a Remove button. */
-export function ListSection({ section, title, emptyText, addLabel, newItem, cardTitle, removeLabel, note, children }: ListSectionProps) {
+export function ListSection({ section, path, inline, title, emptyText, addLabel, newItem, cardTitle, removeLabel, note, children }: ListSectionProps) {
   const store = useStore();
   const styles = useStyles();
-  const items = useItems(section);
+  const base: readonly PathSegment[] = path ?? [section];
+  const items = useItemsAt(base);
+  const Frame = inline ? InlineFrame : Section;
   return (
-    <Section title={title}>
+    <Frame title={title}>
       {note && <p className={styles.note}>{note}</p>}
       {items.length === 0 && <p className={styles.empty}>{emptyText}</p>}
       <div className={styles.actions}>
-        <Button icon={<Add16Regular />} appearance={items.length === 0 ? "primary" : undefined} onClick={() => store.edit((d) => d.insertItem([section], newItem()))}>
+        <Button icon={<Add16Regular />} appearance={items.length === 0 ? "primary" : undefined} onClick={() => store.edit((d) => d.insertItem([...base], newItem()))}>
           {addLabel}
         </Button>
       </div>
@@ -73,7 +90,7 @@ export function ListSection({ section, title, emptyText, addLabel, newItem, card
                   <CardHeader header={<strong className="ltr">{head}</strong>} />
                   {children(item, i)}
                   <div className={styles.actions}>
-                    <Button icon={<Delete16Regular />} aria-label={removeLabel(head)} onClick={() => store.edit((d) => d.removeItem([section], i))}>
+                    <Button icon={<Delete16Regular />} aria-label={removeLabel(head)} onClick={() => store.edit((d) => d.removeItem([...base], i))}>
                       {removeLabel(head)}
                     </Button>
                   </div>
@@ -83,7 +100,18 @@ export function ListSection({ section, title, emptyText, addLabel, newItem, card
           })}
         </ul>
       )}
-    </Section>
+    </Frame>
+  );
+}
+
+/** A caption and its content, for a list that sits inside a card. */
+function InlineFrame({ title, children }: { title: string; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <div className={styles.card} role="group" aria-label={title}>
+      <strong>{title}</strong>
+      {children}
+    </div>
   );
 }
 
@@ -128,7 +156,7 @@ export function TriStateField({ path, label, helpKey, options }: { path: readonl
 }
 
 /** A key that holds one text or a list of texts, edited as a comma separated line. */
-export function ListTextField({ path, label, helpKey, hint, ltr, validate }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; hint?: string; ltr?: boolean; validate?: (items: string[]) => string | undefined }) {
+export function ListTextField({ path, label, helpKey, hint, ltr, validate, alwaysList, required, placeholder }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; hint?: string; ltr?: boolean; validate?: (items: string[]) => string | undefined; /** A key that only takes a list: one item is still written as a list. */ alwaysList?: boolean; required?: boolean; placeholder?: string }) {
   const store = useStore();
   const { doc } = useStudio();
   const styles = useStyles();
@@ -139,13 +167,14 @@ export function ListTextField({ path, label, helpKey, hint, ltr, validate }: { p
     const parts = value.split(",").map((x) => x.trim()).filter((x) => x !== "");
     store.edit((doc2) => {
       if (parts.length === 0) return doc2.has(path) ? doc2.remove(path) : [];
-      return doc2.set(path, parts.length === 1 ? parts[0]! : parts);
+      if (parts.length === 1 && !alwaysList) return Array.isArray(doc2.get(path)) ? doc2.replace(path, parts[0]!) : doc2.set(path, parts[0]!);
+      return doc2.set(path, parts);
     });
   });
   const message = validate?.(d.draft.split(",").map((x) => x.trim()).filter((x) => x !== ""));
   return (
-    <FieldShell path={path} label={label} helpKey={helpKey} hint={hint} message={message}>
-      <Input className={ltr ? styles.mono : undefined} dir={ltr ? "ltr" : undefined} value={d.draft} onChange={(_, data) => d.onChange(data.value)} onBlur={d.onBlur} />
+    <FieldShell path={path} label={label} helpKey={helpKey} hint={hint} required={required} message={message}>
+      <Input className={ltr ? styles.mono : undefined} dir={ltr ? "ltr" : undefined} placeholder={placeholder} value={d.draft} onChange={(_, data) => d.onChange(data.value)} onBlur={d.onBlur} />
     </FieldShell>
   );
 }
@@ -157,7 +186,7 @@ const PROPERTY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  * The service password, as the name of a property only. The YAML gets `[NAME]` and the real password is passed on
  * the msiexec command line. A literal password already in the file is never shown or kept: typing a name replaces it.
  */
-export function PasswordPropertyField({ path, label, helpKey }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey }) {
+export function PasswordPropertyField({ path, label, helpKey, pattern = PROPERTY_NAME, invalidText, placeholder = "SERVICE_PASSWORD" }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; /** Allowed property names (default: letters, digits and underscores). */ pattern?: RegExp; invalidText?: string; placeholder?: string }) {
   const store = useStore();
   const t = useT();
   const { doc } = useStudio();
@@ -169,14 +198,14 @@ export function PasswordPropertyField({ path, label, helpKey }: { path: readonly
   const d = useCommitDraft(external, (value) => {
     const name = value.trim().replace(/^\[|\]$/g, "");
     if (name === "") return store.setField([...path], "", { removeWhenEmpty: true });
-    if (!PROPERTY_NAME.test(name)) return;
+    if (!pattern.test(name)) return;
     store.setField([...path], `[${name}]`);
   });
   const name = d.draft.trim().replace(/^\[|\]$/g, "");
-  const invalid = name !== "" && !PROPERTY_NAME.test(name) ? t("svc.passwordInvalid") : undefined;
+  const invalid = name !== "" && !pattern.test(name) ? (invalidText ?? t("svc.passwordInvalid")) : undefined;
   return (
     <FieldShell path={path} label={label} helpKey={helpKey} hint={t("svc.passwordHint")} message={invalid ?? (literal ? t("svc.passwordLiteral") : undefined)}>
-      <Input className={styles.mono} dir="ltr" autoComplete="off" spellCheck={false} placeholder="SERVICE_PASSWORD" value={d.draft} onChange={(_, data) => d.onChange(data.value)} onBlur={d.onBlur} />
+      <Input className={styles.mono} dir="ltr" autoComplete="off" spellCheck={false} placeholder={placeholder} value={d.draft} onChange={(_, data) => d.onChange(data.value)} onBlur={d.onBlur} />
     </FieldShell>
   );
 }
@@ -364,6 +393,89 @@ export function MapEditor(p: MapEditorProps) {
         </ul>
       )}
     </>
+  );
+}
+
+/** A key that holds one or several of a fixed set of values, shown as check boxes. One value is written as text, several as a list. */
+export function ChoiceChecksField({ path, label, helpKey, options, defaults = [] }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; options: { value: string; label: string }[]; /** The values that apply when the key is missing; choosing exactly these removes the key. */ defaults?: string[] }) {
+  const store = useStore();
+  const { doc } = useStudio();
+  const styles = useStyles();
+  const v = doc.get(path);
+  const listed = Array.isArray(v) ? v.map(text) : typeof v === "string" && v !== "" ? [v] : [];
+  const current = listed.length === 0 ? defaults : listed;
+  const toggle = (value: string, on: boolean) => {
+    const set = new Set(current);
+    if (on) set.add(value);
+    else set.delete(value);
+    const next = options.map((o) => o.value).filter((x) => set.has(x));
+    store.edit((d) => {
+      if (next.length === 0 || (next.length === defaults.length && next.every((x, i) => x === defaults[i]))) return d.has(path) ? d.remove(path) : [];
+      // A list stays a list (a one item list is valid); a single text stays a single text.
+      return d.set(path, next.length === 1 && !Array.isArray(d.get(path)) ? next[0]! : next);
+    });
+  };
+  return (
+    <fieldset className={styles.fieldset} data-path={pathKey(path)} onFocus={() => store.setActivePath([...path])}>
+      <legend className={styles.legend}>{label}</legend>
+      <div className={styles.checks}>
+        {options.map((o) => (
+          <Checkbox key={o.value} label={o.label} checked={current.includes(o.value)} onChange={(_, d) => toggle(o.value, d.checked === true)} />
+        ))}
+        <HelpButton path={path} helpKey={helpKey} />
+      </div>
+    </fieldset>
+  );
+}
+
+const GUID = /^\{?[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}?$/;
+
+/** A text key that holds a GUID, with a Generate button. */
+export function GuidField({ path, label, helpKey, required }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; required?: boolean }) {
+  const t = useT();
+  const styles = useStyles();
+  const d = useDraft(path, !required);
+  const value = d.draft.trim();
+  const bad = value !== "" && !GUID.test(value) ? t("guid.invalid") : undefined;
+  return (
+    <FieldShell path={path} label={label} helpKey={helpKey} required={required} message={d.message ?? bad}>
+      <Input
+        className={styles.mono}
+        dir="ltr"
+        spellCheck={false}
+        value={d.draft}
+        onChange={(_, data) => d.onChange(data.value)}
+        onBlur={d.onBlur}
+        contentAfter={
+          <Button size="small" appearance="subtle" aria-label={t("guid.generateFor", { name: label })} onClick={() => d.setNow(newGuid())}>
+            {t("guid.generate")}
+          </Button>
+        }
+      />
+    </FieldShell>
+  );
+}
+
+/** A whole number, or a `[PROPERTY]` that the installer fills in. Anything else is shown as an error and is not written. */
+export function NumberOrPropertyField({ path, label, helpKey, hint, min, max, invalidText, placeholder }: { path: readonly PathSegment[]; label: string; helpKey?: StringKey; hint?: string; min: number; max: number; invalidText: string; placeholder?: string }) {
+  const store = useStore();
+  const { doc } = useStudio();
+  const styles = useStyles();
+  const v = doc.get(path);
+  const external = typeof v === "number" || typeof v === "string" ? String(v) : "";
+  const kind = (s: string): "empty" | "number" | "property" | "bad" =>
+    s === "" ? "empty" : /^\d+$/.test(s) && Number(s) >= min && Number(s) <= max ? "number" : /^\[[A-Za-z_][A-Za-z0-9_.]*\]$/.test(s) ? "property" : "bad";
+  const d = useCommitDraft(external, (value) => {
+    const s = value.trim();
+    const k = kind(s);
+    if (k === "bad") return;
+    if (k === "empty") store.edit((doc2) => (doc2.has(path) ? doc2.remove(path) : []));
+    else store.setField([...path], k === "number" ? Number(s) : s);
+  });
+  return (
+    <FieldShell path={path} label={label} helpKey={helpKey} hint={hint} message={kind(d.draft.trim()) === "bad" ? invalidText : undefined}>
+      <Input className={styles.mono} dir="ltr" placeholder={placeholder} value={d.draft} onChange={(_, data) => d.onChange(data.value)} onBlur={d.onBlur} />
+    </FieldShell>
   );
 }
 
