@@ -1,0 +1,67 @@
+using System.Globalization;
+using Installo.Core.Msi.Schema;
+
+namespace Installo.Core.Build;
+
+/// <summary>In-memory rows per MSI table, checked against the table definition. Insertion order is preserved.</summary>
+internal sealed class RowSet
+{
+    private readonly Dictionary<string, List<object?[]>> _rows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> _keys = new(StringComparer.Ordinal);
+
+    /// <summary>Adds a row. Values must be string, int or null; empty text counts as null.</summary>
+    /// <exception cref="InvalidOperationException">The row breaks the table definition (a bug in the builder).</exception>
+    public void Add(TableDefinition table, params object?[] values)
+    {
+        if (values.Length != table.Columns.Count)
+        {
+            throw new InvalidOperationException($"Table {table.Name} has {table.Columns.Count} columns but a row with {values.Length} values was added.");
+        }
+
+        var row = new object?[values.Length];
+        var key = new List<string>();
+        for (var i = 0; i < values.Length; i++)
+        {
+            var column = table.Columns[i];
+            var value = values[i] is string { Length: 0 } ? null : values[i];
+            if (value is not (null or string or int or FileInfo))
+            {
+                throw new InvalidOperationException($"{table.Name}.{column.Name}: unsupported value type {value.GetType().Name}.");
+            }
+
+            if (value is null && !column.Nullable)
+            {
+                throw new InvalidOperationException($"{table.Name}.{column.Name} must not be null.");
+            }
+
+            row[i] = value;
+            if (column.PrimaryKey)
+            {
+                key.Add(value switch { null => "\u0002", FileInfo f => f.FullName, _ => Convert.ToString(value, CultureInfo.InvariantCulture)! });
+            }
+        }
+
+        if (!_keys.TryGetValue(table.Name, out var keys))
+        {
+            _keys[table.Name] = keys = new HashSet<string>(StringComparer.Ordinal);
+            _rows[table.Name] = [];
+        }
+
+        if (!keys.Add(string.Join('\u0001', key)))
+        {
+            throw new InvalidOperationException($"Duplicate primary key in table {table.Name}: {string.Join(", ", key)}.");
+        }
+
+        _rows[table.Name].Add(row);
+    }
+
+    /// <summary>True when the table has at least one row.</summary>
+    public bool Has(TableDefinition table) => _rows.ContainsKey(table.Name);
+
+    /// <summary>Rows of a table (empty when none).</summary>
+    public IReadOnlyList<object?[]> Rows(TableDefinition table) =>
+        _rows.TryGetValue(table.Name, out var rows) ? rows : [];
+
+    /// <summary>Tables that have rows, in the standard creation order.</summary>
+    public IEnumerable<TableDefinition> UsedTables => MsiTables.All.Where(Has);
+}
