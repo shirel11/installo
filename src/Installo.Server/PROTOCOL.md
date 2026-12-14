@@ -229,3 +229,62 @@ Result: `{ "mimeType": "image/png", "png": "<base64>", "width": 640, "height": 4
   `src\Native\EmbeddedUi\build-native.ps1 -Preview`.
 - The DLL is searched in the same places as the build (`INSTALLO_EMBEDDED_UI_DIR`, next to the tool, the repository
   `src\Native\EmbeddedUi\bin` folder).
+
+### `installo/inspectProject`
+
+Reads a solution or project file as plain XML (no MSBuild evaluation) and describes the projects in it. Params:
+`{ "uri": "file:///.../installo.yaml", "path": "..\\App\\App.sln" }`. `path` is a `.sln`, `.slnx`, `.csproj`, `.vbproj` or
+`.fsproj` file. A relative `path` resolves against the folder of the document `uri`, or the server's working folder
+when there is no `uri`. All returned paths use forward slashes and are relative to that same folder.
+
+Result (null fields are present as `null`):
+
+```json
+{ "kind": "solution", "main": 0,
+  "projects": [ { "path": "src/App/App.csproj", "name": "App", "assemblyName": "App", "outputType": "winexe",
+    "appKind": "desktop", "product": "My App", "company": "Acme", "version": "1.2.3", "description": null,
+    "icon": "src/App/app.ico", "targetFramework": "net8.0-windows", "runtimeIdentifier": "win-x64",
+    "selfContained": true, "publishDir": "src/App/bin/Release/net8.0-windows/win-x64/publish/",
+    "publishDirExists": false, "exeName": "App.exe" } ] }
+```
+
+- `kind` is `solution` or `project`. `main` is the index of the best application project: desktop first, then console,
+  then service and ASP.NET, then worker; test projects (`IsTestProject`, names ending `.Tests` or `.Test`, xunit,
+  nunit or MSTest references) are skipped.
+- `outputType` is `exe`, `winexe` or `library`. `appKind` is `desktop`, `console`, `service`, `aspnet`, `worker`
+  or `library`. `exeName` is `AssemblyName + ".exe"` for `exe` and `winexe`, else `null`.
+- Values come from the project plus every `Directory.Build.props` from the project folder up to the solution or
+  repository root (the project wins). Property groups and properties with a `Condition` are ignored.
+- With several `TargetFrameworks` the first windows one is used, else the first.
+- `publishDir` is `PublishDir` when set, else `bin/Release/<tfm>/<rid>/publish/` (without `<rid>` when there is none).
+- Error `-32602` for a missing file or an unsupported extension.
+
+### `installo/scanFolder`
+
+Looks inside a folder, for example a publish folder. Params: `{ "uri": "...", "folder": "bin/Release/publish" }`.
+Relative `folder` resolves like `path` above.
+
+Result:
+
+```json
+{ "exists": true, "fileCount": 120, "totalBytes": 48211003,
+  "executables": [ { "path": "App.exe", "productName": "My App", "companyName": "Acme",
+    "fileDescription": "My App", "fileVersion": "1.2.3.0", "hasIcon": true } ],
+  "icons": [ "res/app.ico" ] }
+```
+
+- `path` and `icons` are relative to the folder. `executables` lists every `.exe` except `createdump.exe`; the most
+  likely main application is first (name equal to the project folder name when the folder is a `bin/.../publish`
+  folder, then the largest). The version fields are `null` when absent.
+- `hasIcon` is true when the executable has an icon resource. The walk stops at 20000 files.
+- A missing folder gives `{ "exists": false, "fileCount": 0, "totalBytes": 0, "executables": [], "icons": [] }`.
+
+### `installo/resolveFiles`
+
+Lists what a `files:` rule would include, with the same code as the build (folder, single file or glob, minus
+excludes). Params: `{ "uri": "...", "source": "bin/Release/publish", "exclude": ["*.pdb"] }`. `source` is relative
+to the folder of the document `uri` (the working folder without `uri`).
+
+Result: `{ "files": [ { "path": "App.exe", "size": 1234 } ], "total": 120 }`. `path` is relative to the source folder
+with forward slashes. `files` holds at most 2000 entries; `total` is the full count. A source that matches nothing
+gives an empty list.
