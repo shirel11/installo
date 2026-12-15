@@ -7,7 +7,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- Self-contained build: dotnet publish with runtime win-x64, self-contained, single file, trimmed (see docs/updates.md). -->
+    <!-- Always win-x64, so one restore serves the plain build and the self-contained publish (see Installo.Cli.csproj and docs/updates.md). -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
