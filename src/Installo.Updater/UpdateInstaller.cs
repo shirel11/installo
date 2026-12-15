@@ -52,6 +52,7 @@ internal sealed class UpdateInstaller
 
         var feed = check.Feed;
         var uri = SecureUrl.Require(feed.MsiUrl, "msiUrl");
+        RemoveOldDownloads(_tempRoot);
         var folder = Path.Combine(_tempRoot, "Installo-Update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "update.msi");
@@ -151,6 +152,32 @@ internal sealed class UpdateInstaller
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The folder stays in %TEMP%; it holds only the already checked package.
+        }
+    }
+
+    /// <summary>
+    /// Deletes download folders of earlier updates. Without --wait the updater returns while msiexec still reads
+    /// the package, so it cannot delete its own download; Windows Installer keeps its own cached copy.
+    /// </summary>
+    internal static void RemoveOldDownloads(string tempRoot)
+    {
+        foreach (var dir in Directory.EnumerateDirectories(tempRoot, "Installo-Update-*"))
+        {
+            if (Directory.GetLastWriteTimeUtc(dir) > DateTime.UtcNow.AddHours(-1))
+            {
+                continue; // ponytail: an hour is enough for any msiexec still reading it
+            }
+
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
     }
 }
