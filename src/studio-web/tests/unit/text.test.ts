@@ -2,8 +2,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { en } from "../../src/i18n/en";
-import { he } from "../../src/i18n/he";
+import { en, enParts } from "../../src/i18n/en";
+import { he, heParts } from "../../src/i18n/he";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const EM = String.fromCharCode(0x2014);
@@ -21,6 +21,12 @@ function walk(dir: string, out: string[] = []): string[] {
 describe("strings", () => {
   it("English and Hebrew have exactly the same keys", () => {
     expect(Object.keys(he).sort()).toEqual(Object.keys(en).sort());
+  });
+  it("no key is defined in two files of the same language", () => {
+    for (const parts of [enParts as readonly object[], heParts as readonly object[]]) {
+      const all = parts.flatMap((p) => Object.keys(p));
+      expect(all.filter((k, i) => all.indexOf(k) !== i)).toEqual([]);
+    }
   });
   it("placeholders match between languages", () => {
     const ph = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(",");

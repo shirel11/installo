@@ -41,7 +41,7 @@ public sealed record ExplainedShortcut(string Name, string Location, string? Tar
 /// <summary>A service the package installs.</summary>
 /// <param name="Name">Service name.</param>
 /// <param name="DisplayName">Display name.</param>
-/// <param name="StartType">Boot, System, Automatic, Manual or Disabled.</param>
+/// <param name="StartType">Boot, System, Automatic, Automatic (delayed start), Manual or Disabled.</param>
 /// <param name="Account">Account it runs as (LocalSystem when none is set).</param>
 /// <param name="Dependencies">Services it depends on.</param>
 public sealed record ExplainedService(string Name, string? DisplayName, string StartType, string Account, IReadOnlyList<string> Dependencies);

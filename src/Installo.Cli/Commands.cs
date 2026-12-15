@@ -1,3 +1,4 @@
+using Installo.Core.Authoring;
 using Installo.Core.Diagnostics;
 using Installo.Core.Parsing;
 using Installo.Core.Validation;
@@ -44,7 +45,7 @@ internal static partial class Commands
         Directory.CreateDirectory(dir);
         var exe = ctx.Args.Get("exe") ?? ProjectTemplates.Identifier(name) + ".exe";
         File.WriteAllText(file, template is null
-            ? InitTemplate.Render(name, manufacturer, Guid.NewGuid())
+            ? ProjectTemplates.RenderBlank(name, manufacturer, Guid.NewGuid())
             : ProjectTemplates.Render(template, name, manufacturer, Guid.NewGuid(), exe));
 
         ctx.Out.WriteLine($"Created {ctx.Printer.RelativePath(file)}");
@@ -64,7 +65,7 @@ internal static partial class Commands
 
         if (!TryParseOptions(ctx, out var parseOptions))
             return 1;
-        var parse = ProjectParser.ParseFile(yaml, parseOptions);
+        var parse = ProjectLoader.LoadFile(yaml, parseOptions);
         ctx.Print(parse.Diagnostics.ToList());
         var failed = parse.HasErrors;
         ctx.Summary(failed

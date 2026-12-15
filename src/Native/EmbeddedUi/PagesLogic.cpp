@@ -9,6 +9,10 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cwchar>
 #include <cwctype>
 #include <regex>
 
@@ -404,6 +408,63 @@ bool TypeFromName(const std::wstring& name, FieldType& type)
     return false;
 }
 
+// A text value written into JSON string: quotes, backslashes and control characters escaped.
+std::wstring JsonEscape(const std::wstring& value)
+{
+    std::wstring out;
+    for (const wchar_t c : value)
+    {
+        switch (c)
+        {
+        case L'"': out += L"\\\""; break;
+        case L'\\': out += L"\\\\"; break;
+        case L'\n': out += L"\\n"; break;
+        case L'\r': break;
+        case L'\t': out += L"\\t"; break;
+        default:
+            if (c < 0x20)
+            {
+                wchar_t code[8];
+                swprintf(code, 8, L"\\u%04x", static_cast<unsigned>(c));
+                out += code;
+            }
+            else
+            {
+                out += c;
+            }
+        }
+    }
+
+    return out;
+}
+
+// Replaces every ${text:key} in the JSON text by the escaped text of the key (the key name when it is unknown).
+std::wstring ExpandTextReferences(const std::wstring& json, TextLookup lookup)
+{
+    static const std::wstring kOpen = L"${text:";
+    std::wstring out;
+    size_t pos = 0;
+    for (size_t at = json.find(kOpen); at != std::wstring::npos; at = json.find(kOpen, pos))
+    {
+        const size_t end = json.find(L'}', at + kOpen.size());
+        if (end == std::wstring::npos)
+        {
+            break;
+        }
+
+        out.append(json, pos, at - pos);
+        std::wstring key = json.substr(at + kOpen.size(), end - at - kOpen.size());
+        while (!key.empty() && key.front() == L' ') key.erase(key.begin());
+        while (!key.empty() && key.back() == L' ') key.pop_back();
+        std::wstring value;
+        out += lookup(key, value) ? JsonEscape(value) : JsonEscape(key);
+        pos = end + 1;
+    }
+
+    out.append(json, pos, std::wstring::npos);
+    return out;
+}
+
 std::wstring ToWide(const std::string& utf8)
 {
     size_t start = 0;
@@ -425,10 +486,488 @@ std::wstring ToWide(const std::string& utf8)
 
 } // namespace
 
-bool ParseModel(const std::string& utf8, Model& out)
+namespace
+{
+
+bool ParseField(const Json& f, Field& field)
+{
+    if (f.kind != Json::Obj)
+    {
+        return false;
+    }
+
+    field.id = StrOf(f, L"id");
+    field.label = StrOf(f, L"label");
+    if (field.id.empty() || !TypeFromName(StrOf(f, L"type"), field.type))
+    {
+        return false;
+    }
+
+    if (field.label.empty())
+    {
+        field.label = field.id;
+    }
+
+    field.def = StrOf(f, L"default");
+    field.required = BoolOf(f, L"required");
+    field.when = StrOf(f, L"when");
+    field.pattern = StrOf(f, L"pattern");
+    field.hint = StrOf(f, L"hint");
+    if (const Json* options = f.Get(L"options"); options && options->kind == Json::Arr)
+    {
+        for (const Json& o : options->items)
+        {
+            if (o.kind == Json::Str)
+            {
+                field.options.push_back(o.s);
+            }
+        }
+    }
+
+    if (const Json* v = f.Get(L"min"); v && v->kind == Json::Num)
+    {
+        field.hasMin = true;
+        field.min = static_cast<long long>(v->n);
+    }
+
+    if (const Json* v = f.Get(L"max"); v && v->kind == Json::Num)
+    {
+        field.hasMax = true;
+        field.max = static_cast<long long>(v->n);
+    }
+
+    return true;
+}
+
+bool ParseAction(const Json& a, Action& action)
+{
+    if (a.kind != Json::Obj)
+    {
+        return false;
+    }
+
+    action.label = StrOf(a, L"label");
+    action.run = StrOf(a, L"run");
+    action.arguments = StrOf(a, L"arguments");
+    if (const Json* trust = a.Get(L"trustServerCertificate"); trust && trust->kind == Json::Bool)
+    {
+        action.trustServerCertificate = trust->b; // explicit opt in of the page author, never taken from a field
+    }
+
+    return !action.run.empty();
+}
+
+struct NamedPart
+{
+    const wchar_t* name;
+    PartKind part;
+    ScreenId screen;
+};
+
+const NamedPart kParts[] = {
+    {L"upgradeNotice", PartKind::UpgradeNotice, ScreenId::Welcome},
+    {L"licenseText", PartKind::LicenseText, ScreenId::License},
+    {L"licenseAccept", PartKind::LicenseAccept, ScreenId::License},
+    {L"folderPicker", PartKind::FolderPicker, ScreenId::Folder},
+    {L"diskSpace", PartKind::DiskSpace, ScreenId::Folder},
+    {L"featureList", PartKind::FeatureList, ScreenId::Features},
+    {L"summary", PartKind::Summary, ScreenId::Ready},
+    {L"progressBar", PartKind::ProgressBar, ScreenId::Progress},
+    {L"progressStatus", PartKind::ProgressStatus, ScreenId::Progress},
+    {L"resultMessage", PartKind::ResultMessage, ScreenId::Finish},
+    {L"launchApp", PartKind::LaunchApp, ScreenId::Finish},
+    {L"maintenanceOptions", PartKind::MaintenanceOptions, ScreenId::Maint},
+    {L"errorDetails", PartKind::ErrorDetails, ScreenId::Fail},
+    {L"logLink", PartKind::LogLink, ScreenId::Fail},
+};
+
+const wchar_t* const kScreenNames[kScreenCount] = {L"welcome", L"license", L"folder", L"ready", L"progress", L"finish", L"maint", L"fail", L"cancel", L"features"};
+
+bool ParseBlocks(const Json& list, std::vector<Block>& out, int depth, bool inColumns);
+
+bool ParseBlock(const Json& j, Block& b, int depth, bool inColumns)
+{
+    if (j.kind != Json::Obj || depth > kMaxBlockDepth)
+    {
+        return false;
+    }
+
+    const std::wstring kind = StrOf(j, L"kind");
+    b.when = StrOf(j, L"when");
+    if (kind == L"text")
+    {
+        b.kind = BlockKind::Text;
+        b.text = StrOf(j, L"text");
+        const std::wstring style = StrOf(j, L"style");
+        if (style.empty() || style == L"body")
+        {
+            b.style = TextStyle::Body;
+        }
+        else if (style == L"heading")
+        {
+            b.style = TextStyle::Heading;
+        }
+        else if (style == L"note")
+        {
+            b.style = TextStyle::Note;
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    if (kind == L"field")
+    {
+        const Json* f = j.Get(L"field");
+        b.kind = BlockKind::Field;
+        return f && ParseField(*f, b.field);
+    }
+
+    if (kind == L"action")
+    {
+        const Json* a = j.Get(L"action");
+        b.kind = BlockKind::Action;
+        return a && ParseAction(*a, b.action);
+    }
+
+    if (kind == L"image")
+    {
+        b.kind = BlockKind::Image;
+        b.image = StrOf(j, L"image");
+        if (b.image.empty())
+        {
+            return false;
+        }
+
+        if (const Json* h = j.Get(L"height"); h && h->kind == Json::Num)
+        {
+            if (h->n < 0.0 || h->n > 4000.0)
+            {
+                return false;
+            }
+
+            b.height = static_cast<int>(h->n);
+        }
+
+        const std::wstring align = StrOf(j, L"align");
+        if (align.empty() || align == L"start")
+        {
+            b.align = Align::Start;
+        }
+        else if (align == L"center")
+        {
+            b.align = Align::Center;
+        }
+        else if (align == L"end")
+        {
+            b.align = Align::End;
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    if (kind == L"link")
+    {
+        b.kind = BlockKind::Link;
+        b.text = StrOf(j, L"text");
+        b.url = StrOf(j, L"url");
+        return !b.text.empty() && b.url.rfind(L"https://", 0) == 0 && b.url.size() > 8; // only https addresses are ever opened
+    }
+
+    if (kind == L"spacer")
+    {
+        b.kind = BlockKind::Spacer;
+        const std::wstring size = StrOf(j, L"size");
+        if (size.empty() || size == L"small")
+        {
+            b.size = SpacerSize::Small;
+        }
+        else if (size == L"medium")
+        {
+            b.size = SpacerSize::Medium;
+        }
+        else if (size == L"large")
+        {
+            b.size = SpacerSize::Large;
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    if (kind == L"part")
+    {
+        b.kind = BlockKind::Part;
+        const std::wstring name = StrOf(j, L"part");
+        for (const NamedPart& p : kParts)
+        {
+            if (name == p.name)
+            {
+                b.part = p.part;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    if (kind == L"group")
+    {
+        b.kind = BlockKind::Group;
+        b.text = StrOf(j, L"text");
+        const Json* inner = j.Get(L"blocks");
+        return inner && inner->kind == Json::Arr && !inner->items.empty() && ParseBlocks(*inner, b.blocks, depth + 1, inColumns);
+    }
+
+    if (kind == L"columns")
+    {
+        b.kind = BlockKind::Columns;
+        const Json* cols = j.Get(L"columns");
+        if (inColumns || !cols || cols->kind != Json::Arr || cols->items.size() < 2 || cols->items.size() > 3)
+        {
+            return false; // columns inside columns are not allowed
+        }
+
+        for (const Json& c : cols->items)
+        {
+            std::vector<Block> column;
+            if (c.kind != Json::Arr || !ParseBlocks(c, column, depth + 1, true))
+            {
+                return false;
+            }
+
+            b.columns.push_back(std::move(column));
+        }
+
+        return true;
+    }
+
+    return false; // unknown kind
+}
+
+bool ParseBlocks(const Json& list, std::vector<Block>& out, int depth, bool inColumns)
+{
+    if (list.kind != Json::Arr)
+    {
+        return false;
+    }
+
+    for (const Json& j : list.items)
+    {
+        Block b;
+        if (!ParseBlock(j, b, depth, inColumns))
+        {
+            return false;
+        }
+
+        out.push_back(std::move(b));
+    }
+
+    return true;
+}
+
+bool ParseFeatures(const Json& list, std::vector<Feature>& out)
+{
+    if (list.kind != Json::Arr)
+    {
+        return false;
+    }
+
+    for (const Json& j : list.items)
+    {
+        if (j.kind != Json::Obj)
+        {
+            return false;
+        }
+
+        Feature f;
+        f.id = StrOf(j, L"id");
+        f.parent = StrOf(j, L"parent");
+        f.title = StrOf(j, L"title");
+        f.description = StrOf(j, L"description");
+        if (f.id.empty())
+        {
+            return false;
+        }
+
+        if (f.title.empty())
+        {
+            f.title = f.id;
+        }
+
+        const Json* def = j.Get(L"default");
+        f.isDefault = def && def->kind == Json::Bool ? def->b : true;
+        f.required = BoolOf(j, L"required");
+        f.hidden = BoolOf(j, L"hidden");
+        if (const Json* size = j.Get(L"size"); size && size->kind == Json::Num && size->n > 0)
+        {
+            f.size = static_cast<long long>(size->n);
+        }
+
+        out.push_back(std::move(f));
+    }
+
+    return true;
+}
+
+// "buttons" of a page or a screen (version 3). Anything the reader cannot understand makes the whole file unusable, like blocks.
+bool ParseButtons(const Json& list, std::vector<FooterButton>& out)
+{
+    if (list.kind != Json::Arr || list.items.size() > 3 + kMaxFooterButtons)
+    {
+        return false;
+    }
+
+    for (const Json& j : list.items)
+    {
+        if (j.kind != Json::Obj)
+        {
+            return false;
+        }
+
+        FooterButton b;
+        b.text = StrOf(j, L"text");
+        const std::wstring role = StrOf(j, L"button");
+        if (!role.empty())
+        {
+            b.standard = true;
+            if (role == L"back") b.role = ButtonRole::Back;
+            else if (role == L"next") b.role = ButtonRole::Next;
+            else if (role == L"cancel") b.role = ButtonRole::Cancel;
+            else return false;
+            b.hidden = BoolOf(j, L"hidden") && b.role != ButtonRole::Next; // next can never be hidden
+            out.push_back(std::move(b));
+            continue;
+        }
+
+        b.id = StrOf(j, L"id");
+        const Json* action = j.Get(L"action");
+        if (b.id.empty() || b.text.empty() || !action || action->kind != Json::Obj)
+        {
+            return false;
+        }
+
+        if (const std::wstring v = StrOf(*action, L"open"); !v.empty())
+        {
+            if (v.rfind(L"https://", 0) != 0 || v.size() <= 8)
+            {
+                return false; // only https addresses are ever opened
+            }
+
+            b.action = ButtonAction::Open;
+            b.value = v;
+        }
+        else if (const std::wstring v2 = StrOf(*action, L"run"); !v2.empty())
+        {
+            b.action = ButtonAction::Run;
+            b.value = v2;
+            b.args = StrOf(*action, L"args");
+            b.wait = BoolOf(*action, L"wait");
+        }
+        else if (const std::wstring v3 = StrOf(*action, L"goto"); !v3.empty())
+        {
+            b.action = ButtonAction::Goto;
+            b.value = v3;
+        }
+        else if (const std::wstring v4 = StrOf(*action, L"copy"); !v4.empty())
+        {
+            b.action = ButtonAction::Copy;
+            b.value = v4;
+        }
+        else
+        {
+            return false;
+        }
+
+        const std::wstring side = StrOf(j, L"side");
+        if (!side.empty() && side != L"start" && side != L"end")
+        {
+            return false;
+        }
+
+        b.startSide = side == L"start";
+        const std::wstring style = StrOf(j, L"style");
+        if (style == L"primary") b.style = ButtonStyle::Primary;
+        else if (style == L"link") b.style = ButtonStyle::Link;
+        else if (!style.empty() && style != L"default") return false;
+        b.when = StrOf(j, L"when");
+        out.push_back(std::move(b));
+    }
+
+    return true;
+}
+
+bool ParseScreens(const Json& screens, Model& model)
+{
+    if (screens.kind != Json::Obj)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < screens.keys.size(); i++)
+    {
+        size_t index = kScreenCount;
+        for (size_t k = 0; k < kScreenCount; k++)
+        {
+            if (screens.keys[i] == kScreenNames[k])
+            {
+                index = k;
+            }
+        }
+
+        const Json& s = screens.items[i];
+        if (index == kScreenCount || s.kind != Json::Obj)
+        {
+            return false; // unknown screen name
+        }
+
+        ScreenDef def;
+        def.present = true;
+        def.title = StrOf(s, L"title");
+        def.description = StrOf(s, L"description");
+        def.hasTitle = !def.title.empty();
+        def.hasDescription = s.Get(L"description") != nullptr; // an empty description is explicit: it removes the subtitle
+        def.hidden = BoolOf(s, L"hidden");
+        if (const Json* card = s.Get(L"card"); card && card->kind == Json::Bool)
+        {
+            def.card = card->b ? 1 : 0;
+        }
+
+        if (const Json* buttons = s.Get(L"buttons"); buttons && !ParseButtons(*buttons, def.buttons))
+        {
+            return false;
+        }
+
+        if (const Json* blocks = s.Get(L"blocks"))
+        {
+            if (!ParseBlocks(*blocks, def.blocks, 1, false))
+            {
+                return false;
+            }
+        }
+
+        model.screens[index] = std::move(def);
+    }
+
+    return true;
+}
+
+} // namespace
+
+bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
 {
     out = Model{};
-    const std::wstring text = ToWide(utf8);
+    const std::wstring text = lookup ? ExpandTextReferences(ToWide(utf8), lookup) : ToWide(utf8);
     Json root;
     if (text.empty() || !JsonReader(text).Parse(root) || root.kind != Json::Obj)
     {
@@ -436,11 +975,12 @@ bool ParseModel(const std::string& utf8, Model& out)
     }
 
     const Json* version = root.Get(L"version");
-    if (!version || version->kind != Json::Num || version->n != 1.0)
+    if (!version || version->kind != Json::Num || (version->n != 1.0 && version->n != 2.0 && version->n != 3.0))
     {
         return false;
     }
 
+    const bool v2 = version->n >= 2.0;
     const Json* pageList = root.Get(L"pages");
     if (!pageList || pageList->kind != Json::Arr)
     {
@@ -465,97 +1005,547 @@ bool ParseModel(const std::string& utf8, Model& out)
             return false;
         }
 
-        if (const Json* fields = p.Get(L"fields"); fields && fields->kind == Json::Arr)
+        if (const Json* card = p.Get(L"card"); card && card->kind == Json::Bool && version->n >= 3.0)
         {
-            for (const Json& f : fields->items)
-            {
-                if (f.kind != Json::Obj)
-                {
-                    return false;
-                }
-
-                Field field;
-                field.id = StrOf(f, L"id");
-                field.label = StrOf(f, L"label");
-                if (field.id.empty() || !TypeFromName(StrOf(f, L"type"), field.type))
-                {
-                    return false;
-                }
-
-                if (field.label.empty())
-                {
-                    field.label = field.id;
-                }
-
-                field.def = StrOf(f, L"default");
-                field.required = BoolOf(f, L"required");
-                field.when = StrOf(f, L"when");
-                field.pattern = StrOf(f, L"pattern");
-                field.hint = StrOf(f, L"hint");
-                if (const Json* options = f.Get(L"options"); options && options->kind == Json::Arr)
-                {
-                    for (const Json& o : options->items)
-                    {
-                        if (o.kind == Json::Str)
-                        {
-                            field.options.push_back(o.s);
-                        }
-                    }
-                }
-
-                if (const Json* v = f.Get(L"min"); v && v->kind == Json::Num)
-                {
-                    field.hasMin = true;
-                    field.min = static_cast<long long>(v->n);
-                }
-
-                if (const Json* v = f.Get(L"max"); v && v->kind == Json::Num)
-                {
-                    field.hasMax = true;
-                    field.max = static_cast<long long>(v->n);
-                }
-
-                page.fields.push_back(std::move(field));
-            }
+            page.card = card->b ? 1 : 0;
         }
 
-        if (const Json* actions = p.Get(L"actions"); actions && actions->kind == Json::Arr)
-        {
-            for (const Json& a : actions->items)
-            {
-                if (a.kind != Json::Obj)
-                {
-                    return false;
-                }
-
-                Action action;
-                action.label = StrOf(a, L"label");
-                action.run = StrOf(a, L"run");
-                action.arguments = StrOf(a, L"arguments");
-                if (const Json* trust = a.Get(L"trustServerCertificate"); trust && trust->kind == Json::Bool)
-                {
-                    action.trustServerCertificate = trust->b; // explicit opt in of the page author, never taken from a field
-                }
-
-                if (action.run.empty())
-                {
-                    return false;
-                }
-
-                page.actions.push_back(std::move(action));
-            }
-        }
-
-        if (page.fields.empty())
+        if (const Json* buttons = p.Get(L"buttons"); buttons && version->n >= 3.0 && !ParseButtons(*buttons, page.buttons))
         {
             return false;
+        }
+
+        const Json* blocks = v2 ? p.Get(L"blocks") : nullptr;
+        if (blocks && (p.Get(L"fields") || p.Get(L"actions")))
+        {
+            return false; // a page has fields or blocks, not both
+        }
+
+        if (blocks)
+        {
+            if (!ParseBlocks(*blocks, page.blocks, 1, false) || page.blocks.empty())
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (const Json* fields = p.Get(L"fields"); fields && fields->kind == Json::Arr)
+            {
+                for (const Json& f : fields->items)
+                {
+                    Field field;
+                    if (!ParseField(f, field))
+                    {
+                        return false;
+                    }
+
+                    page.fields.push_back(std::move(field));
+                }
+            }
+
+            if (const Json* actions = p.Get(L"actions"); actions && actions->kind == Json::Arr)
+            {
+                for (const Json& a : actions->items)
+                {
+                    Action action;
+                    if (!ParseAction(a, action))
+                    {
+                        return false;
+                    }
+
+                    page.actions.push_back(std::move(action));
+                }
+            }
+
+            if (page.fields.empty())
+            {
+                return false;
+            }
         }
 
         model.pages.push_back(std::move(page));
     }
 
+    if (v2)
+    {
+        if (const Json* screens = root.Get(L"screens"); screens && !ParseScreens(*screens, model))
+        {
+            return false;
+        }
+
+        if (const Json* features = root.Get(L"features"); features && !ParseFeatures(*features, model.features))
+        {
+            return false;
+        }
+    }
+
     out = std::move(model);
     return true;
+}
+
+// ---------------------------------------------------------------- blocks
+
+const wchar_t* ScreenName(ScreenId id)
+{
+    return kScreenNames[static_cast<size_t>(id)];
+}
+
+bool PartBelongsTo(PartKind part, ScreenId screen)
+{
+    if (part == PartKind::DiskSpace && screen == ScreenId::Features)
+    {
+        return true; // the disk space text is also on the features screen
+    }
+
+    for (const NamedPart& p : kParts)
+    {
+        if (p.part == part)
+        {
+            return p.screen == screen;
+        }
+    }
+
+    return false;
+}
+
+namespace
+{
+
+void CollectParts(const std::vector<Block>& blocks, std::vector<const Block*>& parts)
+{
+    for (const Block& b : blocks)
+    {
+        if (b.kind == BlockKind::Part)
+        {
+            parts.push_back(&b);
+        }
+
+        CollectParts(b.blocks, parts);
+        for (const auto& column : b.columns)
+        {
+            CollectParts(column, parts);
+        }
+    }
+}
+
+void CollectFieldsOf(const std::vector<Block>& blocks, std::vector<const Field*>& out)
+{
+    for (const Block& b : blocks)
+    {
+        if (b.kind == BlockKind::Field)
+        {
+            out.push_back(&b.field);
+        }
+
+        CollectFieldsOf(b.blocks, out);
+        for (const auto& column : b.columns)
+        {
+            CollectFieldsOf(column, out);
+        }
+    }
+}
+
+void CollectBlockReferences(const std::vector<Block>& blocks, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms);
+
+void CollectTextReferences(const std::wstring& text, std::set<std::wstring>& identifiers)
+{
+    ExpandReferences(text, [&](const std::wstring& name)
+    {
+        identifiers.insert(name);
+        return std::wstring();
+    });
+}
+
+void CollectBlockReferences(const std::vector<Block>& blocks, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms)
+{
+    for (const Block& b : blocks)
+    {
+        CollectCondition(b.when, identifiers, atoms);
+        CollectTextReferences(b.text, identifiers);
+        if (b.kind == BlockKind::Field)
+        {
+            CollectCondition(b.field.when, identifiers, atoms);
+        }
+        else if (b.kind == BlockKind::Action)
+        {
+            CollectTextReferences(b.action.arguments, identifiers);
+        }
+
+        CollectBlockReferences(b.blocks, identifiers, atoms);
+        for (const auto& column : b.columns)
+        {
+            CollectBlockReferences(column, identifiers, atoms);
+        }
+    }
+}
+
+} // namespace
+
+bool ScreenLayoutUsable(ScreenId id, const ScreenDef& screen)
+{
+    if (screen.blocks.empty())
+    {
+        return false;
+    }
+
+    std::vector<const Block*> parts;
+    CollectParts(screen.blocks, parts);
+    for (const Block* p : parts)
+    {
+        if (!PartBelongsTo(p->part, id))
+        {
+            return false;
+        }
+    }
+
+    const auto has = [&](PartKind kind)
+    {
+        for (const Block* p : parts)
+        {
+            if (p->part == kind)
+            {
+                return p->when.empty();
+            }
+        }
+
+        return false;
+    };
+
+    switch (id)
+    {
+    case ScreenId::License:
+        return has(PartKind::LicenseText) && has(PartKind::LicenseAccept);
+    case ScreenId::Folder:
+        return has(PartKind::FolderPicker);
+    case ScreenId::Features:
+        return has(PartKind::FeatureList);
+    case ScreenId::Progress:
+        return has(PartKind::ProgressBar);
+    case ScreenId::Maint:
+        return has(PartKind::MaintenanceOptions);
+    default:
+        return true;
+    }
+}
+
+std::vector<const Field*> AllFields(const Model& model)
+{
+    std::vector<const Field*> out;
+    for (const PageDef& page : model.pages)
+    {
+        for (const Field& f : page.fields)
+        {
+            out.push_back(&f);
+        }
+
+        CollectFieldsOf(page.blocks, out);
+    }
+
+    for (const ScreenDef& screen : model.screens)
+    {
+        CollectFieldsOf(screen.blocks, out);
+    }
+
+    return out;
+}
+
+namespace
+{
+
+void CollectButtonReferences(const std::vector<FooterButton>& buttons, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms)
+{
+    for (const FooterButton& b : buttons)
+    {
+        CollectCondition(b.when, identifiers, atoms);
+        CollectTextReferences(b.text, identifiers);
+        if (b.action == ButtonAction::Run || b.action == ButtonAction::Copy)
+        {
+            CollectTextReferences(b.value, identifiers);
+            CollectTextReferences(b.args, identifiers);
+        }
+    }
+}
+
+} // namespace
+
+void CollectModelReferences(const Model& model, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms)
+{
+    for (const PageDef& page : model.pages)
+    {
+        CollectCondition(page.when, identifiers, atoms);
+        CollectTextReferences(page.title, identifiers);
+        CollectTextReferences(page.description, identifiers);
+        for (const Field& f : page.fields)
+        {
+            CollectCondition(f.when, identifiers, atoms);
+        }
+
+        CollectBlockReferences(page.blocks, identifiers, atoms);
+        CollectButtonReferences(page.buttons, identifiers, atoms);
+    }
+
+    for (const ScreenDef& screen : model.screens)
+    {
+        CollectTextReferences(screen.title, identifiers);
+        CollectTextReferences(screen.description, identifiers);
+        CollectBlockReferences(screen.blocks, identifiers, atoms);
+        CollectButtonReferences(screen.buttons, identifiers, atoms);
+    }
+}
+
+std::vector<const Block*> VisibleBlocks(const std::vector<Block>& blocks, const std::function<bool(const Block&)>& visible)
+{
+    std::vector<const Block*> out;
+    std::function<void(const std::vector<Block>&)> walk = [&](const std::vector<Block>& list)
+    {
+        for (const Block& b : list)
+        {
+            if (!visible(b))
+            {
+                continue;
+            }
+
+            out.push_back(&b);
+            walk(b.blocks);
+            for (const auto& column : b.columns)
+            {
+                walk(column);
+            }
+        }
+    };
+    walk(blocks);
+    return out;
+}
+
+std::vector<FooterButton> EffectiveButtons(const std::vector<FooterButton>& list, const std::vector<ButtonRole>& available)
+{
+    const auto isAvailable = [&](ButtonRole r) { return std::find(available.begin(), available.end(), r) != available.end(); };
+    std::vector<FooterButton> out;
+    for (const FooterButton& b : list)
+    {
+        if (!b.standard || isAvailable(b.role))
+        {
+            out.push_back(b);
+        }
+    }
+
+    const ButtonRole order[] = {ButtonRole::Back, ButtonRole::Next, ButtonRole::Cancel};
+    for (size_t i = 0; i < 3; i++)
+    {
+        const ButtonRole role = order[i];
+        if (!isAvailable(role) || std::any_of(out.begin(), out.end(), [&](const FooterButton& b) { return b.standard && b.role == role; }))
+        {
+            continue;
+        }
+
+        FooterButton added;
+        added.standard = true;
+        added.role = role;
+        // before the first listed standard button that comes later in the default order, else after the last standard button
+        size_t at = out.size();
+        bool found = false;
+        size_t lastStandard = 0;
+        bool any = false;
+        for (size_t k = 0; k < out.size(); k++)
+        {
+            if (!out[k].standard)
+            {
+                continue;
+            }
+
+            any = true;
+            lastStandard = k;
+            if (!found && static_cast<int>(out[k].role) > static_cast<int>(role))
+            {
+                at = k;
+                found = true;
+            }
+        }
+
+        if (!found)
+        {
+            at = any ? lastStandard + 1 : out.size();
+        }
+
+        out.insert(out.begin() + static_cast<std::ptrdiff_t>(at), added);
+    }
+
+    return out;
+}
+
+void LayoutFooterRow(std::vector<FooterItem>& items, float totalWidth)
+{
+    const float avail = totalWidth - 2.0f * kFooterMargin;
+    for (FooterItem& it : items)
+    {
+        it.shown = true;
+        it.w = std::min(it.want, kFooterMaxBtnW);
+        if (it.w < it.minWidth)
+        {
+            it.w = it.minWidth;
+        }
+    }
+
+    const auto used = [&]
+    {
+        float start = 0, end = 0;
+        int ns = 0, ne = 0;
+        for (const FooterItem& it : items)
+        {
+            if (!it.shown)
+            {
+                continue;
+            }
+
+            (it.end ? end : start) += it.w;
+            (it.end ? ne : ns)++;
+        }
+
+        return start + end + kFooterGap * static_cast<float>(std::max(0, ns - 1) + std::max(0, ne - 1)) + ((ns > 0 && ne > 0) ? kFooterGap * 2.0f : 0.0f);
+    };
+
+    if (used() > avail)
+    {
+        for (FooterItem& it : items)
+        {
+            if (it.custom)
+            {
+                it.w = std::max(std::min(it.w, kFooterMinBtnW), it.minWidth > kFooterMinBtnW ? kFooterMinBtnW : it.minWidth);
+            }
+        }
+    }
+
+    for (size_t k = items.size(); k > 0 && used() > avail; k--)
+    {
+        if (items[k - 1].custom)
+        {
+            items[k - 1].shown = false;
+        }
+    }
+
+    float x = kFooterMargin;
+    for (FooterItem& it : items)
+    {
+        if (it.shown && !it.end)
+        {
+            it.x = x;
+            x += it.w + kFooterGap;
+        }
+    }
+
+    float right = totalWidth - kFooterMargin;
+    for (size_t k = items.size(); k > 0; k--)
+    {
+        FooterItem& it = items[k - 1];
+        if (it.shown && it.end)
+        {
+            right -= it.w;
+            it.x = right;
+            right -= kFooterGap;
+        }
+    }
+}
+
+float SpacerHeight(SpacerSize size)
+{
+    return size == SpacerSize::Large ? 32.0f : size == SpacerSize::Medium ? 16.0f : 8.0f;
+}
+
+namespace
+{
+
+struct LayoutCtx
+{
+    const LayoutHooks& hooks;
+    std::vector<Placed>& out;
+};
+
+/// Lays one list of blocks in a column that starts at (x, top) and is w wide; returns the height used.
+float LayoutList(const std::vector<Block>& blocks, float x, float top, float w, int depth, LayoutCtx& c)
+{
+    float y = top;
+    bool any = false;
+    for (const Block& b : blocks)
+    {
+        if (!c.hooks.visible(b))
+        {
+            continue;
+        }
+
+        const float at = y + (any ? kBlockGap : 0.0f);
+        float h = 0.0f;
+        switch (b.kind)
+        {
+        case BlockKind::Spacer:
+            h = SpacerHeight(b.size);
+            y = at + h;
+            any = true;
+            continue;
+        case BlockKind::Group:
+        {
+            const float heading = b.text.empty() ? 0.0f : kGroupHeadingH;
+            const size_t slot = c.out.size();
+            c.out.push_back({&b, x, at, w, 0.0f, depth});
+            const float inner = LayoutList(b.blocks, x + kGroupPad, at + kGroupPad + heading, w - 2 * kGroupPad, depth + 1, c);
+            if (inner <= 0.0f)
+            {
+                c.out.resize(slot); // nothing inside is shown
+                continue;
+            }
+
+            h = kGroupPad + heading + inner + kGroupPad;
+            c.out[slot].h = h;
+            break;
+        }
+        case BlockKind::Columns:
+        {
+            const size_t n = b.columns.size();
+            if (n == 0)
+            {
+                continue;
+            }
+
+            const float colW = (w - kColumnGap * static_cast<float>(n - 1)) / static_cast<float>(n);
+            for (size_t i = 0; i < n; i++)
+            {
+                const float colX = x + static_cast<float>(i) * (colW + kColumnGap);
+                h = std::max(h, LayoutList(b.columns[i], colX, at, colW, depth + 1, c));
+            }
+
+            if (h <= 0.0f)
+            {
+                continue;
+            }
+
+            break;
+        }
+        default:
+            h = c.hooks.height ? c.hooks.height(b, w) : 0.0f;
+            if (h <= 0.0f)
+            {
+                continue;
+            }
+
+            c.out.push_back({&b, x, at, w, h, depth});
+            break;
+        }
+
+        y = at + h;
+        any = true;
+    }
+
+    return y - top;
+}
+
+} // namespace
+
+std::vector<Placed> LayoutBlocks(const std::vector<Block>& blocks, float width, const LayoutHooks& hooks, float& totalHeight)
+{
+    std::vector<Placed> out;
+    LayoutCtx ctx{hooks, out};
+    totalHeight = LayoutList(blocks, 0.0f, 0.0f, width, 0, ctx);
+    return out;
 }
 
 // ---------------------------------------------------------------- conditions
@@ -1193,6 +2183,113 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate)
     return out;
 }
 
+std::wstring IsolateLtr(const std::wstring& text)
+{
+    const auto isRtl = [](wchar_t c) { return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFF) || c == 0x200F || c == 0x061C; };
+    const auto isSep = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n'; };
+    const auto isDigitsDots = [](const std::wstring& t)
+    {
+        bool dot = false, digit = false;
+        for (wchar_t c : t)
+        {
+            if (c == L'.') { dot = true; }
+            else if (c >= L'0' && c <= L'9') { digit = true; }
+            else { return false; }
+        }
+
+        return dot && digit;
+    };
+    // an amount: digits with an optional decimal part or percent sign ("54", "215.1", "50%"), the unit after it joins the run
+    const auto isAmount = [](const std::wstring& t)
+    {
+        bool digit = false;
+        for (wchar_t c : t)
+        {
+            if (c >= L'0' && c <= L'9') { digit = true; }
+            else if (c != L'.' && c != L',' && c != L'%') { return false; }
+        }
+
+        return digit;
+    };
+    const auto technical = [&](const std::wstring& t)
+    {
+        std::wstring core = t;
+        while (!core.empty() && (core.back() == L'.' || core.back() == L',' || core.back() == L';' || core.back() == L')' || core.back() == L'"'))
+        {
+            core.pop_back();
+        }
+
+        if (core.empty() || std::any_of(core.begin(), core.end(), isRtl))
+        {
+            return false;
+        }
+
+        return core.find(L":\\") != std::wstring::npos || core.find(L"://") != std::wstring::npos || core.rfind(L"\\\\", 0) == 0 || isDigitsDots(core) || isAmount(core);
+    };
+
+    // split into tokens and separators
+    std::vector<std::wstring> parts;
+    for (size_t i = 0; i < text.size();)
+    {
+        const bool sep = isSep(text[i]);
+        size_t j = i;
+        while (j < text.size() && isSep(text[j]) == sep)
+        {
+            j++;
+        }
+
+        parts.push_back(text.substr(i, j - i));
+        i = j;
+    }
+
+    std::wstring out;
+    for (size_t i = 0; i < parts.size();)
+    {
+        if (isSep(parts[i][0]) || !technical(parts[i]))
+        {
+            out += parts[i++];
+            continue;
+        }
+
+        // a run: the technical token and the ASCII only tokens after it ("C:\\Program Files\\App")
+        size_t last = i;
+        for (size_t k = i + 1; k + 1 < parts.size() + 1 && k < parts.size();)
+        {
+            if (isSep(parts[k][0]))
+            {
+                if (k + 1 < parts.size() && !std::any_of(parts[k + 1].begin(), parts[k + 1].end(), isRtl) && parts[k].find_first_of(L"\r\n") == std::wstring::npos)
+                {
+                    last = k + 1;
+                    k += 2;
+                    continue;
+                }
+
+                break;
+            }
+
+            break;
+        }
+
+        std::wstring run;
+        for (size_t k = i; k <= last; k++)
+        {
+            run += parts[k];
+        }
+
+        std::wstring tail;
+        while (!run.empty() && (run.back() == L'.' || run.back() == L',' || run.back() == L';' || run.back() == L')' || run.back() == L'"'))
+        {
+            tail.insert(tail.begin(), run.back());
+            run.pop_back();
+        }
+
+        out += L"\x202A" + run + L"\x202C" + tail;
+        i = last + 1;
+    }
+
+    return out;
+}
+
 std::wstring ExpandReferences(const std::wstring& text, const std::function<std::wstring(const std::wstring&)>& getValue)
 {
     std::wstring out;
@@ -1228,6 +2325,294 @@ std::wstring ExpandReferences(const std::wstring& text, const std::function<std:
     }
 
     return out;
+}
+
+// ---------------------------------------------------------------- feature tree
+
+namespace
+{
+
+/// Splits "A,B;C" into trimmed ids.
+std::vector<std::wstring> SplitIds(const std::wstring& list)
+{
+    std::vector<std::wstring> ids;
+    std::wstring current;
+    const auto flush = [&]
+    {
+        size_t b = 0, e = current.size();
+        while (b < e && iswspace(current[b]))
+        {
+            b++;
+        }
+
+        while (e > b && iswspace(current[e - 1]))
+        {
+            e--;
+        }
+
+        if (e > b)
+        {
+            ids.push_back(current.substr(b, e - b));
+        }
+
+        current.clear();
+    };
+
+    for (const wchar_t c : list)
+    {
+        if (c == L',' || c == L';')
+        {
+            flush();
+        }
+        else
+        {
+            current.push_back(c);
+        }
+    }
+
+    flush();
+    return ids;
+}
+
+} // namespace
+
+void FeatureTree::Init(const std::vector<Feature>& features, const std::wstring& addLocal, const std::wstring& remove)
+{
+    nodes_.clear();
+    nodes_.reserve(features.size());
+    for (const Feature& f : features)
+    {
+        Node n;
+        n.def = f;
+        for (size_t i = 0; i < nodes_.size(); i++)
+        {
+            if (!f.parent.empty() && nodes_[i].def.id == f.parent)
+            {
+                n.parent = static_cast<int>(i);
+                n.depth = nodes_[i].depth + 1;
+                if (nodes_[i].def.hidden)
+                {
+                    n.def.hidden = true; // the features inside a hidden feature are hidden
+                }
+            }
+        }
+
+        n.checked = (f.isDefault || f.required) && (n.parent < 0 || nodes_[static_cast<size_t>(n.parent)].checked);
+        nodes_.push_back(std::move(n));
+    }
+
+    const auto find = [&](const std::wstring& id) -> int
+    {
+        for (size_t i = 0; i < nodes_.size(); i++)
+        {
+            if (_wcsicmp(nodes_[i].def.id.c_str(), id.c_str()) == 0)
+            {
+                return static_cast<int>(i);
+            }
+        }
+
+        return -1;
+    };
+
+    for (const std::wstring& id : SplitIds(addLocal))
+    {
+        if (_wcsicmp(id.c_str(), L"ALL") == 0)
+        {
+            for (Node& n : nodes_)
+            {
+                n.checked = true;
+            }
+
+            continue;
+        }
+
+        for (int i = find(id); i >= 0; i = nodes_[static_cast<size_t>(i)].parent)
+        {
+            nodes_[static_cast<size_t>(i)].checked = true; // a feature is installed together with its parents
+        }
+    }
+
+    for (const std::wstring& id : SplitIds(remove))
+    {
+        if (const int i = find(id); i >= 0 && !nodes_[static_cast<size_t>(i)].def.required)
+        {
+            SetSubtree(static_cast<size_t>(i), false, false);
+        }
+    }
+
+    Follow();
+}
+
+std::vector<size_t> FeatureTree::Rows() const
+{
+    std::vector<size_t> rows;
+    for (size_t i = 0; i < nodes_.size(); i++)
+    {
+        if (!nodes_[i].def.hidden)
+        {
+            rows.push_back(i);
+        }
+    }
+
+    return rows;
+}
+
+FeatureTree::Check FeatureTree::StateOf(size_t index) const
+{
+    if (index >= nodes_.size() || !nodes_[index].checked)
+    {
+        return Check::Off;
+    }
+
+    for (size_t i = index + 1; i < nodes_.size(); i++)
+    {
+        // the nodes inside a feature follow it in the list; the first node that is not deeper ends the subtree
+        if (nodes_[i].depth <= nodes_[index].depth)
+        {
+            break;
+        }
+
+        if (!nodes_[i].def.hidden && !nodes_[i].checked)
+        {
+            return Check::Mixed;
+        }
+    }
+
+    return Check::On;
+}
+
+bool FeatureTree::HasRequiredInside(size_t index) const
+{
+    for (size_t i = index + 1; i < nodes_.size() && nodes_[i].depth > nodes_[index].depth; i++)
+    {
+        if (nodes_[i].def.required)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool FeatureTree::CanToggle(size_t index) const
+{
+    return index < nodes_.size() && !nodes_[index].def.required && !HasRequiredInside(index);
+}
+
+void FeatureTree::SetSubtree(size_t index, bool checked, bool defaultsOnly)
+{
+    nodes_[index].checked = checked;
+    for (size_t i = index + 1; i < nodes_.size() && nodes_[i].depth > nodes_[index].depth; i++)
+    {
+        const Node& n = nodes_[i];
+        // when checking with defaultsOnly a nested feature that is off by default stays off, unless an ancestor in between is off
+        bool value = checked;
+        if (checked && defaultsOnly)
+        {
+            value = (n.def.isDefault || n.def.required) && nodes_[static_cast<size_t>(n.parent)].checked;
+        }
+
+        nodes_[i].checked = value || n.def.required;
+    }
+}
+
+bool FeatureTree::Toggle(size_t index)
+{
+    if (!CanToggle(index))
+    {
+        return false;
+    }
+
+    const Check state = StateOf(index);
+    if (state == Check::On)
+    {
+        SetSubtree(index, false, false);
+    }
+    else
+    {
+        for (int i = nodes_[index].parent; i >= 0; i = nodes_[static_cast<size_t>(i)].parent)
+        {
+            nodes_[static_cast<size_t>(i)].checked = true;
+        }
+
+        SetSubtree(index, true, state == Check::Off);
+    }
+
+    Follow();
+    return true;
+}
+
+void FeatureTree::Follow()
+{
+    for (Node& n : nodes_)
+    {
+        if (n.def.hidden)
+        {
+            n.checked = n.parent >= 0 ? nodes_[static_cast<size_t>(n.parent)].checked || n.def.required : n.def.isDefault || n.def.required;
+        }
+    }
+}
+
+std::wstring FeatureTree::AddLocal() const
+{
+    std::wstring out;
+    for (const Node& n : nodes_)
+    {
+        if (n.checked)
+        {
+            out += (out.empty() ? L"" : L",") + n.def.id;
+        }
+    }
+
+    return out;
+}
+
+std::wstring FeatureTree::Remove() const
+{
+    std::wstring out;
+    for (const Node& n : nodes_)
+    {
+        if (!n.checked)
+        {
+            out += (out.empty() ? L"" : L",") + n.def.id;
+        }
+    }
+
+    return out;
+}
+
+long long FeatureTree::SelectedSize() const
+{
+    long long total = 0;
+    for (const Node& n : nodes_)
+    {
+        if (n.checked)
+        {
+            total += n.def.size;
+        }
+    }
+
+    return total;
+}
+
+std::wstring FormatSize(long long bytes)
+{
+    wchar_t text[48] = {};
+    const double kb = static_cast<double>(bytes < 0 ? 0 : bytes) / 1024.0;
+    if (kb >= 1024.0 * 1024.0)
+    {
+        swprintf(text, 48, L"%.1f GB", kb / (1024.0 * 1024.0));
+    }
+    else if (kb >= 1024.0)
+    {
+        swprintf(text, 48, L"%.0f MB", kb / 1024.0);
+    }
+    else
+    {
+        swprintf(text, 48, L"%.0f KB", std::ceil(kb));
+    }
+
+    return text;
 }
 
 } // namespace pages

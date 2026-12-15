@@ -11,6 +11,9 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Bundle\prerequisites.json" LogicalName="Installo.Core.Bundle.prerequisites.json" />
+    <EmbeddedResource Include="Build\Ui\Languages\*.json" LogicalName="Installo.Core.Languages.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Authoring\Templates\*.yaml" />
+    <EmbeddedResource Include="..\..\docs\diagnostics.md" LogicalName="Installo.Core.Authoring.diagnostics.md" />
   </ItemGroup>
 
   <ItemGroup>

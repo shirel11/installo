@@ -25,7 +25,7 @@ try {
     $toolVersion = Get-TaskInput 'toolVersion'
     $toolSource = Get-TaskInput 'toolSource'
     $nativeDir = Get-TaskInput 'nativeDir'
-    $nativeRepo = Get-TaskInput 'nativeRepo' 'installo/installo'
+    $nativeRepo = Get-TaskInput 'nativeRepo' 'shirel11/installo'
     $nativeTag = Get-TaskInput 'nativeTag'
     $githubToken = Get-TaskInput 'githubToken'
     $tempDir = if ($env:AGENT_TEMPDIRECTORY) { $env:AGENT_TEMPDIRECTORY } else { [IO.Path]::GetTempPath() }

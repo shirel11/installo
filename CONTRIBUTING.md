@@ -4,7 +4,7 @@ Thanks for helping. Installo is an Apache-2.0 project. By contributing you agree
 
 ## Ways to help
 
-- Report a bug or ask for a feature with an [issue](https://github.com/installo/installo/issues/new/choose). For a bug, include `installo version`, your minimal `installo.yaml` and the output of the failing command with `--verbose`. For installation problems attach a Windows Installer log (`msiexec /i Your.msi /l*v install.log`).
+- Report a bug or ask for a feature with an [issue](https://github.com/shirel11/installo/issues/new/choose). For a bug, include `installo version`, your minimal `installo.yaml` and the output of the failing command with `--verbose`. For installation problems attach a Windows Installer log (`msiexec /i Your.msi /l*v install.log`).
 - Report a security problem privately, see [SECURITY.md](SECURITY.md). Do not open a public issue.
 - Improve the docs. Small fixes are welcome as direct pull requests.
 - For larger changes, open an issue first so we can agree on the approach.
@@ -14,7 +14,7 @@ Thanks for helping. Installo is an Apache-2.0 project. By contributing you agree
 You need Windows 10 or later, the .NET 10 SDK and Git.
 
 ```powershell
-git clone https://github.com/installo/installo.git
+git clone https://github.com/shirel11/installo.git
 cd installo
 dotnet build Installo.slnx
 dotnet test Installo.slnx

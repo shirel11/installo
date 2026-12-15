@@ -58,7 +58,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "com", "instrumentation", "mergeModules", "instances", "sql", "updates");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "requirements", "drivers", "com", "instrumentation", "mergeModules", "instances", "sql", "updates", "assets", "texts");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -99,7 +99,12 @@ public static partial class ProjectParser
         var services = ReadList(map.Seq("services"), n => ReadService(ctx, n));
         var upgrade = ReadUpgrade(ctx, map.Map("upgrade"));
         var properties = ReadProperties(ctx, map.Map("properties"));
-        var ui = ReadUi(ctx, map.Map("ui"));
+        var fieldIds = new HashSet<string>(StringComparer.Ordinal);
+        var ui = ReadUi(ctx, map.Map("ui"), fieldIds);
+        (product, ui) = ApplyUiLanguages(ctx, productMap, map.Map("ui"), product, ui);
+        var assets = ReadAssets(ctx, map.Get("assets"), Path.GetDirectoryName(Path.GetFullPath(filePath)));
+        var texts = ReadTexts(ctx, map.Get("texts"));
+        CheckTexts(ctx, map.Get("texts"), texts, product, ui);
         var signing = ReadSigning(ctx, map.Map("signing"));
         var outputs = ReadOutputs(ctx, map.Map("outputs"));
         var firewall = ReadList(map.Seq("firewall"), n => ReadFirewall(ctx, n, featureIds));
@@ -109,7 +114,8 @@ public static partial class ProjectParser
         var permissions = ReadList(map.Seq("permissions"), n => ReadPermission(ctx, n));
         var fonts = ReadList(map.Seq("fonts"), n => ReadFont(ctx, n, featureIds));
         var certificates = ReadList(map.Seq("certificates"), n => ReadCertificate(ctx, n, featureIds));
-        var pages = ReadPages(ctx, map.Seq("pages"));
+        var pages = ReadPages(ctx, map.Seq("pages"), fieldIds);
+        CheckButtonTargets(ctx, pages);
         var prerequisites = ReadPrerequisites(ctx, map.Seq("prerequisites"));
         var bundle = ReadBundle(ctx, map.Map("bundle"), prerequisites.Count);
         var fileAssociations = ReadFileAssociations(ctx, map.Seq("fileAssociations"), featureIds);
@@ -120,12 +126,24 @@ public static partial class ProjectParser
         var iniFiles = ReadIniFiles(ctx, map.Seq("iniFiles"), featureIds);
         var eventLogs = ReadEventLogs(ctx, map.Seq("eventLogs"), featureIds);
         var scripts = ReadScripts(ctx, map.Seq("scripts"), featureIds);
+        var requirements = ReadRequirements(ctx, map.Map("requirements"), scope);
+        var drivers = ReadDrivers(ctx, map.Seq("drivers"), featureIds, scope);
         var com = ReadCom(ctx, map.Map("com"));
         var instrumentation = ReadInstrumentation(ctx, map.Map("instrumentation"), featureIds);
         var mergeModules = ReadMergeModules(ctx, map.Seq("mergeModules"), featureIds);
         var instances = ReadInstances(ctx, map.Map("instances"), properties);
         var sql = ReadSql(ctx, map.Map("sql"), featureIds);
         var updates = ReadUpdates(ctx, map.Map("updates"));
+
+        // Properties the project defines: 'properties', the ids of page fields and the instance property.
+        var defined = new HashSet<string>(properties.Keys, StringComparer.Ordinal);
+        defined.UnionWith(fieldIds);
+        if (instances.Property.Length > 0)
+        {
+            defined.Add(instances.Property);
+        }
+
+        ConditionProperties.Check(ctx, defined);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "";
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
@@ -152,12 +170,17 @@ public static partial class ProjectParser
             IniFiles = iniFiles,
             EventLogs = eventLogs,
             Scripts = scripts,
+            Requirements = requirements,
+            Drivers = drivers,
             Com = com,
             Instrumentation = instrumentation,
             MergeModules = mergeModules,
             Instances = instances,
             Sql = sql,
             Updates = updates,
+            Assets = assets,
+            Texts = texts,
+            Locations = ctx.Locations,
         };
     }
 
@@ -242,7 +265,7 @@ public static partial class ProjectParser
             map.String("license"),
             map.String("helpUrl"),
             map.String("supportUrl"),
-            map.Int("language", 1033),
+            ReadProductLanguage(ctx, map),
             fromAssembly)
         {
             ProductCode = ReadProductCode(ctx, map, upgradeCode),
@@ -278,55 +301,6 @@ public static partial class ProjectParser
         return code;
     }
 
-    private static IReadOnlyList<FeatureSpec> ReadFeatures(ParseContext ctx, YamlSequenceNode? seq)
-    {
-        var features = new List<FeatureSpec>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        if (seq is not null)
-        {
-            foreach (var item in seq.Children)
-            {
-                if (item is not YamlMappingNode node)
-                {
-                    ctx.Error(ParseCodes.WrongType, "Each feature must be a mapping with at least an 'id'.", item);
-                    continue;
-                }
-
-                var map = new MapReader(ctx, node, "features[]", "id", "title", "description", "default", "required");
-                var id = map.String("id", required: true);
-                if (id is null)
-                {
-                    continue;
-                }
-
-                var idNode = map.Get("id")!;
-                if (!MsiIdentifier.IsValid(id))
-                {
-                    ctx.Error(ParseCodes.InvalidValue,
-                        $"Feature id '{id}' is not a valid identifier. Use letters, digits, '_' or '.', starting with a letter or '_' (max {MsiIdentifier.MaxLength} characters).",
-                        idNode);
-                    continue;
-                }
-
-                if (!seen.Add(id))
-                {
-                    ctx.Error(ParseCodes.DuplicateFeature, $"Duplicate feature id '{id}'. Feature ids must be unique.", idNode);
-                    continue;
-                }
-
-                features.Add(new FeatureSpec(id, map.String("title") ?? id, map.String("description"),
-                    map.Bool("default", true), map.Bool("required", false)));
-            }
-        }
-
-        if (features.Count == 0 && seen.Count == 0)
-        {
-            features.Add(new FeatureSpec(FeatureSpec.ImplicitId, FeatureSpec.ImplicitId, null, true, true));
-        }
-
-        return features;
-    }
-
     private static string? CheckFeature(ParseContext ctx, MapReader map, ISet<string> featureIds)
     {
         var feature = map.String("feature");
@@ -345,7 +319,7 @@ public static partial class ProjectParser
     {
         if (item is YamlScalarNode { Value: { Length: > 0 } shorthand })
         {
-            return new FileSet(shorthand, "", []);
+            return ctx.At(new FileSet(shorthand, "", []), item);
         }
 
         if (item is not YamlMappingNode node)
@@ -359,7 +333,7 @@ public static partial class ProjectParser
         var target = map.String("target") ?? "";
         var exclude = map.StringList("exclude");
         var feature = CheckFeature(ctx, map, featureIds);
-        return source is null ? null : new FileSet(source, target, exclude, feature);
+        return source is null ? null : ctx.At(new FileSet(source, target, exclude, feature), item);
     }
 
     private static ShortcutSpec? ReadShortcut(ParseContext ctx, YamlNode item)
@@ -375,7 +349,7 @@ public static partial class ProjectParser
         var location = map.Enum("location", ShortcutLocation.StartMenu);
         var spec = new ShortcutSpec(name ?? "", target ?? "", location, map.String("arguments"), map.String("description"),
             map.String("icon"), map.String("workingDirectory"));
-        return name is null || target is null ? null : spec;
+        return name is null || target is null ? null : ctx.At(spec, item);
     }
 
     private static RegistrySpec? ReadRegistry(ParseContext ctx, YamlNode item, ISet<string> featureIds)
@@ -407,7 +381,7 @@ public static partial class ProjectParser
             ValidateRegistryValue(ctx, type, value, valueNode);
         }
 
-        return key is null || value is null ? null : new RegistrySpec(root, key, name, value, type, feature);
+        return key is null || value is null ? null : ctx.At(new RegistrySpec(root, key, name, value, type, feature), item);
     }
 
     private static void ValidateRegistryValue(ParseContext ctx, RegistryValueType type, string value, YamlNode node)
@@ -455,13 +429,56 @@ public static partial class ProjectParser
         }
 
         var map = new MapReader(ctx, node, "services[]", "name", "displayName", "description", "executable", "arguments",
-            "account", "password", "start", "dependencies");
+            "account", "password", "start", "dependencies", "recovery");
         var name = map.String("name", required: true);
         var executable = map.String("executable", required: true);
         var spec = new ServiceSpec(name ?? "", map.String("displayName"), map.String("description"), executable ?? "",
             map.String("arguments"), map.String("account") ?? ServiceSpec.DefaultAccount, map.String("password"),
-            map.Enum("start", ServiceStart.Auto), map.StringList("dependencies"));
-        return name is null || executable is null ? null : spec;
+            map.Enum("start", ServiceStart.Auto), map.StringList("dependencies"))
+        {
+            Recovery = ReadServiceRecovery(ctx, map.Map("recovery")),
+        };
+        return name is null || executable is null ? null : ctx.At(spec, item);
+    }
+
+    private static ServiceRecoverySpec? ReadServiceRecovery(ParseContext ctx, YamlMappingNode? node)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        var map = new MapReader(ctx, node, "services[].recovery", "first", "second", "later", "restartDelaySeconds", "resetAfterDays", "command");
+        var first = map.Enum("first", ServiceFailureAction.None);
+        var second = map.Enum("second", ServiceFailureAction.None);
+        var later = map.Enum("later", ServiceFailureAction.None);
+        var delay = map.Int("restartDelaySeconds", 60);
+        var reset = map.Int("resetAfterDays", 1);
+        var command = map.String("command");
+        var runs = first == ServiceFailureAction.Run || second == ServiceFailureAction.Run || later == ServiceFailureAction.Run;
+        if (runs && command is null)
+        {
+            ctx.Error(ParseCodes.InvalidServiceRecovery, "A 'run' recovery action needs 'command', for example command: \"[INSTALLDIR]notify.exe\".", node);
+        }
+        else if (!runs && command is not null)
+        {
+            ctx.Warning(ParseCodes.InvalidServiceRecovery, "'recovery.command' is ignored because no recovery action is 'run'.", map.Get("command")!);
+            command = null;
+        }
+
+        if (delay > 2_000_000)
+        {
+            ctx.Error(ParseCodes.InvalidServiceRecovery, $"'recovery.restartDelaySeconds' {delay} is too large. Use at most 2000000 seconds.", map.Get("restartDelaySeconds")!);
+            delay = 60;
+        }
+
+        if (reset > 24_000)
+        {
+            ctx.Error(ParseCodes.InvalidServiceRecovery, $"'recovery.resetAfterDays' {reset} is too large. Use at most 24000 days.", map.Get("resetAfterDays")!);
+            reset = 1;
+        }
+
+        return new ServiceRecoverySpec(first, second, later, delay, reset, command);
     }
 
     private static UpgradeSpec ReadUpgrade(ParseContext ctx, YamlMappingNode? node)

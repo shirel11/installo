@@ -3,6 +3,9 @@ namespace Installo.Core.Outputs;
 /// <summary>Diagnostic codes of the SBOM, PSADT and answer file outputs (INS6301 to INS6349).</summary>
 public static class ExtraOutputCodes
 {
+    /// <summary>Warning: <c>outputs.winget</c> is on but no installer URL is set (INS6001).</summary>
+    public const string WingetMissingUrl = "INS6001";
+
     /// <summary>Warning: installed files could not be listed or hashed for the SBOM.</summary>
     public const string SbomFilesUnavailable = "INS6301";
 

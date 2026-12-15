@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
+# Installo template: ASP.NET Core website that runs as a Windows service on Kestrel.
+# Build with: installo build   (run installo lint first to check this file)
+schemaVersion: 1
+
+product:
+  name: "{{name}}"
+  manufacturer: "{{manufacturer}}"
+  version: 1.0.0
+  # Identifies this product family across versions. Never change it.
+  upgradeCode: {{upgradeCode}}
+
+platform: x64
+scope: perMachine
+
+files:
+  # Output of: dotnet publish -c Release -r win-x64
+  # The app needs builder.Host.UseWindowsService() to run as a service.
+  - source: ./bin/Release/net10.0/win-x64/publish
+
+prerequisites:
+  - id: aspnetcore-10
+
+services:
+  - name: {{id}}
+    displayName: "{{name}}"
+    executable: {{exe}}
+    account: NetworkService
+    start: delayedAuto
+    arguments: --urls http://+:5000
+
+# Lets a non-admin service account listen on the port without elevation.
+urlReservations:
+  - url: http://+:5000/
+
+firewall:
+  - name: "{{name}}"
+    port: 5000
+    protocol: tcp
+    direction: in
+    profiles: domain,private

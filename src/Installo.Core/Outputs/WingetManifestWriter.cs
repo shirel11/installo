@@ -30,9 +30,6 @@ public static partial class WingetManifestWriter
     /// <summary>Manifest schema version.</summary>
     public const string ManifestVersion = "1.9.0";
 
-    /// <summary>Diagnostic code for a missing installer URL.</summary>
-    public const string MissingUrlCode = "INS6001";
-
     /// <summary>Placeholder written when no installer URL is given.</summary>
     public const string PlaceholderUrl = "https://example.com/REPLACE-WITH-DOWNLOAD-URL.msi";
 
@@ -45,7 +42,7 @@ public static partial class WingetManifestWriter
         if (string.IsNullOrWhiteSpace(url))
         {
             url = PlaceholderUrl;
-            diagnostics.Add(new Diagnostic(MissingUrlCode, Severity.Warning,
+            diagnostics.Add(new Diagnostic(ExtraOutputCodes.WingetMissingUrl, Severity.Warning,
                 "No installer URL was given for the winget manifest; a placeholder was written. Set the winget installer URL before submitting the manifest."));
         }
 

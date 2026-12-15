@@ -18,9 +18,10 @@ namespace Installo.Core.Build.EmbeddedUi;
 /// <param name="Style">The <c>ui.style</c> of the project.</param>
 /// <param name="LogoPath">Full path of an existing <c>ui.logo</c> .png, or null.</param>
 /// <param name="LicenseRtf">The license as RTF bytes, or null when there is no usable license.</param>
-/// <param name="PagesJson">The page definition the build embeds, or null when the project has no custom pages.</param>
+/// <param name="PagesJson">The page definition the build embeds (version 2 when blocks or screen edits are used), or null when the project has neither custom pages nor screen edits.</param>
 /// <param name="PageIds">Ids of the custom pages.</param>
 /// <param name="Warnings">Resources that were named in the YAML but could not be used (missing logo or license).</param>
+/// <param name="ImagePaths">Full paths of the images of the blocks in <c>pages.json</c>: the file at index i is the resource <c>img{i}</c>. Null or empty when there are none.</param>
 public sealed record EmbeddedUiPreviewData(
     string ProductName,
     string Version,
@@ -33,9 +34,45 @@ public sealed record EmbeddedUiPreviewData(
     byte[]? LicenseRtf,
     byte[]? PagesJson,
     IReadOnlyList<string> PageIds,
-    IReadOnlyList<string> Warnings)
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string>? ImagePaths = null)
 {
     private const long MaxLicenseBytes = 2 * 1024 * 1024;
+
+    /// <summary>Culture name of the product language (<c>en</c>, <c>de</c> ...); <c>en</c> when the language is unknown.</summary>
+    public string Culture { get; init; } = "en";
+
+    /// <summary>True when the product language is written right to left.</summary>
+    public bool Rtl { get; init; }
+
+    /// <summary>Text of the strings resource the build embeds for the product language (see <see cref="EmbeddedStrings"/>), or null when the handler's built-in text is used.</summary>
+    public string? StringsText { get; init; }
+
+    /// <summary>Path of <c>ui.launchAfterInstall</c> below the install folder (the success screen offers to start it), or null when none is set.</summary>
+    public string? LaunchPath { get; init; }
+
+    /// <summary>The project's <c>ui.accent</c> as <c>#RRGGBB</c>, or null to use the Windows accent color.</summary>
+    public string? Accent { get; init; }
+
+    /// <summary>The project's <c>ui.strings</c> (culture to key to text), or null.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Overrides { get; init; }
+
+    /// <summary>The project texts (<c>texts</c>), resolved by the installer UI for the chosen language, or null.</summary>
+    public IReadOnlyList<TextSpec>? Texts { get; init; }
+
+    /// <summary>
+    /// Text of the strings resource for a language (<c>en</c>, <c>he</c>, <c>de</c> ...) with the project's <c>ui.strings</c> applied
+    /// (the project may be null for sample text); null when the handler's built-in text is enough.
+    /// </summary>
+    public static string? StringsFor(string culture, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? overrides,
+        IReadOnlyList<TextSpec>? texts = null, string? defaultCulture = null)
+    {
+        var language = UiLanguages.Find(culture) ?? UiLanguages.Find(UiLanguages.English)!;
+        return EmbeddedStrings.Create(language, overrides?.GetValueOrDefault(language.Culture), always: false, texts, defaultCulture);
+    }
+
+    /// <summary>All languages a preview can be drawn in: the project's <c>ui.languages</c>, or just the product language.</summary>
+    public IReadOnlyList<string> Languages { get; init; } = ["en"];
 
     /// <summary>Derives the preview data. Never throws for a missing or unreadable logo or license: they are left out and listed in <see cref="Warnings"/>.</summary>
     /// <param name="project">The parsed project. Relative paths resolve against <see cref="InstalloProject.ProjectDirectory"/>.</param>
@@ -64,7 +101,9 @@ public sealed record EmbeddedUiPreviewData(
         }
 
         var license = LoadLicense(project, warnings);
-        var pages = project.Pages.Count == 0 ? null : PackagePlanner.PagesJson(project.Pages);
+        var edited = UiBlocks.Used(project.Pages, spec, project.Features);
+        var pages = project.Pages.Count == 0 && !edited ? null : PackagePlanner.PagesJson(project.Pages, spec, project.ProjectDirectory, project.Features);
+        var images = edited ? UiBlocks.ImagePaths(project.Pages, spec, project.ProjectDirectory) : [];
         return new EmbeddedUiPreviewData(
             project.Product.Name,
             project.Product.Version.ToString(),
@@ -77,7 +116,18 @@ public sealed record EmbeddedUiPreviewData(
             license,
             pages,
             [.. project.Pages.Select(p => p.Id)],
-            warnings);
+            warnings,
+            images)
+        {
+            Culture = UiLanguages.Find(project.Product.Language)?.Culture ?? "en",
+            Rtl = UiLanguages.IsRtl(project.Product.Language),
+            Overrides = project.Ui.Strings,
+            Texts = project.Texts.Count == 0 ? null : project.Texts,
+            Accent = project.Ui.Accent,
+            LaunchPath = string.IsNullOrWhiteSpace(project.Ui.LaunchAfterInstall) ? null : Names.NormalizeRelative(project.Ui.LaunchAfterInstall),
+            StringsText = StringsFor(UiLanguages.Find(project.Product.Language)?.Culture ?? "en", project.Ui.Strings, project.Texts, UiLanguages.Find(project.Product.Language)?.Culture ?? "en"),
+            Languages = project.Ui.Languages is { Count: > 0 } l ? l : [UiLanguages.Find(project.Product.Language)?.Culture ?? "en"],
+        };
     }
 
     private static string Resolve(string projectDirectory, string path) =>

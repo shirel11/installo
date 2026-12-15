@@ -107,7 +107,25 @@ public sealed record ServiceSpec(
 {
     /// <summary>Default service account.</summary>
     public const string DefaultAccount = "LocalService";
+
+    /// <summary>What Windows does when the service fails (YAML <c>recovery</c>), or null to leave the Windows default.</summary>
+    public ServiceRecoverySpec? Recovery { get; init; }
 }
+
+/// <summary>Service recovery actions: what Windows does after the first, the second and every later failure.</summary>
+/// <param name="First">Action after the first failure.</param>
+/// <param name="Second">Action after the second failure.</param>
+/// <param name="Later">Action after every later failure.</param>
+/// <param name="RestartDelaySeconds">Seconds Windows waits before the action runs.</param>
+/// <param name="ResetAfterDays">Days without a failure after which the failure count starts again.</param>
+/// <param name="Command">Command line run by a <see cref="ServiceFailureAction.Run"/> action.</param>
+public sealed record ServiceRecoverySpec(
+    ServiceFailureAction First,
+    ServiceFailureAction Second,
+    ServiceFailureAction Later,
+    int RestartDelaySeconds = 60,
+    int ResetAfterDays = 1,
+    string? Command = null);
 
 /// <summary>A selectable feature (group of components).</summary>
 /// <param name="Id">MSI identifier.</param>
@@ -119,6 +137,15 @@ public sealed record FeatureSpec(string Id, string Title, string? Description, b
 {
     /// <summary>Id of the implicit feature used when none are declared.</summary>
     public const string ImplicitId = "Main";
+
+    /// <summary>Id of the feature this one is nested in (YAML <c>features[].features</c>), or null for a top level feature. The list is flat and parents come before their children.</summary>
+    public string? Parent { get; init; }
+
+    /// <summary>Never shown in the installer UI; its state follows the parent (a top level hidden feature uses <see cref="Default"/>).</summary>
+    public bool Hidden { get; init; }
+
+    /// <summary>True when the end user can choose something: at least one feature is neither <see cref="Required"/> nor <see cref="Hidden"/>.</summary>
+    public static bool HasUserChoice(IReadOnlyList<FeatureSpec> features) => features.Any(f => !f.Required && !f.Hidden);
 }
 
 /// <summary>Upgrade behaviour.</summary>

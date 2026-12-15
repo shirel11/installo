@@ -1,7 +1,9 @@
+using Installo.Core.Authoring;
 using Installo.Core.Diagnostics;
 using Installo.Core.Lint;
 using Installo.Core.Outputs;
 using Installo.Core.Parsing;
+using Installo.Core.Pipeline;
 using Installo.Core.Signing;
 
 namespace Installo.Cli;
@@ -62,9 +64,7 @@ internal static partial class Commands
         }
 
         var all = new List<Diagnostic>();
-        var info = MsiInfo.Read(msi);
-        Installo.Core.Model.InstalloProject project;
-        Installo.Core.Model.OutputsSpec spec = new();
+        Installo.Core.Model.InstalloProject? project = null;
         SigningOptions? signing = null;
         if (ctx.Args.Positionals.Count == 2)
         {
@@ -72,7 +72,7 @@ internal static partial class Commands
                 return 1;
             if (!TryParseOptions(ctx, out var parseOptions))
                 return 1;
-            var parse = ProjectParser.ParseFile(yaml, parseOptions);
+            var parse = ProjectLoader.LoadFile(yaml, parseOptions);
             all.AddRange(parse.Diagnostics);
             if (parse.HasErrors || parse.Project is null)
             {
@@ -82,7 +82,6 @@ internal static partial class Commands
             }
 
             project = parse.Project;
-            spec = project.Outputs;
             if (project.Signing is not null && !ctx.Args.Has("no-sign"))
             {
                 var (options, error) = SigningMapper.Map(project.Signing, Path.GetDirectoryName(yaml)!);
@@ -91,22 +90,21 @@ internal static partial class Commands
                 signing = options;
             }
         }
-        else
-            project = OutputsRunner.FromMsi(info);
 
         var folder = Path.GetFullPath(ctx.Args.Get("output") ?? Path.Combine(Path.GetDirectoryName(msi)!, "outputs"));
         ctx.Progress($"Writing outputs for {Path.GetFileName(msi)}");
-        var result = OutputsRunner.Write(project, msi, folder, spec with
+        var outcome = OutputsOperation.Run(new OutputsRequest(msi)
         {
-            Intune = true,
-            Winget = true,
-            Guide = true,
-            Sbom = spec.Sbom || ctx.Args.Has("sbom"),
-            Psadt = spec.Psadt || ctx.Args.Has("psadt"),
-            Answers = spec.Answers || ctx.Args.Has("answers"),
-            GuidePdf = spec.GuidePdf || ctx.Args.Has("pdf"),
-            Msix = spec.Msix ?? (ctx.Args.Has("msix") ? new Installo.Core.Model.MsixSpec() : null),
-        }, signing);
+            Project = project,
+            Folder = folder,
+            Sbom = ctx.Args.Has("sbom"),
+            Psadt = ctx.Args.Has("psadt"),
+            Answers = ctx.Args.Has("answers"),
+            GuidePdf = ctx.Args.Has("pdf"),
+            Msix = ctx.Args.Has("msix"),
+            Signing = signing,
+        });
+        var result = outcome.Result;
         all.AddRange(result.Diagnostics);
 
         ctx.Print(all);
@@ -143,28 +141,25 @@ internal static partial class Commands
         if (!TryParseOptions(ctx, out var parseOptions))
             return 1;
         var all = new List<Diagnostic>();
-        var parse = ProjectParser.ParseFile(yaml, parseOptions);
+        var parse = ProjectLoader.LoadFile(yaml, parseOptions);
         all.AddRange(parse.Diagnostics);
+        var missingSection = false;
         if (!parse.HasErrors && parse.Project is { } project)
         {
-            if (project.Signing is null)
-                ctx.Err.WriteLine($"error: {ctx.Printer.RelativePath(yaml)} has no signing section.");
-            else
+            var files = positionals.Select(Path.GetFullPath).ToList();
+            ctx.Progress($"Signing {files.Count} file{(files.Count == 1 ? "" : "s")}");
+            var outcome = SignOperation.Run(project, Path.GetDirectoryName(yaml)!, files);
+            if (!outcome.HasSigningSection)
             {
-                var (options, error) = SigningMapper.Map(project.Signing, Path.GetDirectoryName(yaml)!);
-                if (error is not null)
-                    all.Add(error);
-                else
-                {
-                    var files = positionals.Select(Path.GetFullPath).ToList();
-                    ctx.Progress($"Signing {files.Count} file{(files.Count == 1 ? "" : "s")} with {options!.Provider}");
-                    all.AddRange(new CodeSigner().Sign(files, options));
-                }
+                missingSection = true;
+                ctx.Err.WriteLine($"error: {ctx.Printer.RelativePath(yaml)} has no signing section.");
             }
+
+            all.AddRange(outcome.Diagnostics);
         }
 
         ctx.Print(all);
-        var failed = parse.HasErrors || parse.Project?.Signing is null || HasErrors(all, false);
+        var failed = parse.HasErrors || missingSection || HasErrors(all, false);
         ctx.Summary(failed
             ? ctx.Printer.Failure($"Signing failed ({DiagnosticPrinter.Counts(all)})")
             : ctx.Printer.Success($"Signing succeeded ({DiagnosticPrinter.Counts(all)})"));

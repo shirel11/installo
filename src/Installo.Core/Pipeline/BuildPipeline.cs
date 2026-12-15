@@ -10,16 +10,6 @@ using Installo.Core.Validation;
 
 namespace Installo.Core.Pipeline;
 
-/// <summary>Diagnostic codes of the shared build pipeline (3xxx, build area).</summary>
-public static class PipelineCodes
-{
-    /// <summary>A version given by the caller (not the YAML) is not a valid product version.</summary>
-    public const string InvalidVersionOverride = "INS3100";
-
-    /// <summary>Unexpected internal failure while building (the same code the MSI builder uses).</summary>
-    public const string InternalFailure = "INS3099";
-}
-
 /// <summary>Signing settings that a caller (for example MSBuild properties) layers on top of the YAML <c>signing:</c> section.</summary>
 public sealed record SigningOverrides
 {
@@ -181,7 +171,7 @@ public static class BuildPipeline
         // 1. Parse.
         Progress($"[1/8] Parsing {show(yaml)}");
         var parseOptions = new ParseOptions { Profile = options.Profile, Variables = options.Variables };
-        var parse = options.Text is null ? ProjectParser.ParseFile(yaml, parseOptions) : ProjectParser.Parse(options.Text, yaml, parseOptions);
+        var parse = options.Text is null ? ProjectLoader.LoadFile(yaml, parseOptions) : ProjectLoader.LoadText(options.Text, yaml, parseOptions);
         all.AddRange(parse.Diagnostics);
         if (parse.HasErrors || parse.Project is not { } parsed)
             return Finish(null);
@@ -322,7 +312,7 @@ public static class BuildPipeline
         }
 
         var output = Path.Combine(Path.GetDirectoryName(msi)!, BundleBuilder.DefaultFileName(project));
-        var result = BundleBuilder.Build(project, msi, output, new BundleOptions(stub.FullName, project.Bundle.Offline, Accent: project.Bundle.Accent));
+        var result = BundleBuilder.Build(project, msi, output, new BundleOptions(stub.FullName, project.Bundle.Offline, Accent: project.Bundle.Accent ?? project.Ui.Accent));
         all.AddRange(result.Diagnostics);
         if (!result.Success || result.OutputPath is null)
             return null;
@@ -406,7 +396,7 @@ public static class BuildPipeline
             };
             if (provider == SigningProvider.None)
             {
-                return (null, new Diagnostic("INS5002", Severity.Error,
+                return (null, new Diagnostic(SigningCodes.InvalidOptions, Severity.Error,
                     $"Unknown signing provider '{name}'. Use certificateStore, pfxFile, azureArtifactSigning or command."));
             }
 

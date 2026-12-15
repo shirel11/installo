@@ -28,7 +28,9 @@ internal sealed partial class PackagePlanner
     /// <summary>
     /// Features. A default feature has Level 1 and is installed. Other features get Level 1000 and INSTALLLEVEL stays 1,
     /// so they are off until the user selects them. A required feature is always Level 1 and cannot be removed
-    /// (msidbFeatureAttributesUIDisallowAbsent = 16).
+    /// (msidbFeatureAttributesUIDisallowAbsent = 16). A nested feature has Feature_Parent set (parents are written before their
+    /// children, Display counts in tree order, odd values start expanded). A hidden feature has Display 0 and follows its parent
+    /// (msidbFeatureAttributesFollowParent = 2), unless it is a top level feature.
     /// </summary>
     private void BuildFeatures()
     {
@@ -37,10 +39,11 @@ internal sealed partial class PackagePlanner
         {
             display += 2;
             var level = feature.Default || feature.Required ? 1 : 1000;
-            _rows.Add(MsiTables.Feature, feature.Id, null,
-                Fit(feature.Title, 64, $"The title of feature '{feature.Id}'"),
-                feature.Description is null ? null : Fit(feature.Description, 255, $"The description of feature '{feature.Id}'"),
-                display, level, null, feature.Required ? 16 : 0);
+            var attributes = (feature.Required ? 16 : 0) | (feature.Hidden && feature.Parent is not null ? 2 : 0);
+            _rows.Add(MsiTables.Feature, feature.Id, feature.Parent,
+                Fit(Tx(feature.Title), 64, $"The title of feature '{feature.Id}'"),
+                feature.Description is null ? null : Fit(Tx(feature.Description), 255, $"The description of feature '{feature.Id}'"),
+                feature.Hidden ? 0 : display + (_features.Any(f => f.Parent == feature.Id) ? 1 : 0), level, null, attributes);
         }
     }
 
@@ -226,13 +229,18 @@ internal sealed partial class PackagePlanner
         var upgradeCommon = FixedProductCode
             ? new List<StandardAction>()
             : [new StandardAction("FindRelatedProducts", 25), new StandardAction("MigrateFeatureStates", 1200)];
-        if (_iisSearchNeeded)
+        if (FixedProductCode && _requirementRelatedNeeded)
+        {
+            upgradeCommon.Add(new StandardAction("FindRelatedProducts", 25)); // for requirements.installed entries found by product
+        }
+
+        if (_iisSearchNeeded || _requirementSearchNeeded)
         {
             upgradeCommon.Add(new StandardAction("AppSearch", 50)); // before LaunchConditions (100): finds the IIS version
         }
 
         var execExtras = (FixedProductCode ? upgradeCommon : upgradeCommon.Append(new StandardAction("RemoveExistingProducts", 1410))).ToList();
-        if (_rows.Has(MsiTables.MsiServiceConfig))
+        if (_rows.Has(MsiTables.MsiServiceConfig) || _rows.Has(MsiTables.MsiServiceConfigFailureActions))
         {
             execExtras.Add(new StandardAction("MsiConfigureServices", 5850, "VersionNT"));
         }

@@ -83,7 +83,7 @@ installo version
 </div>
 
 ```powershell
-git clone https://github.com/installo/installo.git
+git clone https://github.com/shirel11/installo.git
 cd installo
 ./src/Native/CustomActions/build-native.ps1
 ./src/Native/EmbeddedUi/build-native.ps1

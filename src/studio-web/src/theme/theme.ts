@@ -49,6 +49,58 @@ export const THEME_DEFAULT_VARS: Record<string, string> = {
   "--installo-font-size": "13px",
 };
 
+/** "#rgb" or "#rrggbb" to [r, g, b] (0 to 255), or undefined for any other color text. */
+function rgb(color: unknown): [number, number, number] | undefined {
+  if (typeof color !== "string") return undefined;
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return undefined;
+  const h = m[1]!.length === 3 ? m[1]!.replace(/./g, (c) => c + c) : m[1]!;
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+const luminance = ([r, g, b]: [number, number, number]): number => {
+  const c = [r, g, b].map((v) => {
+    const x = v / 255;
+    return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+};
+
+/** WCAG contrast ratio of two colors, or undefined when one of them is not a hex color. */
+export function contrastRatio(a: unknown, b: unknown): number | undefined {
+  const x = rgb(a);
+  const y = rgb(b);
+  if (!x || !y) return undefined;
+  const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+const hex = (c: [number, number, number]): string => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+const mixWith = (c: [number, number, number], to: number, amount: number): string => hex(c.map((v) => v + (to - v) * amount) as [number, number, number]);
+
+/**
+ * Text on a brand colored button must be readable on the button in every state. When the foreground the theme has (the host's
+ * `--installo-accent-fg`, or Fluent's white) is below 4.5:1 on the accent (and on its hover and pressed colors, when the host sent them),
+ * black or white is used instead, whichever reads better: a light accent such as the dark theme blue gets dark text.
+ * A host accent without hover colors gets hover and pressed colors derived from it, so all states stay readable.
+ */
+function readableOnBrand(theme: Record<string, unknown>, host: HostTheme): void {
+  const accent = rgb(theme.colorBrandBackground);
+  if (!accent) return;
+  const hostHover = typeof host.vars["--installo-accent-hover"] === "string" && host.vars["--installo-accent-hover"].length > 0;
+  const hostAccent = typeof host.vars["--installo-accent"] === "string" && host.vars["--installo-accent"].length > 0;
+  const states = (): unknown[] => (hostAccent && !hostHover ? [theme.colorBrandBackground] : [theme.colorBrandBackground, theme.colorBrandBackgroundHover, theme.colorBrandBackgroundPressed]);
+  const worst = (fg: unknown): number => Math.min(...states().map((bg) => contrastRatio(fg, bg) ?? 21));
+  const current = theme.colorNeutralForegroundOnBrand;
+  if (rgb(current) && worst(current) < 4.5) theme.colorNeutralForegroundOnBrand = worst("#ffffff") >= worst("#000000") ? "#ffffff" : "#000000";
+  if (hostAccent && !hostHover) {
+    // Away from the text color: dark text on a lighter hover, white text on a darker one.
+    const towardLight = theme.colorNeutralForegroundOnBrand === "#000000";
+    theme.colorBrandBackgroundHover = mixWith(accent, towardLight ? 255 : 0, 0.12);
+    theme.colorBrandBackgroundPressed = mixWith(accent, towardLight ? 255 : 0, 0.22);
+  }
+}
+
 /** Maps the host theme to a Fluent theme: the kind picks the base, the `--installo-*` variables override tokens. */
 export function buildFluentTheme(host: HostTheme, forcedColors = false): Theme {
   const hc = host.kind === "highContrast" || forcedColors;
@@ -59,6 +111,7 @@ export function buildFluentTheme(host: HostTheme, forcedColors = false): Theme {
       const v = host.vars[cssVar];
       if (typeof v === "string" && v.length > 0) for (const tok of tokens) theme[tok] = v;
     }
+    readableOnBrand(theme, host);
     const sel = host.vars["--installo-selection-fg"];
     if (sel) theme.colorNeutralForeground1Selected = sel;
     const font = host.vars["--installo-font-family"];
@@ -74,6 +127,7 @@ export function applyThemeVars(root: HTMLElement, host: HostTheme): void {
   for (const [k, v] of Object.entries(THEME_DEFAULT_VARS)) root.style.setProperty(k, v);
   for (const [k, v] of Object.entries(host.vars)) if (k.startsWith("--installo-") && typeof v === "string") root.style.setProperty(k, v);
   root.dataset.themeKind = host.kind;
+  root.style.colorScheme = host.kind === "dark" ? "dark" : host.kind === "light" ? "light" : "light dark";
 }
 
 /** The CSP nonce the host puts in `<meta property="csp-nonce" content="...">`. */

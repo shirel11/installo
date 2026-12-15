@@ -8,3 +8,12 @@ describe("replace with a mapping", () => {
     expect(new YamlDoc(out).toJS()).toEqual({ outputs: { msix: { publisher: "CN=Acme Ltd, O=Acme Ltd, C=US", name: "a: b" } } });
   });
 });
+
+describe("a cleared then refilled value", () => {
+  it("does not stay quoted after an empty value was written mid-typing", () => {
+    let text = "variables:\n  server: dev.example.com   # default\n";
+    text = applyEdits(text, new YamlDoc(text).set(["variables", "server"], ""));
+    text = applyEdits(text, new YamlDoc(text).set(["variables", "server"], "stage.example.com"));
+    expect(text).toBe("variables:\n  server: stage.example.com   # default\n");
+  });
+});

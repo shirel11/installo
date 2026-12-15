@@ -52,8 +52,8 @@ public static partial class PublicPropertyCatalog
             Add(new PublicProperty("ALLUSERS", "flag", null, "Set to 1 to install for all users (needs administrator rights). Leave empty for a per-user install.", false, false, "1 or empty"));
         if (project.Features.Count > 1)
         {
-            var ids = string.Join(", ", project.Features.Select(f => f.Id));
-            Add(new PublicProperty("ADDLOCAL", "features", null, "Comma separated features to install. Leave empty for the default selection.", false, false, "feature ids: " + ids + ", or ALL"));
+            var ids = string.Join(", ", project.Features.Where(f => !f.Hidden).Select(f => f.Id));
+            Add(new PublicProperty("ADDLOCAL", "features", null, "Comma separated features to install (a feature inside another needs its parent too). Leave empty for the default selection. To leave a default feature out, set REMOVE to its id.", false, false, "feature ids: " + ids + ", or ALL"));
         }
 
         foreach (var (name, value) in project.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))

@@ -103,9 +103,9 @@ export function readProject(js: unknown): ProjectModel {
 }
 
 /** Navigation topics of the shell. */
-export type Topic = "start" | "product" | "files" | "shortcuts" | "registry" | "services" | "experience" | "behavior" | "build";
+export type Topic = "start" | "overview" | "product" | "prerequisites" | "files" | "shortcuts" | "registry" | "services" | "experience" | "behavior" | "build" | "publish" | "values";
 
-export const TOPICS: readonly Topic[] = ["start", "product", "files", "shortcuts", "registry", "services", "experience", "behavior", "build"];
+export const TOPICS: readonly Topic[] = ["start", "overview", "product", "prerequisites", "files", "shortcuts", "registry", "services", "experience", "behavior", "build", "publish", "values"];
 
 /** Every top-level key of installo.schema.json belongs to exactly one topic (a test keeps this in step with the schema). */
 export const TOPIC_OF_KEY: Record<string, Topic> = {
@@ -128,17 +128,19 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   scheduledTasks: "services",
   iis: "services",
   com: "services",
-  instrumentation: "services",
+  instrumentation: "behavior",
   mergeModules: "files",
   instances: "behavior",
   sql: "behavior",
   ui: "experience",
   pages: "experience",
-  prerequisites: "experience",
-  bundle: "experience",
+  prerequisites: "prerequisites",
+  requirements: "prerequisites",
+  drivers: "behavior",
+  bundle: "prerequisites",
   upgrade: "behavior",
   properties: "behavior",
-  urlReservations: "behavior",
+  urlReservations: "services",
   configEdits: "behavior",
   permissions: "behavior",
   fonts: "behavior",
@@ -149,7 +151,9 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   signing: "build",
   updates: "build",
   outputs: "build",
-  variables: "build",
+  variables: "values",
+  assets: "values",
+  texts: "experience",
   profiles: "build",
   expect: "build",
 };

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Installo.Cli.Sandbox;
 using Installo.Core.Diagnostics;
+using Installo.Core.Lifecycle;
 using Installo.Core.Model;
 using Installo.Core.Outputs;
 using Installo.Core.Parsing;
@@ -27,7 +28,7 @@ internal static partial class Commands
                 return 1;
             if (!TryParseOptions(ctx, out var parseOptions))
                 return 1;
-            var parse = ProjectParser.ParseFile(yaml, parseOptions);
+            var parse = ProjectLoader.LoadFile(yaml, parseOptions);
             if (parse.HasErrors || parse.Project is not { } parsed)
             {
                 ctx.Print(parse.Diagnostics.ToList());
@@ -134,13 +135,13 @@ internal static partial class Commands
     {
         var diagnostics = new List<Diagnostic>();
         foreach (var step in result.Steps.Where(s => !s.Succeeded))
-            diagnostics.Add(new Diagnostic("INS7001", Severity.Error, step.Name == SandboxMatrix.RollbackStep
+            diagnostics.Add(new Diagnostic(SandboxCodes.StepFailed, Severity.Error, step.Name == SandboxMatrix.RollbackStep
                 ? $"The forced failure was expected to end with exit code {SandboxMatrix.RollbackExitCode} but msiexec returned {step.ExitCode}. See {Path.Combine(logs, step.Log)}."
                 : $"Step '{step.Name}' failed with exit code {step.ExitCode}. See {Path.Combine(logs, step.Log)}."));
         if (result.Error.Length > 0)
-            diagnostics.Add(new Diagnostic("INS7002", Severity.Error, $"The test script failed: {result.Error}"));
+            diagnostics.Add(new Diagnostic(SandboxCodes.ScriptFailed, Severity.Error, $"The test script failed: {result.Error}"));
         foreach (var item in result.Leftovers)
-            diagnostics.Add(new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}"));
+            diagnostics.Add(new Diagnostic(SandboxCodes.LeftBehind, Severity.Warning, $"Left behind after uninstall: {item}"));
         AddMatrixDiagnostics(diagnostics, result);
         diagnostics.AddRange(result.Assertions.Select(a => a.ToDiagnostic()).OfType<Diagnostic>());
 
@@ -195,17 +196,17 @@ internal static partial class Commands
         if (result.Modify is { } modify)
         {
             foreach (var file in modify.StillPresent)
-                diagnostics.Add(new Diagnostic("INS7020", Severity.Error, $"Still present after removing the optional features: {file}"));
+                diagnostics.Add(new Diagnostic(SandboxCodes.ModifyStillPresent, Severity.Error, $"Still present after removing the optional features: {file}"));
             foreach (var file in modify.NotRestored)
-                diagnostics.Add(new Diagnostic("INS7021", Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {file}"));
+                diagnostics.Add(new Diagnostic(SandboxCodes.ModifyNotRestored, Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {file}"));
         }
 
         if (result.Rollback is { } rollback)
         {
             if (!rollback.Triggered)
-                diagnostics.Add(new Diagnostic("INS7022", Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested. See rollback.log in the logs folder."));
+                diagnostics.Add(new Diagnostic(SandboxCodes.RollbackNotTested, Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested. See rollback.log in the logs folder."));
             foreach (var item in rollback.Leftovers)
-                diagnostics.Add(new Diagnostic("INS7023", Severity.Error, $"Left behind after the rolled back install: {item}"));
+                diagnostics.Add(new Diagnostic(SandboxCodes.RollbackLeftBehind, Severity.Error, $"Left behind after the rolled back install: {item}"));
         }
     }
 

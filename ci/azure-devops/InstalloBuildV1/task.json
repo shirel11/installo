@@ -118,7 +118,7 @@
       "name": "nativeRepo",
       "type": "string",
       "label": "Native DLL repository",
-      "defaultValue": "installo/installo",
+      "defaultValue": "shirel11/installo",
       "required": false,
       "groupName": "advanced",
       "helpMarkDown": "GitHub repository whose release holds the installo-native zip."

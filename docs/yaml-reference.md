@@ -7,7 +7,7 @@ Schema: Installo project file (installo.yaml), schema version 1. Describes an MS
 Add this line at the top of `installo.yaml` for completion and validation in editors that use the YAML language server:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
 ```
 
 Paths in the file are relative to the folder that contains `installo.yaml`. Properties are written in square brackets, for example `[INSTALLDIR]`.
@@ -18,8 +18,10 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 |---|---|---|
 | [`$schema`](#top-level-keys) | string | Optional schema reference for editors. |
 | [`schemaVersion`](#top-level-keys) | constant | Version of the YAML format. Only 1 exists today. |
-| [`variables`](#top-level-keys) | map of text to string | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
+| [`variables`](#top-level-keys) | map of text to string | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Files and texts have their own references: ${asset:name} and ${text:key} (see assets and texts). Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
 | [`profiles`](#top-level-keys) | map of text to map of text to string | Build profiles, for example dev, staging and prod. Each profile maps variable names to values that override 'variables'. Select one with 'installo build --profile &lt;name>'. --var name=value wins over both. |
+| [`assets`](#top-level-keys) | map of text to string or object | Named files of the project: icons, images, license texts or any other file. Give a path relative to the YAML file, or a mapping with 'path' and 'description'. Use the file anywhere a file path is accepted (product.icon, product.license, ui.logo, image blocks, shortcut icons) as ${asset:name}. A missing file is an error at the definition (INS1149); an unknown name is INS1137. |
+| [`texts`](#top-level-keys) | map of text to string or map of text to string | Translatable texts by key. A key maps a language (as in ui.languages) to its text, or is a plain string that is the same in every language. Refer to a key as ${text:key} in any text of the installer UI: page and screen titles and descriptions, block texts, field labels and hints, action labels and feature titles. The modern UI picks the language at run time (falls back to the default language, then to the key name); the classic UI and the MSI tables use the default language. An unknown key is INS1138, a missing translation INS3128, an unused key INS3129. |
 | [`product`](#top-level-keys) | object ([product](#product)) | Product identity and metadata. |
 | [`platform`](#top-level-keys) | enum | Target architecture. |
 | [`scope`](#top-level-keys) | enum | perMachine installs for all users (needs admin), perUser installs for the current user, dual lets the user choose. |
@@ -47,7 +49,9 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
-| [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone. |
+| [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| [`requirements`](#top-level-keys) | object ([requirements](#requirements)) | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
+| [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -66,8 +70,10 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 |---|---|---|---|---|---|
 | `$schema` | string | no | - | - | Optional schema reference for editors. |
 | `schemaVersion` | constant | no | `1` | `1` | Version of the YAML format. Only 1 exists today. |
-| `variables` | map of text to string | no | - | - | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
+| `variables` | map of text to string | no | - | - | Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Files and texts have their own references: ${asset:name} and ${text:key} (see assets and texts). Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched. |
 | `profiles` | map of text to map of text to string | no | - | - | Build profiles, for example dev, staging and prod. Each profile maps variable names to values that override 'variables'. Select one with 'installo build --profile &lt;name>'. --var name=value wins over both. |
+| `assets` | map of text to string or object | no | - | - | Named files of the project: icons, images, license texts or any other file. Give a path relative to the YAML file, or a mapping with 'path' and 'description'. Use the file anywhere a file path is accepted (product.icon, product.license, ui.logo, image blocks, shortcut icons) as ${asset:name}. A missing file is an error at the definition (INS1149); an unknown name is INS1137. |
+| `texts` | map of text to string or map of text to string | no | - | - | Translatable texts by key. A key maps a language (as in ui.languages) to its text, or is a plain string that is the same in every language. Refer to a key as ${text:key} in any text of the installer UI: page and screen titles and descriptions, block texts, field labels and hints, action labels and feature titles. The modern UI picks the language at run time (falls back to the default language, then to the key name); the classic UI and the MSI tables use the default language. An unknown key is INS1138, a missing translation INS3128, an unused key INS3129. |
 | `product` | object ([product](#product)) | yes | - | - | Product identity and metadata. |
 | `platform` | enum | no | `"x64"` | `x86`, `x64`, `arm64` | Target architecture. |
 | `scope` | enum | no | `"perMachine"` | `perMachine`, `perUser`, `dual` | perMachine installs for all users (needs admin), perUser installs for the current user, dual lets the user choose. |
@@ -95,7 +101,9 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
-| `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone. |
+| `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| `requirements` | object ([requirements](#requirements)) | no | - | - | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
+| `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -159,7 +167,7 @@ setup.exe (bootstrapper) settings. Only used when prerequisites exist.
 |---|---|---|---|---|---|
 | `offline` | boolean | no | `false` | - | Embed every prerequisite so setup.exe works without internet. |
 | `fileName` | string | no | - | pattern `^[^\\/:*?"<>\|]+\.[eE][xX][eE]$` | Output file name, default &lt;ProductName>-&lt;Version>-&lt;platform>-setup.exe. |
-| `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the setup.exe window as #RRGGBB. Default: the Windows accent color. |
+| `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color. |
 
 No other keys are allowed.
 
@@ -181,7 +189,7 @@ Product identity and metadata.
 | `license` | string | no | - | - | Path to a .rtf or .md license, relative to this file. |
 | `helpUrl` | string | no | - | - | Help link. |
 | `supportUrl` | string | no | - | - | Support link. |
-| `language` | integer | no | `1033` | - | Language LCID. |
+| `language` | any | no | `1033` | - | Language of the package and of its default UI text: an LCID number (1031) or a culture name (de, pt-BR). See docs/languages.md. |
 
 No other keys are allowed.
 
@@ -259,12 +267,28 @@ Used by: `services`.
 | `password` | string | no | - | - | Password for a user account (secret). |
 | `start` | enum | no | `"auto"` | `auto`, `delayedAuto`, `manual`, `disabled` | Start type. |
 | `dependencies` | string or list of string | no | - | - | Names of services this service depends on. |
+| `recovery` | object | no | - | - | What Windows does when the service fails (MsiServiceConfigFailureActions). Not set: the Windows default. |
+
+No other keys are allowed.
+
+### service.recovery
+
+What Windows does when the service fails (MsiServiceConfigFailureActions). Not set: the Windows default.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `first` | enum | no | `"none"` | `none`, `restart`, `reboot`, `run` | Action after the first failure. |
+| `second` | enum | no | `"none"` | `none`, `restart`, `reboot`, `run` | Action after the second failure. |
+| `later` | enum | no | `"none"` | `none`, `restart`, `reboot`, `run` | Action after every later failure. |
+| `restartDelaySeconds` | integer | no | `60` | - | Seconds Windows waits before the action runs. |
+| `resetAfterDays` | integer | no | `1` | - | Days without a failure after which the failure count starts again. |
+| `command` | string | no | - | - | Command line to run, needed when an action is run. May use [INSTALLDIR]. |
 
 No other keys are allowed.
 
 ## feature
 
-Used by: `features`.
+Used by: `features`, `features.features`.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -272,7 +296,9 @@ Used by: `features`.
 | `title` | string | no | - | - | Title shown in the installer UI. Defaults to the id. |
 | `description` | string | no | - | - | Description shown in the installer UI. |
 | `default` | boolean | no | `true` | - | Selected by default. |
-| `required` | boolean | no | `false` | - | Cannot be deselected. |
+| `required` | boolean | no | `false` | - | Cannot be deselected. A required feature inside a feature makes that feature required too. |
+| `hidden` | boolean | no | `false` | - | Never shown in the installer UI. It follows its parent (a top level hidden feature uses 'default'). The features inside a hidden feature are hidden too. |
+| `features` | list of object ([feature](#feature)) | no | - | at least 1 item(s) | Features inside this one (up to 4 levels). A feature inside another is installed only together with its parent, and a feature is selected by default only when its parent is. |
 
 No other keys are allowed.
 
@@ -301,8 +327,94 @@ Installer UI settings.
 | `style` | enum | no | `"modern"` | `modern`, `classic`, `none` | modern is the embedded Direct2D UI (falls back to classic), classic is the standard dialogs, none shows only a progress bar. |
 | `logo` | string | no | - | - | PNG shown by the modern UI, relative to this file. Ignored when style is none. |
 | `launchAfterInstall` | string | no | - | - | Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page. |
+| `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the modern installer screens as #RRGGBB (buttons, progress bar, focus). Default: the Windows accent color. Adjusted for contrast on the light or dark surface and ignored in high contrast. setup.exe uses it too when bundle.accent is not set. |
+| `languages` | list of enum | no | - | at least 1 item(s); items: `en`, `he`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, `ar`, `ja`, `zh-CN` | Languages of the modern UI, the first is the default. The UI shows the language that matches the user's Windows display language and falls back to the default. The classic dialogs use the default language only. See docs/languages.md. |
+| `strings` | map of text to map of text to string | no | - | - | Texts that replace built-in installer texts: language, then string key and text. Keys are listed in docs/languages.md; an unknown key is a warning. |
+| `screens` | object | no | - | - | Edits of the standard screens of the modern UI. A screen that is not listed keeps its default look. |
 
 No other keys are allowed.
+
+### ui.screens
+
+Edits of the standard screens of the modern UI. A screen that is not listed keeps its default look.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `welcome` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `license` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `folder` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `features` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `ready` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `progress` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `finish` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `maint` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `fail` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+| `cancel` | object ([screen](#screen)) | no | - | - | Edits of one standard screen of the modern UI. |
+
+No other keys are allowed.
+
+## screen
+
+Used by: `ui.screens.welcome`, `ui.screens.license`, `ui.screens.folder`, `ui.screens.features`, `ui.screens.ready`, `ui.screens.progress`, `ui.screens.finish`, `ui.screens.maint`, `ui.screens.fail`, `ui.screens.cancel`.
+
+Edits of one standard screen of the modern UI.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `title` | string | no | - | min length 1 | Replaces the screen title. |
+| `description` | string | no | - | - | Replaces the text under the title. |
+| `hidden` | boolean | no | `false` | - | Skips the screen (welcome, folder and ready only). |
+| `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Replaces the layout of the screen. Must keep the required parts of the screen. |
+| `card` | boolean | no | - | - | Put the blocks on the bordered card. Default: true for license and features, false for the other screens. |
+| `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
+
+No other keys are allowed.
+
+## block
+
+Used by: `ui.screens.welcome.blocks`, `ui.screens.welcome.blocks.blocks`, `ui.screens.welcome.blocks.columns`, `pages.blocks`.
+
+One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer or part says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.
+
+## pageField
+
+Used by: `ui.screens.welcome.blocks.field`, `pages.fields`.
+
+One input. Its value is stored in the public property named by id.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Z_][A-Z0-9_]{0,71}$` | Public property name (upper case), unique across all pages. |
+| `label` | string | no | - | - | Label next to the input. Defaults to the id. |
+| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email` |  |
+| `default` | string or number or boolean | no | - | - | Initial value. Ignored for password. For a checkbox use true or false. |
+| `required` | boolean | no | `false` | - | The page cannot continue while the field is empty. |
+| `when` | string | no | - | min length 1 | MSI condition. The field is shown only when it holds, for example DB_AUTH = "SQL". |
+| `options` | list of string or number | no | - | at least 1 item(s) | Values of a choice field (radio buttons up to 4, otherwise a list). |
+| `pattern` | string | no | - | - | .NET regular expression the value must match (modern UI only). |
+| `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
+| `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
+| `hint` | string | no | - | - | Help text under the input. |
+
+No other keys are allowed.
+
+## pageAction
+
+Used by: `ui.screens.welcome.blocks.action`, `pages.actions`.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `label` | string | yes | - | min length 1 | Button text. |
+| `run` | enum | yes | - | `test-sql`, `test-port`, `test-http`, `test-path` | Built-in check to run. |
+| `arguments` | string | no | - | - | Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]. |
+
+No other keys are allowed.
+
+## pageButton
+
+Used by: `ui.screens.welcome.buttons`, `pages.buttons`.
+
+A footer button: a standard one (button: back, next or cancel) or a custom one (id, text, action).
 
 ## signing
 
@@ -659,11 +771,13 @@ A script or executable to run at install, uninstall or repair.
 |---|---|---|---|---|---|
 | `run` | string | yes | - | - | Installed file to run, relative to the install folder (it must be one of the installed files): .ps1 (Windows PowerShell with -NoProfile -NonInteractive -ExecutionPolicy Bypass -File), .exe (run directly), .cmd or .bat (cmd.exe /c). |
 | `arguments` | string | no | - | - | Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters. |
-| `when` | [scriptPhase](#scriptphase) or list of [scriptPhase](#scriptphase) | no | `"install"` | see [scriptPhase](#scriptphase); at least 1 item(s); items: see [scriptPhase](#scriptphase) | When it runs: install, uninstall or repair, one value or a list. Default: install. Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
+| `when` | [scriptPhase](#scriptphase) or list of [scriptPhase](#scriptphase) | no | `"install"` | see [scriptPhase](#scriptphase); at least 1 item(s); items: see [scriptPhase](#scriptphase) | When it runs: install, upgrade, uninstall or repair, one value or a list. Default: install. upgrade runs only when this install replaces an older version (install also runs then, so use one or the other). Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | `ignoreExitCode` | boolean | no | `false` | - | A non-zero exit code does not fail the install (custom action type 64). |
 | `impersonate` | boolean | no | `false` | - | Run as the installing user instead of LocalSystem. |
 | `duringUpgrade` | boolean | no | `false` | - | For uninstall scripts: also run when a major upgrade removes this version (UPGRADINGPRODUCTCODE is set). |
 | `condition` | string | no | - | - | Extra MSI condition, combined with the condition of the phase using AND. |
+| `rollback` | string | no | - | - | Installed file (.ps1, .exe, .cmd or .bat, relative to the install folder) that undoes the step when the install or uninstall fails later and rolls back. It becomes a rollback custom action scheduled right before the action it undoes, and its exit code is ignored. |
+| `rollbackArguments` | string | no | - | - | Command line arguments of the rollback file. Default: the same as arguments. |
 | `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. |
 
 No other keys are allowed.
@@ -674,7 +788,68 @@ Used by: `scripts.when`.
 
 Allowed values:
 
-`install`, `uninstall`, `repair`
+`install`, `upgrade`, `uninstall`, `repair`
+
+## requirements
+
+Used by: `requirements`.
+
+What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `windows` | string | no | - | - | Minimum Windows: a version such as 10.0.17763 or 6.1, or an alias: 7, 8, 8.1, 10, 11, server2008r2, server2012, server2012r2, server2016, server2019, server2022, server2025. Checked with VersionNT and WindowsBuild. |
+| `architecture` | string | no | - | `x64`, `arm64`, `x86` | Required processor architecture. x64: 64-bit Windows (ARM64 Windows runs x64 programs, so it passes). arm64: Windows on ARM64. x86: 32-bit Windows only. Default: no extra check (the package platform already decides). A 64-bit package cannot require x86 (INS3072). |
+| `admin` | boolean | no | `false` | - | The installer must run elevated (property Privileged). Not for per-user packages (INS1086). |
+| `memoryMb` | integer | no | - | - | Minimum physical memory in MB (property PhysicalMemory). |
+| `installed` | list of object ([installedRequirement](#installedrequirement)) | no | - | - | Other products, runtimes or files that must (or must not) be present. Found by a search that runs before the launch conditions. |
+| `custom` | list of object ([customRequirement](#customrequirement)) | no | - | - | Raw MSI conditions (advanced). Each must be true; the build wraps it as Installed OR (condition). |
+
+No other keys are allowed.
+
+## installedRequirement
+
+Used by: `requirements.installed`.
+
+A product, runtime or file that must be present (or absent). Use exactly one of registry, file and product.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | - | Friendly name used in the default message. |
+| `registry` | string | no | - | - | Registry key or value, for example HKLM\Software\Contoso\Runtime@Version. Without @ValueName the key itself is checked. A 64-bit package searches the 64-bit registry view. |
+| `file` | string | no | - | - | File path that starts with a [PROPERTY] or a drive letter, for example [ProgramFilesFolder]Contoso\tool.exe. |
+| `product` | string | no | - | - | Upgrade code (GUID) of another installed product. |
+| `minVersion` | string | no | - | - | Minimum version, up to four numbers (2.0 or 6.0.36). For registry it compares the text of the value, for file the file version, for product the product version. |
+| `present` | boolean | no | `true` | - | true: it must exist. false: it must not exist (with minVersion: no version at or above it). |
+| `message` | string | no | - | - | Message shown when the requirement fails. Default: generated, in the product language. |
+
+No other keys are allowed.
+
+## customRequirement
+
+Used by: `requirements.custom`.
+
+A raw MSI condition that must be true.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `condition` | string | yes | - | - | MSI condition, for example VersionNT64 AND NOT MsiNTProductType=1. |
+| `message` | string | no | - | - | Message shown when the condition is false. Default: a generic one in the product language. |
+
+No other keys are allowed.
+
+## driver
+
+Used by: `drivers`.
+
+A device driver package.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `inf` | string | yes | - | - | Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it). |
+| `feature` | string | no | - | - | Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. |
+
+No other keys are allowed.
 
 ## certificate
 
@@ -696,7 +871,7 @@ No other keys are allowed.
 
 Used by: `pages`.
 
-A custom wizard page built from fields.
+A custom wizard page built from fields, or from blocks for a free layout. Give fields (and actions) or blocks, not both.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -704,42 +879,11 @@ A custom wizard page built from fields.
 | `title` | string | yes | - | min length 1 | Page title. |
 | `description` | string | no | - | - | Text under the title. |
 | `when` | string | no | - | min length 1 | MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = "SQL". |
-| `fields` | list of object ([pageField](#pagefield)) | yes | - | at least 1 item(s) |  |
+| `card` | boolean | no | `true` | - | Put the content on the bordered card. |
+| `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
+| `fields` | list of object ([pageField](#pagefield)) | no | - | at least 1 item(s) |  |
 | `actions` | list of object ([pageAction](#pageaction)) | no | - | - | Buttons that run a built-in check (modern UI only). |
-
-No other keys are allowed.
-
-## pageField
-
-Used by: `pages.fields`.
-
-One input. Its value is stored in the public property named by id.
-
-| Key | Type | Required | Default | Allowed values | Description |
-|---|---|---|---|---|---|
-| `id` | string | yes | - | pattern `^[A-Z_][A-Z0-9_]{0,71}$` | Public property name (upper case), unique across all pages. |
-| `label` | string | no | - | - | Label next to the input. Defaults to the id. |
-| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email` |  |
-| `default` | string or number or boolean | no | - | - | Initial value. Ignored for password. For a checkbox use true or false. |
-| `required` | boolean | no | `false` | - | The page cannot continue while the field is empty. |
-| `when` | string | no | - | min length 1 | MSI condition. The field is shown only when it holds, for example DB_AUTH = "SQL". |
-| `options` | list of string or number | no | - | at least 1 item(s) | Values of a choice field (radio buttons up to 4, otherwise a list). |
-| `pattern` | string | no | - | - | .NET regular expression the value must match (modern UI only). |
-| `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
-| `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
-| `hint` | string | no | - | - | Help text under the input. |
-
-No other keys are allowed.
-
-## pageAction
-
-Used by: `pages.actions`.
-
-| Key | Type | Required | Default | Allowed values | Description |
-|---|---|---|---|---|---|
-| `label` | string | yes | - | min length 1 | Button text. |
-| `run` | enum | yes | - | `test-sql`, `test-port`, `test-http`, `test-path` | Built-in check to run. |
-| `arguments` | string | no | - | - | Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]. |
+| `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Layout of the page, top to bottom. Replaces fields and actions (use field and action blocks). See docs/ui-blocks.md. |
 
 No other keys are allowed.
 

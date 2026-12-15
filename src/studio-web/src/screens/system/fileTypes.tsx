@@ -1,6 +1,7 @@
 import { Advanced, Grid } from "../../components/layout";
 import { TextField } from "../../components/fields";
 import { useT } from "../../state/context";
+import { FeatureSelect } from "../content/FeatureSelect";
 import { BoolField, ChoiceChecksField, ListSection, ListTextField, NumberField, text, useItems, useSystemStyles } from "./parts";
 
 const RESERVED_SCHEMES = ["http", "https", "file", "mailto"];
@@ -14,7 +15,7 @@ function IconKeys({ base, ns }: { base: Array<string | number>; ns: "fileAssocia
     <>
       <TextField path={[...base, "icon"]} label={t("ext.icon")} helpKey={`help.${ns}.icon` as const} ltr />
       <NumberField path={[...base, "iconIndex"]} label={t("ext.iconIndex")} helpKey={`help.${ns}.iconIndex` as const} min={0} max={65535} invalidText={t("ext.iconIndexInvalid")} />
-      <TextField path={[...base, "feature"]} label={t("ext.feature")} helpKey={`help.${ns}.feature` as const} ltr />
+      <FeatureSelect path={[...base, "feature"]} label={t("ext.feature")} />
     </>
   );
 }

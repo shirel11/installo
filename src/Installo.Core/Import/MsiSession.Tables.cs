@@ -11,7 +11,6 @@ internal sealed partial class MsiSession
 {
     private static readonly Dictionary<string, string> UnsupportedTables = new(StringComparer.Ordinal)
     {
-        ["LaunchCondition"] = "Installo has no launch conditions. Use 'prerequisites:' for runtimes.",
         ["Class"] = "Write COM registration with 'registry:' entries, or register from your application.",
         ["ProgId"] = "Use 'fileAssociations:' (ProgId, extensions, verbs) or 'protocols:'.",
         ["Extension"] = "Use 'fileAssociations:'.",

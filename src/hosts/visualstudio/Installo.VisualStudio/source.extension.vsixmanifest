@@ -4,7 +4,7 @@
     <Identity Id="Installo.VisualStudio.b80e1710-ee35-4fb7-9d6f-3d0dd6923fb3" Version="0.1.0" Language="en-US" Publisher="Installo" />
     <DisplayName>Installo</DisplayName>
     <Description xml:space="preserve">Edit installo.yaml with diagnostics, hover and completion, and with the Installo Studio visual editor. Build, validate, diff and test MSI packages from Visual Studio.</Description>
-    <MoreInfo>https://github.com/installo/installo</MoreInfo>
+    <MoreInfo>https://github.com/shirel11/installo</MoreInfo>
     <License>LICENSE</License>
     <Icon>Resources\icon.png</Icon>
     <PreviewImage>Resources\icon.png</PreviewImage>

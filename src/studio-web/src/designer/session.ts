@@ -1,0 +1,38 @@
+// What the designer keeps for the document session, so it survives a switch to the YAML view and back (the designer unmounts there):
+// the undo history, the screen that was open and the selection on each screen. It is dropped when the text changed outside the designer.
+import type { StudioStore } from "../state/store";
+
+export interface HistoryState {
+  past: string[];
+  future: string[];
+  /** The text the history ends at. */
+  current: string;
+  at: number;
+  expect: string | null;
+}
+
+export interface Session {
+  history: HistoryState | undefined;
+  /** The flow step that was open (`welcome`, `custom:1`...). */
+  step: string;
+  /** The selected element per screen. */
+  selection: Map<string, string | null>;
+}
+
+const sessions = new WeakMap<object, Session>();
+
+/** The session of a store (one per document). */
+export function sessionOf(store: StudioStore): Session {
+  let s = sessions.get(store);
+  if (!s) {
+    s = { history: undefined, step: "welcome", selection: new Map() };
+    sessions.set(store, s);
+  }
+  return s;
+}
+
+/** Forgets the history and the selections: the text was changed by something other than the designer. */
+export function invalidate(session: Session): void {
+  session.history = undefined;
+  session.selection.clear();
+}

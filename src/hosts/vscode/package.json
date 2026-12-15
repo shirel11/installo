@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/installo/installo.git",
+    "url": "https://github.com/shirel11/installo.git",
     "directory": "src/hosts/vscode"
   },
   "engines": {

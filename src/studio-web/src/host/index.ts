@@ -15,5 +15,5 @@ export function createHostClient(): HostClient {
   const locale = q.get("locale") === "he" ? ("he" as Locale) : ("en" as Locale);
   const t = q.get("theme");
   const theme: ThemeKind = t === "dark" ? "dark" : t === "hc" ? "highContrast" : "light";
-  return new HostClient(new DevHost({ locale, theme, demo: q.has("demo"), text: q.get("empty") ? "" : undefined }));
+  return new HostClient(new DevHost({ locale, theme, demo: q.has("demo"), fakeServer: q.has("demo"), text: q.get("empty") ? "" : undefined }));
 }

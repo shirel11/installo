@@ -23,11 +23,11 @@ public static class DocumentAnalyzer
         ParseResult parse;
         try
         {
-            parse = ProjectParser.Parse(text, filePath, ParseOptions.ForEditor);
+            parse = ProjectLoader.LoadText(text, filePath, ParseOptions.ForEditor);
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
         {
-            diagnostics.Add(new Diagnostic("INS1001", Severity.Error, "The file could not be parsed: " + ex.Message));
+            diagnostics.Add(new Diagnostic(ParseCodes.YamlSyntax, Severity.Error, "The file could not be parsed: " + ex.Message));
             return new AnalysisResult(null, diagnostics);
         }
 

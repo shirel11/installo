@@ -22,6 +22,21 @@ internal static class UiAttributes
     public const int Indirect = 8;
     public const int ControlBiDi = 32 | 64 | 128; // RTLRO | RightAligned | LeftScroll
 
+    /// <summary>
+    /// The right to left bits (RTLRO 32, RightAligned 64, LeftScroll 128) a control of this type may carry. ICE45 reports reserved bits
+    /// when a type gets one it does not define: RightAligned is not defined for push buttons, and LeftScroll is defined only for the
+    /// controls that scroll (edit and list controls, scrollable text, the tree), not for text, buttons, check boxes, radio groups or path edits.
+    /// Bitmaps, lines and progress bars have no reading order.
+    /// </summary>
+    public static int ControlBiDiFor(string type) => type switch
+    {
+        "Bitmap" or "Line" or "ProgressBar" => 0,
+        "Text" or "CheckBox" or "RadioButtonGroup" or "PathEdit" => 32 | 64,
+        "Edit" or "MaskedEdit" or "ComboBox" or "ListBox" or "ListView" or "DirectoryCombo" or "DirectoryList" or "VolumeCostList"
+            or "VolumeSelectCombo" or "SelectionTree" or "ScrollableText" => ControlBiDi,
+        _ => 32,
+    };
+
     /// <summary>Visible and enabled.</summary>
     public const int On = Visible | Enabled;
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Installo.Core.Analysis;
+using Installo.Core.Detect;
 using Installo.Core.Msi;
 
 namespace Installo.Cli;
@@ -114,12 +115,15 @@ internal static partial class Commands
         return a.Succeeded ? 0 : 1;
     }
 
-    /// <summary>Checks an installed product (read only). Exit code 0 when healthy, 1 when a problem was found.</summary>
+    /// <summary>Without an argument checks that this machine has the tools Installo needs; with a product checks that installed product (both read only). Exit code 0 when healthy, 1 when a problem was found.</summary>
     public static int Doctor(CommandContext ctx)
     {
+        if (ctx.Args.Positionals.Count == 0)
+            return EnvironmentDoctorReport(ctx);
+
         if (ctx.Args.Positionals.Count != 1)
         {
-            ctx.Err.WriteLine("error: doctor needs exactly one argument: a product code, UpgradeCode or product name.");
+            ctx.Err.WriteLine("error: doctor takes no argument (checks this machine) or one: a product code, UpgradeCode or product name.");
             return 1;
         }
 
@@ -159,6 +163,82 @@ internal static partial class Commands
         if (!ctx.Verbose)
             o.WriteLine("Full details: run with --verbose");
         return r.Healthy ? 0 : 1;
+    }
+
+    private static int EnvironmentDoctorReport(CommandContext ctx)
+    {
+        var report = EnvironmentDoctor.Run();
+        if (ctx.Json)
+        {
+            ctx.Out.WriteLine(JsonSerializer.Serialize(report, AnalysisJson));
+            return report.Healthy ? 0 : 1;
+        }
+
+        foreach (var c in report.Checks)
+        {
+            var mark = c.Status switch { "ok" => "ok     ", "warning" => "missing", _ => "info   " };
+            ctx.Out.WriteLine($"{mark}  {c.Title}: {c.Detail}");
+            if (c.Status == "warning")
+            {
+                ctx.Out.WriteLine($"         needed for: {c.Needed}");
+                ctx.Out.WriteLine($"         fix: {c.Fix}");
+            }
+        }
+
+        ctx.Out.WriteLine(report.Healthy ? ctx.Printer.Success("Everything Installo needs was found") : ctx.Printer.Failure("Some tools are missing (see above); only the commands named there are affected"));
+        return report.Healthy ? 0 : 1;
+    }
+
+    /// <summary>Suggests YAML for a publish folder: prerequisites, a service, firewall rules, a license, shortcuts, config edits and signing. Reads files only. Exit code 0 on success, 1 when the input is not usable.</summary>
+    public static int Suggest(CommandContext ctx)
+    {
+        if (ctx.Args.Positionals.Count != 1)
+        {
+            ctx.Err.WriteLine("error: suggest needs exactly one argument: the publish folder.");
+            return 1;
+        }
+
+        var folder = Path.GetFullPath(ctx.Args.Positionals[0]);
+        if (!Directory.Exists(folder))
+        {
+            ctx.Err.WriteLine($"error: folder not found: {ctx.Printer.RelativePath(folder)}");
+            return 1;
+        }
+
+        IReadOnlyList<Suggestion> suggestions;
+        try
+        {
+            suggestions = SuggestionEngine.Suggest(folder, ctx.Args.Get("project"), ctx.Args.Get("yaml-dir"));
+        }
+        catch (ProjectInspectionException ex)
+        {
+            ctx.Err.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+
+        if (ctx.Json)
+        {
+            ctx.Out.WriteLine(JsonSerializer.Serialize(suggestions, AnalysisJson));
+            return 0;
+        }
+
+        if (suggestions.Count == 0)
+        {
+            ctx.Out.WriteLine("Nothing to suggest.");
+            return 0;
+        }
+
+        foreach (var s in suggestions)
+        {
+            ctx.Out.WriteLine($"[{s.Confidence}] {s.Kind}: {s.Title}");
+            ctx.Out.WriteLine($"  {s.Reason}");
+            foreach (var line in s.Yaml.TrimEnd().Split('\n'))
+                ctx.Out.WriteLine("    " + line);
+            ctx.Out.WriteLine();
+        }
+
+        ctx.Out.WriteLine($"{suggestions.Count} suggestion(s). Merge the snippets you want into installo.yaml.");
+        return 0;
     }
 
     /// <summary>Describes any MSI in plain language (read only). Exit code 0 on success, 1 when the file is missing or not an MSI.</summary>

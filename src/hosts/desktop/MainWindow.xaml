@@ -17,6 +17,9 @@
             <StatusBarItem DockPanel.Dock="Right">
                 <TextBlock x:Name="ServerText" Opacity="0.75" />
             </StatusBarItem>
+            <StatusBarItem DockPanel.Dock="Right">
+                <TextBlock x:Name="SaveStateText" Opacity="0.75" />
+            </StatusBarItem>
             <StatusBarItem>
                 <TextBlock x:Name="StatusText" />
             </StatusBarItem>

@@ -5,49 +5,6 @@ using YamlDotNet.RepresentationModel;
 
 namespace Installo.Core.Parsing;
 
-/// <summary>Diagnostic codes of the custom wizard pages reader (INS1050 to INS1069).</summary>
-public static class PageParseCodes
-{
-    /// <summary>A page id is not a valid identifier.</summary>
-    public const string InvalidPageId = "INS1050";
-
-    /// <summary>Two pages share the same id.</summary>
-    public const string DuplicatePageId = "INS1051";
-
-    /// <summary>A field id is not a public property name (upper case letters, digits and underscore).</summary>
-    public const string InvalidFieldId = "INS1052";
-
-    /// <summary>Two fields share the same id (field ids are property names and must be unique across all pages).</summary>
-    public const string DuplicateFieldId = "INS1053";
-
-    /// <summary>A choice field has no options, duplicate options, or a default that is not one of the options.</summary>
-    public const string InvalidChoice = "INS1054";
-
-    /// <summary>A number field has min greater than max.</summary>
-    public const string InvalidRange = "INS1055";
-
-    /// <summary>A pattern is not a valid .NET regular expression.</summary>
-    public const string InvalidPattern = "INS1056";
-
-    /// <summary>An action's <c>run</c> is not one of the built-in checks.</summary>
-    public const string UnknownAction = "INS1057";
-
-    /// <summary>Warning: a password field has a default value; it is ignored.</summary>
-    public const string PasswordDefault = "INS1058";
-
-    /// <summary>A <c>when</c> condition is not well formed.</summary>
-    public const string InvalidCondition = "INS1059";
-
-    /// <summary>A page has no fields.</summary>
-    public const string EmptyPage = "INS1060";
-
-    /// <summary>A default value does not fit the field type (for example a port outside 1 to 65535).</summary>
-    public const string InvalidDefault = "INS1061";
-
-    /// <summary>Warning: a field option (min, max, pattern, options) does not apply to the field type and is ignored.</summary>
-    public const string OptionIgnored = "INS1062";
-}
-
 // Reader for the optional 'pages' section (custom wizard pages).
 public static partial class ProjectParser
 {
@@ -59,7 +16,7 @@ public static partial class ProjectParser
 
     private static readonly Regex PageIdentifier = new("^[A-Za-z_][A-Za-z0-9_]{0,71}$", RegexOptions.CultureInvariant);
 
-    private static IReadOnlyList<PageSpec> ReadPages(ParseContext ctx, YamlSequenceNode? seq)
+    private static IReadOnlyList<PageSpec> ReadPages(ParseContext ctx, YamlSequenceNode? seq, ISet<string> fieldIds)
     {
         var pages = new List<PageSpec>();
         if (seq is null)
@@ -68,7 +25,6 @@ public static partial class ProjectParser
         }
 
         var pageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var fieldIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in seq.Children)
         {
             if (ReadPage(ctx, item, pageIds, fieldIds) is { } page)
@@ -87,7 +43,7 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "pages[]", "id", "title", "description", "when", "fields", "actions");
+        var map = new MapReader(ctx, node, "pages[]", "id", "title", "description", "when", "fields", "actions", "blocks", "buttons", "card");
         var id = map.String("id", required: true);
         var title = map.String("title", required: true);
         var when = ReadPageCondition(ctx, map, "when");
@@ -109,6 +65,30 @@ public static partial class ProjectParser
 
         var fields = new List<FieldSpec>();
         var fieldsNode = map.Seq("fields");
+        var actionsNode = map.Seq("actions");
+        var blocksNode = map.Seq("blocks");
+        var buttons = ReadButtons(ctx, map.Seq("buttons"), null);
+        if (blocksNode is not null)
+        {
+            if (fieldsNode is not null || actionsNode is not null)
+            {
+                ctx.Error(PageParseCodes.FieldsAndBlocks,
+                    $"Page '{id ?? "?"}' gives 'blocks' together with 'fields' or 'actions'. Use one of them: put the fields and actions inside 'blocks' as field and action blocks.",
+                    map.Get("blocks")!);
+            }
+
+            var scope = new BlockScope(null, fieldIds);
+            var blocks = ReadBlocks(ctx, blocksNode, scope, 1, false);
+            if (blocksNode.Children.Count == 0)
+            {
+                ctx.Error(PageParseCodes.EmptyPage, $"Page '{id ?? "?"}' needs at least one entry in 'blocks'.", blocksNode);
+            }
+
+            return id is null || title is null || !valid
+                ? null
+                : ctx.At(new PageSpec(id, title, map.String("description"), when, scope.Fields, scope.Actions, blocks, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true) }, node);
+        }
+
         if (fieldsNode is not null)
         {
             foreach (var fieldItem in fieldsNode.Children)
@@ -122,11 +102,10 @@ public static partial class ProjectParser
 
         if (fieldsNode is null || fieldsNode.Children.Count == 0)
         {
-            ctx.Error(PageParseCodes.EmptyPage, $"Page '{id ?? "?"}' needs at least one entry in 'fields'.", map.Get("fields") ?? node);
+            ctx.Error(PageParseCodes.EmptyPage, $"Page '{id ?? "?"}' needs at least one entry in 'fields' (or a layout in 'blocks').", map.Get("fields") ?? node);
         }
 
         var actions = new List<PageActionSpec>();
-        var actionsNode = map.Seq("actions");
         if (actionsNode is not null)
         {
             foreach (var actionItem in actionsNode.Children)
@@ -140,7 +119,7 @@ public static partial class ProjectParser
 
         return id is null || title is null || !valid
             ? null
-            : new PageSpec(id, title, map.String("description"), when, fields, actions);
+            : ctx.At(new PageSpec(id, title, map.String("description"), when, fields, actions, null, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true) }, node);
     }
 
     private static string? ReadPageCondition(ParseContext ctx, MapReader map, string key)
@@ -149,6 +128,10 @@ public static partial class ProjectParser
         if (text is not null && !IsWellFormedCondition(text, out var problem))
         {
             ctx.Error(PageParseCodes.InvalidCondition, $"Invalid condition '{text}' in '{map.Path}.{key}': {problem}.", map.Get(key)!);
+        }
+        else if (text is not null)
+        {
+            ctx.Conditions.Add((text, map.Get(key)!));
         }
 
         return text;
@@ -343,59 +326,12 @@ public static partial class ProjectParser
     }
 
     /// <summary>
-    /// Light syntax check of an MSI condition: balanced quotes and parentheses, and no dangling operator.
-    /// The Windows Installer (classic UI) and the embedded UI evaluate the text; this only catches typos early.
+    /// Syntax check of an MSI condition (see <see cref="MsiCondition"/>): quotes, parentheses, operators and operands. The problem
+    /// names the first error and its position. Windows Installer evaluates the text; this catches typos early.
     /// </summary>
     internal static bool IsWellFormedCondition(string text, out string problem)
     {
-        problem = "";
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            problem = "it is empty";
-            return false;
-        }
-
-        var depth = 0;
-        var inQuote = false;
-        foreach (var c in text)
-        {
-            if (c == '"')
-            {
-                inQuote = !inQuote;
-            }
-            else if (!inQuote && c == '(')
-            {
-                depth++;
-            }
-            else if (!inQuote && c == ')' && --depth < 0)
-            {
-                problem = "a ')' has no matching '('";
-                return false;
-            }
-        }
-
-        if (inQuote)
-        {
-            problem = "a quote is not closed";
-            return false;
-        }
-
-        if (depth != 0)
-        {
-            problem = "a '(' is not closed";
-            return false;
-        }
-
-        var trimmed = text.Trim();
-        foreach (var op in new[] { "AND", "OR", "NOT", "=", "<>", "<", ">", "<=", ">=" })
-        {
-            if (trimmed.EndsWith(" " + op, StringComparison.OrdinalIgnoreCase) || (op.Length == 1 && trimmed.EndsWith(op, StringComparison.Ordinal)))
-            {
-                problem = $"it ends with the operator '{op}'";
-                return false;
-            }
-        }
-
-        return true;
+        problem = MsiCondition.Analyze(text).Problem ?? "";
+        return problem.Length == 0;
     }
 }

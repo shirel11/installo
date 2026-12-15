@@ -78,6 +78,10 @@ internal static class Loc
         ["dropHint"] = ("Drop an installo.yaml here", "גררו לכאן קובץ installo.yaml"),
         ["revealMsi"] = ("Show in folder", "הצג בתיקייה"),
         ["revealText"] = ("Line {0}, column {1} (edit the YAML text in your editor)", "שורה {0}, עמודה {1} (ערכו את טקסט ה-YAML בעורך שלכם)"),
+        ["autoSave"] = ("_Auto save", "שמירה _אוטומטית"),
+        ["stateSaved"] = ("Saved", "נשמר"),
+        ["stateSaving"] = ("Saving...", "שומר..."),
+        ["stateUnsaved"] = ("Unsaved changes", "שינויים שלא נשמרו"),
         ["readOnlyFile"] = ("The file is read-only.", "הקובץ הוא לקריאה בלבד."),
     };
 

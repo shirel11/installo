@@ -1,5 +1,6 @@
 using System.Globalization;
 using Installo.Core.Diagnostics;
+using Installo.Core.Model;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -10,8 +11,30 @@ internal sealed class ParseContext(string file)
 {
     public List<Diagnostic> Diagnostics { get; } = [];
 
+    /// <summary>Path of the YAML file being read (used to resolve images next to it).</summary>
+    public string File { get; } = file;
+
+    /// <summary>Keys of the <c>texts</c> that a <c>${text:key}</c> reference uses (filled while the variables are expanded).</summary>
+    public HashSet<string> UsedTextKeys { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The <c>goto</c> targets of footer buttons, checked once all pages are read (see <c>ProjectParser.CheckButtonTargets</c>).</summary>
+    public List<(string Target, YamlNode Node)> ButtonGotos { get; } = [];
+
+    /// <summary>Where the model objects were written, handed to the project so the builder can report exact locations.</summary>
+    public SourceMap Locations { get; } = new();
+
+    /// <summary>The conditions found while reading (text and the YAML value), checked for undefined properties once the whole project is read.</summary>
+    public List<(string Text, YamlNode Node)> Conditions { get; } = [];
+
+    /// <summary>Remembers where <paramref name="model"/> was written and returns it.</summary>
+    public T At<T>(T model, YamlNode node) where T : class
+    {
+        Locations.Add(model, new SourceLocation(File, (int)node.Start.Line, (int)node.Start.Column));
+        return model;
+    }
+
     public void Add(string code, Severity severity, string message, Mark mark) =>
-        Diagnostics.Add(new Diagnostic(code, severity, message, new SourceLocation(file, (int)mark.Line, (int)mark.Column)));
+        Diagnostics.Add(new Diagnostic(code, severity, message, new SourceLocation(File, (int)mark.Line, (int)mark.Column)));
 
     public void Error(string code, string message, YamlNode node) => Add(code, Severity.Error, message, node.Start);
 

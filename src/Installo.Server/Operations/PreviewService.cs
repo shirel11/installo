@@ -10,8 +10,8 @@ using Installo.Server.Protocol;
 namespace Installo.Server.Operations;
 
 /// <summary>Inputs of one preview render.</summary>
-/// <param name="Page">welcome, license, folder, ready, maint, progress, ok, fail, cancel, or <c>custom:&lt;id&gt;</c> for a custom page of the project.</param>
-/// <param name="Language">en or he.</param>
+/// <param name="Page">welcome, license, folder, features, ready, maint, progress, ok, fail, cancel, or <c>custom:&lt;id&gt;</c> for a custom page of the project.</param>
+/// <param name="Language">A culture of the installer languages (en, he, de, fr, es, it, pt-BR, ru, ar, ja, zh-CN; see docs/languages.md).</param>
 /// <param name="Dark">Dark theme.</param>
 /// <param name="Scale">Requested scale (1 = 100 percent). Passed to the DLL as <c>scale=</c>.</param>
 /// <param name="Platform">x86, x64 or arm64: which build of the DLL to use.</param>
@@ -43,7 +43,7 @@ internal sealed partial class PreviewService
     private const int MaxCacheEntries = 128;
     private static readonly HashSet<string> Pages = new(StringComparer.Ordinal)
     {
-        "welcome", "license", "folder", "ready", "maint", "progress", "ok", "fail", "cancel",
+        "welcome", "license", "folder", "features", "ready", "maint", "progress", "ok", "fail", "cancel",
     };
 
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]{0,71}$", RegexOptions.CultureInvariant)]
@@ -62,10 +62,13 @@ internal sealed partial class PreviewService
     {
         ValidatePage(request);
 
-        if (request.Language is not ("en" or "he"))
+        if (Installo.Core.Build.Ui.UiLanguages.Parse(request.Language) is not { } language)
         {
-            throw new RpcException(RpcErrors.InvalidParams, "lang must be 'en' or 'he'.");
+            throw new RpcException(RpcErrors.InvalidParams,
+                $"lang must be one of: {string.Join(", ", Installo.Core.Build.Ui.UiLanguages.All.Select(l => l.Culture))}.");
         }
+
+        request = request with { Language = language.Culture };
 
         var dll = LocateDll(request.Platform);
         var key = Hash(dll, request);
@@ -192,7 +195,8 @@ internal sealed partial class PreviewService
         var shot = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".png");
         var pct = request.Percent is { } p ? $" pct={p.ToString(CultureInfo.InvariantCulture)}" : "";
         var inputs = new List<string>();
-        var config = request.Project is { } project ? WriteProjectFiles(folder, project, inputs) : null;
+        var strings = StringsText(request);
+        var config = request.Project is { } project ? WriteProjectFiles(folder, project, inputs, strings) : WriteStringsOnly(folder, strings, inputs);
         var arguments = $"\"{dll.FullName}\",{ExportName} page={request.Page} lang={request.Language} dark={(request.Dark ? 1 : 0)}"
             + $" scale={request.Scale.ToString("0.##", CultureInfo.InvariantCulture)}{pct}"
             + $" old={(request.UpgradeFromOld ? 1 : 0)} shield={(Shield(request) ? 1 : 0)}"
@@ -251,7 +255,7 @@ internal sealed partial class PreviewService
     /// and the page definition are written next to it. Logo and license paths were resolved and checked by <see cref="EmbeddedUiPreviewData"/>.
     /// Returns the path of the config file; every file created is added to <paramref name="created"/>.
     /// </summary>
-    private static string WriteProjectFiles(string folder, EmbeddedUiPreviewData project, List<string> created)
+    private static string WriteProjectFiles(string folder, EmbeddedUiPreviewData project, List<string> created, string? strings)
     {
         var id = Guid.NewGuid().ToString("N");
         var lines = new List<string>
@@ -265,9 +269,19 @@ internal sealed partial class PreviewService
             lines.Add("dir=" + OneLine(project.InstallDir));
         }
 
+        if (project.Accent is not null)
+        {
+            lines.Add("accent=" + project.Accent);
+        }
+
         if (project.LogoPath is not null)
         {
             lines.Add("logo=" + OneLine(project.LogoPath));
+        }
+
+        if (project.LaunchPath is not null)
+        {
+            lines.Add("launch=" + OneLine(project.LaunchPath));
         }
 
         if (project.LicenseRtf is not null)
@@ -286,6 +300,47 @@ internal sealed partial class PreviewService
             lines.Add("pages=" + pages);
         }
 
+        // Images of the blocks in pages.json: "img0=<path>", "img1=<path>", ... (the file at index i is the resource img{i}).
+        for (var i = 0; i < (project.ImagePaths?.Count ?? 0); i++)
+        {
+            lines.Add($"img{i}=" + OneLine(project.ImagePaths![i]));
+        }
+
+        AddStrings(lines, folder, id, strings, created);
+        var config = Path.Combine(folder, id + ".cfg");
+        File.WriteAllLines(config, lines, new UTF8Encoding(false));
+        created.Add(config);
+        return config;
+    }
+
+    /// <summary>The strings resource of the request's language as the build writes it, or null when the built-in text is used (en and he without project texts).</summary>
+    private static string? StringsText(PreviewRequest request) =>
+        EmbeddedUiPreviewData.StringsFor(request.Language, request.Project?.Overrides, request.Project?.Texts, request.Project?.Culture);
+
+    /// <summary>Writes the strings resource next to the config and points the DLL at it (<c>strings=</c>); the DLL takes right to left and the base table from it.</summary>
+    private static void AddStrings(List<string> lines, string folder, string id, string? strings, List<string> created)
+    {
+        if (strings is null)
+        {
+            return;
+        }
+
+        var file = Path.Combine(folder, id + ".strings.txt");
+        File.WriteAllText(file, strings, new UTF8Encoding(false));
+        created.Add(file);
+        lines.Add("strings=" + file);
+    }
+
+    private static string? WriteStringsOnly(string folder, string? strings, List<string> created)
+    {
+        if (strings is null)
+        {
+            return null;
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        var lines = new List<string>();
+        AddStrings(lines, folder, id, strings, created);
         var config = Path.Combine(folder, id + ".cfg");
         File.WriteAllLines(config, lines, new UTF8Encoding(false));
         created.Add(config);
@@ -346,6 +401,7 @@ internal sealed partial class PreviewService
         Add(dll.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
         Add(r.Page);
         Add(r.Language);
+        Add(StringsText(r));
         Add(r.Dark ? "1" : "0");
         Add(r.Scale.ToString("R", CultureInfo.InvariantCulture));
         Add(r.Platform);
@@ -362,6 +418,7 @@ internal sealed partial class PreviewService
         Add(p.Version);
         Add(p.Manufacturer);
         Add(p.InstallDir);
+        Add(p.Accent);
         Add(p.LogoPath);
         if (p.LogoPath is not null)
         {
@@ -373,6 +430,17 @@ internal sealed partial class PreviewService
 
         Add(p.LicenseRtf is null ? null : Convert.ToHexString(SHA256.HashData(p.LicenseRtf)));
         Add(p.PagesJson is null ? null : Convert.ToHexString(SHA256.HashData(p.PagesJson)));
+        foreach (var image in p.ImagePaths ?? [])
+        {
+            // Images are read by the DLL too, so a changed file must not be served from the cache.
+            Add(image);
+            if (File.Exists(image))
+            {
+                var info = new FileInfo(image);
+                Add(info.Length.ToString(CultureInfo.InvariantCulture));
+                Add(info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
+            }
+        }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 

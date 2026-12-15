@@ -11,7 +11,7 @@ describe("axe: every screen has zero violations", () => {
       expect(await axeViolations()).toEqual([]);
     });
   }
-  for (const topic of ["start", "product", "files", "shortcuts", "build"] as const) {
+  for (const topic of ["start", "overview", "product", "files", "shortcuts", "prerequisites", "build"] as const) {
     it(`${topic} (Hebrew, dark, right to left)`, async () => {
       const h = await renderStudio({ locale: "he", theme: "dark" });
       await act(async () => h.store.navigate(topic));
@@ -19,6 +19,13 @@ describe("axe: every screen has zero violations", () => {
       expect(await axeViolations()).toEqual([]);
     });
   }
+  it("a filtered sub-page with advanced pages shown", async () => {
+    const h = await renderStudio();
+    await act(async () => { h.store.setAdvanced(true); h.store.navigatePage("firewall"); });
+    expect(await axeViolations()).toEqual([]);
+    await act(async () => h.store.navigatePage("misc"));
+    expect(await axeViolations()).toEqual([]);
+  });
   it("product with advanced settings shown", async () => {
     const h = await renderStudio();
     await act(async () => { h.store.navigate("product"); h.store.setAdvanced(true); });

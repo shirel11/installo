@@ -195,12 +195,28 @@ internal sealed partial class WixSession
         return "Installo has no arbitrary custom actions by design. Move the logic into your application (first run, or a service) or into a prerequisite installer.";
     }
 
+    private readonly List<CustomRequirement> _requirements = [];
+
+    // A simple launch condition (standard properties only) becomes requirements.custom; one that reads a search or custom action property is reported.
+    private void AddLaunchCondition(string? condition, string? message, XElement element)
+    {
+        var known = _properties.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (LaunchConditionMapper.TryMap(condition, message, known, out var requirement) && requirement is not null)
+        {
+            _requirements.Add(requirement);
+            Mapped("Launch conditions", $"Launch condition '{requirement.Condition}' became requirements.custom.", element);
+            return;
+        }
+
+        Unmap("Launch conditions", $"Launch condition '{condition}' (message: '{message}') is not imported.",
+            "It uses a property that Installo does not set. Use 'requirements:' (windows, architecture, admin, memoryMb, installed) or 'prerequisites:' for runtimes, or write the condition under 'requirements.custom'.", element);
+    }
+
     private void ReadLaunchConditionsAndSearches()
     {
         foreach (var launch in All("Launch"))
         {
-            Unmap("Launch conditions", $"Launch condition '{launch.A("Condition")}' (message: '{launch.A("Message")}') is not imported.",
-                "Installo has no launch conditions. Use 'prerequisites:' for runtimes; OS version checks are not supported.", launch);
+            AddLaunchCondition(launch.A("Condition"), launch.A("Message"), launch);
         }
 
         foreach (var c in All("Condition").Where(c => c.Parent is { } p && !p.IsAny("Component", "File", "Feature", "Publish", "Control", "Fragment") || c.Parent?.Is("Fragment") == true))
@@ -211,8 +227,7 @@ internal sealed partial class WixSession
                 continue;
             }
 
-            Unmap("Launch conditions", $"Launch condition '{expression}' (message: '{c.A("Message")}') is not imported.",
-                "Installo has no launch conditions. Use 'prerequisites:' for runtimes; OS version checks are not supported.", c);
+            AddLaunchCondition(expression, c.A("Message"), c);
         }
 
         foreach (var search in All("Property").Concat(All("Fragment")).SelectMany(p => p.Elements()).Where(e => e.Name.LocalName.EndsWith("Search", StringComparison.Ordinal))

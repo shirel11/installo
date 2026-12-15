@@ -20,22 +20,46 @@ function equal(a: unknown, b: unknown): boolean {
   return typeof a === "string" && typeof b === "string" ? a === b : a === b;
 }
 
+/**
+ * Picks the branch of a oneOf/anyOf to report for a value that fits none of them: among the branches whose
+ * type fits, the one whose required and known keys match the most keys of an object value (so an incomplete
+ * custom button is judged as a custom button, not as a standard one). -1 when no branch type fits.
+ */
+function bestBranch(list: JsonSchema[], value: unknown): number {
+  let best = -1;
+  let bestScore = -1;
+  list.forEach((b, i) => {
+    const d = deref(b);
+    const types = d.type === undefined ? [] : Array.isArray(d.type) ? d.type : [d.type];
+    const typed = types.length > 0;
+    if (typed && !types.some((t) => matchesType(value, t))) return;
+    let score = 0;
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const keys = Object.keys(value);
+      score = keys.filter((k) => d.properties && k in d.properties).length + 2 * (d.required ?? []).filter((r) => keys.includes(r)).length;
+      score -= keys.filter((k) => d.properties && !(k in d.properties) && d.additionalProperties === false).length * 0.5;
+    }
+    if (!typed && score <= 0) return;
+    if (score > bestScore) {
+      best = i;
+      bestScore = score;
+    }
+  });
+  return best;
+}
+
 function check(schema: JsonSchema, value: unknown, path: (string | number)[], out: SchemaIssue[]): void {
   const s = deref(schema);
-  if (s.oneOf) {
-    const branches = s.oneOf.map((b) => {
+  if (s.oneOf || s.anyOf) {
+    const list = (s.oneOf ?? s.anyOf)!;
+    const branches = list.map((b) => {
       const issues: SchemaIssue[] = [];
       check(b, value, path, issues);
       return issues;
     });
     if (branches.some((b) => b.length === 0)) return;
-    // Report the branch whose type fits, as its messages are the most useful.
-    const fitIndex = s.oneOf.findIndex((b) => {
-      const d = deref(b);
-      const types = d.type === undefined ? [] : Array.isArray(d.type) ? d.type : [d.type];
-      return types.some((t) => matchesType(value, t));
-    });
-    if (fitIndex >= 0 && branches[fitIndex]) out.push(...branches[fitIndex]!);
+    const best = bestBranch(list, value);
+    if (best >= 0 && branches[best]) out.push(...branches[best]!);
     else out.push({ path, key: "oneOf", params: {} });
     return;
   }

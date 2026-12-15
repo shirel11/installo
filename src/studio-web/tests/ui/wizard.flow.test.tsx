@@ -41,7 +41,7 @@ describe("onboarding wizard", () => {
     expect(screen.getByRole("textbox", { name: /Manufacturer/ })).toHaveValue("Acme");
     expect(screen.getByRole("textbox", { name: /Version/ })).toHaveValue("1.2.0");
     await click("Next");
-    expect(await screen.findByText(/7 files found/)).toBeInTheDocument();
+    expect(await screen.findByText(/10 files found/)).toBeInTheDocument();
     await click("Next");
     expect(screen.getByRole("combobox", { name: /Main program/ })).toHaveValue("AcmeNotes.exe");
     expect(screen.getByRole("checkbox", { name: "On the desktop" })).toBeChecked();
@@ -127,6 +127,6 @@ describe("onboarding wizard", () => {
 
   it("works in Hebrew", async () => {
     await open({ locale: "he" });
-    expect(screen.getByRole("button", { name: "בחר קובץ פרויקט..." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "בחרו קובץ פרויקט..." })).toBeInTheDocument();
   });
 });

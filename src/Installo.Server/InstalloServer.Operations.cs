@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Installo.Core.Build.EmbeddedUi;
 using Installo.Core.Diagnostics;
+using Installo.Core.Lifecycle;
 using Installo.Core.Lint;
 using Installo.Core.Model;
 using Installo.Core.Parsing;
@@ -204,7 +205,7 @@ public sealed partial class InstalloServer
         else
         {
             var source = ResolveProject(p);
-            var parse = ProjectParser.Parse(source.Text, source.YamlPath);
+            var parse = ProjectLoader.LoadText(source.Text, source.YamlPath);
             if (parse.HasErrors || parse.Project is not { } project)
             {
                 return new
@@ -289,29 +290,29 @@ public sealed partial class InstalloServer
         var diagnostics = new List<Diagnostic>();
         foreach (var failed in result.Steps.Where(s => !s.Succeeded))
         {
-            diagnostics.Add(new Diagnostic("INS7001", Severity.Error, $"Step '{failed.Name}' failed with exit code {failed.ExitCode}. See {Path.Combine(result.LogsFolder, failed.Log)}."));
+            diagnostics.Add(new Diagnostic(SandboxCodes.StepFailed, Severity.Error, $"Step '{failed.Name}' failed with exit code {failed.ExitCode}. See {Path.Combine(result.LogsFolder, failed.Log)}."));
         }
 
         if (result.Error.Length > 0)
         {
-            diagnostics.Add(new Diagnostic("INS7002", Severity.Error, $"The test script failed: {result.Error}"));
+            diagnostics.Add(new Diagnostic(SandboxCodes.ScriptFailed, Severity.Error, $"The test script failed: {result.Error}"));
         }
 
-        diagnostics.AddRange(result.Leftovers.Select(item => new Diagnostic("INS7003", Severity.Warning, $"Left behind after uninstall: {item}")));
+        diagnostics.AddRange(result.Leftovers.Select(item => new Diagnostic(SandboxCodes.LeftBehind, Severity.Warning, $"Left behind after uninstall: {item}")));
         if (result.Modify is { } modify)
         {
-            diagnostics.AddRange(modify.StillPresent.Select(f => new Diagnostic("INS7020", Severity.Error, $"Still present after removing the optional features: {f}")));
-            diagnostics.AddRange(modify.NotRestored.Select(f => new Diagnostic("INS7021", Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {f}")));
+            diagnostics.AddRange(modify.StillPresent.Select(f => new Diagnostic(SandboxCodes.ModifyStillPresent, Severity.Error, $"Still present after removing the optional features: {f}")));
+            diagnostics.AddRange(modify.NotRestored.Select(f => new Diagnostic(SandboxCodes.ModifyNotRestored, Severity.Error, $"Removed with the optional features and not brought back by ADDLOCAL: {f}")));
         }
 
         if (result.Rollback is { } rollback)
         {
             if (!rollback.Triggered)
             {
-                diagnostics.Add(new Diagnostic("INS7022", Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested."));
+                diagnostics.Add(new Diagnostic(SandboxCodes.RollbackNotTested, Severity.Error, "The forced failure did not run in the rollback step, so the rollback was not tested."));
             }
 
-            diagnostics.AddRange(rollback.Leftovers.Select(i => new Diagnostic("INS7023", Severity.Error, $"Left behind after the rolled back install: {i}")));
+            diagnostics.AddRange(rollback.Leftovers.Select(i => new Diagnostic(SandboxCodes.RollbackLeftBehind, Severity.Error, $"Left behind after the rolled back install: {i}")));
         }
 
         foreach (var a in result.Assertions)
@@ -319,13 +320,13 @@ public sealed partial class InstalloServer
             switch (a.Status)
             {
                 case "fail":
-                    diagnostics.Add(new Diagnostic("INS7010", Severity.Error, $"Assertion failed after {a.Phase}: {a.Description}. Found: {a.Actual}." + (a.Message.Length > 0 ? " " + a.Message : "")));
+                    diagnostics.Add(new Diagnostic(SandboxCodes.AssertionFailed, Severity.Error, $"Assertion failed after {a.Phase}: {a.Description}. Found: {a.Actual}." + (a.Message.Length > 0 ? " " + a.Message : "")));
                     break;
                 case "error":
-                    diagnostics.Add(new Diagnostic("INS7011", Severity.Error, $"Assertion could not be evaluated after {a.Phase}: {a.Description}. {a.Message}"));
+                    diagnostics.Add(new Diagnostic(SandboxCodes.AssertionError, Severity.Error, $"Assertion could not be evaluated after {a.Phase}: {a.Description}. {a.Message}"));
                     break;
                 case "skip":
-                    diagnostics.Add(new Diagnostic("INS7012", Severity.Warning, $"Assertion skipped ({a.Phase}): {a.Description}. {a.Message}"));
+                    diagnostics.Add(new Diagnostic(SandboxCodes.AssertionSkipped, Severity.Warning, $"Assertion skipped ({a.Phase}): {a.Description}. {a.Message}"));
                     break;
             }
         }
@@ -356,7 +357,7 @@ public sealed partial class InstalloServer
         var (project, sampleReason) = LoadPreviewProject(p);
         var request = new PreviewRequest(
             p.GetString("page") ?? "welcome",
-            p.GetString("lang") ?? (project?.Hebrew == true ? "he" : "en"),
+            p.GetString("lang") ?? project?.Culture ?? "en",
             p.GetBool("dark"),
             scale,
             p.GetString("platform") ?? "x64",
@@ -382,7 +383,7 @@ public sealed partial class InstalloServer
         try
         {
             var source = ResolveProject(p);
-            var parse = ProjectParser.Parse(source.Text, source.YamlPath, ParseOptions.ForEditor);
+            var parse = ProjectLoader.LoadText(source.Text, source.YamlPath, ParseOptions.ForEditor);
             if (parse.Project is not { } project)
             {
                 var first = parse.Diagnostics.FirstOrDefault(d => d.Severity == Severity.Error);

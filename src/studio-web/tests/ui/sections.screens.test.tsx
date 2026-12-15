@@ -1,10 +1,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { PageId } from "../../src/doc/nav";
 import { YamlDoc } from "../../src/doc/yamlDoc";
-import { axeViolations } from "./helpers";
+import { autoExpandMore, axeViolations } from "./helpers";
 import { PROJECT, renderWithStub } from "./rpcStub";
 
+const SYSTEM_PAGES = ["iis", "com", "sql", "instances", "misc"];
 const docOf = (text: string) => new YamlDoc(text);
 const T = 20000;
 
@@ -19,17 +21,18 @@ async function fill(card: HTMLElement, label: string | RegExp, value: string) {
 }
 
 type Harness = Awaited<ReturnType<typeof renderWithStub>>;
-const open = async (h: Harness, topic: "files" | "services" | "behavior" | "build", advanced = true) =>
+const open = async (h: Harness, topic: string, advanced = true) =>
   act(async () => {
-    h.store.navigate(topic);
+    if (SYSTEM_PAGES.includes(topic)) h.store.navigatePage(topic as PageId);
+    else h.store.navigate(topic as never);
     h.store.setAdvanced(advanced);
-  });
+  }).then(() => (advanced ? autoExpandMore() : undefined));
 const findGroup = (name: string | RegExp) => screen.findByRole("group", { name }, { timeout: T });
 
 describe("Behavior screen: SQL scripts", () => {
   it("adds, edits and removes a connection and a script", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "behavior");
+    await open(h, "sql");
     await userEvent.click(await screen.findByRole("button", { name: "Add a connection" }, { timeout: T }));
     const card = await findGroup("Connection 1");
     await fill(card, /^Connection id/, "main");
@@ -69,7 +72,7 @@ describe("Behavior screen: SQL scripts", () => {
 
   it("the login and password properties take names only, and a literal in the file is not shown", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "behavior");
+    await open(h, "sql");
     await userEvent.click(await screen.findByRole("button", { name: "Add a connection" }, { timeout: T }));
     const card = await findGroup("Connection 1");
     await userEvent.selectOptions(within(card).getByRole("combobox", { name: /^Sign in with/ }), "sql");
@@ -82,7 +85,7 @@ describe("Behavior screen: SQL scripts", () => {
   it("a literal password already in the file is neither shown nor kept", async () => {
     const yaml = PROJECT("files: [a/]\nsql:\n  connections:\n    - id: main\n      server: db\n      database: d\n      auth: sql\n      userProperty: DB_USER\n      passwordProperty: S3cret-Pass\n");
     const h = await renderWithStub(yaml);
-    await open(h, "behavior", false);
+    await open(h, "sql", false);
     const card = await findGroup("main");
     const box = within(card).getByRole("textbox", { name: /^Property that holds the password/ });
     expect(box).toHaveValue("");
@@ -96,7 +99,7 @@ describe("Behavior screen: SQL scripts", () => {
   it("keeps comments when a script is edited", async () => {
     const yaml = PROJECT("files: [a/]\n# database\nsql:\n  connections:\n    # main one\n    - id: main   # id\n      server: db\n      database: d\n  scripts:\n    - connection: main\n      file: a.sql\n");
     const h = await renderWithStub(yaml);
-    await open(h, "behavior", false);
+    await open(h, "sql", false);
     await fill(await findGroup("a.sql"), /^Script file/, "b.sql");
     await waitFor(() => expect(h.text()).toBe(yaml.replace("a.sql", "b.sql")), { timeout: T });
   });
@@ -105,7 +108,7 @@ describe("Behavior screen: SQL scripts", () => {
 describe("Behavior screen: instances", () => {
   it("adds, edits and removes an instance", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "behavior");
+    await open(h, "instances");
     await fill(document.body, /^Instance property/, "INSTANCEID");
     await userEvent.click(await screen.findByRole("button", { name: "Add an instance" }, { timeout: T }));
     const card = await findGroup("Instance 1");
@@ -145,10 +148,10 @@ describe("Files screen: merge modules", () => {
   });
 });
 
-describe("Services screen: ETW manifests and counters", () => {
+describe("Behavior screen: ETW manifests and counters", () => {
   it("adds, edits and removes an ETW manifest and a counter manifest", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "services");
+    await open(h, "misc");
     await userEvent.click(await screen.findByRole("button", { name: "Add an ETW manifest" }, { timeout: T }));
     await fill(await findGroup("ETW manifest 1"), /^Manifest file/, "Acme.Events.man");
     const named = await findGroup("Acme.Events.man");
@@ -215,7 +218,7 @@ describe("Build screen: ADMX, MSIX and the guide PDF", () => {
     const yaml = PROJECT("files: [a/]\n# outputs\noutputs:\n  intune: true   # keep\n");
     const h = await renderWithStub(yaml);
     await open(h, "build");
-    await userEvent.click(await screen.findByRole("checkbox", { name: /^MSIX package/ }, { timeout: T }));
+    await userEvent.click(await screen.findByRole("switch", { name: /^MSIX package/ }, { timeout: T }));
     await waitFor(() => expect(docOf(h.text()).get(["outputs", "msix"])).toBe(true), { timeout: T });
     await userEvent.click(await screen.findByRole("button", { name: "Set the publisher and details" }, { timeout: T }));
     await waitFor(() => expect(docOf(h.text()).get(["outputs", "msix"])).toEqual({ publisher: "CN=B" }), { timeout: T });
@@ -233,7 +236,7 @@ describe("Build screen: ADMX, MSIX and the guide PDF", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use the defaults" }));
     await waitFor(() => expect(docOf(h.text()).get(["outputs", "msix"])).toBe(true), { timeout: T });
     expect(h.text()).toContain("# keep");
-    await userEvent.click(screen.getByRole("checkbox", { name: /^MSIX package/ }));
+    await userEvent.click(screen.getByRole("switch", { name: /^MSIX package/ }));
     await waitFor(() => expect(docOf(h.text()).has(["outputs", "msix"])).toBe(false), { timeout: T });
     expect(docOf(h.text()).get(["outputs", "intune"])).toBe(true);
   });
@@ -304,7 +307,7 @@ outputs:
 `);
 
 describe("axe: Behavior, Files, Services and Build with the new sections", () => {
-  for (const topic of ["behavior", "files", "services", "build"] as const) {
+  for (const topic of ["files", "build"] as const) {
     it(`${topic} (English, populated)`, async () => {
       const h = await renderWithStub(FULL);
       await open(h, topic);

@@ -18,6 +18,7 @@
 #include <msiquery.h>
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -55,16 +56,43 @@ struct Config
     std::wstring resourcePath;
     std::wstring installDir;    // directory shown on the folder page
     std::wstring logoPath;      // empty when there is no logo
+    std::map<std::wstring, std::wstring> imageFiles; // preview only: resource name (img0, ...) -> full path of the PNG; a real install reads resourcePath + name
     std::string licenseRtf;     // raw bytes of license.rtf, empty when there is none
     Flow flow = Flow::None;
     Action initialAction = Action::Install;
     bool rtl = false;
     bool hebrew = false;
     bool needsElevation = false;
+    std::wstring launchPath;        // ui.launchAfterInstall: path of the program below the install folder, empty when there is none
     bool interactiveFinish = false; // keep the window open on a Finish page until the user closes it
     bool preview = false;           // developer preview (no MSI behind it)
+    int accent = -1;                // ui.accent as 0xRRGGBB, -1 follows the Windows accent color (ignored in high contrast)
     pages::Model pageModel;         // custom wizard pages (pages.json), empty when the package has none
 };
+
+/// Parses "#RRGGBB" (the build writes it in this form) into 0xRRGGBB; -1 when the text is not a color.
+inline int ParseAccent(const std::wstring& text)
+{
+    if (text.size() != 7 || text[0] != L'#')
+    {
+        return -1;
+    }
+
+    int value = 0;
+    for (size_t i = 1; i < 7; i++)
+    {
+        const wchar_t c = text[i];
+        const int digit = c >= L'0' && c <= L'9' ? c - L'0' : c >= L'a' && c <= L'f' ? c - L'a' + 10 : c >= L'A' && c <= L'F' ? c - L'A' + 10 : -1;
+        if (digit < 0)
+        {
+            return -1;
+        }
+
+        value = value * 16 + digit;
+    }
+
+    return value;
+}
 
 /// What the user decided on the pre-install pages.
 struct Choice
@@ -74,6 +102,9 @@ struct Choice
     bool dirChanged = false;
     bool cancelled = false;
     std::vector<std::pair<std::wstring, std::wstring>> properties; // values of the custom page fields, set with MsiSetProperty
+    bool featuresChosen = false;    // the user went through the features screen
+    std::wstring addLocal;          // checked features, comma separated (ADDLOCAL)
+    std::wstring removeFeatures;    // unchecked features, comma separated (REMOVE)
 };
 
 /// State written by the MSI message thread and read by the UI thread. Always take the lock.
@@ -108,7 +139,7 @@ enum class Str
     ReadyTitle, ReadySub, ReadyFolder, ReadyProduct, ReadyAdmin, ReadyRepairTitle, ReadyRepairSub, ReadyRemoveTitle, ReadyRemoveSub,
     MaintTitle, MaintSub, MaintRepair, MaintRepairDesc, MaintRemove, MaintRemoveDesc,
     ProgressInstall, ProgressRepair, ProgressRemove, ProgressPrepare, ProgressCancelling, ProgressSub,
-    DoneInstall, DoneRepair, DoneRemove, DoneSub, DoneReboot,
+    DoneInstall, DoneRepair, DoneRemove, DoneSub, DoneReboot, Launch,
     FailTitle, FailSub, FailCode, FailNoDetail,
     CancelledTitle, CancelledSub,
     CancelConfirm, CancelConfirmTitle,
@@ -119,6 +150,21 @@ enum class Str
 void SetLanguage(bool hebrew);
 /// Replaces built in strings with "Key=Value" lines (UTF-8) from the optional strings.txt resource.
 void LoadOverrides(const std::string& utf8Text);
+/// Language data of the loaded strings resource (the _Rtl and _Base lines).
+struct LanguageMeta
+{
+    bool hasRtl = false;
+    bool rtl = false;
+    bool hasBase = false;
+    bool baseHebrew = false; // the built-in table to start from is Hebrew; otherwise English (every key not in the resource falls back to it)
+};
+const LanguageMeta& OverrideMeta();
+/// Override of a field page validation message (index = enum PageStr in Ui.cpp), or null to use the built-in text.
+const wchar_t* PageTextOverride(int id);
+/// Project text of a ${text:key} reference (a Text.<key> line of the strings resource); false when the key is unknown.
+bool ProjectText(const std::wstring& key, std::wstring& value);
+/// Picks the culture of languages.txt (one per line, default first) for INSTALLO_LANG, else the Windows display languages, else the first.
+std::wstring ChooseCulture(const std::string& languagesUtf8, const std::wstring& requested);
 const wchar_t* Tr(Str id);
 /// Replaces %PRODUCT%, %VERSION%, %OLD%, %DIR%, %CODE%, %MANUFACTURER% in a string.
 std::wstring Expand(const wchar_t* text, const std::wstring& product, const std::wstring& version,

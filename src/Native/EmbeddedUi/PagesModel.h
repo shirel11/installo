@@ -11,8 +11,35 @@
 //                  "actions": [ { "label": "Test connection", "run": "test-sql", "arguments": "Server=[DB_SERVER],[DB_PORT]" } ] } ] }
 // type is one of text, password, number, port, path, choice, checkbox, url, email. Absent keys are empty/false.
 // Password fields never carry a default. The page and field "when" conditions use the MSI condition syntax.
+//
+// Version 2 (docs/ui-blocks.md) adds blocks to a page (instead of fields/actions) and "screens" for the standard screens:
+//   { "version": 2,
+//     "pages": [ { "id": "database", "title": "...", "description": "...", "when": "",
+//                  "blocks": [ { "kind": "text", "text": "...", "style": "body|heading|note", "when": "" },
+//                              { "kind": "field", "field": { ...same keys as a field above... } },
+//                              { "kind": "image", "image": "img0", "height": 120, "align": "start|center|end" },
+//                              { "kind": "link", "text": "Help", "url": "https://example.com" },
+//                              { "kind": "action", "action": { ...same keys as an action above... } },
+//                              { "kind": "group", "text": "Heading", "blocks": [ ... ] },
+//                              { "kind": "columns", "columns": [ [ ... ], [ ... ] ] },
+//                              { "kind": "spacer", "size": "small|medium|large" },
+//                              { "kind": "part", "part": "licenseText" } ] },
+//                { "id": "simple", "title": "...", "fields": [ ... ] } ],
+//     "screens": { "welcome": { "title": "...", "description": "...", "hidden": false, "blocks": [ ... ] } } }
+// Version 3 adds footer buttons to a page or a screen (docs/ui-blocks.md, "Buttons"):
+//     "buttons": [ { "button": "back|next|cancel", "text": "...", "hidden": true },
+//                  { "id": "help", "text": "Help", "action": { "open": "https://..." } | { "run": "cmd", "args": "...", "wait": true }
+//                    | { "goto": "pageId|welcome|license|folder|features|ready" } | { "copy": "text with [PROPERTY]" },
+//                    "side": "start|end (default end)", "style": "default|primary|link", "when": "" } ]
+// A version 3 file is read like version 2 plus the buttons. Without "buttons" the default footer is used.
+// Every block may carry "when". Screen names: welcome, license, folder, features, ready, progress, finish, maint, fail, cancel.
+// A page has "fields" or "blocks", never both. Version 1 files (no blocks, no screens) are read exactly as before.
+// Version 2 also carries the selectable features for the "features" screen (parents before their children):
+//     "features": [ { "id": "Tools", "parent": "", "title": "...", "description": "...", "default": true, "required": false,
+//                     "hidden": false, "size": 120000 } ]
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <set>
@@ -51,6 +78,82 @@ struct Action
     bool trustServerCertificate = false; // test-sql only: accept an untrusted server certificate (pages.json "trustServerCertificate": true)
 };
 
+// ---- blocks (pages.json version 2) ----
+
+enum class BlockKind { Text, Field, Image, Link, Action, Group, Columns, Spacer, Part };
+enum class TextStyle { Body, Heading, Note };
+enum class Align { Start, Center, End };
+enum class SpacerSize { Small, Medium, Large };
+
+/// Built-in pieces of the standard screens that a block layout can place.
+enum class PartKind
+{
+    UpgradeNotice, LicenseText, LicenseAccept, FolderPicker, DiskSpace, Summary, ProgressBar, ProgressStatus, ResultMessage,
+    LaunchApp, MaintenanceOptions, ErrorDetails, LogLink, FeatureList,
+};
+
+/// The standard screens. Finish, Fail and Cancel are the three results of the last page.
+/// Features comes last so that the numbering of the other screens is unchanged; its place in the flow is between Folder and Ready.
+enum class ScreenId { Welcome, License, Folder, Ready, Progress, Finish, Maint, Fail, Cancel, Features };
+constexpr size_t kScreenCount = 10;
+
+/// One block. Which members are used depends on kind: text (text, style), field (field), image (image, height, align),
+/// link (text, url), action (action), group (text, blocks), columns (columns), spacer (size), part (part).
+struct Block
+{
+    BlockKind kind = BlockKind::Text;
+    std::wstring when;
+    std::wstring text;                 // text, link label, group heading
+    TextStyle style = TextStyle::Body;
+    std::wstring url;
+    std::wstring image;                // resource name (img0, img1, ...)
+    int height = 0;                    // image height in DIPs, 0 = natural size capped at kDefaultImageHeight
+    Align align = Align::Start;
+    SpacerSize size = SpacerSize::Small;
+    PartKind part = PartKind::UpgradeNotice;
+    Field field;
+    Action action;
+    std::vector<Block> blocks;                  // group
+    std::vector<std::vector<Block>> columns;    // columns (2 or 3)
+};
+
+// ---- footer buttons (pages.json version 3) ----
+
+enum class ButtonRole { Back, Next, Cancel };
+enum class ButtonAction { None, Open, Run, Goto, Copy };
+enum class ButtonStyle { Default, Primary, Link };
+
+/// One item of "buttons": a standard button (standard is true: role, optional text, hidden) or a custom button (id, text, action).
+struct FooterButton
+{
+    bool standard = false;
+    ButtonRole role = ButtonRole::Next;
+    std::wstring id;
+    std::wstring text;                 // empty: the built-in label of a standard button
+    bool hidden = false;
+    ButtonAction action = ButtonAction::None;
+    std::wstring value;                // address, command, target or text
+    std::wstring args;                 // run
+    bool wait = false;                 // run
+    bool startSide = false;            // custom: placed from the inline start edge (default: with the standard buttons, at the end)
+    ButtonStyle style = ButtonStyle::Default;
+    std::wstring when;
+};
+
+/// What the YAML changes on a standard screen.
+struct ScreenDef
+{
+    bool present = false;
+    bool hasTitle = false;
+    bool hasDescription = false;
+    std::wstring title;
+    std::wstring description;
+    bool hidden = false;
+    std::vector<Block> blocks;         // empty: the built-in layout is used
+    std::vector<FooterButton> buttons; // empty: the default footer
+    int card = -1;                     // -1: the default of the screen, 0: no card, 1: card
+};
+
 struct PageDef
 {
     std::wstring id;
@@ -59,6 +162,23 @@ struct PageDef
     std::wstring when;
     std::vector<Field> fields;
     std::vector<Action> actions;
+    std::vector<Block> blocks;         // version 2: used instead of fields and actions
+    std::vector<FooterButton> buttons; // version 3: empty means the default footer
+    int card = -1;                     // -1 or 1: the content sits on the card, 0: no card
+    bool UsesBlocks() const { return !blocks.empty(); }
+};
+
+/// One selectable feature of the "features" screen (pages.json "features").
+struct Feature
+{
+    std::wstring id;
+    std::wstring parent;               // id of the feature it is nested in, empty for a top level feature
+    std::wstring title;
+    std::wstring description;
+    bool isDefault = true;             // installed by default
+    bool required = false;             // cannot be unchecked
+    bool hidden = false;               // never shown, follows its parent
+    long long size = 0;                // installed bytes of the feature's own files, 0 when unknown
 };
 
 /// The pages plus what the condition evaluator needs that is not a field: a snapshot of other properties and the
@@ -66,13 +186,183 @@ struct PageDef
 struct Model
 {
     std::vector<PageDef> pages;
+    std::array<ScreenDef, kScreenCount> screens;
     std::map<std::wstring, std::wstring> props;
     std::map<std::wstring, bool> atoms;
-    bool Empty() const { return pages.empty(); }
+    std::vector<Feature> features;     // selectable features, empty when the package has nothing to choose
+    bool Empty() const
+    {
+        if (!pages.empty() || !features.empty())
+        {
+            return false;
+        }
+
+        for (const ScreenDef& s : screens)
+        {
+            if (s.present)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// The edit of a standard screen, or nullptr when the YAML does not touch it.
+    const ScreenDef* Screen(ScreenId id) const
+    {
+        const ScreenDef& s = screens[static_cast<size_t>(id)];
+        return s.present ? &s : nullptr;
+    }
 };
 
 /// Parses pages.json. Returns false (and leaves the model empty) for malformed or unsupported input.
-bool ParseModel(const std::string& utf8, Model& out);
+/// Looks up a project text (the Text.<key> line of the strings resource) for a ${text:key} reference; false when the key is unknown.
+using TextLookup = bool (*)(const std::wstring& key, std::wstring& value);
+
+/// With a lookup, every ${text:key} reference in the JSON is replaced by the text of the chosen language (an unknown key shows the key name).
+bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup = nullptr);
+
+constexpr int kDefaultImageHeight = 120;   // natural image height cap in DIPs when the block gives no height
+constexpr int kMaxBlockDepth = 6;          // nesting of groups and columns accepted by the reader
+
+/// Name of a screen in pages.json ("welcome", ... "cancel").
+const wchar_t* ScreenName(ScreenId id);
+
+/// True when the part belongs on that screen (a part is only meaningful on its own screen).
+bool PartBelongsTo(PartKind part, ScreenId screen);
+
+/// True when the screen's blocks can replace its built-in layout: there are blocks, every part belongs on the screen, and every
+/// required part (licenseText and licenseAccept, folderPicker, progressBar, maintenanceOptions) is present without a "when".
+/// When this is false the UI keeps the built-in layout (it never breaks the install because of a bad layout).
+bool ScreenLayoutUsable(ScreenId id, const ScreenDef& screen);
+
+/// Every field in the model (pages written with fields, with blocks, and the screens), in document order.
+std::vector<const Field*> AllFields(const Model& model);
+
+/// Property names, feature atoms and [PROPERTY] references used by the whole model (conditions and texts).
+void CollectModelReferences(const Model& model, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms);
+
+/// The blocks that are shown (their own "when" and every ancestor's "when" hold), as a flat list in visit order: a group is
+/// followed by its blocks, columns are followed by the blocks of each column, left to right.
+std::vector<const Block*> VisibleBlocks(const std::vector<Block>& blocks, const std::function<bool(const Block&)>& visible);
+
+// ---- feature tree (the "features" screen; pure state, tested in selftest) ----
+
+/// State of the checkbox tree of the features screen. Features are in parent-first order, as in pages.json.
+class FeatureTree
+{
+public:
+    enum class Check { Off, On, Mixed };
+
+    struct Node
+    {
+        Feature def;
+        int parent = -1;               // index of the parent node, -1 for a top level feature
+        int depth = 0;
+        bool checked = false;
+    };
+
+    /// Builds the tree and the starting selection: the defaults and the required features, then addLocal (comma or semicolon
+    /// separated feature ids, or ALL) checks features and remove unchecks them. Both may be empty.
+    void Init(const std::vector<Feature>& features, const std::wstring& addLocal, const std::wstring& remove);
+
+    const std::vector<Node>& Nodes() const { return nodes_; }
+
+    /// Indexes of the nodes the list shows (not hidden), in display order. A hidden feature hides what is inside it.
+    std::vector<size_t> Rows() const;
+
+    /// Checked, unchecked, or checked with an unchecked visible feature inside it.
+    Check StateOf(size_t index) const;
+
+    /// False for a required feature and for a feature that has a required feature inside it.
+    bool CanToggle(size_t index) const;
+
+    /// What a click does. Off becomes On (with its parents, and the features inside it that are on by default), Mixed becomes On
+    /// (with everything inside it) and On becomes Off (with everything inside it). Returns false when nothing changed.
+    bool Toggle(size_t index);
+
+    /// Ids of the checked features (hidden and required included), comma separated, for the ADDLOCAL property.
+    std::wstring AddLocal() const;
+
+    /// Ids of the unchecked features, comma separated, for the REMOVE property. Empty when everything is checked.
+    std::wstring Remove() const;
+
+    /// Installed bytes of the checked features (the sum of their own sizes).
+    long long SelectedSize() const;
+
+private:
+    void Follow();                     // hidden features take the state of their parent
+    void SetSubtree(size_t index, bool checked, bool defaultsOnly);
+    bool HasRequiredInside(size_t index) const;
+    std::vector<Node> nodes_;
+};
+
+/// Formats a byte count like the installer shows it ("512 KB", "12 MB", "1.5 GB"). Zero gives "0 KB".
+std::wstring FormatSize(long long bytes);
+
+// ---- footer layout (pure: no window code, tested in selftest) ----
+
+constexpr float kFooterBtnW = 104.0f;      // standard button width
+constexpr float kFooterBtnH = 32.0f;
+constexpr float kFooterGap = 8.0f;
+constexpr float kFooterMargin = 24.0f;
+constexpr float kFooterMaxBtnW = 224.0f;   // widest a button grows for a long text, then the text gets an ellipsis
+constexpr float kFooterMinBtnW = 72.0f;    // narrowest a custom button shrinks to when the footer is full
+constexpr size_t kMaxFooterButtons = 8;    // custom buttons read per page or screen
+
+/// The buttons of a footer in visual order (leading side first): the YAML list, then every standard button the list leaves out,
+/// each placed before the first listed standard button that follows it in the default order Back, Next, Cancel (or after the last).
+/// Only roles in "available" are kept (a screen without a Back button never gets one). An empty list gives the default order.
+std::vector<FooterButton> EffectiveButtons(const std::vector<FooterButton>& list, const std::vector<ButtonRole>& available);
+
+/// One place of the footer row. The caller fills key, end, want and minWidth; LayoutFooterRow fills x, w and shown.
+struct FooterItem
+{
+    int key = 0;
+    bool end = true;                   // the end group (the standard buttons) or the start group (left in LTR, the window mirrors)
+    bool custom = false;               // a custom button can shrink and can be left out
+    float want = kFooterBtnW;
+    float minWidth = kFooterBtnW;
+    float x = 0, w = 0;
+    bool shown = true;
+};
+
+/// Places the items (given in visual order) in a row of totalWidth DIPs: the start group from the left margin, the end group
+/// ending at the right margin. When they do not fit together the custom buttons shrink to their minimum width, then custom buttons
+/// from the end of the list are left out (shown = false) until the row fits. Standard buttons are never left out.
+void LayoutFooterRow(std::vector<FooterItem>& items, float totalWidth);
+
+// ---- block layout (pure: no window code, tested in selftest) ----
+
+constexpr float kBlockGap = 8.0f;          // vertical gap between two blocks
+constexpr float kColumnGap = 16.0f;
+constexpr float kGroupPad = 12.0f;
+constexpr float kGroupHeadingH = 24.0f;    // height of the heading line of a group (when it has a heading)
+
+/// Height of a spacer in DIPs at 100% scale.
+float SpacerHeight(SpacerSize size);
+
+/// A block with its place. x and y are relative to the top left of the content area, in DIPs (left to right; the window
+/// mirrors them for right to left). A group is placed first (its frame), then the blocks inside it.
+struct Placed
+{
+    const Block* block = nullptr;
+    float x = 0, y = 0, w = 0, h = 0;
+    int depth = 0;
+};
+
+struct LayoutHooks
+{
+    /// Evaluates the "when" of a block (and a field's own "when"). A hidden block takes no space.
+    std::function<bool(const Block&)> visible;
+    /// Height of a leaf block (text, field, image, link, action, part) when it is width DIPs wide. 0 or less: not shown.
+    std::function<float(const Block&, float width)> height;
+};
+
+/// Lays blocks out top to bottom inside width DIPs. Spacers take their size and are not returned. Columns are equal width.
+/// totalHeight receives the height of the whole content.
+std::vector<Placed> LayoutBlocks(const std::vector<Block>& blocks, float width, const LayoutHooks& hooks, float& totalHeight);
 
 // ---- conditions ----
 
@@ -135,6 +425,10 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate);
 
 /// Replaces [NAME] with getValue(NAME); "[\[]" and "[\]]" give literal brackets.
 std::wstring ExpandReferences(const std::wstring& text, const std::function<std::wstring(const std::wstring&)>& getValue);
+
+// Right to left text: wraps the left to right parts (drive paths, UNC paths, URLs, version numbers, and the plain ASCII words that follow
+// such a part) in U+202A ... U+202C (DirectWrite does not honour the newer isolates) so a path or address keeps its own order and its trailing "\\" or "/" stays with it.
+std::wstring IsolateLtr(const std::wstring& text);
 
 /// Runs test-sql, test-port, test-http or test-path with already expanded values. Blocks (at most a few seconds); call from a worker thread.
 /// test-sql validates the server certificate unless trustServerCertificate (the page author's explicit opt in) is set; with a password it never

@@ -13,7 +13,7 @@ Installo is a .NET 10 command line tool that writes a Windows Installer package 
 `installo.yaml`:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
 schemaVersion: 1
 
 product:
@@ -96,7 +96,7 @@ Until then, or to try the latest code, build from source.
 Requirements: the .NET 10 SDK. For the native parts you also need Visual Studio with the "Desktop development with C++" workload (MSBuild toolset v145).
 
 ```powershell
-git clone https://github.com/installo/installo.git
+git clone https://github.com/shirel11/installo.git
 cd installo
 
 # Native custom actions and the modern UI (x86, x64 and ARM64 when its tools are installed)

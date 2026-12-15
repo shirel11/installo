@@ -9,6 +9,8 @@ public enum ScriptPhase
     Uninstall,
     /// <summary>During a repair (reinstall of an installed product).</summary>
     Repair,
+    /// <summary>Only when this install replaces an older version (major upgrade). <see cref="Install"/> also runs then, so list one or the other.</summary>
+    Upgrade,
 }
 
 /// <summary>
@@ -33,4 +35,13 @@ public sealed record ScriptSpec(
 {
     /// <summary>Phases in which the script runs. Default: install only.</summary>
     public IReadOnlyList<ScriptPhase> When { get; init; } = [ScriptPhase.Install];
+
+    /// <summary>
+    /// Installed file that undoes the step when the install (or uninstall) fails later and rolls back: <c>.ps1</c>, <c>.exe</c>, <c>.cmd</c> or
+    /// <c>.bat</c>. It runs once for each phase of the script, as a rollback custom action scheduled just before the action it undoes. Null for none.
+    /// </summary>
+    public string? Rollback { get; init; }
+
+    /// <summary>Command line arguments of the rollback file. Null: the same as <c>Arguments</c>.</summary>
+    public string? RollbackArguments { get; init; }
 }

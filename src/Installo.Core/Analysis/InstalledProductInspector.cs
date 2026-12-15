@@ -103,7 +103,7 @@ public static class InstalledProductInspector
 
         if (matches.Count == 0)
         {
-            diagnostics.Add(new Diagnostic("INS8101", Severity.Error,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.ProductNotFound, Severity.Error,
                 $"No installed product matches '{query}'. Check the product code, UpgradeCode or name (per-user products of other users are not visible)."));
             AddPending(diagnostics, pending);
             return new InstalledProductReport { Query = query, State = "NOT INSTALLED", PendingReboot = pending, Diagnostics = diagnostics };
@@ -111,7 +111,7 @@ public static class InstalledProductInspector
 
         var p = matches[0];
         if (matches.Count > 1)
-            diagnostics.Add(new Diagnostic("INS8108", Severity.Info,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.MultipleMatches, Severity.Info,
                 $"{matches.Count} products matched; inspecting {p.ProductCode}. Others: {string.Join(", ", matches.Skip(1).Take(5).Select(m => m.ProductCode))}."));
 
         var name = InstallerApi.GetProductInfo(p, "ProductName");
@@ -129,12 +129,12 @@ public static class InstalledProductInspector
         };
 
         if (stateValue != 5)
-            diagnostics.Add(new Diagnostic("INS8102", Severity.Error,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.InstallStateNotDefault, Severity.Error,
                 $"Install state is {state}, not DEFAULT. The product is partly installed or advertised only. Reinstall or run 'msiexec /fa' with the original package."));
 
         var localExists = !string.IsNullOrEmpty(local) && File.Exists(local);
         if (!localExists)
-            diagnostics.Add(new Diagnostic("INS8103", Severity.Error,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.CachedMsiMissing, Severity.Error,
                 $"The cached package {(string.IsNullOrEmpty(local) ? "is not registered" : local + " is missing")}. Repair and uninstall will fail until the original MSI is available (use the original MSI with /fvomus, or a Fix It / msizap-style cleanup)."));
 
         string? upgradeCode = null;
@@ -147,7 +147,7 @@ public static class InstalledProductInspector
             }
             catch (Exception ex) when (ex is MsiException or IOException or UnauthorizedAccessException)
             {
-                diagnostics.Add(new Diagnostic("INS8109", Severity.Warning, $"Could not read the cached package {local}: {ex.Message}"));
+                diagnostics.Add(new Diagnostic(AnalysisCodes.CachedPackageUnreadable, Severity.Warning, $"Could not read the cached package {local}: {ex.Message}"));
             }
         }
 
@@ -165,7 +165,7 @@ public static class InstalledProductInspector
         }
 
         if (brokenCount > 0)
-            diagnostics.Add(new Diagnostic("INS8104", Severity.Error,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.BrokenKeyPaths, Severity.Error,
                 $"{brokenCount} component(s) have a missing or broken key path (for example {broken[0].Name}). The next repair (or self-repair) will restore them; 'msiexec /fomus {{{p.ProductCode.Trim('{', '}')}}}' does this."));
 
         var related = new List<RelatedProduct>();
@@ -178,12 +178,12 @@ public static class InstalledProductInspector
         }
 
         if (related.Count > 0)
-            diagnostics.Add(new Diagnostic("INS8107", Severity.Info,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.SharedUpgradeCode, Severity.Info,
                 $"{related.Count} other product(s) share the UpgradeCode: {string.Join(", ", related.Select(r => $"{r.Name ?? r.ProductCode} {r.Version}".Trim()))}. Side-by-side versions usually mean a broken upgrade."));
 
         var arp = FindArp(p.ProductCode);
         if (arp is null)
-            diagnostics.Add(new Diagnostic("INS8106", Severity.Warning,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.NoArpEntry, Severity.Warning,
                 "No Add/Remove Programs entry was found. The product cannot be removed from Settings."));
         AddPending(diagnostics, pending);
 
@@ -292,7 +292,7 @@ public static class InstalledProductInspector
     private static void AddPending(List<Diagnostic> diagnostics, List<string> pending)
     {
         if (pending.Count > 0)
-            diagnostics.Add(new Diagnostic("INS8105", Severity.Warning,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.RestartPending, Severity.Warning,
                 $"A restart is pending ({string.Join(" ", pending)}) Install and uninstall may fail or leave files behind until the machine restarts."));
     }
 

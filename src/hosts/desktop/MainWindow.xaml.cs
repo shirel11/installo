@@ -20,6 +20,8 @@ namespace Installo.Studio;
 public partial class MainWindow : Window
 {
     private readonly RecentFiles _recent = new(RecentFiles.DefaultFile);
+    private readonly StudioSettings _settings = new(StudioSettings.DefaultFile);
+    private readonly AutoSaver _autoSaver;
     private readonly StudioServer _server;
     private StudioDocument? _doc;
     private DocumentWatcher? _watcher;
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
         _initialFile = initialFile;
         InitializeComponent();
         FlowDirection = Loc.IsHebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        _autoSaver = new AutoSaver(() => _doc, () => !_readOnly, ScheduleOnUi, OnAutoSaved, OnAutoSaveFailed, ShowSaveState) { Enabled = _settings.AutoSave };
         _server = new StudioServer(ServerLocator.ResolveDefault, () => Dispatcher.Invoke(CurrentInfo));
         _server.StateChanged += (state, detail) => Dispatcher.InvokeAsync(() => OnServerState(state, detail));
         _server.Notification += (method, p) => Dispatcher.InvokeAsync(() => OnServerNotification(method, p));
@@ -76,6 +79,13 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         ApplyChrome();
+    }
+
+    /// <inheritdoc />
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        _autoSaver.Flush();
     }
 
     /// <inheritdoc />
@@ -165,6 +175,18 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(ApplicationCommands.SaveAs, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
 
         MenuItem Item(string key, ICommand command) => new() { Header = Loc.T(key), Command = command, CommandTarget = this };
+        MenuItem AutoSaveItem()
+        {
+            var item = new MenuItem { Header = Loc.T("autoSave"), IsCheckable = true, IsChecked = _settings.AutoSave };
+            item.Click += (_, _) =>
+            {
+                _settings.SetAutoSave(item.IsChecked);
+                _autoSaver.Enabled = item.IsChecked;
+                _autoSaver.Flush();
+            };
+            return item;
+        }
+
         _recentMenu = new MenuItem { Header = Loc.T("openRecent") };
         _recentMenu.SubmenuOpened += (_, _) => FillRecentMenu();
         _recentMenu.Items.Add(new MenuItem()); // placeholder so the submenu opens
@@ -180,6 +202,8 @@ public partial class MainWindow : Window
                 Item("save", ApplicationCommands.Save),
                 Item("saveAs", ApplicationCommands.SaveAs),
                 Item("close", ApplicationCommands.Close),
+                new Separator(),
+                AutoSaveItem(),
                 new Separator(),
                 Item("exit", StudioCommands.Exit),
             },
@@ -265,6 +289,35 @@ public partial class MainWindow : Window
 
     private void SetStatus(string text) => StatusText.Text = text;
 
+    private void ShowSaveState(SaveState state) =>
+        SaveStateText.Text = _doc is null ? string.Empty : Loc.T(state switch { SaveState.Saving => "stateSaving", SaveState.Unsaved => "stateUnsaved", _ => "stateSaved" });
+
+    private static IDisposable ScheduleOnUi(TimeSpan delay, Action action)
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = delay };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            action();
+        };
+        timer.Start();
+        return new TimerHandle(timer);
+    }
+
+    private sealed class TimerHandle(System.Windows.Threading.DispatcherTimer timer) : IDisposable
+    {
+        public void Dispose() => timer.Stop();
+    }
+
+    private void OnAutoSaved(StudioDocument d)
+    {
+        _ = _server.DidSaveAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
+        UpdateTitle();
+    }
+
+    private void OnAutoSaveFailed(StudioDocument d, Exception e) =>
+        MessageBox.Show(this, Loc.T("saveFailed", d.FileName) + "\n" + e.Message, Loc.T("app"), MessageBoxButton.OK, MessageBoxImage.Error);
+
     // ----- documents ---------------------------------------------------------------------------------------------
 
     private async Task OnLoadedAsync()
@@ -285,6 +338,7 @@ public partial class MainWindow : Window
     /// <summary>Asks about unsaved changes. Returns false when the user cancelled (or a save failed).</summary>
     private bool ConfirmClose()
     {
+        _autoSaver.Flush();
         if (_doc is not { IsDirty: true } d)
         {
             return true;
@@ -384,6 +438,7 @@ public partial class MainWindow : Window
         }
 
         UpdateTitle();
+        _autoSaver.Refresh();
         SetStatus(Loc.T("ready"));
         _ = OpenInServerAsync(doc);
         OnDocumentAttachedToWeb();
@@ -411,6 +466,7 @@ public partial class MainWindow : Window
         _ = _server.DidCloseAsync(_doc.Uri);
         _diagnostics.Clear();
         _doc = null;
+        _autoSaver.Refresh();
     }
 
     private void CloseDocument()
@@ -437,6 +493,7 @@ public partial class MainWindow : Window
         PostToWeb(Protocol.HostMessages.TextChanged(d.Text, d.Version));
         _ = _server.DidChangeAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         UpdateTitle();
+        _autoSaver.Changed();
     }
 
     private bool SaveCurrent()
@@ -458,6 +515,7 @@ public partial class MainWindow : Window
 
         _ = _server.DidSaveAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         UpdateTitle();
+        _autoSaver.Refresh();
         return true;
     }
 
@@ -491,6 +549,7 @@ public partial class MainWindow : Window
         _ = _server.DidOpenAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         _recent.Add(d.Path);
         UpdateTitle();
+        _autoSaver.Refresh();
     }
 
     // ----- external changes --------------------------------------------------------------------------------------
@@ -531,6 +590,7 @@ public partial class MainWindow : Window
         }
 
         UpdateTitle();
+        _autoSaver.Refresh();
     }
 
     // ----- theme -------------------------------------------------------------------------------------------------

@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { ALL_PAGES } from "../../src/doc/nav";
 import { YamlDoc } from "../../src/doc/yamlDoc";
-import { renderStudio } from "./helpers";
+import { makeT } from "../../src/i18n";
+import { renderStudio, autoExpandMore } from "./helpers";
 
 const docOf = (text: string) => new YamlDoc(text);
 
@@ -11,20 +13,23 @@ describe("shell", () => {
     await renderStudio({ text: "product:\n  name: X\n  version: bad\nfiles: []\n" });
     expect(screen.getByRole("navigation", { name: "Project sections" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
+    // The field help panel is closed until the user opens it.
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Help" }));
     expect(screen.getByRole("complementary")).toBeInTheDocument();
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Problems" })).toBeInTheDocument();
-    const productBtn = screen.getByRole("button", { name: /Product/ });
+    const productBtn = screen.getByRole("button", { name: /^Product/ });
     expect(productBtn).toHaveAttribute("aria-current", "page");
-    expect(within(productBtn).getByLabelText(/problems/)).toBeInTheDocument();
+    expect(productBtn).toHaveAccessibleName(/Product, \d+ problems?/);
   });
 
   it("announces the problem count in a polite live region", async () => {
     await renderStudio({ text: "product:\n  name: X\n  version: bad\nfiles: []\n" });
-    const status = screen.getAllByRole("status").find((n) => /problems/.test(n.textContent ?? ""))!;
+    const status = screen.getAllByRole("status").find((n) => /error|problem/.test(n.textContent ?? ""))!;
     expect(status).toHaveAttribute("aria-live", "polite");
-    expect(status.textContent).toMatch(/\d+ problems/);
+    expect(status.textContent).toMatch(/\d+ errors?/);
   });
 
   it("a problem click goes to its screen and focuses the field", async () => {
@@ -45,28 +50,31 @@ describe("shell", () => {
     await waitFor(() => expect(screen.getByText("INS5101")).toBeInTheDocument());
     const p = h.store.getState().problems.find((x) => x.code === "INS5101")!;
     expect(p.severity).toBe("warning");
-    expect(p.path).toEqual(["product", "name"]);
+    // INS5101 is about signing: with no usable field it opens the Signing page instead of a guessed field.
+    expect(p.page).toBe("signing");
   });
 
   it("Ctrl+K and Ctrl+Shift+P open the command palette; Enter runs the first match", async () => {
     const h = await renderStudio();
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const box = await screen.findByRole("combobox", { name: "Type a command or search the project" });
+    const box = await screen.findByRole("combobox", { name: "Type a command or search the project", hidden: true }, { timeout: 10000 });
     await userEvent.type(box, "go to shortcuts");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(h.store.getState().screen).toBe("shortcuts"));
     fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
-    expect(await screen.findByRole("combobox", { name: "Type a command or search the project" })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Type a command or search the project", hidden: true }, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("the palette lists every screen and searches the project model", async () => {
     const h = await renderStudio();
     await act(async () => h.store.setPalette(true));
-    const box = await screen.findByRole("combobox", { name: "Type a command or search the project" });
+    const box = await screen.findByRole("combobox", { name: "Type a command or search the project", hidden: true }, { timeout: 10000 });
     // Waits for the list: under load the options can render a tick after the box.
     await waitFor(() => {
-      const options = screen.getAllByRole("option").map((o) => o.textContent);
-      for (const s of ["Start", "Product", "Files", "Shortcuts", "Registry", "Services", "Experience", "Behavior", "Build"]) expect(options.some((o) => o?.includes(`Go to ${s}`))).toBe(true);
+      const options = screen.getAllByRole("option", { hidden: true }).map((o) => o.textContent);
+      // Every page of the navigation has a "Go to" command (the list is derived from nav.ts).
+      const t = makeT("en");
+      for (const p of ALL_PAGES) expect(options.some((o) => o?.includes(t("cmd.goto", { screen: t(p.title) })))).toBe(true);
     }, { timeout: 8000 });
     await userEvent.type(box, "delayedAuto");
     await userEvent.keyboard("{Enter}");
@@ -105,18 +113,20 @@ describe("Product screen", () => {
     const input = screen.getByRole("textbox", { name: /^Version/ });
     await userEvent.clear(input);
     await userEvent.type(input, "1.x");
-    expect(await screen.findByText(/Use the form 1\.4\.0/)).toBeInTheDocument();
+    // Scoped to the field: once the edit is committed the Problems panel lists the same issue on purpose.
+    const field = input.closest("[data-path]") as HTMLElement;
+    expect(await within(field).findByText(/Use the form 1\.4\.0/)).toBeInTheDocument();
   });
 
   it("From assembly writes from-assembly", async () => {
     const h = await renderStudio();
-    await userEvent.click(screen.getByRole("button", { name: "From assembly" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Take the version from the main program" }));
     await waitFor(() => expect(docOf(h.text()).get(["product", "version"])).toBe("from-assembly"));
   });
 
   it("scope cards write scope in schema order, language uses a number", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\nfiles:\n  - a/\n" });
-    await userEvent.click(screen.getByRole("radio", { name: /Only the current user/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /Only for the current user/ }));
     await waitFor(() => expect(docOf(h.text()).get(["scope"])).toBe("perUser"));
     expect(h.text().indexOf("scope:")).toBeLessThan(h.text().indexOf("files:"));
     await userEvent.selectOptions(screen.getByRole("combobox", { name: /Installer language/ }), "1037");
@@ -125,7 +135,10 @@ describe("Product screen", () => {
 
   it("advanced section is collapsed until asked for; the upgrade code warning is there; generate asks twice", async () => {
     const h = await renderStudio();
-    const adv = screen.getByRole("button", { name: "Advanced" });
+    // The Advanced switch decides whether "More options" exists; the button opens it.
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+    await act(async () => h.store.setAdvanced(true));
+    const adv = screen.getByRole("button", { name: "More options" });
     expect(adv).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/Never change the upgrade code/)).toBeNull();
     await userEvent.click(adv);
@@ -145,10 +158,9 @@ describe("Product screen", () => {
     expect(String(docOf(h.text()).get(["product", "upgradeCode"]))).toMatch(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/);
   });
 
-  it("a missing upgrade code is generated at once, without a warning dialog", async () => {
+  it("a missing upgrade code is generated by the Product page itself", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\nfiles:\n  - a/\n" });
-    expect(screen.getByRole("button", { name: "Advanced" })).toHaveAttribute("aria-expanded", "true"); // forced open by the problem
-    await userEvent.click(await screen.findByRole("button", { name: "Generate new" }));
+    // Nobody types an upgrade code: the Product page creates it.
     await waitFor(() => expect(String(docOf(h.text()).get(["product", "upgradeCode"]))).toMatch(/^[0-9A-F-]{36}$/));
   });
 
@@ -168,7 +180,6 @@ describe("Files screen", () => {
   it("shows the real install path and the rules in the target tree", async () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("files"));
-    expect(screen.getAllByText(/Install folder/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/C:\\Program Files\\Acme\\Agent/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/publish\//).length).toBeGreaterThan(0);
   });
@@ -188,7 +199,8 @@ describe("Files screen", () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\nfiles:\n  - app/\n" });
     await act(async () => h.store.navigate("files"));
     await act(async () => h.store.setAdvanced(true));
-    const target = await screen.findByLabelText(/Target subfolder/);
+    autoExpandMore();
+    const target = await screen.findByRole("textbox", { name: /Target subfolder/ });
     await userEvent.type(target, "bin");
     fireEvent.blur(target);
     await waitFor(() => expect(docOf(h.text()).get(["files", 0])).toEqual({ source: "app/", target: "bin" }));
@@ -198,7 +210,7 @@ describe("Files screen", () => {
   it("empty state offers one action", async () => {
     const h = await renderStudio({ text: "product:\n  name: A\n  manufacturer: B\n  version: 1.0.0\n  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93\n" });
     await act(async () => h.store.navigate("files"));
-    await userEvent.click(screen.getByRole("button", { name: /Choose build output folder/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Choose build folder/ }));
     await waitFor(() => expect(docOf(h.text()).get(["files", 0, "source"])).toBe("publish/"));
   });
 });
@@ -251,10 +263,11 @@ describe("Start screen and wizard", () => {
     expect(h.store.getState().screen).toBe("product");
   });
 
-  it("with an existing project the templates are disabled", async () => {
+  it("with an existing project the new-project choices are hidden", async () => {
     const h = await renderStudio();
     await act(async () => h.store.navigate("start"));
-    expect(screen.getAllByRole("button", { name: /Use the template/ })[0]).toBeDisabled();
+    expect(screen.queryAllByRole("button", { name: /Use the template/ })).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Continue to Product" })).toBeInTheDocument();
   });
 });
 

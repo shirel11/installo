@@ -32,6 +32,11 @@ internal sealed partial class DialogCatalog
             var target = _pages[index];
             var page = _customPages.FirstOrDefault(p => PageDialogName(p) == target);
             var when = page is null ? null : PageLayout.EffectiveWhen(page);
+            if (when is not null && negated.Contains("NOT (" + when + ")"))
+            {
+                continue; // the parts of a split page share one condition: this one cannot hold when the part before it was skipped
+            }
+
             d.Event(control, "NewDialog", target, PageLayout.Combine(baseCondition, when, negated), ordering);
             if (when is null)
             {
@@ -52,10 +57,19 @@ internal sealed partial class DialogCatalog
         d.Line("BannerLine", 0, 44, 370);
 
         var y = PageLayout.Top;
-        foreach (var field in page.Fields)
+        var textIndex = 0;
+        foreach (var row in PageLayout.Rows(page))
         {
-            AddField(d, field, y);
-            y += PageLayout.RowHeight(field);
+            if (row.Field is { } field)
+            {
+                AddField(d, field, y, row.When);
+            }
+            else
+            {
+                AddText(d, row, ++textIndex, y);
+            }
+
+            y += PageLayout.RowHeight(row);
         }
 
         Navigation(d);
@@ -70,7 +84,20 @@ internal sealed partial class DialogCatalog
         return d;
     }
 
-    private void AddField(DialogSpec d, FieldSpec field, int y)
+    // A text, heading or link row of a page made of blocks. Text keeps [PROPERTY] references so Windows Installer expands them.
+    private static void AddText(DialogSpec d, PageRow row, int index, int y)
+    {
+        var id = "X_" + index;
+        var height = PageLayout.TextHeight(row.Text ?? string.Empty);
+        d.Label(id, PageLayout.LabelX, y, 330, height, row.Bold ? "BoldFont" : "DefaultFont", row.Text ?? string.Empty, NoPrefix);
+        if (!string.IsNullOrWhiteSpace(row.When))
+        {
+            d.Condition(id, "Show", row.When);
+            d.Condition(id, "Hide", $"NOT ({row.When})");
+        }
+    }
+
+    private void AddField(DialogSpec d, FieldSpec field, int y, string? when)
     {
         var id = field.Id;
         var controls = new List<string>();
@@ -134,12 +161,12 @@ internal sealed partial class DialogCatalog
             controls.Add("H_" + id);
         }
 
-        if (!string.IsNullOrWhiteSpace(field.When))
+        if (!string.IsNullOrWhiteSpace(when))
         {
             foreach (var control in controls)
             {
-                d.Condition(control, "Show", field.When);
-                d.Condition(control, "Hide", $"NOT ({field.When})");
+                d.Condition(control, "Show", when);
+                d.Condition(control, "Hide", $"NOT ({when})");
             }
         }
     }

@@ -73,6 +73,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1093"></a>`INS1093` | Error | A site binding is not valid: no binding at all, bad protocol, address, port or host name, an https binding without `certificate`, or a certificate or SNI setting on an http binding. |
 | <a id="ins1094"></a>`INS1094` | Error | An application pool, site, or application or virtual directory is defined twice (names are compared ignoring case). |
 | <a id="ins1095"></a>`INS1095` | Warning | An application pool runs as LocalSystem, which has full control of the computer. |
+| <a id="ins1096"></a>`INS1096` | Error | Features are nested more than 4 levels deep (`features[].features`). |
+| <a id="ins1097"></a>`INS1097` | Info | A required feature sits inside a feature that is not required, so the parent was made required too. |
 | <a id="ins1050"></a>`INS1050` | Error | A page id is not a valid identifier (letters, digits and `_`, at most 72 characters). |
 | <a id="ins1051"></a>`INS1051` | Error | Two pages share the same id. |
 | <a id="ins1052"></a>`INS1052` | Error | A field id is not a public property name (upper case letters, digits and `_`). |
@@ -82,10 +84,17 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1056"></a>`INS1056` | Error | A `pattern` is not a valid .NET regular expression. |
 | <a id="ins1057"></a>`INS1057` | Error | An action `run` is not one of `test-sql`, `test-port`, `test-http`, `test-path`. |
 | <a id="ins1058"></a>`INS1058` | Warning | A `password` field has a default value. It is ignored because it would be stored in the MSI in clear text. |
-| <a id="ins1059"></a>`INS1059` | Error | A `when` condition is not well formed (unbalanced quote or parenthesis, or it ends with an operator). |
-| <a id="ins1060"></a>`INS1060` | Error | A page has no fields. |
+| <a id="ins1059"></a>`INS1059` | Error | A `when` condition is not well formed. The message names the first syntax error and its position (unclosed quote or parenthesis, a missing operand, an operator in the wrong place). |
+| <a id="ins1060"></a>`INS1060` | Error | A page has neither `fields` nor `blocks`. |
 | <a id="ins1061"></a>`INS1061` | Error | A default value does not fit the field type (for example a port outside 1 to 65535, or a checkbox default that is not true or false). |
 | <a id="ins1062"></a>`INS1062` | Warning | A field option (`options`, `min`, `max`) does not apply to the field type and is ignored. |
+| <a id="ins1063"></a>`INS1063` | Error | A custom page gives `blocks` together with `fields` or `actions`. Use one of them (put fields and actions inside `blocks`). |
+| <a id="ins1064"></a>`INS1064` | Error | `columns` inside `columns`, a `columns` block without 2 or 3 columns, or blocks nested deeper than 4 levels of `group` and `columns`. |
+| <a id="ins1065"></a>`INS1065` | Error | A `part` is used on a custom page, on a standard screen it does not belong to, or twice on the same screen. |
+| <a id="ins1066"></a>`INS1066` | Error | A standard screen with `blocks` lacks a required part (`licenseText` and `licenseAccept`, `folderPicker`, `progressBar`, `maintenanceOptions`), or a required part has a `when`. |
+| <a id="ins1067"></a>`INS1067` | Error | `hidden` on a standard screen that cannot be hidden. Only `welcome`, `folder` and `ready` can. |
+| <a id="ins1068"></a>`INS1068` | Error | A `field` or `action` block on a standard screen that takes no inputs. They fit only on `welcome`, `license`, `folder`, `ready` and custom pages. |
+| <a id="ins1069"></a>`INS1069` | Error | An `image` block is not an existing `.png` file, a `link` `url` or a button `open` address is not an `https://` address. |
 | <a id="ins1070"></a>`INS1070` | Error | A file extension in `fileAssociations` or `contextMenu` does not start with a dot, or contains a space or one of `\ / : * ? " < > | [ ] %`. |
 | <a id="ins1071"></a>`INS1071` | Error | A `progId` is not 1 to 39 characters of letters, digits, `.`, `_` or `-` starting with a letter, or two associations use the same ProgId. |
 | <a id="ins1072"></a>`INS1072` | Error | A protocol `scheme` is not letters, digits, `+`, `-` or `.`, starting with a letter. |
@@ -99,10 +108,23 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1103"></a>`INS1103` | Error | `expect[].http` is not an `http://` or `https://` URL to `localhost`, `127.0.0.1` or `[::1]`. The Sandbox test only reaches the machine itself. |
 | <a id="ins1104"></a>`INS1104` | Error | `expect[].registry` does not start with `HKLM`, `HKCU`, `HKCR` or `HKU` followed by a key path. |
 | <a id="ins1105"></a>`INS1105` | Error | `expect[].minVersion` is not a version with two to four numeric fields, for example `1.4.0`. |
+| <a id="ins1106"></a>`INS1106` | Error | A language is not known: `product.language`, an entry of `ui.languages` or a key of `ui.strings` is neither an LCID number nor a culture name that Installo has texts for (en, he, de, fr, es, it, pt-BR, ru, ar, ja, zh-CN). The message suggests the closest name. |
+| <a id="ins1107"></a>`INS1107` | Error | `ui.languages` is empty or lists a language twice. |
+| <a id="ins1108"></a>`INS1108` | Warning | `product.language` is not the first entry of `ui.languages` (`product.language` stays the default language), or `ui.strings` has texts for a language that is not the product language or listed in `ui.languages`. |
+| <a id="ins1109"></a>`INS1109` | Warning | `ui.strings` uses a key the installer UI does not have. The text is ignored and the message suggests the closest key. |
 | <a id="ins1080"></a>`INS1080` | Error | A font file in `fonts` is not a `.ttf`, `.otf` or `.ttc` file (the extension cannot contain a wildcard). |
 | <a id="ins1081"></a>`INS1081` | Error | A certificate file in `certificates` is not a `.cer`, `.crt`, `.pem`, `.der`, `.pfx` or `.p12` file. |
 | <a id="ins1082"></a>`INS1082` | Error | `certificates[].passwordProperty` is not a valid public property name (UPPER CASE letters, digits, `_` and `.`). |
 | <a id="ins1083"></a>`INS1083` | Error | `certificates[].passwordProperty` is set for a file that is not a PFX. |
+| <a id="ins1077"></a>`INS1077` | Error | `requirements.windows` is not a version such as `10.0.17763` or `6.1`, or one of the aliases `7`, `8`, `8.1`, `10`, `11`, `server2008r2`, `server2012`, `server2012r2`, `server2016`, `server2019`, `server2022`, `server2025`. |
+| <a id="ins1078"></a>`INS1078` | Error | `requirements.memoryMb` is not a whole number from 1 to 4194304. |
+| <a id="ins1079"></a>`INS1079` | Error | A `requirements.installed` entry does not name exactly one of `registry`, `file` and `product`. |
+| <a id="ins1084"></a>`INS1084` | Error | The `registry` path (`HKLM\Software\Vendor\Product@Value`), the `file` path (a `[PROPERTY]` or drive letter, a folder and a file name) or the `product` upgrade code (a GUID) of a `requirements.installed` entry is malformed. |
+| <a id="ins1085"></a>`INS1085` | Error | A `requirements.installed[].minVersion` is not up to four numbers separated by dots. |
+| <a id="ins1086"></a>`INS1086` | Error | `requirements.admin` is true in a package with `scope: perUser`, which never runs elevated. |
+| <a id="ins1087"></a>`INS1087` | Error | A `requirements.custom` entry has no `condition`, or the condition is not well formed. |
+| <a id="ins1088"></a>`INS1088` | Error | A driver `inf` is not a `.inf` file given as a path relative to the install folder (no drive, no `..`, none of `: * ? " < > \| [ ]`). |
+| <a id="ins1089"></a>`INS1089` | Error | `drivers` is used in a package that is not `scope: perMachine`: installing a driver needs administrator rights. |
 | <a id="ins1110"></a>`INS1110` | Error | An `iniFiles` section or key name is blank or contains a line break. |
 | <a id="ins1111"></a>`INS1111` | Error or warning | An `iniFiles` entry has no `value` although its action needs one (error: Windows Installer cannot write an empty value), or has a `value` with `action: remove`, which ignores it (warning). |
 | <a id="ins1112"></a>`INS1112` | Error | `iniFiles[].file` is not a relative file name: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
@@ -111,9 +133,11 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1115"></a>`INS1115` | Error | `eventLogs[].log` is invalid or reserved by Windows (`Security`, `AppEvent`, `SecEvent`, `SysEvent`). |
 | <a id="ins1116"></a>`INS1116` | Error | `eventLogs[].categoryCount` is not a number from 1 to 65535, or `categoryMessageFile` is set without `categoryCount`. |
 | <a id="ins1117"></a>`INS1117` | Error | The same event source is registered twice in the same log. |
+| <a id="ins1118"></a>`INS1118` | Error | `ui.accent` is not a color in the form `#RRGGBB`. |
+| <a id="ins1119"></a>`INS1119` | Error or warning | A `services[].recovery` entry is not valid: an action is `run` but there is no `command` (error), a number is too large (error), or `command` is set while no action is `run` (warning, the command is ignored). |
 | <a id="ins1120"></a>`INS1120` | Error | `scripts[].run` is not a relative file path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
 | <a id="ins1121"></a>`INS1121` | Error | `scripts[].run` is not a `.ps1`, `.exe`, `.cmd` or `.bat` file. |
-| <a id="ins1122"></a>`INS1122` | Error | `scripts[].when` has a value other than `install`, `uninstall` or `repair`, is an empty list, or repeats a value. |
+| <a id="ins1122"></a>`INS1122` | Error | `scripts[].when` has a value other than `install`, `upgrade`, `uninstall` or `repair`, is an empty list, repeats a value, or lists both `install` and `upgrade` (`install` also runs when an older version is replaced). A `rollback` or `run` path reuses INS1120 and INS1121. |
 | <a id="ins1123"></a>`INS1123` | Error | `scripts[].condition` is not a well formed MSI condition (unbalanced quotes or parentheses, or a dangling operator). |
 | <a id="ins1124"></a>`INS1124` | Error | `scripts[].arguments` contains a line break or another control character. |
 | <a id="ins1130"></a>`INS1130` | Error | A `${name}` reference names a variable that is not declared under `variables`, in the selected profile or with `--var`. The message suggests the closest name. See [profiles](profiles.md). |
@@ -131,15 +155,25 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1150"></a>`INS1150` | Error | An `instrumentation` `manifest` or `resourceFile` is not a relative path: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
 | <a id="ins1151"></a>`INS1151` | Error | An `instrumentation` `manifest` is not a `.man` or `.xml` file, or a `resourceFile` is not a `.dll` or `.exe` file. |
 | <a id="ins1152"></a>`INS1152` | Error | The same manifest is listed twice in `etwManifests` or twice in `perfCounters`. |
+| <a id="ins1153"></a>`INS1153` | Error | A standard button (back, next, cancel) or a custom button id is listed twice in the `buttons` of one screen or page. |
 | <a id="ins1160"></a>`INS1160` | Error | `instances.property` is missing, is not an UPPER CASE public property name, is reserved (for example `INSTALLDIR`, `MSINEWINSTANCE`, `TRANSFORMS`), or is also defined under `properties`. |
 | <a id="ins1161"></a>`INS1161` | Error | An instance `id` is missing or not valid: 1 to 20 letters, digits or `_`, starting with a letter. |
 | <a id="ins1162"></a>`INS1162` | Error | The same instance `id` is listed twice (compared without regard to case). |
 | <a id="ins1163"></a>`INS1163` | Error | `instances` has no `list`, or the list is empty. |
 | <a id="ins1164"></a>`INS1164` | Error | An instance `productName` is blank or longer than 255 characters, or an `installDir` is blank. |
+| <a id="ins1165"></a>`INS1165` | Error | An item of `buttons` has the wrong shape: neither `button` nor `id`, both, an unknown standard button name, an invalid custom id, a missing or too long `text`, or a key that does not belong. |
+| <a id="ins1166"></a>`INS1166` | Error | The `action` of a custom button is missing, has none or more than one of `open`, `run`, `goto`, `copy`, or has an unknown key. |
+| <a id="ins1167"></a>`INS1167` | Error | The standard `next` button of a screen or page has `hidden: true`: it is the only way forward. Change its `text` instead. |
+| <a id="ins1168"></a>`INS1168` | Error | A `goto` target is neither a page id nor a standard screen before the install (welcome, license, folder, features, ready). |
+| <a id="ins1169"></a>`INS1169` | Error | The `run` command of a button is empty, or it or its `args` have control characters. |
 | <a id="ins1133"></a>`INS1133` | Error | A `variables` or `profiles` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a reserved name (`git.*`, `env:*`) or a value that is not text. |
 | <a id="ins1134"></a>`INS1134` | Error | Variables refer to each other in a circle. |
 | <a id="ins1135"></a>`INS1135` | Error | A `${` reference is not closed or has no name. Write `$${` for a literal `${`. |
 | <a id="ins1136"></a>`INS1136` | Error | A `${env:NAME}` reference names an environment variable that is not set. |
+| <a id="ins1137"></a>`INS1137` | Error | A `${asset:name}` reference names an asset that is not declared under `assets`. The message suggests the closest name. See [variables and texts](variables-and-texts.md). |
+| <a id="ins1138"></a>`INS1138` | Error | A `${text:key}` reference names a text that is not declared under `texts`. The message suggests the closest key. See [variables and texts](variables-and-texts.md). |
+| <a id="ins1139"></a>`INS1139` | Error | An `assets` or `texts` section is malformed: a name with other characters than letters, digits, `_`, `-` and `.`, a value of the wrong shape, an empty text, the same language twice, or an asset or text that refers to another asset or text. |
+| <a id="ins1149"></a>`INS1149` | Error | The file of an asset does not exist. The message points at the asset definition. Paths are relative to the YAML file. |
 | <a id="ins1190"></a>`INS1190` | Error | An `outputs.admx` policy name is not a valid id: use letters, digits and underscores, start with a letter or underscore, no double underscore. |
 | <a id="ins1191"></a>`INS1191` | Error | Two `outputs.admx` policies have the same name. |
 | <a id="ins1192"></a>`INS1192` | Error | `outputs.admx` has no policies, an enum policy has no `items`, `items` is given for another type, or `min` is larger than `max`. |
@@ -148,6 +182,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1195"></a>`INS1195` | Error | `outputs.msix.publisher` is not a distinguished name such as `CN=Acme Ltd`. |
 | <a id="ins1196"></a>`INS1196` | Error | An `outputs.msix.capabilities` entry is not a capability name (letters and digits, starting with a letter). |
 | <a id="ins1197"></a>`INS1197` | Error | `outputs.msix.minVersion` is not four numbers such as `10.0.17763.0`. |
+| <a id="ins1174"></a>`INS1174` | Warning | A condition (`when`, a script `condition` or a custom requirement) reads a property that nothing defines (not a Windows Installer property, not under `properties`, not a page field). An unknown property is empty, so the condition does not work as written. The message suggests a close name. |
 | <a id="ins1170"></a>`INS1170` | Error | A `mergeModules` file does not have the `.msm` extension. |
 | <a id="ins1171"></a>`INS1171` | Error | `mergeModules[].language` is not a language id from 0 to 65535. |
 | <a id="ins1172"></a>`INS1172` | Error | `mergeModules[].directory` is not `INSTALLDIR` or a relative folder path (no `..`, drive letter or invalid characters). |
@@ -238,10 +273,25 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3062"></a>`INS3062` | Error | The `.inf` of a driver prerequisite does not exist. |
 | <a id="ins3063"></a>`INS3063` | Error | A driver prerequisite has no `.cat` catalog file next to the `.inf`. Windows refuses a driver package without a signed catalog. |
 | <a id="ins3064"></a>`INS3064` | Warning | The driver catalog is not Authenticode signed. The driver fails to install on machines with Secure Boot or driver signature enforcement. |
+| <a id="ins3065"></a>`INS3065` | Error | A catalog prerequisite download has no pinned SHA-256 and also no accepted signers or expected product, so `setup.exe` could not verify it. |
+| <a id="ins3070"></a>`INS3070` | Info | The `blocks` of the standard screens (`ui.screens`) are used only by the modern UI. The classic dialogs, which are the fallback, apply only `hidden` (folder screen). |
+| <a id="ins3071"></a>`INS3071` | Info | A page with `blocks` is too tall for one classic dialog, so the classic UI (the fallback) shows it split into several dialogs (titles with " (2)", " (3)"). The modern UI scrolls and is not affected. |
+| <a id="ins3072"></a>`INS3072` | Error | `requirements.architecture` contradicts `platform`: a package built for x64 or arm64 cannot require 32-bit Windows, and an arm64 package cannot require x64. |
+| <a id="ins3073"></a>`INS3073` | Error | A requirement produces a launch condition longer than 255 characters (the text of `Installed OR (...)` counts), or its message is longer than 255 characters. |
+| <a id="ins3074"></a>`INS3074` | Error | Two requirements produce the same launch condition. |
+| <a id="ins3075"></a>`INS3075` | Error | The `inf` file of a `drivers` entry is not among the installed files. |
+| <a id="ins3076"></a>`INS3076` | Warning | A script uses `when: upgrade`, but `product.productCode` is fixed (minor upgrade or patch mode), so there is no major upgrade and the script never runs. |
+| <a id="ins3077"></a>`INS3077` | Error | More than 12 `drivers`: that is all the reserved sequence numbers hold. |
+| <a id="ins3078"></a>`INS3078` | Info | Drivers are added with `pnputil` as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
+| <a id="ins3080"></a>`INS3080` | Error | The installed path of a driver is too long for the 255 characters of the data passed to the driver action. |
+| <a id="ins3090"></a>`INS3090` | Info | `ui.screens.features` is set, but no feature is both optional and visible (not `required`, not `hidden`), so the features screen is never shown. |
 | <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
 | <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
 | <a id="ins3101"></a>`INS3101` | Error | MSBuild integration: building MSI packages needs Windows (msi.dll and cabinet.dll). |
 | <a id="ins3102"></a>`INS3102` | Error | MSBuild integration: the packaged build host was not found or could not start (it needs the .NET 10 runtime). |
+| <a id="ins3103"></a>`INS3103` | Warning | A `ui.strings` text has other placeholders (`[ProductName]`, `%PRODUCT%`, `[1]` ...) than the built-in text it replaces, so the value may not show. |
+| <a id="ins3104"></a>`INS3104` | Warning | `ui.languages` lists several languages, but the classic dialogs (`ui.style: classic`, or a modern UI that could not be used) show the default language only. |
+| <a id="ins3105"></a>`INS3105` | Warning | The product language has no installer texts of its own, so the dialogs use English. The database codepage still follows the language. |
 | <a id="ins3110"></a>`INS3110` | Error | The `program` of a file association, protocol or context menu entry is not among the installed files. |
 | <a id="ins3111"></a>`INS3111` | Error | The `icon` of a file association, protocol or context menu entry is not among the installed files. |
 | <a id="ins3112"></a>`INS3112` | Error | A shell entry produces a registry key longer than 255 characters, or the derived ProgId is not valid. Set `progId` explicitly. |
@@ -254,12 +304,15 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3125"></a>`INS3125` | Error | The same certificate is listed twice for the same store and location. |
 | <a id="ins3126"></a>`INS3126` | Error | The PFX password property is also defined in `properties` (that would store the password in the MSI) or is reserved. |
 | <a id="ins3127"></a>`INS3127` | Error | A certificate entry could not be turned into installer rows. |
+| <a id="ins3128"></a>`INS3128` | Warning | A text under `texts` has no translation for a language of `ui.languages` (and is not a plain string). The default language text is shown for that language, or the key name when the default language has none. Reported by the parser, at the text. |
+| <a id="ins3129"></a>`INS3129` | Info | A text under `texts` is never referenced as `${text:key}`. Reported by the parser, at the text. |
 | <a id="ins3130"></a>`INS3130` | Error | The `iis` section cannot be used: the package is not per-machine, or an account identity has no password property. |
 | <a id="ins3131"></a>`INS3131` | Error | The physical path of an IIS site, application or virtual directory is not a folder of the package. |
 | <a id="ins3132"></a>`INS3132` | Info | A launch condition was added: the install stops with a clear message when IIS is not turned on. |
 | <a id="ins3133"></a>`INS3133` | Warning | The package is 32-bit. On 64-bit Windows a 32-bit installer cannot reach the IIS configuration; use `platform: x64`. |
 | <a id="ins3140"></a>`INS3140` | Warning | The baseline MSI could not be read, so the File.Sequence numbers of existing files were not kept. |
 | <a id="ins3141"></a>`INS3141` | Info | File.Sequence numbers were kept from the baseline; new files were numbered after the highest one. |
+| <a id="ins3142"></a>`INS3142` | Info | A page or standard screen has custom footer `buttons` that the classic dialogs (the fallback) cannot show: `open`, `run` and `copy` buttons, a `goto` to a screen the classic wizard does not have, or more than two. They are used only by the modern UI. One per screen or page. |
 | <a id="ins3150"></a>`INS3150` | Error | The `messageFile` (or `categoryMessageFile`) of an event source is not among the installed files and is not a literal path (`%SystemRoot%\...`) or `dotnet`. |
 | <a id="ins3151"></a>`INS3151` | Error | Event sources are written under `HKLM`, so `eventLogs` needs `scope: perMachine` (per-user and dual-purpose packages are refused). |
 | <a id="ins3152"></a>`INS3152` | Error | An INI section, key or value is longer than the IniFile table allows (96, 128 and 255 characters). |
@@ -518,6 +571,27 @@ These come from `installo log` and `installo doctor`, which inspect a finished i
 | <a id="ins8201"></a>`INS8201` | Info | `installo explain`: custom actions run code as SYSTEM (deferred, no impersonation). Review them before deploying. |
 | <a id="ins8202"></a>`INS8202` | Info | `installo explain`: the MSI is not digitally signed. |
 | <a id="ins8203"></a>`INS8203` | Info | `installo explain`: the package can request a restart (ScheduleReboot, ForceReboot or a REBOOT default). |
+
+## INS9xxx: import
+
+Codes of `installo import` (WiX, MSI, Inno Setup and Visual Studio setup projects).
+
+| Code | Severity | Meaning |
+|---|---|---|
+| <a id="ins9001"></a>`INS9001` | Error | The source file or folder does not exist, or holds no WiX source. (A warning when one file of a multi-file source is missing.) |
+| <a id="ins9002"></a>`INS9002` | Error | A WiX source file is not well-formed XML. |
+| <a id="ins9003"></a>`INS9003` | Warning | A preprocessor variable could not be resolved and was left as written. |
+| <a id="ins9004"></a>`INS9004` | Warning | A preprocessor include or conditional could not be processed exactly. |
+| <a id="ins9010"></a>`INS9010` | Warning | Something was imported approximately. Check the import report. |
+| <a id="ins9011"></a>`INS9011` | Warning | Something could not be mapped to Installo. Check the import report. |
+| <a id="ins9012"></a>`INS9012` | Warning | Required information was missing in the source and a value was generated. |
+| <a id="ins9020"></a>`INS9020` | Error | A table or stream of the MSI could not be read. |
+| <a id="ins9021"></a>`INS9021` | Warning | A file of the MSI could not be extracted from its cabinet or source folder. |
+| <a id="ins9022"></a>`INS9022` | Warning | The UpgradeCode of the MSI was kept. Changing it would break upgrades of installed copies. |
+| <a id="ins9030"></a>`INS9030` | Error | The generated YAML does not parse. This is a bug in the importer; please report it. |
+| <a id="ins9040"></a>`INS9040` | Error | The source holds no product, package or bundle that can be imported (for example a merge module). |
+| <a id="ins9050"></a>`INS9050` | Error | The source file is not a valid Inno Setup script or Visual Studio setup project (for example unbalanced braces). |
+| <a id="ins9051"></a>`INS9051` | Warning | The UpgradeCode was taken from the Inno Setup AppId. Installed Inno copies are not upgraded by the MSI. |
 
 ## INS95xx: repackage
 

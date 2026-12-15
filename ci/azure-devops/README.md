@@ -47,7 +47,7 @@ steps:
 | `toolVersion` | latest | Version of the `Installo.Cli` tool. |
 | `toolSource` | | NuGet source to install the tool from. |
 | `nativeDir` | | Folder with the native DLLs (x86, x64, arm64). Otherwise the installo-native zip of a GitHub release is downloaded. |
-| `nativeRepo` | `installo/installo` | Repository whose release has the native zip. |
+| `nativeRepo` | `shirel11/installo` | Repository whose release has the native zip. |
 | `nativeTag` | latest | Release tag of the native zip. |
 | `githubToken` | | Optional token for the download (secret variable). |
 

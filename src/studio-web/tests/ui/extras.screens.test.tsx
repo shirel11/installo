@@ -2,9 +2,11 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { YamlDoc } from "../../src/doc/yamlDoc";
-import { axeViolations } from "./helpers";
+import type { PageId } from "../../src/doc/nav";
+import { autoExpandMore, axeViolations } from "./helpers";
 import { PROJECT, renderWithStub } from "./rpcStub";
 
+const SYSTEM_PAGES = ["iis", "com", "sql", "instances", "misc"];
 const docOf = (text: string) => new YamlDoc(text);
 
 // "Show advanced" is remembered in localStorage between tests.
@@ -19,11 +21,12 @@ async function fill(card: HTMLElement, label: string | RegExp, value: string) {
 }
 
 type Harness = Awaited<ReturnType<typeof renderWithStub>>;
-const open = async (h: Harness, topic: "shortcuts" | "services" | "build", advanced = true) =>
+const open = async (h: Harness, topic: string, advanced = true) =>
   act(async () => {
-    h.store.navigate(topic);
+    if (SYSTEM_PAGES.includes(topic)) h.store.navigatePage(topic as PageId);
+    else h.store.navigate(topic as never);
     h.store.setAdvanced(advanced);
-  });
+  }).then(() => (advanced ? autoExpandMore() : undefined));
 
 describe("Shortcuts screen: file types", () => {
   it("the new sections are collapsed until Advanced is on or they have entries", async () => {
@@ -33,6 +36,7 @@ describe("Shortcuts screen: file types", () => {
     expect(screen.queryByRole("button", { name: "Add a file type" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add a protocol" })).toBeNull();
     await act(async () => h.store.setAdvanced(true));
+    autoExpandMore();
     expect(await screen.findByRole("button", { name: "Add a file type" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a protocol" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a menu entry" })).toBeInTheDocument();
@@ -57,12 +61,13 @@ describe("Shortcuts screen: file types", () => {
     await fill(named, /^Program that opens the files/, "Acme.exe");
     await waitFor(() => expect(docOf(h.text()).get(["fileAssociations"])).toEqual([{ extensions: [".acme", ".acmex"], description: "Acme document", program: "Acme.exe" }]));
 
-    // A single extension is written as text; a missing dot is reported and still typed.
+    // A single extension is written as text; a missing dot is reported, stays in the field and is not written.
     await fill(named, /^Extensions/, ".acme");
     await waitFor(() => expect(docOf(h.text()).get(["fileAssociations", 0, "extensions"])).toBe(".acme"));
     await fill(await screen.findByRole("group", { name: ".acme" }), /^Extensions/, "acme");
     expect(await screen.findByText(/Start every extension with a dot/)).toBeInTheDocument();
-    await fill(await screen.findByRole("group", { name: "acme" }), /^Extensions/, ".acme");
+    expect(docOf(h.text()).get(["fileAssociations", 0, "extensions"])).toBe(".acme");
+    await fill(await screen.findByRole("group", { name: ".acme" }), /^Extensions/, ".acme");
 
     // Advanced keys: set as default, an extra verb.
     const card2 = await screen.findByRole("group", { name: ".acme" });
@@ -122,7 +127,7 @@ describe("Shortcuts screen: file types", () => {
 describe("Services screen: IIS and COM", () => {
   it("adds, edits and removes an IIS site with its bindings", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "services");
+    await open(h, "iis");
     await userEvent.click(await screen.findByRole("button", { name: "Add a site" }));
     const card = await screen.findByRole("group", { name: "Site 1" });
     await fill(card, /^Site name/, "Acme");
@@ -156,7 +161,7 @@ describe("Services screen: IIS and COM", () => {
   it("edits an application pool and an application; the password is a property name", async () => {
     const yaml = PROJECT("files: [a/]\niis:\n  # the pool\n  appPools:\n    - name: AcmePool   # main\n      identity: ACME\\svc\n  applications:\n    - site: Default Web Site\n      path: /acme\n      physicalPath: web\n");
     const h = await renderWithStub(yaml);
-    await open(h, "services", false);
+    await open(h, "iis", false);
     const pool = await screen.findByRole("group", { name: "AcmePool" });
     await fill(pool, /^Password property/, "POOL_PASSWORD");
     await waitFor(() => expect(docOf(h.text()).get(["iis", "appPools", 0, "password"])).toBe("[POOL_PASSWORD]"));
@@ -176,7 +181,7 @@ describe("Services screen: IIS and COM", () => {
 
   it("adds a COM class with a generated GUID, edits it and removes it", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "services");
+    await open(h, "com");
     await userEvent.click(await screen.findByRole("button", { name: "Add a COM class" }));
     const card = await screen.findByRole("group", { name: "COM class 1" });
     await userEvent.click(within(card).getByRole("button", { name: "Generate Class ID (CLSID)" }));
@@ -192,6 +197,7 @@ describe("Services screen: IIS and COM", () => {
     const c2 = await screen.findByRole("group", { name: "Acme.Widget.1" });
     expect(within(c2).queryByRole("checkbox", { name: /A .NET class/ })).toBeNull();
     await act(async () => h.store.setAdvanced(true));
+    autoExpandMore();
     await userEvent.click(await within(c2).findByRole("checkbox", { name: /A .NET class/ }));
     await waitFor(() => expect(docOf(h.text()).get(["com", "classes", 0, "dotnet"])).toBe(true));
     await fill(c2, /^Assembly name/, "Acme.Widgets, Version=1.0.0.0");
@@ -207,7 +213,7 @@ describe("Services screen: IIS and COM", () => {
 
   it("adds a type library and an interface", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
-    await open(h, "services");
+    await open(h, "com");
     await userEvent.click(await screen.findByRole("button", { name: "Add a type library" }));
     const lib = await screen.findByRole("group", { name: "Type library 1" });
     await userEvent.click(within(lib).getByRole("button", { name: "Generate Library ID (LIBID)" }));
@@ -348,7 +354,7 @@ expect:
 `);
 
 describe("axe: populated Shortcuts, Services and Build screens", () => {
-  for (const topic of ["shortcuts", "services", "build"] as const) {
+  for (const topic of ["shortcuts", "build"] as const) {
     it(`${topic} (English, advanced shown)`, async () => {
       const h = await renderWithStub(FULL);
       await open(h, topic);

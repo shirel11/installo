@@ -113,6 +113,9 @@ export function PreviewPane({ page, pageName, fallback }: { page: string; pageNa
   const shown = state.kind === "ok" ? state.result : state.kind === "loading" ? state.previous : undefined;
   const alt = t("experience.preview.alt", { page: pageName });
 
+  // No language server: the sketch says so itself, so it stands alone instead of an empty frame plus the sketch.
+  if (state.kind === "noServer" && fallback) return <>{fallback}</>;
+
   return (
     <div className={styles.root}>
       <div className={styles.bar} role="group" aria-label={t("experience.preview.options")}>

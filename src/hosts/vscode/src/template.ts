@@ -4,7 +4,7 @@ const quote = (v: string): string => '"' + v.replace(/\\/g, "\\\\").replace(/"/g
 
 /** The commented starter file, the same content as `installo init`. */
 export function renderTemplate(name: string, manufacturer: string, upgradeCode: string = randomUUID().toUpperCase()): string {
-  return `# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json
+  return `# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
 # Installo project file. Build with: installo build
 schemaVersion: 1
 

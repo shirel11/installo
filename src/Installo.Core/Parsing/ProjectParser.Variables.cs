@@ -1,5 +1,7 @@
 using System.Text;
+using Installo.Core.Build.Ui;
 using Installo.Core.Diagnostics;
+using Installo.Core.Model;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -24,10 +26,32 @@ public static partial class ProjectParser
     {
         var variablesNode = Take(root, "variables");
         var profilesNode = Take(root, "profiles");
+        var assetsEntry = TakeEntry(root, "assets");
+        var textsEntry = TakeEntry(root, "texts");
         var resolver = new VariableResolver(ctx, options, Path.GetDirectoryName(Path.GetFullPath(filePath)) ?? "");
         resolver.ReadVariables(variablesNode);
         resolver.ReadProfiles(profilesNode, root);
+        resolver.ReadNamedValues(root, assetsEntry?.Value, textsEntry?.Value);
         resolver.Expand(root);
+        foreach (var entry in new[] { assetsEntry, textsEntry })
+        {
+            if (entry is { } e)
+            {
+                root.Add(e.Key, e.Value);
+            }
+        }
+    }
+
+    private static KeyValuePair<YamlNode, YamlNode>? TakeEntry(YamlMappingNode root, string key)
+    {
+        var entry = root.Children.FirstOrDefault(kv => kv.Key is YamlScalarNode { Value: { } k } && k == key);
+        if (entry.Key is null)
+        {
+            return null;
+        }
+
+        root.Children.Remove(entry.Key);
+        return entry;
     }
 
     private static YamlNode? Take(YamlMappingNode root, string key)
@@ -48,6 +72,13 @@ public static partial class ProjectParser
         private readonly Dictionary<string, string?> _resolved = new(StringComparer.Ordinal);
         private readonly HashSet<string> _resolving = new(StringComparer.Ordinal);
         private readonly Lazy<GitInfo> _git = new(() => new GitInfo(directory));
+        private readonly Dictionary<string, AssetSpec> _assets = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TextSpec> _texts = new(StringComparer.Ordinal);
+        private YamlMappingNode? _root;
+        private string? _defaultCulture;
+        private bool _inAssets;
+        private bool _inTexts;
+        private bool _keepText;
 
         public void ReadVariables(YamlNode? node)
         {
@@ -138,29 +169,94 @@ public static partial class ProjectParser
             return list;
         }
 
-        public void Expand(YamlNode node)
+        // Texts of these keys inside the modern UI screens (pages, ui.screens, features) keep their ${text:key} references:
+        // the installer UI resolves them in the language chosen at run time. Everywhere else a reference is replaced at build time
+        // by the text of the default language.
+        private static readonly HashSet<string> RuntimeTextKeys = new(["title", "description", "text", "label", "hint", "group", "link", "copy"], StringComparer.Ordinal);
+
+        /// <summary>Expands the section values of <c>assets</c> and <c>texts</c> first (they cannot refer to each other) and remembers their definitions.</summary>
+        public void ReadNamedValues(YamlMappingNode root, YamlNode? assets, YamlNode? texts)
+        {
+            _root = root;
+            if (assets is not null)
+            {
+                _inAssets = true;
+                Walk(assets, "assets", null);
+                _inAssets = false;
+                foreach (var spec in ReadAssets(new ParseContext(ctx.File), assets, null))
+                {
+                    _assets[spec.Name] = spec;
+                }
+            }
+
+            if (texts is not null)
+            {
+                _inTexts = true;
+                Walk(texts, "texts", null);
+                _inTexts = false;
+                foreach (var spec in ReadTexts(new ParseContext(ctx.File), texts))
+                {
+                    _texts[spec.Name] = spec;
+                }
+            }
+        }
+
+        public void Expand(YamlNode node) => Walk(node, "", null);
+
+        private void Walk(YamlNode node, string path, string? key)
         {
             switch (node)
             {
                 case YamlScalarNode scalar when scalar.Value is { } text && text.Contains("${", StringComparison.Ordinal):
+                    _keepText = key is not null && RuntimeTextKeys.Contains(key) && IsRuntimeTextPath(path);
                     scalar.Value = ExpandText(text, scalar);
+                    _keepText = false;
                     break;
                 case YamlMappingNode map:
-                    foreach (var value in map.Children.Values)
+                    foreach (var (k, value) in map.Children)
                     {
-                        Expand(value);
+                        var childKey = (k as YamlScalarNode)?.Value ?? "";
+                        Walk(value, path.Length == 0 ? childKey : path + "/" + childKey, childKey);
                     }
 
                     break;
                 case YamlSequenceNode seq:
                     foreach (var item in seq.Children)
                     {
-                        Expand(item);
+                        Walk(item, path, key);
                     }
 
                     break;
             }
         }
+
+        private static bool IsRuntimeTextPath(string path) =>
+            path == "pages" || path.StartsWith("pages/", StringComparison.Ordinal)
+            || path == "features" || path.StartsWith("features/", StringComparison.Ordinal)
+            || path.StartsWith("ui/screens", StringComparison.Ordinal);
+
+        private string DefaultCulture() => _defaultCulture ??= ComputeDefaultCulture();
+
+        // The default language of the project, read from the unexpanded nodes the same way ApplyUiLanguages does: an explicit
+        // product.language wins, else the first entry of ui.languages, else English.
+        private string ComputeDefaultCulture()
+        {
+            var product = Child(_root, "product") as YamlMappingNode;
+            if (Child(product, "language") is YamlScalarNode { Value: { } language } && !language.Contains("${", StringComparison.Ordinal)
+                && UiLanguages.ParseLcid(language) is { } lcid && UiLanguages.Find(lcid) is { } own)
+            {
+                return own.Culture;
+            }
+
+            if (Child(Child(_root, "ui") as YamlMappingNode, "languages") is YamlSequenceNode { Children.Count: > 0 } list
+                && list.Children[0] is YamlScalarNode { Value: { } first } && UiLanguages.Parse(first) is { } listed)
+            {
+                return listed.Culture;
+            }
+
+            return UiLanguages.Find(UiLanguages.English)!.Culture;
+        }
+
 
         /// <summary>Replaces references in <paramref name="text"/>; on a problem reports it at <paramref name="at"/> and keeps the reference text.</summary>
         private string ExpandText(string text, YamlNode at)
@@ -221,6 +317,25 @@ public static partial class ProjectParser
                 return null;
             }
 
+            foreach (var prefix in new[] { NamedReferences.AssetPrefix, NamedReferences.TextPrefix })
+            {
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && name[prefix.Length..].Trim().Length == 0)
+                {
+                    ctx.Error(ParseCodes.MalformedVariableReference, $"The key in '${{{name}}}' is empty. Write ${{{prefix}key}} with the name of a declared {(prefix == NamedReferences.AssetPrefix ? "asset" : "text")}.", at);
+                    return null;
+                }
+            }
+
+            if (name.StartsWith(NamedReferences.AssetPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return LookupAsset(name[NamedReferences.AssetPrefix.Length..].Trim(), at);
+            }
+
+            if (name.StartsWith(NamedReferences.TextPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return LookupText(name[NamedReferences.TextPrefix.Length..].Trim(), at);
+            }
+
             if (name.StartsWith("git.", StringComparison.OrdinalIgnoreCase))
             {
                 return LookupGit(name, name[4..], at);
@@ -248,8 +363,52 @@ public static partial class ProjectParser
 
             var result = def.Value.Contains("${", StringComparison.Ordinal) ? ExpandText(def.Value, def.Node ?? at) : def.Value;
             _resolving.Remove(name);
-            _resolved[name] = result;
+            if (!def.Value.Contains("text:", StringComparison.OrdinalIgnoreCase))
+            {
+                _resolved[name] = result;
+            }
+
             return result;
+        }
+
+        private string? LookupAsset(string name, YamlNode at)
+        {
+            if (_inAssets)
+            {
+                ctx.Error(NamedValueCodes.InvalidDefinition, "An asset path cannot refer to another asset.", at);
+                return null;
+            }
+
+            if (!_assets.TryGetValue(name, out var asset))
+            {
+                var hint = EditDistance.Closest(name, _assets.Keys.ToArray());
+                var suggestion = hint is null ? "" : $" Did you mean '{hint}'?";
+                ctx.Error(NamedValueCodes.UnknownAsset, $"Unknown asset '{name}'.{suggestion} Declare it under 'assets': {name}: path/to/file.", at);
+                return null;
+            }
+
+            return asset.Path;
+        }
+
+        /// <summary>The text of a key in the default language, or null to keep the reference (modern UI texts, resolved at run time, and problems).</summary>
+        private string? LookupText(string key, YamlNode at)
+        {
+            if (_inAssets || _inTexts)
+            {
+                ctx.Error(NamedValueCodes.InvalidDefinition, _inTexts ? "A text cannot refer to another text." : "An asset path cannot refer to a text.", at);
+                return null;
+            }
+
+            if (!_texts.TryGetValue(key, out var text))
+            {
+                var hint = EditDistance.Closest(key, _texts.Keys.ToArray());
+                var suggestion = hint is null ? "" : $" Did you mean '{hint}'?";
+                ctx.Error(NamedValueCodes.UnknownText, $"Unknown text '{key}'.{suggestion} Declare it under 'texts'.", at);
+                return null;
+            }
+
+            ctx.UsedTextKeys.Add(key);
+            return _keepText ? null : text.Resolve(DefaultCulture(), DefaultCulture());
         }
 
         private string? LookupGit(string full, string name, YamlNode at)

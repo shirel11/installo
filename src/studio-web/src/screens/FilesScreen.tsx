@@ -1,27 +1,30 @@
-import { Button, Input, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { Add16Regular, ArrowDown16Regular, ArrowUp16Regular, Delete16Regular, Dismiss12Regular, Document16Regular, Folder16Regular, FolderAdd16Regular, Wand16Regular } from "@fluentui/react-icons";
+import { Button, Input, makeStyles, tokens } from "@fluentui/react-components";
+import { Add16Regular, Document16Regular, Folder16Regular, FolderAdd16Regular, Wand16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
-import { Advanced, Grid, Screen, Section } from "../components/layout";
-import { TextField } from "../components/fields";
-import { composeEdits, type TextEdit, type YamlDoc } from "../doc/yamlDoc";
-import type { FileRule } from "../doc/model";
-import { RpcFailure } from "../host/client";
+import { EmptyState } from "../components/EmptyState";
+import { ItemList } from "../components/ItemCard";
+import { Only, Screen, Section } from "../components/layout";
 import { useStore, useStudio, useT } from "../state/context";
+import { space, typeScale } from "../theme/tokens";
+import { findBuildOutput, normSource, normTarget } from "./autoDetect";
+import { PartsEditor } from "./content/PartsEditor";
+import { ResultTree } from "./content/ResultTree";
+import { addExcludes } from "./content/excludeEdits";
+import { RuleCard } from "./content/RuleCard";
+import { buildTree, formatSize, mainExecutable } from "./content/tree";
+import { useResolved, type ResolvedState } from "./content/useResolved";
 import { MergeModulesSection } from "./system/instrumentation";
-import { findBuildOutput, isFolderSource, normSource, normTarget, type ResolveResult } from "./autoDetect";
 
 const useStyles = makeStyles({
-  hint: { margin: 0, color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
-  how: { margin: 0, padding: tokens.spacingHorizontalM, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3 },
-  path: { color: tokens.colorNeutralForeground2, fontFamily: "var(--installo-font-mono, Consolas, monospace)", fontSize: tokens.fontSizeBase200, overflowWrap: "anywhere" },
-  toolbar: { display: "flex", gap: tokens.spacingHorizontalS, flexWrap: "wrap", alignItems: "center" },
-  mono: { fontFamily: "var(--installo-font-mono, Consolas, monospace)" },
-  chips: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalXS, listStyle: "none", margin: 0, padding: 0 },
-  chip: { display: "inline-flex", alignItems: "center", gap: tokens.spacingHorizontalXXS, border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: tokens.borderRadiusMedium, paddingInlineStart: tokens.spacingHorizontalS },
-  preview: { maxHeight: "160px", overflow: "auto", margin: 0, paddingInlineStart: tokens.spacingHorizontalXL, fontFamily: "var(--installo-font-mono, Consolas, monospace)", fontSize: tokens.fontSizeBase200, direction: "ltr", textAlign: "left" },
-  row: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "flex-end", flexWrap: "wrap" },
-  summary: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, flexWrap: "wrap", margin: 0 },
-  box: { border: `1px dashed ${tokens.colorNeutralStroke1}`, borderRadius: tokens.borderRadiusLarge, padding: tokens.spacingHorizontalM, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalS },
+  split: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: space.s6, alignItems: "start", "@media (max-width: 900px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
+  column: { display: "flex", flexDirection: "column", gap: space.s5, minWidth: 0 },
+  toolbar: { display: "flex", gap: space.s2, flexWrap: "wrap", alignItems: "center" },
+  hint: { margin: 0, color: tokens.colorNeutralForeground2, ...typeScale.body },
+  path: { margin: 0, color: tokens.colorNeutralForeground2, fontFamily: "var(--installo-font-mono, Consolas, monospace)", ...typeScale.caption, overflowWrap: "anywhere" },
+  total: { margin: 0, ...typeScale.bodyStrong },
+  row: { display: "flex", gap: space.s2, alignItems: "flex-end", flexWrap: "wrap" },
+  grow: { flexGrow: 1, minWidth: "160px" },
+  sub: { display: "flex", flexDirection: "column", gap: space.s3 },
 });
 
 const KNOWN_FOLDERS: Record<string, string> = {
@@ -41,141 +44,37 @@ export function resolveInstallDir(template: string, manufacturer: string, name: 
   return p.split("[Manufacturer]").join(manufacturer || "Company").split("[ProductName]").join(name || "Product");
 }
 
-
-/** Turns a shorthand `- publish/` item into `- source: publish/` so keys can be added to it. */
-function convertShorthand(index: number, source: string) {
-  return (d: YamlDoc): TextEdit[] => (typeof d.get(["files", index]) === "string" ? d.replace(["files", index], { source }) : []);
-}
-
-type Preview = { state: "idle" } | { state: "loading" } | { state: "unavailable" } | { state: "error"; message: string } | { state: "ok"; files: string[]; total: number };
-
-/** Live list of the files a rule resolves to, when the host has a language server that can say. */
-function usePreview(rule: FileRule | undefined): Preview {
-  const store = useStore();
-  const [p, setP] = useState<Preview>({ state: "idle" });
-  const key = rule ? JSON.stringify([rule.source, rule.exclude]) : "";
-  useEffect(() => {
-    if (!rule || rule.source === "") return setP({ state: "idle" });
-    let cancelled = false;
-    setP({ state: "loading" });
-    const id = setTimeout(() => {
-      const uri = store.getState().uri;
-      store.client.rpc<ResolveResult>("installo/resolveFiles", { ...(uri ? { uri } : {}), source: rule.source, exclude: rule.exclude }).then(
-        (r) => {
-          if (cancelled) return;
-          const names = (r?.files ?? []).map((f) => (typeof f === "string" ? (f as string) : f.path));
-          setP({ state: "ok", files: names.slice(0, 200), total: typeof r?.total === "number" ? r.total : names.length });
-        },
-        (e: unknown) => {
-          if (cancelled) return;
-          setP(e instanceof RpcFailure && e.unavailable ? { state: "unavailable" } : { state: "error", message: e instanceof Error ? e.message : String(e) });
-        },
-      );
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(id);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, store]);
-  return p;
-}
-
-function ExcludeList({ rule }: { rule: FileRule }) {
-  const store = useStore();
+/** What the user gets: the install folder as a tree, built from `installo/resolveFiles`. */
+function ResultPane({ root, r }: { root: string; r: ResolvedState }) {
+  const s = useStudio();
   const t = useT();
   const styles = useStyles();
-  const [draft, setDraft] = useState("");
-  const i = rule.index;
-  const add = () => {
-    const v = draft.trim();
-    if (!v) return;
-    setDraft("");
-    store.edit((d) =>
-      composeEdits(d.text, [
-        convertShorthand(i, rule.source),
-        (x) => (rule.excludeIsString ? x.set(["files", i, "exclude"], [...rule.exclude, v]) : x.has(["files", i, "exclude"]) ? x.insertItem(["files", i, "exclude"], v) : x.set(["files", i, "exclude"], [v])),
-      ]),
-    );
-  };
-  const remove = (n: number) =>
-    store.edit((d) => (rule.excludeIsString || rule.exclude.length === 1 ? d.remove(["files", i, "exclude"]) : d.removeItem(["files", i, "exclude"], n)));
-  return (
-    <div data-path={`files.${i}.exclude`} onFocus={() => store.setActivePath(["files", i, "exclude"])}>
-      <strong id={`exclude-label-${i}`}>{t("files.exclude")}</strong>
-      <ul className={styles.chips} aria-labelledby={`exclude-label-${i}`}>
-        {rule.exclude.map((g, n) => (
-          <li key={`${g}-${n}`} className={styles.chip}>
-            <span className={mergeClasses("ltr", styles.mono)}>{g}</span>
-            <Button size="small" appearance="subtle" icon={<Dismiss12Regular />} aria-label={t("files.removeExclude", { glob: g })} onClick={() => remove(n)} />
-          </li>
-        ))}
-      </ul>
-      <div className={styles.row}>
-        <Input value={draft} dir="ltr" aria-label={t("files.addExclude")} placeholder="*.pdb" onChange={(_, d) => setDraft(d.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <Button icon={<Add16Regular />} onClick={add}>{t("files.addExclude")}</Button>
-      </div>
-    </div>
-  );
-}
-
-function RuleEditor({ rule, total, root }: { rule: FileRule; total: number; root: string }) {
   const store = useStore();
-  const t = useT();
-  const styles = useStyles();
-  const preview = usePreview(rule);
-  const i = rule.index;
-  const [target, setTarget] = useState(rule.target);
-  useEffect(() => setTarget(rule.target), [rule.target]);
-  const commitTarget = () => {
-    const v = normTarget(target);
-    if (v === normTarget(rule.target)) return;
-    store.edit((d) =>
-      composeEdits(d.text, [convertShorthand(i, rule.source), (x) => (v === "" ? (x.has(["files", i, "target"]) ? x.remove(["files", i, "target"]) : []) : x.set(["files", i, "target"], v))]),
-    );
-  };
-  const sub = normTarget(rule.target);
-  const isFolder = isFolderSource(rule.source);
+  const { files, shortcuts, product } = s.project;
+  const entries = r.state === "ok" ? r.entries : [];
+  const tree = buildTree(entries);
+  const main = mainExecutable(entries, shortcuts.map((x) => x.target), product.name);
   return (
-    <Section title={t("files.ruleTitle", { n: i + 1 })}>
-      <p className={styles.summary}>
-        {isFolder ? <Folder16Regular aria-hidden="true" /> : <Document16Regular aria-hidden="true" />}
-        <span>{t(isFolder ? "files.ruleSummaryFolder" : "files.ruleSummaryFile", { source: rule.source || "?", where: sub ? t("files.inSubfolder", { name: sub }) : t("files.inInstallFolder") })}</span>
-      </p>
-      {sub && <p className={mergeClasses(styles.path, "ltr")}>{`${root}\\${sub.replace(/\//g, "\\")}`}</p>}
-      <div aria-live="polite">
-        <strong>{t("files.preview")}</strong>
-        {preview.state === "unavailable" && <p className={styles.hint}>{t("files.previewUnavailable")}</p>}
-        {preview.state === "loading" && <p className={styles.hint}>{t("common.loading")}</p>}
-        {preview.state === "error" && <p className={styles.hint}>{preview.message}</p>}
-        {preview.state === "ok" && (
+    <Section title={t("files.resultTitle")} description={t("files.resultIntro")}>
+      <p className={styles.path} dir="ltr">{root}</p>
+      <div aria-live="polite" className={styles.sub}>
+        {files.length === 0 && <EmptyState text={t("files.resultEmpty")} />}
+        {files.length > 0 && r.state === "unavailable" && <p className={styles.hint}>{t("files.previewUnavailable")}</p>}
+        {files.length > 0 && (r.state === "loading" || r.state === "idle") && <p className={styles.hint}>{t("common.loading")}</p>}
+        {r.state === "error" && <p className={styles.hint}>{r.message}</p>}
+        {r.state === "ok" && (
           <>
-            <p className={styles.hint}>{t("files.previewCount", { count: preview.total })}</p>
-            <ul className={styles.preview}>{preview.files.map((f) => <li key={f}>{f}</li>)}</ul>
+            <p className={styles.total}>{t("files.resultTotal", { count: r.total, size: formatSize(tree.size) })}</p>
+            {r.entries.length === 0 ? <p className={styles.hint}>{t("files.resultNothing")}</p> : <ResultTree root={tree} main={main} label={t("files.resultTitle")} onLeaveOut={(f) => { const rule = files.find((x) => x.index === f.rule); if (rule && f.rel) addExcludes(store, rule.index, rule.source, [f.rel]); }} />}
+            {r.truncated && <p className={styles.hint}>{t("files.resultTruncated")}</p>}
           </>
         )}
-      </div>
-      <ExcludeList rule={rule} />
-      <Advanced>
-        <Grid>
-          <TextField path={rule.shorthand ? ["files", i] : ["files", i, "source"]} label={t("files.source")} helpKey="help.files.source" ltr required />
-          <div data-path={`files.${i}.target`} onFocus={() => store.setActivePath(["files", i, "target"])}>
-            <label htmlFor={`target-${i}`}><strong>{t("files.target")}</strong></label>
-            <Input id={`target-${i}`} value={target} dir="ltr" style={{ width: "100%" }} className={styles.mono} onChange={(_, d) => setTarget(d.value)} onBlur={commitTarget} onKeyDown={(e) => e.key === "Enter" && commitTarget()} />
-          </div>
-        </Grid>
-        {rule.shorthand ? <p className={styles.hint}>{t("files.shorthandNote")}</p> : <TextField path={["files", i, "feature"]} label={t("files.feature")} helpKey="help.files.feature" ltr />}
-      </Advanced>
-      <div className={styles.toolbar}>
-        <Button icon={<ArrowUp16Regular />} disabled={i === 0} onClick={() => store.edit((d) => d.moveItem(["files"], i, i - 1))}>{t("common.moveUp")}</Button>
-        <Button icon={<ArrowDown16Regular />} disabled={i >= total - 1} onClick={() => store.edit((d) => d.moveItem(["files"], i, i + 1))}>{t("common.moveDown")}</Button>
-        <Button icon={<Delete16Regular />} onClick={() => store.edit((d) => d.removeItem(["files"], i))}>{t("files.removeRule")}</Button>
       </div>
     </Section>
   );
 }
 
-/** 7.3 Files: pick the build output folder; everything in it goes into the install folder. Subfolders are an explicit extra. */
+/** Files: the source rules on one side, the result in the install folder on the other. */
 export function FilesScreen() {
   const s = useStudio();
   const store = useStore();
@@ -187,6 +86,7 @@ export function FilesScreen() {
   const [subSource, setSubSource] = useState("");
   const [subName, setSubName] = useState("");
   const root = resolveInstallDir(s.project.installDir, s.project.product.manufacturer, s.project.product.name);
+  const resolved = useResolved(files);
 
   /** Adds `source` as a rule. A target (subfolder) is written only when the caller passes one explicitly. */
   const addRule = (source: string, target = "") => {
@@ -235,42 +135,63 @@ export function FilesScreen() {
   };
 
   return (
-    <Screen title={t("files.title")} intro={t("files.intro")}>
-      <p className={styles.how}>{t("files.how")}</p>
-      <p className={styles.summary}>
-        <Folder16Regular aria-hidden="true" />
-        <strong>{t("files.installFolder")}</strong>
-        <span className={mergeClasses(styles.path, "ltr")}>{root}</span>
-      </p>
-
-      <div className={styles.toolbar} role="group" aria-label={t("files.actions")}>
-        <Button appearance="primary" icon={<FolderAdd16Regular />} onClick={() => void pick("folder")}>{t("files.chooseFolder")}</Button>
-        {files.length === 0 && detect !== "unavailable" && (
-          <Button icon={<Wand16Regular />} disabled={detect === "busy"} onClick={() => void autoDetect()}>{detect === "busy" ? t("files.detecting") : t("files.autoDetect")}</Button>
-        )}
-        <Button icon={<Document16Regular />} onClick={() => void pick("file")}>{t("files.addFiles")}</Button>
-        <Button icon={<Folder16Regular />} aria-expanded={subOpen} onClick={() => setSubOpen((o) => !o)}>{t("files.subfolderAction")}</Button>
-      </div>
-      <div aria-live="polite">
-        {detect === "none" && <p className={styles.hint}>{t("files.detectNone")}</p>}
-        {detect === "unavailable" && <p className={styles.hint}>{t("files.detectUnavailable")}</p>}
-      </div>
-
-      {subOpen && (
-        <div className={styles.box} role="group" aria-label={t("files.subfolderAction")}>
-          <p className={styles.hint}>{t("files.subfolderHint")}</p>
-          <div className={styles.row}>
-            <Input value={subSource} dir="ltr" aria-label={t("files.subfolderSource")} placeholder="config/" onChange={(_, d) => setSubSource(d.value)} />
-            <Button onClick={() => void store.client.pickFiles("folder", false).then((r) => r[0] && setSubSource(normSource(r[0], true)))}>{t("files.browse")}</Button>
-            <Input value={subName} dir="ltr" aria-label={t("files.subfolderName")} placeholder={t("files.subfolderNamePlaceholder")} onChange={(_, d) => setSubName(d.value)} onKeyDown={(e) => e.key === "Enter" && addSub()} />
-            <Button icon={<Add16Regular />} disabled={normTarget(subName) === "" || subSource.trim() === ""} onClick={addSub}>{t("files.subfolderAdd")}</Button>
+    <Screen
+      title={t("files.title")}
+      intro={t("files.intro")}
+      actions={
+        <Only keys={["files"]}>
+          <Button appearance="primary" icon={<FolderAdd16Regular />} onClick={() => void pick("folder")}>{t("files.chooseFolder")}</Button>
+        </Only>
+      }
+    >
+      <Only keys={["files"]}>
+        <div className={styles.split}>
+          <div className={styles.column}>
+            <Section title={t("files.rulesTitle")} description={t("files.how")}>
+              <div className={styles.toolbar} role="group" aria-label={t("files.actions")}>
+                {files.length === 0 && detect !== "unavailable" && (
+                  <Button icon={<Wand16Regular />} disabled={detect === "busy"} onClick={() => void autoDetect()}>{detect === "busy" ? t("files.detecting") : t("files.autoDetect")}</Button>
+                )}
+                <Button icon={<Document16Regular />} onClick={() => void pick("file")}>{t("files.addFiles")}</Button>
+                <Button icon={<Folder16Regular />} aria-expanded={subOpen} onClick={() => setSubOpen((o) => !o)}>{t("files.subfolderAction")}</Button>
+              </div>
+              <div aria-live="polite">
+                {detect === "none" && <p className={styles.hint}>{t("files.detectNone")}</p>}
+                {detect === "unavailable" && <p className={styles.hint}>{t("files.detectUnavailable")}</p>}
+              </div>
+              {subOpen && (
+                <div className={styles.sub} role="group" aria-label={t("files.subfolderAction")}>
+                  <p className={styles.hint}>{t("files.subfolderHint")}</p>
+                  <div className={styles.row}>
+                    <Input className={styles.grow} value={subSource} dir="ltr" aria-label={t("files.subfolderSource")} placeholder="config/" onChange={(_, d) => setSubSource(d.value)} />
+                    <Button onClick={() => void store.client.pickFiles("folder", false).then((r) => r[0] && setSubSource(normSource(r[0], true)))}>{t("files.browse")}</Button>
+                    <Input className={styles.grow} value={subName} dir="ltr" aria-label={t("files.subfolderName")} placeholder={t("files.subfolderNamePlaceholder")} onChange={(_, d) => setSubName(d.value)} onKeyDown={(e) => e.key === "Enter" && addSub()} />
+                    <Button icon={<Add16Regular />} disabled={normTarget(subName) === "" || subSource.trim() === ""} onClick={addSub}>{t("files.subfolderAdd")}</Button>
+                  </div>
+                </div>
+              )}
+              {files.length === 0 ? (
+                <EmptyState text={t("files.empty")} />
+              ) : (
+                <ItemList label={t("files.rulesTitle")} addLabel={t("files.addFolder")} onAdd={() => void pick("folder")} empty="">
+                  {files.map((f) => (
+                    <RuleCard key={f.index} rule={f} total={files.length} count={resolved.state === "ok" ? resolved.perRule[f.index] : undefined} />
+                  ))}
+                </ItemList>
+              )}
+            </Section>
+          </div>
+          <div className={styles.column}>
+            <ResultPane root={root} r={resolved} />
           </div>
         </div>
-      )}
-
-      {files.length === 0 && <p>{t("files.empty")}</p>}
-      {files.map((f) => <RuleEditor key={f.index} rule={f} total={files.length} root={root} />)}
-      <MergeModulesSection />
+      </Only>
+      <Only keys={["features"]}>
+        <PartsEditor />
+      </Only>
+      <Only keys={["mergeModules"]}>
+        <MergeModulesSection />
+      </Only>
     </Screen>
   );
 }

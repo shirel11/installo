@@ -105,7 +105,7 @@ internal sealed partial class DialogCatalog
         return all;
     }
 
-    private string S(string key) => UiStrings.Get(_lang, key).Replace("[INSTALLDIR]", "[" + _options.InstallDirProperty + "]");
+    private string S(string key) => (_options.Overrides is { } o && o.TryGetValue(key, out var own) ? own : UiStrings.Get(_lang, key)).Replace("[INSTALLDIR]", "[" + _options.InstallDirProperty + "]");
 
     private string Title => "[ProductName] " + S("Setup");
 
@@ -150,6 +150,7 @@ internal sealed partial class DialogCatalog
 
         d.DefaultControl = "Next";
         d.CancelControl = "Cancel";
+        ApplyButtons(d);
     }
 
     /// <summary>
@@ -266,6 +267,7 @@ internal sealed partial class DialogCatalog
         d.Event("Cancel", "SpawnDialog", "CancelDlg");
         d.CancelControl = "Cancel";
         CommonInstallEvent(d, "EndDialog", "Return");
+        ApplyButtons(d);
 
         if (install)
         {

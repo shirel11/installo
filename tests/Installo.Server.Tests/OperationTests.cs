@@ -260,7 +260,7 @@ public sealed class OperationTests : IDisposable
 
         var page = await client.RequestAsync("installo/preview", """{"page":"nope","lang":"en"}""");
         Assert.Equal(-32602, page.GetProperty("error").GetProperty("code").GetInt32());
-        var lang = await client.RequestAsync("installo/preview", """{"page":"welcome","lang":"fr"}""");
+        var lang = await client.RequestAsync("installo/preview", """{"page":"welcome","lang":"xx"}""");
         Assert.Equal(-32602, lang.GetProperty("error").GetProperty("code").GetInt32());
     }
 

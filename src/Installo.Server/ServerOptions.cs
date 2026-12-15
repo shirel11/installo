@@ -104,7 +104,7 @@ public sealed class ServerOptions
     public TimeSpan PreviewTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Repository URL that diagnostic documentation links point into (<c>docs/diagnostics.md#insXXXX</c>).</summary>
-    public string DocsBaseUrl { get; init; } = "https://github.com/installo/installo/blob/main";
+    public string DocsBaseUrl { get; init; } = "https://github.com/shirel11/installo/blob/main";
 
     /// <summary>Where log lines go. Must never be standard output, which carries the protocol. Null discards them.</summary>
     public TextWriter? Log { get; init; }

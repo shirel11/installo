@@ -356,9 +356,9 @@ public class ProjectParserTests
     }
 
     [Fact]
-    public void Language_must_be_a_number()
+    public void Language_must_be_a_number_or_a_known_culture_name()
     {
-        var d = Single(Parse(Minimal().Replace("version: 1.0.0", "version: 1.0.0\n  language: german")), ParseCodes.WrongType);
+        var d = Single(Parse(Minimal().Replace("version: 1.0.0", "version: 1.0.0\n  language: german")), LanguageParseCodes.UnknownLanguage);
         Assert.Equal(5, d.Location!.Line);
     }
 

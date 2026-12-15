@@ -1,10 +1,13 @@
 import { readProject, topicOfPath, type ProjectModel, type Topic } from "../doc/model";
+import { pageById, resolvePage, type PageId } from "../doc/nav";
 import { TOP_LEVEL_ORDER } from "../schema";
 import { EditError, YamlDoc, type PathSegment, type TextEdit } from "../doc/yamlDoc";
 import type { HostClient } from "../host/client";
 import { RpcFailure } from "../host/client";
 import type { HostTheme, HostToWeb, Locale } from "../host/protocol";
 import { makeT, type StringKey, type TFunction } from "../i18n";
+import type { LastBuild } from "./buildTypes";
+import { applyView, readView, writeView, type ViewPrefs } from "../theme/view";
 import { computeProblems, countByTopic, type LspDiagnostic, type Problem } from "./problems";
 
 export type ViewMode = "visual" | "yaml" | "split";
@@ -13,6 +16,19 @@ export interface Notice {
   kind: "info" | "error";
   message: string;
   id: number;
+}
+
+/** State of the last "Build MSI" run, shown in the header. */
+export interface BuildState {
+  status: "idle" | "running" | "done" | "failed";
+  step?: number;
+  total?: number;
+  message?: string;
+  msiPath?: string;
+  /** Number of diagnostics of a failed run. */
+  diagnostics?: number;
+  /** The steps reported so far by `installo/progress`, in order. */
+  log?: Array<{ step: number; message: string }>;
 }
 
 export interface StudioState {
@@ -31,6 +47,15 @@ export interface StudioState {
   /** undefined until the first rpc answered; false when the host has no language server. */
   languageServer: boolean | undefined;
   screen: Topic;
+  /** The page inside the screen (a screen can show several pages, for example Services and Firewall). */
+  page: PageId;
+  /** True after navigate(topic) without a path or page: the screen shows all its sections, not one page of them. */
+  whole: boolean;
+  build: BuildState;
+  /** The last finished build (result, outputs, diagnostics). Kept when the status strip is dismissed. */
+  lastBuild: LastBuild | undefined;
+  /** Suggestions the user dismissed in this session (kind and title). */
+  dismissedSuggestions: string[];
   /** Path to focus on the current screen (set by Problems, search and the palette). */
   focusPath: PathSegment[] | undefined;
   focusToken: number;
@@ -43,6 +68,12 @@ export interface StudioState {
   notice: Notice | undefined;
   /** Source files and folders the user picked this session (they are not stored in the YAML until used). */
   pickedSources: string[];
+  /** Density and UI scale (View menu), saved in localStorage. */
+  view: ViewPrefs;
+  /** Counts build or save attempts: required-field errors show on every field once it is above 0. */
+  attempts: number;
+  /** Changes when something asks the Problems panel to take the focus. */
+  problemsFocusToken: number;
 }
 
 type Builder = (doc: YamlDoc) => TextEdit[];
@@ -77,6 +108,11 @@ export class StudioStore {
       problemCounts: {},
       languageServer: undefined,
       screen: "start",
+      page: "start",
+      whole: false,
+      build: { status: "idle" },
+      lastBuild: undefined,
+      dismissedSuggestions: [],
       focusPath: undefined,
       focusToken: 0,
       activePath: undefined,
@@ -86,7 +122,11 @@ export class StudioStore {
       problemsOpen: true,
       notice: undefined,
       pickedSources: [],
+      view: readView(),
+      attempts: 0,
+      problemsFocusToken: 0,
     };
+    applyView(document.documentElement, this.state.view);
     client.onMessage((m) => this.onHostMessage(m));
   }
 
@@ -115,6 +155,7 @@ export class StudioStore {
     switch (m.type) {
       case "init": {
         const advanced = readAdvanced(m.uri);
+        const landing = m.text.trim() === "" || !readProject(new YamlDoc(m.text).toJS()).hasProject ? "start" : "overview";
         this.t = makeT(m.locale);
         this.applyText(m.text, m.version, {
           ready: true,
@@ -123,7 +164,8 @@ export class StudioStore {
           locale: m.locale,
           readOnly: m.readOnly,
           showAdvanced: advanced,
-          screen: m.text.trim() === "" || !readProject(new YamlDoc(m.text).toJS()).hasProject ? "start" : "product",
+          screen: landing,
+          page: landing,
         });
         this.probeLanguageServer();
         break;
@@ -137,7 +179,10 @@ export class StudioStore {
         this.set({ theme: m.theme });
         break;
       case "notification":
-        if (m.method === "textDocument/publishDiagnostics") {
+        if (m.method === "installo/progress") {
+          const p = m.params as { operation?: string; step?: number; total?: number; message?: string };
+          if (p.operation === "build" && this.state.build.status === "running") this.setBuild({ ...this.state.build, step: p.step, total: p.total, message: p.message, log: p.step === undefined ? this.state.build.log : [...(this.state.build.log ?? []).filter((x) => x.step !== p.step), { step: p.step, message: p.message ?? "" }] });
+        } else if (m.method === "textDocument/publishDiagnostics") {
           const p = m.params as { uri?: string; diagnostics?: LspDiagnostic[] };
           this.setHostDiagnostics(p.diagnostics ?? []);
         }
@@ -225,17 +270,51 @@ export class StudioStore {
 
   // ------------------------------------------------------------ navigation and UI state
 
-  navigate(screen: Topic, path?: PathSegment[]): void {
-    this.set({ screen, focusPath: path, focusToken: this.state.focusToken + 1, paletteOpen: false });
+  navigate(screen: Topic, path?: PathSegment[], page?: PageId): void {
+    this.set({ screen, page: resolvePage(screen, path, page), whole: !path && !page, focusPath: path, focusToken: this.state.focusToken + 1, paletteOpen: false });
   }
 
-  /** Jumps to the screen and field of a problem, or shows the YAML text when it has no screen. */
+  /** Opens a page of the navigation. (navigate(topic) alone shows the whole screen of the topic; prefer navigatePage.) A sub-page such as Firewall shows its screen filtered to that page. */
+  navigatePage(page: PageId, path?: PathSegment[]): void {
+    this.navigate(pageById(page).topic, path, page);
+  }
+
+  setBuild(build: BuildState): void {
+    this.set({ build });
+  }
+
+  setLastBuild(lastBuild: LastBuild | undefined): void {
+    this.set({ lastBuild });
+  }
+
+  /** Hides a suggestion for the rest of the session. */
+  dismissSuggestion(key: string): void {
+    if (!this.state.dismissedSuggestions.includes(key)) this.set({ dismissedSuggestions: [...this.state.dismissedSuggestions, key] });
+  }
+
+  /** Jumps to the page and field of a problem: the page its code names, else the field's page, else the YAML text. */
   goToProblem(p: Problem): void {
+    if (p.page) {
+      const here = p.path && p.path.length > 0 ? p.path : undefined;
+      this.navigatePage(p.page, here);
+      if (!here && p.offset !== undefined && this.state.viewMode !== "visual") this.client.revealText(p.offset);
+      return;
+    }
     if (p.path && p.path.length > 0) {
       this.navigate(topicOfPath(p.path), p.path);
       return;
     }
     if (p.offset !== undefined) this.client.revealText(p.offset);
+  }
+
+  /** A build or save was tried: from now on every required field that is empty shows its error. */
+  noteAttempt(): void {
+    this.set({ attempts: this.state.attempts + 1 });
+  }
+
+  /** Opens the Problems panel and moves the focus into it. */
+  focusProblems(): void {
+    this.set({ problemsOpen: true, problemsFocusToken: this.state.problemsFocusToken + 1 });
   }
 
   revealPath(path: PathSegment[]): void {
@@ -268,6 +347,14 @@ export class StudioStore {
     this.t = makeT(locale);
     const problems = computeProblems(this.state.doc, this.state.text, this.state.hostDiagnostics, this.t);
     this.set({ locale, problems, problemCounts: countByTopic(problems) });
+  }
+
+  /** Changes density and/or UI scale, saves them and applies them to the page. */
+  setView(patch: Partial<ViewPrefs>): void {
+    const view = { ...this.state.view, ...patch };
+    writeView(view);
+    applyView(document.documentElement, view);
+    this.set({ view });
   }
 
   addPickedSources(paths: string[]): void {

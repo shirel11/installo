@@ -19,6 +19,7 @@ export interface JsonSchema {
   additionalProperties?: boolean | JsonSchema;
   items?: JsonSchema;
   oneOf?: JsonSchema[];
+  anyOf?: JsonSchema[];
 }
 
 export const rootSchema = schemaJson as unknown as JsonSchema & { $defs: Record<string, JsonSchema> };

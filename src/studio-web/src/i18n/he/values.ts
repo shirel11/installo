@@ -1,0 +1,30 @@
+// Hebrew strings: the shared ValueInput. The same keys as en/values.ts.
+import type { StringKey } from "../en";
+
+export const heValues: Partial<Record<StringKey, string>> = {
+  "value.insert": "הוספת הפניה",
+  "value.insertHint": "הוספת הפניה (Ctrl+Space)",
+  "value.search": "חיפוש ברשימה",
+  "value.searchLabel": "חיפוש הפניות",
+  "value.listLabel": "הפניות שאפשר להוסיף",
+  "value.empty": "עדיין אין בפרויקט משהו שמתאים לשדה הזה.",
+  "value.noMatch": "אין התאמה ל\"{query}\".",
+  "value.loading": "טוען את הרשימה...",
+  "value.group.variables": "משתנים",
+  "value.group.assets": "קבצים (נכסים)",
+  "value.group.texts": "טקסטים (ניתנים לתרגום)",
+  "value.group.builtin": "ערכי ההתקנה",
+  "value.group.fields": "תשובות ממסכי ההתקנה",
+  "value.group.searches": "תוכנות שנמצאו בדרישות",
+  "value.group.features": "רכיבים",
+  "value.group.services": "שירותים",
+  "value.group.accounts": "חשבונות",
+  "value.unknown": "הפניה לא מוכרת {token}.",
+  "value.unknownSuggest": "הפניה לא מוכרת {token}. התכוונת ל-{suggestion}?",
+  "value.useSuggestion": "להשתמש ב-{suggestion}",
+  "value.tokens": "הפניות בערך הזה",
+  "value.tokenValue": "{token} הוא {value}",
+  "value.createKey": "יצירת מפתח טקסט מהטקסט הזה",
+  "value.createKeyDone": "הטקסט הועבר למפתח {key}.",
+  "value.createKeyHint": "מעביר את הטקסט לתרגומים תחת מפתח חדש ומציב כאן את ההפניה.",
+};

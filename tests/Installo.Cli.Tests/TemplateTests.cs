@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Installo.Core.Authoring;
 using Installo.Core.Parsing;
 
 namespace Installo.Cli.Tests;

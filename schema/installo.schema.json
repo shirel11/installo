@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json",
+  "$id": "https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json",
   "title": "Installo project",
   "description": "Installo project file (installo.yaml), schema version 1. Describes an MSI package.",
   "type": "object",
@@ -15,7 +15,7 @@
     },
     "variables": {
       "type": "object",
-      "description": "Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched.",
+      "description": "Build variables. Use them in any text value as ${name}. Built in and always available: ${git.tag}, ${git.version} (tag without a leading v), ${git.commit}, ${git.shortCommit}, ${git.branch} and ${env:NAME}. Files and texts have their own references: ${asset:name} and ${text:key} (see assets and texts). Write $${ for a literal ${. MSI [PROPERTY] formatting is not touched.",
       "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
       "additionalProperties": { "type": "string" }
     },
@@ -26,6 +26,40 @@
         "type": "object",
         "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
         "additionalProperties": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "description": "Named files of the project: icons, images, license texts or any other file. Give a path relative to the YAML file, or a mapping with 'path' and 'description'. Use the file anywhere a file path is accepted (product.icon, product.license, ui.logo, image blocks, shortcut icons) as ${asset:name}. A missing file is an error at the definition (INS1149); an unknown name is INS1137.",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {
+              "path": { "type": "string", "description": "File path relative to the YAML file." },
+              "description": { "type": "string", "description": "What the file is for, shown by editors." }
+            }
+          }
+        ]
+      }
+    },
+    "texts": {
+      "type": "object",
+      "description": "Translatable texts by key. A key maps a language (as in ui.languages) to its text, or is a plain string that is the same in every language. Refer to a key as ${text:key} in any text of the installer UI: page and screen titles and descriptions, block texts, field labels and hints, action labels and feature titles. The modern UI picks the language at run time (falls back to the default language, then to the key name); the classic UI and the MSI tables use the default language. An unknown key is INS1138, a missing translation INS3128, an unused key INS3129.",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$" },
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "description": "Language (culture name such as en, de, he, pt-BR) to text.",
+            "additionalProperties": { "type": "string" }
+          }
+        ]
       }
     },
     "product": { "$ref": "#/$defs/product" },
@@ -181,9 +215,19 @@
     },
     "scripts": {
       "type": "array",
-      "description": "PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. There is no rollback: a failing script (without ignoreExitCode) rolls the install back, but its own changes are not undone.",
+      "description": "PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file.",
       "items": {
         "$ref": "#/$defs/script"
+      }
+    },
+    "requirements": {
+      "$ref": "#/$defs/requirements"
+    },
+    "drivers": {
+      "type": "array",
+      "description": "Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows.",
+      "items": {
+        "$ref": "#/$defs/driver"
       }
     },
     "certificates": {
@@ -281,21 +325,23 @@
       "properties": {
         "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
         "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." },
-        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: the Windows accent color." }
+        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." }
       }
     }
   },
   "$defs": {
     "page": {
       "type": "object",
-      "description": "A custom wizard page built from fields.",
+      "description": "A custom wizard page built from fields, or from blocks for a free layout. Give fields (and actions) or blocks, not both.",
       "additionalProperties": false,
-      "required": ["id", "title", "fields"],
+      "required": ["id", "title"],
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,71}$", "description": "Page id (identifier, unique)." },
         "title": { "type": "string", "minLength": 1, "description": "Page title." },
         "description": { "type": "string", "description": "Text under the title." },
         "when": { "type": "string", "minLength": 1, "description": "MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = \"SQL\"." },
+        "card": { "type": "boolean", "default": true, "description": "Put the content on the bordered card." },
+        "buttons": { "type": "array", "maxItems": 11, "description": "The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons.", "items": { "$ref": "#/$defs/pageButton" } },
         "fields": {
           "type": "array",
           "minItems": 1,
@@ -305,8 +351,126 @@
           "type": "array",
           "description": "Buttons that run a built-in check (modern UI only).",
           "items": { "$ref": "#/$defs/pageAction" }
+        },
+        "blocks": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Layout of the page, top to bottom. Replaces fields and actions (use field and action blocks). See docs/ui-blocks.md.",
+          "items": { "$ref": "#/$defs/block" }
         }
       }
+    },
+    "block": {
+      "description": "One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer or part says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.",
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "minLength": 1, "description": "Text. [ProductName], [ProductVersion] and [PROPERTY] references are replaced." },
+            "style": { "enum": ["body", "heading", "note"], "default": "body", "description": "heading is larger and bold, note is smaller and muted." },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["field"],
+          "properties": { "field": { "$ref": "#/$defs/pageField" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["image"],
+          "properties": {
+            "image": { "type": "string", "minLength": 1, "description": "PNG file relative to this file (modern UI only)." },
+            "height": { "type": "integer", "minimum": 16, "maximum": 400, "description": "Height in pixels at 100% scale; the width keeps the aspect ratio." },
+            "align": { "enum": ["start", "center", "end"], "default": "start" },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["link", "url"],
+          "properties": {
+            "link": { "type": "string", "minLength": 1, "description": "Link text." },
+            "url": { "type": "string", "pattern": "^https://", "description": "https address opened in the browser." },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["action"],
+          "properties": { "action": { "$ref": "#/$defs/pageAction" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["group", "blocks"],
+          "properties": {
+            "group": { "type": "string", "description": "Heading of a framed group (may be empty)." },
+            "blocks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/block" } },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["columns"],
+          "properties": {
+            "columns": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "array", "items": { "$ref": "#/$defs/block" } }, "description": "Two or three columns side by side, each a list of blocks. The classic UI stacks them." },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["spacer"],
+          "properties": { "spacer": { "enum": ["small", "medium", "large"], "description": "Empty space." } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["part"],
+          "properties": {
+            "part": { "enum": ["upgradeNotice", "licenseText", "licenseAccept", "folderPicker", "diskSpace", "featureList", "summary", "progressBar", "progressStatus", "resultMessage", "launchApp", "maintenanceOptions", "errorDetails", "logLink"], "description": "A built-in part of a standard screen, allowed only on its own screen. Required parts can be moved but not removed (docs/ui-blocks.md)." },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+          }
+        }
+      ]
+    },
+    "screen": {
+      "type": "object",
+      "description": "Edits of one standard screen of the modern UI.",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "description": "Replaces the screen title." },
+        "description": { "type": "string", "description": "Replaces the text under the title." },
+        "hidden": { "type": "boolean", "default": false, "description": "Skips the screen (welcome, folder and ready only)." },
+        "blocks": { "type": "array", "minItems": 1, "description": "Replaces the layout of the screen. Must keep the required parts of the screen.", "items": { "$ref": "#/$defs/block" } },
+        "card": { "type": "boolean", "description": "Put the blocks on the bordered card. Default: true for license and features, false for the other screens." },
+        "buttons": { "type": "array", "maxItems": 11, "description": "The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons.", "items": { "$ref": "#/$defs/pageButton" } }
+      }
+    },
+    "pageButton": {
+      "description": "A footer button: a standard one (button: back, next or cancel) or a custom one (id, text, action).",
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["button"],
+          "properties": {
+            "button": { "enum": ["back", "next", "cancel"], "description": "The standard button." },
+            "text": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Replaces the label. May be a ${text:key} reference." },
+            "hidden": { "type": "boolean", "default": false, "description": "Hide the button. Not allowed on next (the only way forward)." }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["id", "text", "action"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "Id of the custom button, unique in the list." },
+            "text": { "type": "string", "minLength": 1, "maxLength": 60, "description": "The label. May be a ${text:key} reference." },
+            "action": {
+              "type": "object", "additionalProperties": false, "minProperties": 1,
+              "description": "What the button does: exactly one of open, run, goto, copy (args and wait go with run).",
+              "properties": {
+                "open": { "type": "string", "pattern": "^https://", "description": "An https address opened in the default browser." },
+                "run": { "type": "string", "minLength": 1, "description": "A command started without a shell in the installer UI's user context (never elevated by Installo). Modern UI only." },
+                "args": { "type": "string", "description": "Arguments of run; [PROPERTY] references are replaced." },
+                "wait": { "type": "boolean", "default": false, "description": "Wait for the command to end (the footer is disabled meanwhile)." },
+                "goto": { "type": "string", "minLength": 1, "description": "A custom page id or a standard screen (welcome, license, folder, features, ready)." },
+                "copy": { "type": "string", "minLength": 1, "description": "Text put on the clipboard; [PROPERTY] references are replaced." }
+              }
+            },
+            "side": { "enum": ["start", "end"], "default": "end", "description": "start: from the inline start edge; end: with the standard buttons." },
+            "style": { "enum": ["default", "primary", "link"], "default": "default", "description": "The look. Enter always activates the forward button." },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The button is shown only when it holds." }
+          }
+        }
+      ]
     },
     "pageField": {
       "type": "object",
@@ -405,7 +569,7 @@
         "license": { "type": "string", "description": "Path to a .rtf or .md license, relative to this file." },
         "helpUrl": { "type": "string", "description": "Help link." },
         "supportUrl": { "type": "string", "description": "Support link." },
-        "language": { "type": "integer", "description": "Language LCID.", "default": 1033 }
+        "language": { "description": "Language of the package and of its default UI text: an LCID number (1031) or a culture name (de, pt-BR). See docs/languages.md.", "default": 1033, "anyOf": [ { "type": "integer" }, { "enum": ["en", "he", "de", "fr", "es", "it", "pt-BR", "ru", "ar", "ja", "zh-CN"] }, { "type": "string" } ] }
       }
     },
     "fileSet": {
@@ -560,6 +724,19 @@
             { "type": "string" },
             { "type": "array", "items": { "type": "string" } }
           ]
+        },
+        "recovery": {
+          "type": "object",
+          "description": "What Windows does when the service fails (MsiServiceConfigFailureActions). Not set: the Windows default.",
+          "additionalProperties": false,
+          "properties": {
+            "first": { "enum": ["none", "restart", "reboot", "run"], "default": "none", "description": "Action after the first failure." },
+            "second": { "enum": ["none", "restart", "reboot", "run"], "default": "none", "description": "Action after the second failure." },
+            "later": { "enum": ["none", "restart", "reboot", "run"], "default": "none", "description": "Action after every later failure." },
+            "restartDelaySeconds": { "type": "integer", "minimum": 0, "maximum": 2000000, "default": 60, "description": "Seconds Windows waits before the action runs." },
+            "resetAfterDays": { "type": "integer", "minimum": 0, "maximum": 24000, "default": 1, "description": "Days without a failure after which the failure count starts again." },
+            "command": { "type": "string", "description": "Command line to run, needed when an action is run. May use [INSTALLDIR]." }
+          }
         }
       }
     },
@@ -572,7 +749,14 @@
         "title": { "type": "string", "description": "Title shown in the installer UI. Defaults to the id." },
         "description": { "type": "string", "description": "Description shown in the installer UI." },
         "default": { "type": "boolean", "default": true, "description": "Selected by default." },
-        "required": { "type": "boolean", "default": false, "description": "Cannot be deselected." }
+        "required": { "type": "boolean", "default": false, "description": "Cannot be deselected. A required feature inside a feature makes that feature required too." },
+        "hidden": { "type": "boolean", "default": false, "description": "Never shown in the installer UI. It follows its parent (a top level hidden feature uses 'default'). The features inside a hidden feature are hidden too." },
+        "features": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Features inside this one (up to 4 levels). A feature inside another is installed only together with its parent, and a feature is selected by default only when its parent is.",
+          "items": { "$ref": "#/$defs/feature" }
+        }
       }
     },
     "upgrade": {
@@ -606,6 +790,40 @@
         "launchAfterInstall": {
           "type": "string",
           "description": "Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page."
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "Accent color of the modern installer screens as #RRGGBB (buttons, progress bar, focus). Default: the Windows accent color. Adjusted for contrast on the light or dark surface and ignored in high contrast. setup.exe uses it too when bundle.accent is not set."
+        },
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Languages of the modern UI, the first is the default. The UI shows the language that matches the user's Windows display language and falls back to the default. The classic dialogs use the default language only. See docs/languages.md.",
+          "items": { "enum": ["en", "he", "de", "fr", "es", "it", "pt-BR", "ru", "ar", "ja", "zh-CN"] }
+        },
+        "strings": {
+          "type": "object",
+          "description": "Texts that replace built-in installer texts: language, then string key and text. Keys are listed in docs/languages.md; an unknown key is a warning.",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "screens": {
+          "type": "object",
+          "description": "Edits of the standard screens of the modern UI. A screen that is not listed keeps its default look.",
+          "additionalProperties": false,
+          "properties": {
+            "welcome": { "$ref": "#/$defs/screen" },
+            "license": { "$ref": "#/$defs/screen" },
+            "folder": { "$ref": "#/$defs/screen" },
+            "features": { "$ref": "#/$defs/screen" },
+            "ready": { "$ref": "#/$defs/screen" },
+            "progress": { "$ref": "#/$defs/screen" },
+            "finish": { "$ref": "#/$defs/screen" },
+            "maint": { "$ref": "#/$defs/screen" },
+            "fail": { "$ref": "#/$defs/screen" },
+            "cancel": { "$ref": "#/$defs/screen" }
+          }
         }
       }
     },
@@ -1202,7 +1420,7 @@
           "description": "Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters."
         },
         "when": {
-          "description": "When it runs: install, uninstall or repair, one value or a list. Default: install. Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",
+          "description": "When it runs: install, upgrade, uninstall or repair, one value or a list. Default: install. upgrade runs only when this install replaces an older version (install also runs then, so use one or the other). Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",
           "oneOf": [
             { "$ref": "#/$defs/scriptPhase" },
             {
@@ -1232,6 +1450,14 @@
         "condition": {
           "type": "string",
           "description": "Extra MSI condition, combined with the condition of the phase using AND."
+        },
+        "rollback": {
+          "type": "string",
+          "description": "Installed file (.ps1, .exe, .cmd or .bat, relative to the install folder) that undoes the step when the install or uninstall fails later and rolls back. It becomes a rollback custom action scheduled right before the action it undoes, and its exit code is ignored."
+        },
+        "rollbackArguments": {
+          "type": "string",
+          "description": "Command line arguments of the rollback file. Default: the same as arguments."
         },
         "feature": {
           "type": "string",
@@ -1458,9 +1684,66 @@
     "scriptPhase": {
       "enum": [
         "install",
+        "upgrade",
         "uninstall",
         "repair"
       ]
+    },
+    "requirements": {
+      "type": "object",
+      "description": "What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional.",
+      "additionalProperties": false,
+      "properties": {
+        "windows": { "type": "string", "description": "Minimum Windows: a version such as 10.0.17763 or 6.1, or an alias: 7, 8, 8.1, 10, 11, server2008r2, server2012, server2012r2, server2016, server2019, server2022, server2025. Checked with VersionNT and WindowsBuild." },
+        "architecture": { "type": "string", "enum": ["x64", "arm64", "x86"], "description": "Required processor architecture. x64: 64-bit Windows (ARM64 Windows runs x64 programs, so it passes). arm64: Windows on ARM64. x86: 32-bit Windows only. Default: no extra check (the package platform already decides). A 64-bit package cannot require x86 (INS3072)." },
+        "admin": { "type": "boolean", "default": false, "description": "The installer must run elevated (property Privileged). Not for per-user packages (INS1086)." },
+        "memoryMb": { "type": "integer", "minimum": 1, "maximum": 4194304, "description": "Minimum physical memory in MB (property PhysicalMemory)." },
+        "installed": {
+          "type": "array",
+          "description": "Other products, runtimes or files that must (or must not) be present. Found by a search that runs before the launch conditions.",
+          "items": { "$ref": "#/$defs/installedRequirement" }
+        },
+        "custom": {
+          "type": "array",
+          "description": "Raw MSI conditions (advanced). Each must be true; the build wraps it as Installed OR (condition).",
+          "items": { "$ref": "#/$defs/customRequirement" }
+        }
+      }
+    },
+    "installedRequirement": {
+      "type": "object",
+      "description": "A product, runtime or file that must be present (or absent). Use exactly one of registry, file and product.",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "description": "Friendly name used in the default message." },
+        "registry": { "type": "string", "description": "Registry key or value, for example HKLM\\Software\\Contoso\\Runtime@Version. Without @ValueName the key itself is checked. A 64-bit package searches the 64-bit registry view." },
+        "file": { "type": "string", "description": "File path that starts with a [PROPERTY] or a drive letter, for example [ProgramFilesFolder]Contoso\\tool.exe." },
+        "product": { "type": "string", "description": "Upgrade code (GUID) of another installed product." },
+        "minVersion": { "type": "string", "description": "Minimum version, up to four numbers (2.0 or 6.0.36). For registry it compares the text of the value, for file the file version, for product the product version." },
+        "present": { "type": "boolean", "default": true, "description": "true: it must exist. false: it must not exist (with minVersion: no version at or above it)." },
+        "message": { "type": "string", "maxLength": 255, "description": "Message shown when the requirement fails. Default: generated, in the product language." }
+      }
+    },
+    "customRequirement": {
+      "type": "object",
+      "description": "A raw MSI condition that must be true.",
+      "additionalProperties": false,
+      "required": ["condition"],
+      "properties": {
+        "condition": { "type": "string", "description": "MSI condition, for example VersionNT64 AND NOT MsiNTProductType=1." },
+        "message": { "type": "string", "maxLength": 255, "description": "Message shown when the condition is false. Default: a generic one in the product language." }
+      }
+    },
+    "driver": {
+      "type": "object",
+      "description": "A device driver package.",
+      "additionalProperties": false,
+      "required": ["inf"],
+      "properties": {
+        "inf": { "type": "string", "description": "Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it)." },
+        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed." }
+      }
     },
     "certificate": {
       "type": "object",
