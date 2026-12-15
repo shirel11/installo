@@ -318,3 +318,11 @@ to the folder of the document `uri` (the working folder without `uri`).
 Result: `{ "files": [ { "path": "App.exe", "size": 1234 } ], "total": 120 }`. `path` is relative to the source folder
 with forward slashes. `files` holds at most 2000 entries; `total` is the full count. A source that matches nothing
 gives an empty list.
+
+### `installo/readImage`
+
+Reads an icon or logo for Studio, which cannot read files itself. Params: `{ "uri": "...", "path": "Resources/app.ico" }`,
+with `path` relative to the folder of the document `uri`.
+
+Result: `{ "mimeType": "image/x-icon", "data": "<base64>" }` for `.ico`, `.png`, `.jpg`, `.bmp` and `.gif` files up to
+2 MB, and for `.exe` and `.dll` files (their first icon, as an .ico), else `null` (missing file, other type or too large).

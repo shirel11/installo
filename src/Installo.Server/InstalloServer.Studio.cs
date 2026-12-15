@@ -70,4 +70,34 @@ public sealed partial class InstalloServer
         var files = FileSetResolver.Resolve(BaseFolder(p), RequireText(p, "source"), exclude);
         return new { files = files.Take(MaxResolvedFiles).Select(f => new { path = f.Path, size = f.Size }).ToList(), total = files.Count };
     }
+
+    private const long MaxImageBytes = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// Reads an image next to the project (an icon or logo) for Studio, which cannot read files itself. Returns null when
+    /// the file is missing, too large or not an image type the web view can show.
+    /// </summary>
+    private object? ReadImage(JsonElement p)
+    {
+        var path = Resolve(BaseFolder(p), RequireText(p, "path"));
+        var mime = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".ico" => "image/x-icon",
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".bmp" => "image/bmp",
+            ".gif" => "image/gif",
+            ".exe" or ".dll" => "image/x-icon",
+            _ => null,
+        };
+        var info = new FileInfo(path);
+        var fromExe = Path.GetExtension(path).ToLowerInvariant() is ".exe" or ".dll";
+        if (mime is null || !info.Exists || (!fromExe && info.Length > MaxImageBytes))
+        {
+            return null;
+        }
+
+        var bytes = fromExe ? ExeIconReader.ReadIco(path) : File.ReadAllBytes(path);
+        return bytes is null ? null : new { mimeType = mime, data = Convert.ToBase64String(bytes) };
+    }
 }

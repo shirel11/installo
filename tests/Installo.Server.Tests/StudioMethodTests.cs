@@ -92,4 +92,26 @@ public sealed class StudioMethodTests : IDisposable
         var none = TestClient.Result(await client.RequestAsync("installo/resolveFiles", $$"""{"uri":{{Json(uri)}},"source":"nothing-here"}"""));
         Assert.Equal(0, none.GetProperty("total").GetInt32());
     }
+
+    [Fact]
+    public async Task ReadImage_returns_icons_next_to_the_project_and_null_for_other_files()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "res"));
+        byte[] ico = [0, 0, 1, 0, 1, 0];
+        File.WriteAllBytes(Path.Combine(_dir, "res", "app.ico"), ico);
+        File.WriteAllText(Path.Combine(_dir, "notes.txt"), "x");
+        var uri = new Uri(Path.Combine(_dir, "installo.yaml")).AbsoluteUri;
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var image = TestClient.Result(await client.RequestAsync("installo/readImage", $$"""{"uri":{{Json(uri)}},"path":"res/app.ico"}"""));
+        Assert.Equal("image/x-icon", image.GetProperty("mimeType").GetString());
+        Assert.Equal(ico, Convert.FromBase64String(image.GetProperty("data").GetString()!));
+
+        foreach (var path in new[] { "notes.txt", "res/missing.png" })
+        {
+            var none = TestClient.Result(await client.RequestAsync("installo/readImage", $$"""{"uri":{{Json(uri)}},"path":"{{path}}"}"""));
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, none.ValueKind);
+        }
+    }
 }
