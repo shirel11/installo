@@ -27,10 +27,35 @@
     <Resource Include="Assets\installo-studio.ico" />
   </ItemGroup>
 
-  <!-- The bundled web UI. It is built by src/studio-web and copied next to the exe when present. -->
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\studio-web\dist\index.html')">
-    <Content Include="..\..\studio-web\dist\**\*" Link="studio-web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
+  <!--
+    The bundled web UI. The build runs "npm run build" in src/studio-web when its sources are newer than dist
+    (so the app never ships a stale UI), then copies dist next to the exe. Needs node_modules (npm ci);
+    without it, or with SkipStudioWeb=true, the existing dist is used as it is.
+  -->
+  <PropertyGroup>
+    <StudioWebDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\studio-web'))\</StudioWebDir>
+  </PropertyGroup>
+
+  <Target Name="BuildStudioWeb" BeforeTargets="AssignTargetPaths"
+          Condition="'$(SkipStudioWeb)' != 'true'"
+          Inputs="@(StudioWebSource)" Outputs="$(StudioWebDir)dist\index.html"
+          DependsOnTargets="CollectStudioWebSources">
+    <Warning Condition="!Exists('$(StudioWebDir)node_modules')" Text="src/studio-web/node_modules is missing, so the Studio web UI was not rebuilt. Run npm ci in src/studio-web." />
+    <Exec Condition="Exists('$(StudioWebDir)node_modules')" Command="npm run build" WorkingDirectory="$(StudioWebDir)" />
+  </Target>
+
+  <Target Name="CollectStudioWebSources">
+    <ItemGroup>
+      <StudioWebSource Include="$(StudioWebDir)src\**\*;$(StudioWebDir)index.html;$(StudioWebDir)package.json;$(StudioWebDir)vite.config.*" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="IncludeStudioWeb" BeforeTargets="AssignTargetPaths" AfterTargets="BuildStudioWeb">
+    <ItemGroup>
+      <StudioWebFile Include="$(StudioWebDir)dist\**\*" />
+      <Content Include="@(StudioWebFile)" Link="studio-web\%(StudioWebFile.RecursiveDir)%(StudioWebFile.Filename)%(StudioWebFile.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <!--
     dotnet publish also publishes the installo CLI into the "cli" subfolder, so the app finds its own
