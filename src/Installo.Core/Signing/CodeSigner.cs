@@ -48,14 +48,14 @@ public sealed class CodeSigner
 
         foreach (string missing in list.Where(f => !File.Exists(f)).ToList())
         {
-            diagnostics.Add(new Diagnostic("INS5005", Severity.Error, $"File to sign was not found: '{missing}'."));
+            diagnostics.Add(new Diagnostic(SigningCodes.FileNotFound, Severity.Error, $"File to sign was not found: '{missing}'."));
             list.Remove(missing);
         }
 
         string? optionError = Validate(options);
         if (optionError is not null)
         {
-            diagnostics.Add(new Diagnostic("INS5002", Severity.Error, optionError));
+            diagnostics.Add(new Diagnostic(SigningCodes.InvalidOptions, Severity.Error, optionError));
             return diagnostics;
         }
 
@@ -75,7 +75,7 @@ public sealed class CodeSigner
             string? signTool = _signToolPath ?? SignToolLocator.Find();
             if (signTool is null)
             {
-                diagnostics.Add(new Diagnostic("INS5001", Severity.Error,
+                diagnostics.Add(new Diagnostic(SigningCodes.SignToolNotFound, Severity.Error,
                     $"signtool.exe was not found. Install the Windows SDK or set {SignToolLocator.EnvironmentVariable} to its full path."));
                 return diagnostics;
             }
@@ -92,7 +92,7 @@ public sealed class CodeSigner
                 string? dlib = options.DlibPath ?? LocateDlib();
                 if (dlib is null || !File.Exists(dlib))
                 {
-                    diagnostics.Add(new Diagnostic("INS5002", Severity.Error,
+                    diagnostics.Add(new Diagnostic(SigningCodes.InvalidOptions, Severity.Error,
                         $"The Artifact Signing dlib was not found. Set {SigningOptions.DlibEnvironmentVariable} or SigningOptions.DlibPath."));
                     return diagnostics;
                 }
@@ -256,7 +256,7 @@ public sealed class CodeSigner
                 continue;
             }
 
-            string code = timestampProblem ? "INS5004" : "INS5003";
+            string code = timestampProblem ? SigningCodes.TimestampFailed : SigningCodes.SigningFailed;
             string what = timestampProblem ? $"Timestamping failed after {MaxAttempts} attempts" : "Signing failed";
             diagnostics.Add(new Diagnostic(code, Severity.Error, $"{what} for {target} (signtool exit {exit}): {output.Trim()}"));
             return;
@@ -285,7 +285,7 @@ public sealed class CodeSigner
         (int exit, string output) = Run(exe, null, rest.Trim());
         if (exit != 0)
         {
-            diagnostics.Add(new Diagnostic("INS5003", Severity.Error, $"Signing command failed for '{file}' (exit {exit}): {output.Trim()}"));
+            diagnostics.Add(new Diagnostic(SigningCodes.SigningFailed, Severity.Error, $"Signing command failed for '{file}' (exit {exit}): {output.Trim()}"));
         }
     }
 

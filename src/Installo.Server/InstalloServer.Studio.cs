@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Installo.Core.Build;
+using Installo.Core.Detect;
 using Installo.Core.Import;
 using Installo.Server.Protocol;
 
@@ -77,6 +79,27 @@ public sealed partial class InstalloServer
     /// Reads an image next to the project (an icon or logo) for Studio, which cannot read files itself. Returns null when
     /// the file is missing, too large or not an image type the web view can show.
     /// </summary>
+    private static async Task<object> HashFileAsync(JsonElement p, CancellationToken ct)
+    {
+        var path = Resolve(BaseFolder(p), RequireText(p, "path"));
+        var info = new FileInfo(path);
+        if (!info.Exists)
+        {
+            throw new RpcException(RpcErrors.InvalidParams, $"File not found: '{path}'.");
+        }
+
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+            var hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+            return new { sha256 = Convert.ToHexStringLower(hash), size = info.Length };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new RpcException(RpcErrors.OperationFailed, $"The file could not be read: {ex.Message}");
+        }
+    }
+
     private object? ReadImage(JsonElement p)
     {
         var path = Resolve(BaseFolder(p), RequireText(p, "path"));

@@ -276,17 +276,17 @@ public static partial class MsiLogAnalyzer
             case LogOutcome.Failed:
                 var what = a.Explanation?.Title ?? "installation failed";
                 var where = a.FailingAction is null ? "" : $" in action {a.FailingAction}";
-                d.Add(new Diagnostic("INS8001", Severity.Error, $"{what}{where} (exit code {a.ExitCode?.ToString() ?? "unknown"}). {a.Explanation?.Fix}".Trim(), loc));
+                d.Add(new Diagnostic(AnalysisCodes.LogOperationFailed, Severity.Error, $"{what}{where} (exit code {a.ExitCode?.ToString() ?? "unknown"}). {a.Explanation?.Fix}".Trim(), loc));
                 break;
             case LogOutcome.Unknown:
-                d.Add(new Diagnostic("INS8002", Severity.Warning, "The log does not show a result. It may be truncated or not a verbose log (use msiexec /l*v).", new SourceLocation(path, 1, 1)));
+                d.Add(new Diagnostic(AnalysisCodes.LogNoResult, Severity.Warning, "The log does not show a result. It may be truncated or not a verbose log (use msiexec /l*v).", new SourceLocation(path, 1, 1)));
                 break;
         }
 
         if (a.RebootRequired)
-            d.Add(new Diagnostic("INS8003", Severity.Warning, "A restart is required to finish the operation (exit code 3010 is not a failure).", new SourceLocation(path, 1, 1)));
+            d.Add(new Diagnostic(AnalysisCodes.LogRestartRequired, Severity.Warning, "A restart is required to finish the operation (exit code 3010 is not a failure).", new SourceLocation(path, 1, 1)));
         if (a.FilesInUse.Count > 0)
-            d.Add(new Diagnostic("INS8004", Severity.Warning, $"{a.FilesInUse.Count} file(s) were in use: {string.Join(", ", a.FilesInUse.Take(3).Select(f => f.File))}. Close the application or allow Restart Manager to restart it.", new SourceLocation(path, 1, 1)));
+            d.Add(new Diagnostic(AnalysisCodes.LogFilesInUse, Severity.Warning, $"{a.FilesInUse.Count} file(s) were in use: {string.Join(", ", a.FilesInUse.Take(3).Select(f => f.File))}. Close the application or allow Restart Manager to restart it.", new SourceLocation(path, 1, 1)));
         return d;
     }
 

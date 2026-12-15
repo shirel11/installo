@@ -20,7 +20,7 @@ export interface PublishedDiagnostics {
   diagnostics: LspDiagnostic[];
 }
 
-const installUrl = "https://github.com/installo/installo/blob/main/docs/getting-started.md";
+const installUrl = "https://github.com/shirel11/installo/blob/main/docs/getting-started.md";
 
 /** Owns the shared language client (one `installo serve` process for the whole window). */
 export class ServerHub implements vscode.Disposable {

@@ -7,7 +7,7 @@ Please report security problems **privately**. Do not open a public issue, discu
 Use GitHub private vulnerability reporting (Security Advisories):
 
 1. Open the repository's **Security** tab.
-2. Choose **Report a vulnerability**, or go to <https://github.com/installo/installo/security/advisories/new>.
+2. Choose **Report a vulnerability**, or go to <https://github.com/shirel11/installo/security/advisories/new>.
 3. Describe the problem, the affected version, and steps to reproduce. A minimal `installo.yaml` or MSI helps. Do not include real secrets or private keys.
 
 We will acknowledge your report as soon as we can, usually within a few days, keep you informed, and credit you in the advisory if you want. Please give us a reasonable time to fix the issue before you disclose it.

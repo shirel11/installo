@@ -7,10 +7,13 @@ public static class UnsignedBinaryScanner
 {
     private static readonly HashSet<string> PeExtensions = new(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".sys", ".ocx" };
 
-    /// <summary>Returns an INS5101 warning for every existing PE file that has no Authenticode signature.</summary>
+    /// <summary>Most file names a warning lists; the rest is only counted.</summary>
+    private const int MaxListed = 3;
+
+    /// <summary>Returns one INS5101 warning when existing PE files have no Authenticode signature: the count and the first few names.</summary>
     public static IReadOnlyList<Diagnostic> Scan(IEnumerable<string> files)
     {
-        var result = new List<Diagnostic>();
+        var unsigned = new List<string>();
         foreach (string file in files)
         {
             if (!PeExtensions.Contains(Path.GetExtension(file)) || !File.Exists(file))
@@ -20,11 +23,18 @@ public static class UnsignedBinaryScanner
 
             if (SignatureInspector.GetStatus(file).Status == SignatureStatus.Unsigned)
             {
-                result.Add(new Diagnostic("INS5101", Severity.Warning,
-                    $"'{file}' is not Authenticode signed. Sign it before packaging so AppLocker, WDAC and SmartScreen trust it."));
+                unsigned.Add(file);
             }
         }
 
-        return result;
+        if (unsigned.Count == 0)
+        {
+            return [];
+        }
+
+        var names = string.Join(", ", unsigned.Take(MaxListed).Select(f => $"'{f}'"));
+        var more = unsigned.Count > MaxListed ? $" and {unsigned.Count - MaxListed} more" : "";
+        var subject = unsigned.Count == 1 ? $"{names} is not Authenticode signed." : $"{unsigned.Count} files are not Authenticode signed: {names}{more}.";
+        return [new Diagnostic(SigningCodes.UnsignedBinary, Severity.Warning, subject + " Sign them before packaging so AppLocker, WDAC and SmartScreen trust them.")];
     }
 }

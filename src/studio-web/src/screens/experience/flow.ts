@@ -24,31 +24,36 @@ export interface CustomPage {
   description: string;
   when: string;
   fields: PageFieldModel[];
+  /** The page mapping as the document holds it (blocks, actions and anything else). */
+  raw: Record<string, unknown>;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** Forgiving read of one field mapping (an item of `fields:` or the value of a `field:` block). */
+export function readField(f: unknown, index: number): PageFieldModel {
+  const fo = isObj(f) ? f : {};
+  const type = FIELD_TYPES.find((x) => x === fo.type) ?? "text";
+  const d = fo.default;
+  return {
+    index,
+    id: str(fo.id),
+    label: str(fo.label),
+    type,
+    required: fo.required === true,
+    hint: str(fo.hint),
+    options: Array.isArray(fo.options) ? fo.options.map(str) : [],
+    defaultValue: typeof d === "string" || typeof d === "number" || typeof d === "boolean" ? d : undefined,
+  };
+}
 
 /** Forgiving read of the top-level `pages:` list. */
 export function readPages(raw: Record<string, unknown>): CustomPage[] {
   const list = Array.isArray(raw.pages) ? raw.pages : [];
   return list.map((p, index) => {
     const o = isObj(p) ? p : {};
-    const fields = (Array.isArray(o.fields) ? o.fields : []).map((f, fi): PageFieldModel => {
-      const fo = isObj(f) ? f : {};
-      const type = FIELD_TYPES.find((x) => x === fo.type) ?? "text";
-      const d = fo.default;
-      return {
-        index: fi,
-        id: str(fo.id),
-        label: str(fo.label),
-        type,
-        required: fo.required === true,
-        hint: str(fo.hint),
-        options: Array.isArray(fo.options) ? fo.options.map(str) : [],
-        defaultValue: typeof d === "string" || typeof d === "number" || typeof d === "boolean" ? d : undefined,
-      };
-    });
-    return { index, id: str(o.id), title: str(o.title), description: str(o.description), when: str(o.when), fields };
+    const fields = (Array.isArray(o.fields) ? o.fields : []).map((f, fi) => readField(f, fi));
+    return { index, id: str(o.id), title: str(o.title), description: str(o.description), when: str(o.when), fields, raw: o };
   });
 }
 

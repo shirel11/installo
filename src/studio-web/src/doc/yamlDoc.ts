@@ -689,7 +689,8 @@ export class YamlDoc {
       const e = this.contentEnd(range);
       return [{ offset: s, length: e - s, text: this.scalarText(value) }];
     }
-    const style = n.type as never;
+    // An empty quoted string (`""`) has no style worth keeping: it is what a cleared field writes, so the next value stays plain.
+    const style = (n.value === "" ? undefined : n.type) as never;
     const text = this.scalarText(value, style);
     const start = range[0];
     const end = this.contentEnd(range);

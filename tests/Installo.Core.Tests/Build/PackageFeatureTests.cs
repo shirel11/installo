@@ -167,6 +167,64 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.Equal(Convert.FromBase64String(Png).Length, ReadStream(msi, "MsiEmbeddedUI", "FileName", "logo.png", Encoding.Latin1).Length);
     }
 
+    [BothNativeDllsFact]
+    public void Languages_EmbedOneStringsResourcePerLanguageAndAListInOneMsi()
+    {
+        var project = NewProject(p => p with
+        {
+            Product = p.Product with { Language = 1031 },
+            Ui = new UiSpec(UiStyle.Modern)
+            {
+                Languages = ["de", "en", "he", "ar"],
+                Strings = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["de"] = new Dictionary<string, string> { ["Eui.WelcomeTitle"] = "Hallo %PRODUCT%" } },
+            },
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var names = Query(msi, "SELECT `FileName` FROM `MsiEmbeddedUI`", 1).Select(r => r[0]).ToList();
+        Assert.Contains("languages.txt", names);
+        Assert.Equal(["de", "en", "he", "ar"], ReadStream(msi, "MsiEmbeddedUI", "FileName", "languages.txt", Encoding.UTF8).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        foreach (var culture in new[] { "de", "en", "he", "ar" })
+        {
+            Assert.Contains($"strings.{culture}.txt", names);
+        }
+
+        Assert.DoesNotContain("strings.txt", names);
+        var de = ReadStream(msi, "MsiEmbeddedUI", "FileName", "strings.de.txt", Encoding.UTF8);
+        Assert.Contains("_Rtl=0", de);
+        Assert.Contains("WelcomeTitle=Hallo %PRODUCT%", de);
+        Assert.Contains("Next=", de);
+        var ar = ReadStream(msi, "MsiEmbeddedUI", "FileName", "strings.ar.txt", Encoding.UTF8);
+        Assert.Contains("_Rtl=1", ar);
+        Assert.Contains("_Rtl=1", ReadStream(msi, "MsiEmbeddedUI", "FileName", "strings.he.txt", Encoding.UTF8));
+        Assert.DoesNotContain("Next=", ReadStream(msi, "MsiEmbeddedUI", "FileName", "strings.en.txt", Encoding.UTF8));
+
+        // The product is German: language property, and the classic fallback dialogs in German.
+        Assert.Equal("1031", Query(msi, "SELECT `Value` FROM `Property` WHERE `Property` = 'ProductLanguage'", 1).Single()[0]);
+        Assert.Contains("Weiter", Query(msi, "SELECT `Text` FROM `Control` WHERE `Dialog_` = 'WelcomeDlg' AND `Control` = 'Next'", 1).Single()[0]);
+    }
+
+    [BothNativeDllsFact]
+    public void OneNonNativeLanguage_WritesAFullStringsResource_AndEnglishWritesNone()
+    {
+        var ru = BuildOk(NewProject(p => p with { Product = p.Product with { Language = 1049 }, Ui = new UiSpec(UiStyle.Modern) })).OutputPath!;
+        var text = ReadStream(ru, "MsiEmbeddedUI", "FileName", "strings.txt", Encoding.UTF8);
+        Assert.Contains("_Base=en", text);
+        Assert.Contains("WelcomeText=", text);
+
+        var en = BuildOk(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern) }), "en.msi").OutputPath!;
+        Assert.DoesNotContain("strings.txt", Query(en, "SELECT `FileName` FROM `MsiEmbeddedUI`", 1).Select(r => r[0]));
+        Assert.DoesNotContain("languages.txt", Query(en, "SELECT `FileName` FROM `MsiEmbeddedUI`", 1).Select(r => r[0]));
+    }
+
+    [Fact]
+    public void ClassicStyle_WithSeveralLanguages_WarnsThatOnlyTheDefaultIsUsed()
+    {
+        var project = NewProject(p => p with { Ui = new UiSpec(UiStyle.Classic) { Languages = ["en", "de"] } });
+        var result = Build(project);
+        Assert.Contains(result.Diagnostics, d => d.Code == LanguageBuildCodes.ClassicUsesDefaultLanguage);
+    }
+
     [Fact]
     public void License_RtfIsUsedAsIs_MarkdownAndTextAreConverted()
     {

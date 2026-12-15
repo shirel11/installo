@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/installo/installo/security/advisories/new
+    url: https://github.com/shirel11/installo/security/advisories/new
     about: Please report security problems privately here, not in a public issue. See SECURITY.md.
   - name: Documentation
-    url: https://github.com/installo/installo/tree/main/docs
+    url: https://github.com/shirel11/installo/tree/main/docs
     about: Getting started, the YAML reference, the cookbook and the list of diagnostic codes.

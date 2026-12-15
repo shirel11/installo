@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Installo.Core.Authoring;
 using Installo.Core.Diagnostics;
 using Installo.Core.Msi;
 using Installo.Core.Patching;
@@ -43,33 +44,25 @@ internal static partial class Commands
             properties.Add(new(item[..eq], item[(eq + 1)..]));
         }
 
-        var scope = (args.Get("applies-to") ?? "exact").ToLowerInvariant() switch
-        {
-            "exact" => TransformScope.Exact,
-            "family" => TransformScope.Family,
-            "any" => TransformScope.None,
-            _ => (TransformScope?)null,
-        };
+        var scope = AdminOperations.ParseTransformScope(args.Get("applies-to"));
         if (scope is null)
         {
             ctx.Err.WriteLine("error: --applies-to must be exact, family or any.");
             return 1;
         }
 
-        var all = new List<Diagnostic>(TransformBuilder.Create(new TransformRequest(msi, mst)
-        {
-            Properties = properties,
-            DisabledFeatures = args.GetAll("disable-feature"),
-            FromMsi = args.Get("from") is { } from ? Path.GetFullPath(from) : null,
-            Scope = scope.Value,
-        }));
-
-        if (!HasErrors(all, false))
-        {
+        var (all, created) = AdminOperations.CreateTransform(
+            new TransformRequest(msi, mst)
+            {
+                Properties = properties,
+                DisabledFeatures = args.GetAll("disable-feature"),
+                FromMsi = args.Get("from") is { } from ? Path.GetFullPath(from) : null,
+                Scope = scope.Value,
+            },
+            !args.Has("no-ice"),
+            args.Get("cub"));
+        if (created)
             ctx.Progress($"Wrote {ctx.Printer.RelativePath(mst)}");
-            if (!args.Has("no-ice"))
-                all.AddRange(TransformInspector.ValidateWithIce(msi, mst, args.Get("cub")));
-        }
 
         ctx.Print(all);
         var failed = HasErrors(all, false);
@@ -165,25 +158,20 @@ internal static partial class Commands
             }
         }
 
-        var result = PatchBuilder.Create(new PatchRequest(baseline, target, Path.GetFullPath(output))
-        {
-            AlignProductCode = args.Has("align-product-code"),
-            DisplayName = args.Get("display-name"),
-            Description = args.Get("description"),
-            MoreInfoUrl = args.Get("more-info-url"),
-            Classification = args.Get("classification") ?? "Update",
-            PatchWizPath = args.Get("patchwiz"),
-        });
-        var all = new List<Diagnostic>(result.Diagnostics);
-        if (result.Success)
-        {
-            ctx.Progress($"Wrote {ctx.Printer.RelativePath(result.OutputPath!)}");
-            if (!args.Has("no-validate"))
+        var (result, all) = AdminOperations.CreatePatch(
+            new PatchRequest(baseline, target, Path.GetFullPath(output))
             {
-                ctx.Progress("Validating on temporary administrative images (nothing is installed)...");
-                all.AddRange(PatchValidator.Validate(baseline, result.OutputPath!, target));
-            }
-        }
+                AlignProductCode = args.Has("align-product-code"),
+                DisplayName = args.Get("display-name"),
+                Description = args.Get("description"),
+                MoreInfoUrl = args.Get("more-info-url"),
+                Classification = args.Get("classification") ?? "Update",
+                PatchWizPath = args.Get("patchwiz"),
+            },
+            !args.Has("no-validate"),
+            ctx.Progress);
+        if (result.Success)
+            ctx.Progress($"Wrote {ctx.Printer.RelativePath(result.OutputPath!)}");
 
         ctx.Print(all);
         var failed = HasErrors(all, false);

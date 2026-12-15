@@ -132,7 +132,7 @@ internal sealed partial class InnoSession(string file, InnoImportOptions options
         if (project is not null)
         {
             yaml = YamlProjectWriter.Write(project, _notes);
-            var check = ProjectParser.Parse(yaml, Path.Combine(options.OutputDirectory ?? Directory.GetCurrentDirectory(), options.YamlFileName));
+            var check = ProjectLoader.LoadText(yaml, Path.Combine(options.OutputDirectory ?? Directory.GetCurrentDirectory(), options.YamlFileName));
             foreach (var d in check.Diagnostics.Where(d => d.Severity == Severity.Error))
             {
                 log.Add(ImportCodes.GeneratedYamlInvalid, Severity.Error, "The generated YAML does not parse: " + d.Message + " (importer bug).");

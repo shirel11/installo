@@ -74,6 +74,8 @@ public static partial class YamlProjectWriter
         WriteList(w, "environment", project.Environment, (x, e) => WriteEnvironment(x, e, project.Scope));
         WriteList(w, "services", project.Services, WriteService);
         WriteList(w, "scripts", project.Scripts, WriteScript);
+        WriteRequirements(w, project.Requirements);
+        WriteList(w, "drivers", project.Drivers, WriteDriver);
         WriteList(w, "firewall", project.Firewall, WriteFirewall);
         WriteList(w, "urlReservations", project.UrlReservations, WriteUrlReservation);
         WriteList(w, "scheduledTasks", project.ScheduledTasks, WriteScheduledTask);
@@ -227,6 +229,8 @@ public static partial class YamlProjectWriter
         }
 
         Optional(w, 2, "condition", s.Condition);
+        Optional(w, 2, "rollback", s.Rollback);
+        Optional(w, 2, "rollbackArguments", s.RollbackArguments);
         Optional(w, 2, "feature", s.Feature);
     }
 

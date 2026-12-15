@@ -1,8 +1,5 @@
 using System.Text;
-using Installo.Core.Import;
-using Installo.Core.Import.Inno;
-using Installo.Core.Import.Vdproj;
-using Installo.Core.Import.Wix;
+using Installo.Core.Authoring;
 
 namespace Installo.Cli;
 
@@ -11,7 +8,7 @@ internal static partial class Commands
     /// <summary>Imports a WiX source, an Inno Setup script, a Visual Studio setup project or an existing MSI into an Installo project and writes installo.yaml plus import-report.md.</summary>
     public static int Import(CommandContext ctx)
     {
-        if (ctx.Args.Positionals.Count != 2 || ctx.Args.Positionals[0] is not ("wix" or "msi" or "inno" or "vdproj"))
+        if (ctx.Args.Positionals.Count != 2 || !ImportRunner.IsKnown(ctx.Args.Positionals[0]))
         {
             ctx.Err.WriteLine("error: usage: installo import wix|msi|inno|vdproj <input> [-o <installo.yaml>]");
             return 1;
@@ -31,13 +28,7 @@ internal static partial class Commands
         var yamlName = Path.GetFileName(output);
         Directory.CreateDirectory(outputFolder);
 
-        var result = kind switch
-        {
-            "wix" => WixImporter.Import(input, new WixImportOptions(outputFolder, null, yamlName)),
-            "inno" => InnoImporter.Import(input, new InnoImportOptions(outputFolder, null, yamlName)),
-            "vdproj" => VdprojImporter.Import(input, new VdprojImportOptions(outputFolder, yamlName)),
-            _ => MsiImporter.Import(input, new MsiImportOptions(outputFolder, yamlName)),
-        };
+        var result = ImportRunner.Run(kind, input, outputFolder, yamlName);
 
         ctx.Print(result.Diagnostics);
         if (!result.Success)

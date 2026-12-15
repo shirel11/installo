@@ -39,6 +39,7 @@ internal sealed partial class PackagePlanner
         var menuFolderRemoval = false;
         foreach (var shortcut in _project.Shortcuts.OrderBy(s => s.Location).ThenBy(s => s.Name, StringComparer.Ordinal))
         {
+            _at = shortcut;
             if (!Names.IsValidSegment(shortcut.Name) || shortcut.Name.Length > 120)
             {
                 Report(Severity.Error, BuildCodes.InvalidShortcut, $"The shortcut name '{shortcut.Name}' is not valid: use at most 120 characters and none of \\ / : * ? \" < > | [ ].");
@@ -59,10 +60,14 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
-            var targetText = $"[#{target.Key}]";
-            if (targetText.Length > 72)
+            // The target is [INSTALLDIR]relative\path, not [#FileKey]: the shortcut has its own component (HKCU key path, which ICE38/ICE43 require
+            // for shortcuts in user folders) that differs from the component of the target file, and a [#FileKey] that belongs to another component
+            // raises ICE69 on every shortcut. The path form keeps the uninstall, the per-user/per-machine choice (INSTALLDIR follows the scope)
+            // and the feature assignment (the shortcut component joins the feature of the target file) exactly as they were.
+            var targetText = InstalledPath(target);
+            if (targetText.Length > 255)
             {
-                Report(Severity.Error, BuildCodes.InvalidShortcut, $"The file key '{target.Key}' of the shortcut target is too long for a shortcut. Rename the file.");
+                Report(Severity.Error, BuildCodes.InvalidShortcut, $"The target path '{shortcut.Target}' of the shortcut '{shortcut.Name}' is too long for a shortcut (at most 255 characters with [INSTALLDIR]). Use a shorter path.", shortcut);
                 continue;
             }
 
@@ -117,6 +122,8 @@ internal sealed partial class PackagePlanner
                 AddRemoveFolder("ProgramMenuDir", componentId);
             }
         }
+
+        _at = null;
     }
 
     private string EnsureProgramMenuDirectory()
@@ -170,6 +177,7 @@ internal sealed partial class PackagePlanner
         var items = new List<RegistryItem>();
         foreach (var spec in _project.Registry)
         {
+            _at = spec;
             var key = spec.Key.Trim().Trim('\\');
             if (key.Length is 0 or > 255)
             {
@@ -207,6 +215,8 @@ internal sealed partial class PackagePlanner
             var name = string.IsNullOrEmpty(spec.Name) ? (value is null ? null : "@") : spec.Name;
             items.Add(new RegistryItem(spec, root, key, name, value, feature));
         }
+
+        _at = null;
 
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in items
@@ -364,6 +374,7 @@ internal sealed partial class PackagePlanner
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var service in _project.Services.OrderBy(s => s.Name, StringComparer.Ordinal))
         {
+            _at = service;
             if (service.Name.Length is 0 or > 256 || ServiceNameWithoutInstanceToken(service.Name).IndexOfAny(['\\', '/', '[', ']']) >= 0)
             {
                 Report(Severity.Error, BuildCodes.InvalidService, $"The service name '{service.Name}' is not valid: use 1 to 256 characters without \\ / [ ].");
@@ -405,7 +416,30 @@ internal sealed partial class PackagePlanner
             {
                 _rows.Add(MsiTables.MsiServiceConfig, Claim(_otherIds, "cfg_" + service.Name), service.Name, 5, 3, "1", component);
             }
+
+            if (service.Recovery is { } recovery)
+            {
+                AddServiceRecovery(service.Name, recovery, component);
+            }
         }
+
+        _at = null;
+    }
+
+    /// <summary>
+    /// One MsiServiceConfigFailureActions row (standard table, run by MsiConfigureServices) with the three actions as
+    /// <c>[~]</c> separated lists: action codes (0 none, 1 restart, 2 reboot, 3 run) and delays in milliseconds.
+    /// Event 5 is install plus reinstall, like the delayed start row. ResetPeriod is in seconds.
+    /// </summary>
+    private void AddServiceRecovery(string serviceName, ServiceRecoverySpec recovery, string component)
+    {
+        ServiceFailureAction[] actions = [recovery.First, recovery.Second, recovery.Later];
+        var delayMs = (recovery.RestartDelaySeconds * 1000L).ToString(CultureInfo.InvariantCulture);
+        var codes = string.Concat(actions.Select(a => ((int)a).ToString(CultureInfo.InvariantCulture) + "[~]"));
+        var delays = string.Concat(actions.Select(a => (a == ServiceFailureAction.None ? "0" : delayMs) + "[~]"));
+        var command = actions.Contains(ServiceFailureAction.Run) ? recovery.Command : null;
+        _rows.Add(MsiTables.MsiServiceConfigFailureActions, Claim(_otherIds, "fail_" + serviceName), serviceName, 5,
+            recovery.ResetAfterDays * 86400, null, command, codes, delays, component);
     }
 
     private static string? MapAccount(string account) => account.Trim().ToLowerInvariant() switch

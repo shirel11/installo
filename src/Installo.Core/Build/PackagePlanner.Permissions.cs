@@ -39,6 +39,7 @@ internal sealed partial class PackagePlanner
         var entries = new SortedDictionary<string, LockEntry>(StringComparer.Ordinal);
         foreach (var permission in _project.Permissions)
         {
+            _at = permission;
             if (!TryResolveGrants(permission, out var grants))
             {
                 continue;
@@ -88,6 +89,7 @@ internal sealed partial class PackagePlanner
             WarnAboutGrants(permission, grants);
         }
 
+        _at = null;
         foreach (var entry in entries.Values)
         {
             _rows.Add(MsiTables.MsiLockPermissionsEx, Claim(_otherIds, $"perm_{entry.Table}_{entry.Object}"), entry.Object, entry.Table,
@@ -214,7 +216,8 @@ internal sealed partial class PackagePlanner
             text = text["[INSTALLDIR]".Length..];
         }
 
-        var relative = Names.NormalizeRelative(text);
+        // "." (or nothing after [INSTALLDIR]) means the install folder itself.
+        var relative = string.Join('\\', Names.NormalizeRelative(text).Split('\\', StringSplitOptions.RemoveEmptyEntries).Where(s => s != "."));
         var segments = relative.Length == 0 ? [] : relative.Split('\\');
         if (text.Contains('[') || segments.Any(s => !Names.IsValidSegment(s)))
         {

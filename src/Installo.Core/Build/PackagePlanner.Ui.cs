@@ -1,5 +1,6 @@
 using System.Text;
 using Installo.Core.Build.EmbeddedUi;
+using Installo.Core.Build.Ui;
 using Installo.Core.Diagnostics;
 using Installo.Core.Model;
 using Installo.Core.Msi.Schema;
@@ -26,6 +27,10 @@ internal sealed partial class PackagePlanner
         var spec = _project.Ui ?? UiSpec.Default;
         _style = spec.Style;
         _generatedProperties["INSTALLO_DEFAULT_DIR"] = DefaultDirTemplate();
+        if (spec.Accent is not null && spec.Style == UiStyle.Modern)
+        {
+            _generatedProperties["INSTALLO_UI_ACCENT"] = spec.Accent;
+        }
 
         string? launchCommand = null;
         if (!string.IsNullOrWhiteSpace(spec.LaunchAfterInstall))
@@ -34,11 +39,12 @@ internal sealed partial class PackagePlanner
             if (target is null)
             {
                 Report(Severity.Error, BuildCodes.UnresolvedReference,
-                    $"ui.launchAfterInstall '{spec.LaunchAfterInstall}' is not among the installed files. Use the path relative to the install folder, for example bin\\App.exe.");
+                    $"ui.launchAfterInstall '{spec.LaunchAfterInstall}' is not among the installed files. Use the path relative to the install folder, for example bin\\App.exe.", spec);
             }
             else
             {
                 _generatedProperties["INSTALLO_LAUNCH_TARGET"] = $"[#{target.Key}]";
+                _generatedProperties["INSTALLO_LAUNCH_PATH"] = target.Source.RelPath; // plain path below the install folder: the modern UI starts the program from it
                 launchCommand = $"\"[#{target.Key}]\"";
             }
         }
@@ -78,10 +84,15 @@ internal sealed partial class PackagePlanner
         _uiOptions = new Ui.UiOptions(
             _project.Product.Name,
             LicenseRtfPath: licensePath,
-            ShowFeatureDialog: _project.Features.Count > 1,
-            Language: _project.Product.Language,
+            ShowInstallDirDialog: spec.Screens?.Any(s => s.Name == "folder" && s.Hidden) != true,
+            ShowFeatureDialog: _project.Features.Count > 1 && _project.Features.Any(f => !f.Hidden) && spec.Screens?.Any(s => s.Name == "features" && s.Hidden) != true,
+            Language: ClassicLanguage(),
             LaunchTarget: launchCommand,
-            Pages: _pages);
+            Pages: _classicPages,
+            Overrides: DefaultOverrides(spec),
+            Screens: spec.Screens is null ? null : [.. spec.Screens.Select(s => s with { Buttons = TxButtons(s.Buttons) })]);
+        CheckStringPlaceholders(spec);
+        CheckClassicLanguages(spec);
     }
 
     private void AddEmbeddedUiRows(FileInfo dll, UiSpec spec, string? licensePath)
@@ -108,7 +119,21 @@ internal sealed partial class PackagePlanner
         if (_pagesJsonPath is not null)
         {
             resources.Add((PagesResourceName, _pagesJsonPath));
+            var images = UiBlocks.ImagePaths(_pages, spec, _project.ProjectDirectory);
+            for (var i = 0; i < images.Count; i++)
+            {
+                if (!images[i].EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !File.Exists(images[i]))
+                {
+                    Report(Severity.Error, BuildCodes.InvalidUiResource, $"The image block '{images[i]}' must be an existing .png file. Paths are relative to the YAML file.");
+                }
+                else
+                {
+                    resources.Add((UiBlocks.ImageName(i), images[i]));
+                }
+            }
         }
+
+        AddStringsResources(resources, spec);
 
         if (HasErrors)
         {

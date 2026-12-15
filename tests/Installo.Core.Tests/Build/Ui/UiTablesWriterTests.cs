@@ -411,7 +411,18 @@ public sealed partial class UiTablesWriterTests : IDisposable
         var controls = Rows(db, "SELECT `Dialog_`, `Control`, `Type`, `X`, `Width`, `Attributes`, `Text` FROM `Control`",
             r => (Dlg: r.GetString(1)!, Id: r.GetString(2)!, Type: r.GetString(3)!, X: r.GetInt32(4)!.Value, W: r.GetInt32(5)!.Value, Attr: r.GetInt32(6)!.Value, Text: r.GetString(7)));
 
-        foreach (var c in controls.Where(c => c.Type is "Text" or "PushButton" or "CheckBox" or "Edit" or "PathEdit" or "ScrollableText"))
+        // ICE45 allows RightAligned (64) and LeftScroll (128) only on some control types: each gets exactly the bits it may carry.
+        foreach (var c in controls.Where(c => c.Type is "Text" or "CheckBox" or "PathEdit"))
+        {
+            Assert.Equal(96, c.Attr & 224);
+        }
+
+        foreach (var c in controls.Where(c => c.Type is "PushButton"))
+        {
+            Assert.Equal(32, c.Attr & 224);
+        }
+
+        foreach (var c in controls.Where(c => c.Type is "Edit" or "ScrollableText"))
         {
             Assert.Equal(224, c.Attr & 224);
         }
@@ -432,6 +443,29 @@ public sealed partial class UiTablesWriterTests : IDisposable
         Assert.Matches("[\u05D0-\u05EA]", Strings(db, "SELECT `Text` FROM `UIText` WHERE `Key` = 'VolumeCostVolume'").Single());
     }
 
+    [Theory]
+    [InlineData(1031, 1252, "Weiter")]
+    [InlineData(1049, 1251, "Далее")]
+    [InlineData(1025, 1256, "التالي")]
+    [InlineData(1041, 932, "次へ")]
+    [InlineData(2052, 936, "下一步")]
+    public void OtherLanguagesWriteTheirTextInTheirCodepage(int language, int codepage, string nextWord)
+    {
+        using MsiDatabase db = BuildFull(language: language, codepage: codepage);
+        var next = Strings(db, "SELECT `Text` FROM `Control` WHERE `Dialog_` = 'WelcomeDlg' AND `Control` = 'Next'").Single();
+        Assert.Contains(nextWord, next);
+        Assert.Equal(UiLanguages.IsRtl(language), Rows(db, "SELECT `Attributes` FROM `Dialog`", r => r.GetInt32(1)!.Value).All(x => (x & 896) == 896));
+    }
+
+    [Fact]
+    public void ProjectOverridesReplaceDialogAndUiTextStrings()
+    {
+        var overrides = new Dictionary<string, string> { ["Next"] = "&Go", ["UIText.bytes"] = "octets" };
+        using MsiDatabase db = Build(new UiOptions("Demo App", Overrides: overrides), 1252, null);
+        Assert.Equal("&Go", Strings(db, "SELECT `Text` FROM `Control` WHERE `Dialog_` = 'WelcomeDlg' AND `Control` = 'Next'").Single());
+        Assert.Equal("octets", Strings(db, "SELECT `Text` FROM `UIText` WHERE `Key` = 'bytes'").Single());
+    }
+
     [Fact]
     public void HebrewHasEveryDialogKeyAndEnglishFallsBackForTheRest()
     {
@@ -446,7 +480,7 @@ public sealed partial class UiTablesWriterTests : IDisposable
     public void UnsupportedLanguageIsRejected()
     {
         using var db = MsiDatabase.Create(TempPath("x.msi"));
-        Assert.Throws<ArgumentException>(() => UiTablesWriter.Write(db, new UiOptions("X", Language: 1031)));
+        Assert.Throws<ArgumentException>(() => UiTablesWriter.Write(db, new UiOptions("X", Language: 9999)));
         Assert.Throws<FileNotFoundException>(() => UiTablesWriter.Write(db, new UiOptions("X", LicenseRtfPath: TempPath("missing.rtf"))));
     }
 

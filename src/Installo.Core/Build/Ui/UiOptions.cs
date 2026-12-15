@@ -19,6 +19,8 @@ namespace Installo.Core.Build.Ui;
 /// <param name="InstallDirProperty">Property that holds the install folder (edited by the install folder dialog).</param>
 /// <param name="LaunchTarget">Formatted command line of the "Launch now" action, for example <c>"[#MyApp.exe]"</c>. When set the launch action runs it with the install folder as working directory (formatted at run time); null keeps the generic action that runs the path held by <c>INSTALLO_LAUNCH_TARGET</c>.</param>
 /// <param name="Pages">Custom wizard pages (YAML <c>pages:</c>). Each becomes a dialog between the install folder or feature dialog and the ready dialog, shown for new installs only.</param>
+/// <param name="Overrides">Project texts (<c>ui.strings</c> of the dialog language) that replace built-in strings; null for none.</param>
+/// <param name="Screens">The edits of the standard screens (only their footer <c>Buttons</c> are used by the classic dialogs); null for none.</param>
 public sealed record UiOptions(
     string ProductName,
     string? BannerBitmapPath = null,
@@ -31,4 +33,6 @@ public sealed record UiOptions(
     string? ProductIconPath = null,
     string InstallDirProperty = "INSTALLDIR",
     string? LaunchTarget = null,
-    IReadOnlyList<Installo.Core.Model.PageSpec>? Pages = null);
+    IReadOnlyList<Installo.Core.Model.PageSpec>? Pages = null,
+    IReadOnlyDictionary<string, string>? Overrides = null,
+    IReadOnlyList<Installo.Core.Model.ScreenSpec>? Screens = null);

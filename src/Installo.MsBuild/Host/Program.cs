@@ -33,7 +33,7 @@ public static class Program
             foreach (var d in result.Diagnostics)
                 Protocol.WriteDiagnostic(Console.Out, d);
             if (result.NotImplementedMessage is not null)
-                Protocol.WriteDiagnostic(Console.Out, new Diagnostic(PipelineCodes.InternalFailure, Severity.Error, "Not implemented yet: " + result.NotImplementedMessage));
+                Protocol.WriteDiagnostic(Console.Out, new Diagnostic(Installo.Core.Build.BuildCodes.InternalError, Severity.Error, "Not implemented yet: " + result.NotImplementedMessage));
             if (result.MsiPath is not null)
                 Protocol.WriteResult(Console.Out, "msi", result.MsiPath);
             if (result.BundlePath is not null)
@@ -45,7 +45,7 @@ public static class Program
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Protocol.WriteDiagnostic(Console.Out, new Diagnostic(PipelineCodes.InternalFailure, Severity.Error, "Unexpected failure in the Installo build host: " + ex));
+            Protocol.WriteDiagnostic(Console.Out, new Diagnostic(Installo.Core.Build.BuildCodes.InternalError, Severity.Error, "Unexpected failure in the Installo build host: " + ex));
             Protocol.WriteResult(Console.Out, "ok", "false");
             return 2;
         }

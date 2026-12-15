@@ -128,7 +128,7 @@ public static class EmbeddedUiRows
         var ids = new HashSet<string>(StringComparer.Ordinal) { DllRowId };
         foreach (var (name, path) in resources)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['\\', '/', '|']) >= 0 || !Path.HasExtension(name) || name.Length > 255)
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['\\', '/', '|']) >= 0 || (!Path.HasExtension(name) && !IsImageResource(name)) || name.Length > 255)
             {
                 throw new ArgumentException($"Resource name '{name}' must be a plain file name with an extension.", nameof(resources));
             }
@@ -149,6 +149,10 @@ public static class EmbeddedUiRows
 
         return rows;
     }
+
+    // Images of the blocks of pages.json are named img0, img1, ... (no extension).
+    private static bool IsImageResource(string name) =>
+        name.Length > 3 && name.StartsWith("img", StringComparison.Ordinal) && name.AsSpan(3).IndexOfAnyExceptInRange('0', '9') < 0;
 
     private static string ResourceId(string name, HashSet<string> used)
     {

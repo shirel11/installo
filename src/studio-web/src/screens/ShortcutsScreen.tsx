@@ -1,7 +1,11 @@
-import { Button, Card, CardHeader, Checkbox, Field, Input, makeStyles, tokens } from "@fluentui/react-components";
+import { Button, Checkbox, Input, makeStyles, tokens } from "@fluentui/react-components";
 import { AppGeneric20Regular, Add16Regular, Delete16Regular, Wand16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
-import { Advanced, Grid, Screen } from "../components/layout";
+import { FieldRow } from "../components/fields";
+import { ItemCard, ItemList } from "../components/ItemCard";
+import { Advanced, Grid, Only, Screen, Section } from "../components/layout";
+import { space, typeScale } from "../theme/tokens";
+import { useImage } from "./content/useImage";
 import { composeEdits } from "../doc/yamlDoc";
 import type { ShortcutItem } from "../doc/model";
 import { useStore, useStudio, useT } from "../state/context";
@@ -9,18 +13,16 @@ import { isFolderSource, joinPath, normTarget, scanFolder } from "./autoDetect";
 import { ContextMenuSection, FileAssociationsSection, ProtocolsSection } from "./system/fileTypes";
 
 const useStyles = makeStyles({
-  list: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalL },
-  card: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalM },
-  preview: { display: "flex", gap: tokens.spacingHorizontalXL, flexWrap: "wrap" },
-  tile: { display: "flex", flexDirection: "column", alignItems: "center", gap: tokens.spacingVerticalXS, width: "92px", textAlign: "center", fontSize: tokens.fontSizeBase200 },
-  icon: { width: "40px", height: "40px", display: "grid", placeItems: "center", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorBrandBackground2 },
-  frame: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, padding: tokens.spacingHorizontalS, minWidth: "130px" },
-  cap: { margin: `0 0 ${tokens.spacingVerticalXS}`, color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
-  actions: { display: "flex", gap: tokens.spacingHorizontalS, flexWrap: "wrap", alignItems: "center" },
-  how: { margin: 0, padding: tokens.spacingHorizontalM, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3 },
-  hint: { margin: 0, color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
-  checks: { display: "flex", gap: tokens.spacingHorizontalL, flexWrap: "wrap" },
-  suggest: { border: `1px dashed ${tokens.colorBrandStroke1}`, borderRadius: tokens.borderRadiusLarge, padding: tokens.spacingHorizontalM, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalS },
+  preview: { display: "flex", gap: space.s4, flexWrap: "wrap" },
+  tile: { display: "flex", flexDirection: "column", alignItems: "center", gap: space.s1, width: "92px", textAlign: "center", ...typeScale.caption },
+  icon: { width: "40px", height: "40px", display: "grid", placeItems: "center", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3 },
+  frame: { borderRadius: tokens.borderRadiusMedium, padding: space.s2, minWidth: "130px", backgroundColor: tokens.colorNeutralBackground2 },
+  cap: { margin: `0 0 ${space.s1}`, color: tokens.colorNeutralForeground2, ...typeScale.caption },
+  actions: { display: "flex", gap: space.s2, flexWrap: "wrap", alignItems: "center" },
+  hint: { margin: 0, color: tokens.colorNeutralForeground2, ...typeScale.body },
+  checks: { display: "flex", gap: space.s4, flexWrap: "wrap" },
+  suggest: { display: "flex", flexDirection: "column", gap: space.s3, padding: space.s4, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2 },
+  body: { margin: 0, ...typeScale.body },
   mono: { fontFamily: "var(--installo-font-mono, Consolas, monospace)" },
 });
 
@@ -52,27 +54,6 @@ interface Suggestion {
 type Detect = { state: "idle" } | { state: "busy" } | { state: "none" } | { state: "unavailable" } | { state: "found"; suggestion: Suggestion };
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p;
-
-/** The icon file as a data URL, read by the server (the web UI cannot read files). Undefined while loading or when it cannot be shown. */
-function useImage(path: string | undefined): string | undefined {
-  const store = useStore();
-  const [url, setUrl] = useState<string | undefined>(undefined);
-  useEffect(() => {
-    setUrl(undefined);
-    const file = path?.replace(/,\s*-?\d+$/, "").trim(); // "app.ico,0" names an icon index
-    if (!file) return;
-    let live = true;
-    const uri = store.getState().uri;
-    store.client.rpc<{ mimeType: string; data: string } | null>("installo/readImage", { ...(uri ? { uri } : {}), path: file }).then(
-      (r) => live && r && setUrl(`data:${r.mimeType};base64,${r.data}`),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [path, store]);
-  return url;
-}
 
 /** How the shortcut looks in the Start menu and on the desktop. */
 function ShortcutPreview({ name, locs, icon }: { name: string; locs: Loc[]; icon?: string }) {
@@ -138,7 +119,7 @@ function GroupText({ group, field, label, ltr, required, list }: { group: Group;
   };
   const message = required && draft.trim() === "" ? t("issue.required", { key: label }) : undefined;
   return (
-    <Field label={label} required={required} validationState={message ? "error" : "none"} validationMessage={message} data-path={`shortcuts.${group.items[0]!.index}.${field}`} onFocus={() => store.setActivePath(["shortcuts", group.items[0]!.index, field])}>
+    <FieldRow path={["shortcuts", group.items[0]!.index, field]} label={label} helpKey={field === "name" || field === "target" ? (`help.shortcuts.${field}` as const) : undefined} required={required} message={message}>
       <Input
         value={draft}
         dir={ltr ? "ltr" : undefined}
@@ -151,7 +132,7 @@ function GroupText({ group, field, label, ltr, required, list }: { group: Group;
         onBlur={commit}
         onKeyDown={(e) => e.key === "Enter" && commit()}
       />
-    </Field>
+    </FieldRow>
   );
 }
 
@@ -224,43 +205,44 @@ export function ShortcutsScreen() {
 
   return (
     <Screen title={t("shortcuts.title")} intro={t("shortcuts.intro")}>
-      <p className={styles.how}>{t("shortcuts.how")}</p>
-      <datalist id="shortcut-targets">{targets.map((x) => <option key={x} value={x} />)}</datalist>
-      <div className={styles.actions}>
-        {detect.state !== "unavailable" && (
-          <Button icon={<Wand16Regular />} appearance={list.length === 0 && !sug ? "primary" : undefined} disabled={detect.state === "busy"} onClick={() => void run()}>
-            {detect.state === "busy" ? t("shortcuts.detecting") : t("shortcuts.detect")}
-          </Button>
-        )}
-        <Button icon={<Add16Regular />} onClick={add}>{list.length === 0 ? t("shortcuts.emptyAction") : t("shortcuts.add")}</Button>
-      </div>
-      <div aria-live="polite">
-        {detect.state === "none" && <p className={styles.hint}>{t("shortcuts.detectNone")}</p>}
-        {detect.state === "unavailable" && <p className={styles.hint}>{t("shortcuts.detectUnavailable")}</p>}
-      </div>
-      {sug && (
-        <section className={styles.suggest} aria-label={t("shortcuts.suggestTitle")}>
-          <strong>{t("shortcuts.suggestTitle")}</strong>
-          <p style={{ margin: 0 }}>{t("shortcuts.suggestBody", { file: sug.file, name: sug.name, icon: sug.icon ? t("shortcuts.suggestIcon") : "" })}</p>
-          <LocationChecks checked={sugLocs} minOne onChange={(l, on) => setSugLocs((c) => (on ? [...c, l] : c.filter((x) => x !== l)))} />
-          <div>
-            <Button appearance="primary" icon={<Add16Regular />} disabled={sugLocs.length === 0} onClick={() => create(sug.name, sug.target, sugLocs, { icon: sug.icon ?? "" } as Partial<ShortcutItem>)}>
-              {t("shortcuts.create")}
-            </Button>
+      <Only keys={["shortcuts"]}>
+        <Section title={t("shortcuts.sectionTitle")} description={t("shortcuts.how")}>
+          <datalist id="shortcut-targets">{targets.map((x) => <option key={x} value={x} />)}</datalist>
+          {detect.state !== "unavailable" && (
+            <div className={styles.actions}>
+              <Button icon={<Wand16Regular />} disabled={detect.state === "busy"} onClick={() => void run()}>
+                {detect.state === "busy" ? t("shortcuts.detecting") : t("shortcuts.detect")}
+              </Button>
+            </div>
+          )}
+          <div aria-live="polite">
+            {detect.state === "none" && <p className={styles.hint}>{t("shortcuts.detectNone")}</p>}
+            {detect.state === "unavailable" && <p className={styles.hint}>{t("shortcuts.detectUnavailable")}</p>}
           </div>
-        </section>
-      )}
-      {list.length === 0 ? (
-        <p>{t("shortcuts.empty")}</p>
-      ) : (
-        <ul className={styles.list} aria-label={t("shortcuts.title")}>
-          {groups.map((g) => {
-            const first = g.items[0]!;
-            const locs = (["desktop", "startMenu", "startup"] as Loc[]).filter((l) => g.items.some((i) => locOf(i) === l));
-            return (
-              <li key={g.key}>
-                <Card className={styles.card} role="group" aria-label={first.name || t("shortcuts.cardLabel", { n: first.index + 1 })}>
-                  <CardHeader header={<strong>{first.name || t("shortcuts.cardLabel", { n: first.index + 1 })}</strong>} />
+          {sug && (
+            <div className={styles.suggest} role="group" aria-label={t("shortcuts.suggestTitle")}>
+              <strong>{t("shortcuts.suggestTitle")}</strong>
+              <p className={styles.body}>{t("shortcuts.suggestBody", { file: sug.file, name: sug.name, icon: sug.icon ? t("shortcuts.suggestIcon") : "" })}</p>
+              <LocationChecks checked={sugLocs} minOne onChange={(l, on) => setSugLocs((c) => (on ? [...c, l] : c.filter((x) => x !== l)))} />
+              <div>
+                <Button appearance="primary" icon={<Add16Regular />} disabled={sugLocs.length === 0} onClick={() => create(sug.name, sug.target, sugLocs, { icon: sug.icon ?? "" } as Partial<ShortcutItem>)}>
+                  {t("shortcuts.create")}
+                </Button>
+              </div>
+            </div>
+          )}
+          <ItemList label={t("shortcuts.title")} addLabel={list.length === 0 ? t("shortcuts.emptyAction") : t("shortcuts.add")} onAdd={add} empty={t("shortcuts.empty")}>
+            {groups.map((g) => {
+              const first = g.items[0]!;
+              const locs = (["desktop", "startMenu", "startup"] as Loc[]).filter((l) => g.items.some((i) => locOf(i) === l));
+              return (
+                <ItemCard
+                  key={g.key}
+                  title={first.name || t("shortcuts.cardLabel", { n: first.index + 1 })}
+                  summary={first.target}
+                  collapsible={false}
+                  actions={[{ id: "remove", label: t("shortcuts.remove"), icon: <Delete16Regular />, onClick: () => removeGroup(g) }]}
+                >
                   <Grid>
                     <GroupText group={g} field="name" label={t("shortcuts.name")} required />
                     <GroupText group={g} field="target" label={t("shortcuts.target")} ltr required list="shortcut-targets" />
@@ -276,18 +258,15 @@ export function ShortcutsScreen() {
                     </Grid>
                     <Checkbox label={t("shortcuts.atStartupBox")} checked={locs.includes("startup")} disabled={locs.length === 1 && locs[0] === "startup"} onChange={(_, d) => toggle(g, "startup", !!d.checked)} />
                   </Advanced>
-                  <div className={styles.actions}>
-                    <Button icon={<Delete16Regular />} onClick={() => removeGroup(g)}>{t("shortcuts.remove")}</Button>
-                  </div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <FileAssociationsSection />
-      <ProtocolsSection />
-      <ContextMenuSection />
+                </ItemCard>
+              );
+            })}
+          </ItemList>
+        </Section>
+      </Only>
+      <Only keys={["fileAssociations"]}><FileAssociationsSection /></Only>
+      <Only keys={["protocols"]}><ProtocolsSection /></Only>
+      <Only keys={["contextMenu"]}><ContextMenuSection /></Only>
     </Screen>
   );
 }

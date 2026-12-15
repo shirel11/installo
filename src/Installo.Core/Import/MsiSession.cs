@@ -75,7 +75,7 @@ internal sealed partial class MsiSession(string msiPath, MsiImportOptions option
         if (project is not null)
         {
             yaml = YamlProjectWriter.Write(project, _notes);
-            var check = ProjectParser.Parse(yaml, Path.Combine(options.OutputDirectory, options.YamlFileName));
+            var check = ProjectLoader.LoadText(yaml, Path.Combine(options.OutputDirectory, options.YamlFileName));
             foreach (var d in check.Diagnostics.Where(d => d.Severity == Severity.Error))
             {
                 _log.Add(ImportCodes.GeneratedYamlInvalid, Severity.Error, "The generated YAML does not parse: " + d.Message + " (importer bug).");
@@ -142,6 +142,7 @@ internal sealed partial class MsiSession(string msiPath, MsiImportOptions option
         var permissions = ReadPermissions(db);
         var upgrade = ReadUpgrade(db, product.Version);
         ReadCustomActions(db);
+        var requirements = ReadLaunchConditions(db);
         ReportUnsupportedTables(db);
 
         var ui = db.TableExists("MsiEmbeddedUI") && Rows(db, "MsiEmbeddedUI", "MsiEmbeddedUI").Count > 0 ? UiStyle.Modern
@@ -168,6 +169,7 @@ internal sealed partial class MsiSession(string msiPath, MsiImportOptions option
         {
             Ui = new UiSpec(ui, null, launch),
             Permissions = permissions,
+            Requirements = requirements,
         };
     }
 

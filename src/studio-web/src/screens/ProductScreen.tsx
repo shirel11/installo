@@ -1,6 +1,8 @@
-import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, makeStyles, tokens } from "@fluentui/react-components";
-import { Copy16Regular, FolderOpen16Regular } from "@fluentui/react-icons";
-import { useState } from "react";
+import { Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, Switch, makeStyles, tokens } from "@fluentui/react-components";
+import { AppGeneric20Regular, Copy16Regular, FolderOpen16Regular } from "@fluentui/react-icons";
+import { useEffect, useRef, useState } from "react";
+import { useImage } from "./content/useImage";
+import { space, typeScale } from "../theme/tokens";
 import { Advanced, Grid, Screen, Section } from "../components/layout";
 import { FieldShell, SelectField, TextField, useDraft } from "../components/fields";
 import type { Option } from "../components/fields";
@@ -8,13 +10,17 @@ import { useStore, useStudio, useT } from "../state/context";
 import { newGuid } from "./guid";
 
 const useStyles = makeStyles({
-  cards: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: tokens.spacingHorizontalM },
-  card: { border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: tokens.borderRadiusLarge, padding: tokens.spacingHorizontalM, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXS },
-  cardOn: { border: `2px solid ${tokens.colorBrandStroke1}` },
-  cardNote: { margin: 0, color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200, paddingInlineStart: tokens.spacingHorizontalXXL },
+  cards: { display: "flex", flexDirection: "column", gap: space.s3, width: "100%" },
+  card: { display: "flex", flexDirection: "column", gap: space.s1 },
+  cardOn: { fontWeight: tokens.fontWeightSemibold },
+  cardNote: { margin: 0, color: tokens.colorNeutralForeground2, ...typeScale.caption, paddingInlineStart: space.s6 },
   row: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "flex-end" },
   grow: { flexGrow: 1, minWidth: 0 },
   mono: { fontFamily: "var(--installo-font-mono, Consolas, monospace)" },
+  pick: { display: "flex", gap: space.s3, alignItems: "flex-end" },
+  preview: { width: "48px", height: "48px", display: "grid", placeItems: "center", flexShrink: 0, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3, color: tokens.colorNeutralForeground3 },
+  hint: { margin: 0, color: tokens.colorNeutralForeground2, ...typeScale.caption },
+  version: { display: "flex", flexDirection: "column", gap: space.s2 },
 });
 
 const LANGUAGES: Option[] = [
@@ -30,11 +36,13 @@ const LANGUAGES: Option[] = [
 ];
 
 /** A path field with a "Browse" button that asks the host for a file. */
-function PickPathField({ path, label, helpKey }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license" }) {
+function PickPathField({ path, label, helpKey, image }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license"; /** Show the picked image as a preview. */ image?: boolean }) {
   const store = useStore();
   const t = useT();
+  const styles = useStyles();
   const d = useDraft(path, true);
-  return (
+  const url = useImage(image ? d.draft : undefined);
+  const field = (
     <FieldShell path={path} label={label} helpKey={helpKey} message={d.message}>
       <Input
         value={d.draft}
@@ -52,6 +60,15 @@ function PickPathField({ path, label, helpKey }: { path: ["product", string]; la
         }
       />
     </FieldShell>
+  );
+  if (!image) return field;
+  return (
+    <div className={styles.pick}>
+      <span className={styles.preview} role="img" aria-label={t("product.iconPreview")}>
+        {url ? <img src={url} alt="" width={32} height={32} /> : <AppGeneric20Regular />}
+      </span>
+      <div className={styles.grow}>{field}</div>
+    </div>
   );
 }
 
@@ -72,7 +89,7 @@ function UpgradeCodeField() {
       </MessageBar>
       <div className={styles.row}>
         <div className={styles.grow}>
-          <FieldShell path={["product", "upgradeCode"]} label={t("product.upgradeCode")} helpKey="help.product.upgradeCode" required message={d.message}>
+          <FieldShell path={["product", "upgradeCode"]} label={t("product.upgradeCode")} helpKey="help.product.upgradeCode" hint={t("product.upgradeCodeAuto")} message={d.message}>
             <Input value={d.draft} dir="ltr" className={styles.mono} onChange={(_, v) => d.onChange(v.value)} onBlur={d.onBlur} />
           </FieldShell>
         </div>
@@ -100,22 +117,29 @@ function UpgradeCodeField() {
   );
 }
 
+const FROM_EXE = "from-assembly";
+
+/** The version: typed, or taken from the main program at build time. */
 function VersionField() {
   const store = useStore();
   const t = useT();
+  const styles = useStyles();
+  const { project } = useStudio();
   const d = useDraft(["product", "version"], false);
+  const fromExe = project.product.version === FROM_EXE;
   return (
-    <FieldShell path={["product", "version"]} label={t("product.version")} helpKey="help.product.version" required hint={t("product.versionHint")} message={d.message}>
-      <Input
-        value={d.draft}
-        dir="ltr"
-        onChange={(_, v) => d.onChange(v.value)}
-        onBlur={d.onBlur}
-        contentAfter={
-          <Button size="small" appearance="subtle" onClick={() => d.setNow("from-assembly")}>{t("product.fromAssembly")}</Button>
-        }
-      />
-    </FieldShell>
+    <div className={styles.version} data-path="product.version" onFocus={() => store.setActivePath(["product", "version"])}>
+      {fromExe ? (
+        <FieldShell path={["product", "version"]} label={t("product.version")} helpKey="help.product.version" required hint={t("product.fromExeNote")}>
+          <Input value={t("product.fromExeValue")} readOnly aria-label={t("product.version")} />
+        </FieldShell>
+      ) : (
+        <FieldShell path={["product", "version"]} label={t("product.version")} helpKey="help.product.version" required hint={t("product.versionHint")} message={d.message}>
+          <Input value={d.draft} dir="ltr" onChange={(_, v) => d.onChange(v.value)} onBlur={d.onBlur} />
+        </FieldShell>
+      )}
+      <Switch label={t("product.fromExe")} checked={fromExe} onChange={(_, v) => d.setNow(v.checked ? FROM_EXE : "1.0.0")} />
+    </div>
   );
 }
 
@@ -148,29 +172,46 @@ function ScopeCards() {
   );
 }
 
-/** 7.2 Product: identity, scope, platform, language. Advanced parts are collapsed. */
+/** Product: identity, who can install it, look, location. The upgrade code is created automatically and lives under More options. */
 export function ProductScreen() {
   const t = useT();
-  const { problems } = useStudio();
+  const store = useStore();
+  const s = useStudio();
+  const { problems, project } = s;
   const identityProblem = problems.some((p) => p.path?.[0] === "product" && p.path[1] === "upgradeCode");
+  // Nobody should have to invent an upgrade code: a project without one gets a new one once.
+  const made = useRef(false);
+  useEffect(() => {
+    if (made.current || !s.ready || s.readOnly || !project.hasProject || project.product.upgradeCode !== "") return;
+    made.current = true;
+    store.edit((d) => (d.has(["product", "upgradeCode"]) ? [] : d.set(["product", "upgradeCode"], newGuid())));
+  }, [s.ready, s.readOnly, project.hasProject, project.product.upgradeCode, store]);
   return (
     <Screen title={t("product.title")} intro={t("product.intro")}>
-      <Grid>
-        <TextField path={["product", "name"]} label={t("product.name")} helpKey="help.product.name" required />
-        <TextField path={["product", "manufacturer"]} label={t("product.manufacturer")} helpKey="help.product.manufacturer" required />
-        <VersionField />
-        <SelectField path={["product", "language"]} label={t("product.language")} helpKey="help.product.language" options={LANGUAGES} emptyLabel={t("product.languageDefault")} />
-      </Grid>
-      <TextField path={["product", "description"]} label={t("product.description")} multiline />
-      <ScopeCards />
-      <Grid>
-        <SelectField path={["platform"]} label={t("product.platform")} helpKey="help.platform" options={[{ value: "x64", label: "x64" }, { value: "x86", label: "x86" }, { value: "arm64", label: "arm64" }]} emptyLabel="x64" />
-        <TextField path={["installDir"]} label={t("product.installDir")} helpKey="help.installDir" ltr placeholder="[ProgramFiles64Folder]\Company\Product" />
-      </Grid>
-      <Grid>
-        <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" />
-        <PickPathField path={["product", "license"]} label={t("product.license")} helpKey="help.product.license" />
-      </Grid>
+      <Section title={t("product.aboutTitle")}>
+        <Grid>
+          <TextField path={["product", "name"]} label={t("product.name")} helpKey="help.product.name" required />
+          <TextField path={["product", "manufacturer"]} label={t("product.manufacturer")} helpKey="help.product.manufacturer" required />
+          <VersionField />
+          <SelectField path={["product", "language"]} label={t("product.language")} helpKey="help.product.language" options={LANGUAGES} emptyLabel={t("product.languageDefault")} />
+        </Grid>
+        <TextField path={["product", "description"]} label={t("product.description")} multiline />
+      </Section>
+      <Section title={t("product.whoTitle")}>
+        <ScopeCards />
+      </Section>
+      <Section title={t("product.lookTitle")}>
+        <Grid>
+          <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" image />
+          <PickPathField path={["product", "license"]} label={t("product.license")} helpKey="help.product.license" />
+        </Grid>
+      </Section>
+      <Section title={t("product.whereTitle")}>
+        <Grid>
+          <TextField path={["installDir"]} label={t("product.installDir")} helpKey="help.installDir" ltr placeholder="[ProgramFiles64Folder]\Company\Product" />
+          <SelectField path={["platform"]} label={t("product.platform")} helpKey="help.platform" options={[{ value: "x64", label: "x64" }, { value: "x86", label: "x86" }, { value: "arm64", label: "arm64" }]} emptyLabel="x64" />
+        </Grid>
+      </Section>
       <Advanced forceOpen={identityProblem}>
         <UpgradeCodeField />
         <Grid>

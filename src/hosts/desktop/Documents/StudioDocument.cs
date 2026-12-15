@@ -31,6 +31,19 @@ internal enum ExternalChange
     Deleted,
 }
 
+/// <summary>Result of <see cref="StudioDocument.TryAutoSave"/>.</summary>
+internal enum AutoSaveResult
+{
+    /// <summary>The text was written to disk.</summary>
+    Saved,
+
+    /// <summary>The text equals what is on disk. Nothing was written.</summary>
+    NothingToSave,
+
+    /// <summary>The file on disk was changed or deleted by another program. Nothing was written.</summary>
+    DiskChanged,
+}
+
 /// <summary>
 /// The document the Studio edits. The file on disk is the source of truth; the text lives in memory with LF line
 /// endings (the web UI and the language server see exactly this text) and is written back with the original
@@ -183,6 +196,26 @@ internal sealed class StudioDocument
     /// endings of the original file are kept.
     /// </summary>
     public void Save() => SaveTo(Path);
+
+    /// <summary>
+    /// Saves only when the text differs from what is on disk and the file there is still the one this document last
+    /// read or wrote, so a newer file from another program is never overwritten silently.
+    /// </summary>
+    public AutoSaveResult TryAutoSave()
+    {
+        if (!IsDirty)
+        {
+            return AutoSaveResult.NothingToSave;
+        }
+
+        if (DetectExternalChange() != ExternalChange.None)
+        {
+            return AutoSaveResult.DiskChanged;
+        }
+
+        Save();
+        return AutoSaveResult.Saved;
+    }
 
     /// <summary>Saves under another name. The document then belongs to the new file.</summary>
     public void SaveAs(string newPath)

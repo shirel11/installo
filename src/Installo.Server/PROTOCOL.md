@@ -16,7 +16,7 @@
 
 ## Versioning
 
-The protocol version is `major.minor` (`InstalloServer.ProtocolVersion`, currently `1.0`).
+The protocol version is `major.minor` (`InstalloServer.ProtocolVersion`, currently `1.1`).
 
 - A new optional field or method bumps the minor version. A removed or changed one bumps the major version.
 - The client states its version in `initialize` (`initializationOptions.protocolVersion`) or in `installo/version`.
@@ -65,7 +65,7 @@ Results of `installo/*` methods use this shape. LSP methods use the standard LSP
   "line": 6,
   "column": 16,
   "range": { "start": { "line": 5, "character": 15 }, "end": { "line": 5, "character": 25 } },
-  "href": "https://github.com/installo/installo/blob/main/docs/diagnostics.md#ins1006"
+  "href": "https://github.com/shirel11/installo/blob/main/docs/diagnostics.md#ins1006"
 }
 ```
 
@@ -227,10 +227,10 @@ in a separate `rundll32` process (a crash of the DLL cannot take the server down
 
 Params: `{ "uri": "file:///.../installo.yaml", "page": "welcome", "lang": "en", "dark": false, "scale": 1.0,
 "platform": "x64", "percent": 42, "upgradeFromOld": false, "shield": false }`.
-`page` is one of `welcome`, `license`, `folder`, `ready`, `maint`, `progress`, `ok`, `fail`, `cancel`, or
+`page` is one of `welcome`, `license`, `folder`, `features`, `ready`, `maint`, `progress`, `ok`, `fail`, `cancel`, or
 `custom:<id>` for a page of the project's `pages:` list (the id must match `^[A-Za-z_][A-Za-z0-9_]{0,71}$` and exist
-in the document, otherwise `-32602`). Only `page` is required. `lang` is `en` or `he`; when it is missing, the product
-language of the document decides (Hebrew gives `he`, everything else `en`).
+in the document, otherwise `-32602`). Only `page` is required. `lang` is one of the 11 built-in languages (`en`, `he`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, `ar`, `ja`, `zh-CN`; another value gives `-32602`); when it is missing, the product
+language of the document decides (falling back to `en`). `scale` is a factor from 0.5 to 4 (1 = 100 percent): the page is drawn at that DPI, so `scale: 2` gives an image twice as wide and high.
 
 `uri` (or `path`, or `text`, resolved like the other `installo/*` methods: the open document wins over the file) selects the
 project to draw. The page is drawn with the real data of that project, derived by the same code as the build: product
@@ -326,3 +326,84 @@ with `path` relative to the folder of the document `uri`.
 
 Result: `{ "mimeType": "image/x-icon", "data": "<base64>" }` for `.ico`, `.png`, `.jpg`, `.bmp` and `.gif` files up to
 2 MB, and for `.exe` and `.dll` files (their first icon, as an .ico), else `null` (missing file, other type or too large).
+
+### `installo/hashFile`
+
+Computes the SHA-256 of a file, for the `sha256` of a custom required-software entry. Params: `{ "path": "redist/setup.exe", "uri"?: "..." }`,
+with `path` relative to the folder of the document `uri` (or absolute).
+
+Result: `{ "sha256": "<64 lowercase hex digits>", "size": 12345 }`. A missing file is `-32602`; a file that cannot be read is `-32010`.
+
+### `installo/references`
+
+The catalog of everything a field of the project can refer to, for the Studio's insert menus. Params: `{ "uri"?: "...", "path"?: "...", "text"?: "..." }`: the open document `uri` (its current text is used), or `path`, or just the YAML `text`. It reads the YAML tree, not the parsed model, so it works while the document has mistakes; empty or invalid YAML gives only the built-in groups.
+
+Result:
+
+```json
+{
+  "groups": [
+    { "id": "variables", "title": "Variables", "items": [
+      { "name": "env", "insert": "${env}", "kind": "variable", "type": "text", "description": "A variable of this project.", "value": "dev" } ] },
+    { "id": "assets", "title": "Files (assets)", "items": [
+      { "name": "logo", "insert": "${asset:logo}", "kind": "asset", "type": "image", "description": "The file assets/logo.png.", "value": "assets/logo.png" } ] },
+    { "id": "texts", "title": "Translatable texts", "items": [
+      { "name": "greeting", "insert": "${text:greeting}", "kind": "text", "type": "text", "description": "A text in: en, he.", "value": "Welcome" } ] },
+    { "id": "fields", "title": "Answers from installer pages", "items": [
+      { "name": "DB_SERVER", "insert": "[DB_SERVER]", "kind": "field", "type": "property", "description": "...", "value": "localhost", "page": "database", "label": "Server" } ] }
+  ],
+  "rules": { "propertyName": "^(?!INSTALLO_)[A-Z_][A-Z0-9_]{0,39}$", "propertyNameMaxLength": 40, "reservedPropertyNames": ["ADDLOCAL", "..."] }
+}
+```
+
+Groups, always in this order (a group can be empty): `variables`, `assets`, `texts`, `builtin`, `fields`, `searches`, `features`, `services`, `accounts`.
+
+| Item member | Meaning |
+|---|---|
+| `name` | Short name for a list. |
+| `insert` | The exact text to put in the field. |
+| `kind` | `variable`, `asset`, `text`, `builtin`, `field`, `search`, `feature`, `service` or `account`. |
+| `type` | For filtering: `text`, `path`, `icon`, `image` (assets by extension: `.ico` icon; `.png`, `.jpg`, `.bmp`, `.gif`, `.svg` image; `.txt`, `.md`, `.rtf` text; else `other`), `property`, `feature`, `service`, `account`. |
+| `description` | A friendly sentence. |
+| `value` | Optional: the variable value, the asset path, the default-language text, a field default, the service account. |
+| `page`, `label` | Only for `field` items: the page id (or `ui.screens.<name>`) and the label the end user sees. |
+
+`builtin` lists `[INSTALLDIR]`, `[ProductName]`, `[ProductVersion]`, `[Manufacturer]`, `[ProgramFiles]` (installDir only) and the folders (`ProgramFilesFolder`, `ProgramFiles64Folder`, `CommonFilesFolder`, `CommonAppDataFolder`, `LocalAppDataFolder`, `AppDataFolder`, `WindowsFolder`, `SystemFolder`, `System64Folder`, `TempFolder`, `DesktopFolder` and more). `searches` lists `[INSTALLO_REQn]`, the property each `requirements.installed` search sets. `accounts` lists Users, Administrators, Everyone, SYSTEM, Local Service, Network Service, Authenticated Users and `NT SERVICE\<name>` for each defined service.
+
+`rules.propertyName` is the rule for the id of a page field (a public property name); see `docs/ui-blocks.md`. Neither `uri`, `path` nor `text` is `-32602`.
+
+## Tool methods (protocol 1.1)
+
+These wrap the other commands of the command line tool. List results are objects with a named array. Path
+parameters (`path`, `msi`, `output` and so on) are resolved against the folder of the project file when `uri`
+or `path` names one, otherwise against the server's working directory. Argument problems are `-32602`.
+Operations that run an external step (`sign`, `outputs`, `patch`, `transform`) report `installo/progress`
+(operation name equals the method name) and honor `$/cancelRequest`. Diagnostics use the diagnostic object above.
+
+| Method | Params | Result |
+|---|---|---|
+| `installo/import` | `kind` (`wix`, `msi`, `inno`, `vdproj`), `path`, `output?` | `{success, yaml, report, diagnostics}` |
+| `installo/templates` | none | `{templates: [{id, title, description}]}` (`blank` first) |
+| `installo/init` | `template?`, `name?`, `manufacturer?`, `exe?` | `{yaml, upgradeCode}` |
+| `installo/sign` | `uri`/`path`/`text`, `files?`, `profile?` | `{success, provider, signed[], diagnostics}` |
+| `installo/outputs` | `uri`/`path`/`text`, `msi?`, `output?`, `sbom?`, `psadt?`, `answers?`, `pdf?`, `msix?`, `noSign?`, `profile?` | `{success, folder, files[], diagnostics}` |
+| `installo/patch` | `baseline`, `target`, `output`, `displayName?`, `description?`, `moreInfoUrl?`, `classification?`, `alignProductCode?`, `noValidate?`, `patchwiz?` | `{success, outputPath, diagnostics}` |
+| `installo/patchShow` | `msp` | patch info object |
+| `installo/transform` | `msi`, `output`, `set?` (`{PROP: "value"}`), `disableFeatures?[]`, `from?`, `appliesTo?` (`exact`, `family`, `any`), `noIce?`, `cub?` | `{success, outputPath, diagnostics}` |
+| `installo/transformShow` | `mst`, `msi` | `{info, changes[]}` |
+| `installo/feed` | `msi`, `url` (https), exactly one of `keyEnv`/`keyFile`, `product?`, `channel?`, `version?`, `notes?`, `notesFile?`, `minimumVersion?`, `rollback?`, `output?` | `{success, feedPath, signaturePath, product, channel, version, sha256, size}` |
+| `installo/analyzeLog` | `path` | log analysis object (`outcome`, `failingAction`, `primaryError`, `explanation`, ...) |
+| `installo/doctor` | `product?` | `{kind: "environment", healthy, checks: [{id, title, status, detail, needed, fix}]}` or `{kind: "product", healthy, product}` |
+| `installo/explain` | `code` or `msi` | `{kind: "code", found, code, severity, meaning, area, href}` or `{kind: "msi", explanation}` |
+| `installo/quickFixes` | `uri`/`path`/`text` | `{fixes: [{code, title, diagnostic, edits: [{range, newText}]}]}` |
+| `installo/suggest` | `publishDir`, `projectPath?`, `uri?` | `{suggestions: [{kind, title, reason, yaml, confidence, section}]}` |
+
+`status` of a check is `ok`, `warning` or `info`. Suggestion `kind` is one of `prerequisite`, `service`,
+`firewall`, `urlReservation`, `license`, `mainExecutable`, `icon`, `configFile`, `signing`, `files`;
+`confidence` is `high`, `medium` or `low`; `yaml` is a snippet to merge into the `section` of the project file.
+Quick fixes cover INS1002 (rename a mistyped key), INS1003 (add a missing key), INS1006 (new GUID) and INS1010
+(add `upgradeCode`); edits use the same ranges as the diagnostic object.
+
+Error `data.reason` values (code `-32010`): `importFailed`, `msiMissing`, `msiUnreadable`, `patchUnreadable`,
+`transformUnreadable`, `feedInvalid`. Private keys are only read from an environment variable or a key file on
+the server's machine and are never accepted in params or returned.

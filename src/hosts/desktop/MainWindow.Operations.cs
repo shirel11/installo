@@ -60,6 +60,7 @@ public partial class MainWindow
             return null;
         }
 
+        _autoSaver.Flush();
         _operation = new CancellationTokenSource();
         CancelButton.Visibility = Visibility.Visible;
         BeginProgress(Loc.T(statusKey), indeterminate);

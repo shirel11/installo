@@ -35,4 +35,7 @@ public static class ScriptCodes
 
     /// <summary>A script that runs as LocalSystem is used in a per-user package, which has no administrator rights.</summary>
     public const string SystemInPerUser = "INS4162";
+
+    /// <summary>A script uses <c>when: upgrade</c> in a package with a fixed <c>productCode</c> (minor upgrade or patch mode), where no major upgrade ever happens.</summary>
+    public const string UpgradeNeedsMajorUpgrade = "INS3076";
 }

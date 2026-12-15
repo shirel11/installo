@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
+# Installo template: Native C++ desktop app.
+# Build with: installo build   (run installo lint first to check this file)
+schemaVersion: 1
+
+product:
+  name: "{{name}}"
+  manufacturer: "{{manufacturer}}"
+  version: 1.0.0
+  # Identifies this product family across versions. Never change it.
+  upgradeCode: {{upgradeCode}}
+
+platform: x64
+scope: perMachine
+
+files:
+  # Folder with {{exe}} and its dlls, for example x64\Release.
+  - source: ./x64/Release
+
+shortcuts:
+  - name: "{{name}}"
+    target: {{exe}}
+    location: startMenu
+
+# Needed by apps built with the dynamic runtime (/MD). Remove if you link statically (/MT).
+prerequisites:
+  - id: vcredist-2015-2022

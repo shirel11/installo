@@ -1,120 +1,73 @@
-import { Badge, Button, Switch, Tab, TabList, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import {
-  Box20Regular,
-  Color20Regular,
-  Database20Regular,
-  DismissCircle16Regular,
-  Document20Regular,
-  Home20Regular,
-  Info20Regular,
-  Rocket20Regular,
-  Search20Regular,
-  Settings20Regular,
-  Shield20Regular,
-  Link20Regular,
-} from "@fluentui/react-icons";
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { TOPICS, type Topic } from "../doc/model";
+import { Button, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { DismissCircle16Regular } from "@fluentui/react-icons";
+import { useEffect, useRef, useState } from "react";
+import { PageScope } from "../components/layout";
+import { pageById } from "../doc/nav";
 import { useStore, useStudio, useT } from "../state/context";
-import type { StringKey } from "../i18n";
+import { layout, space } from "../theme/tokens";
 import { CommandPalette } from "./CommandPalette";
 import { ContextPanel } from "./ContextPanel";
+import { Header } from "./Header";
+import { NavPane } from "./NavPane";
 import { ProblemsPanel } from "./ProblemsPanel";
+import { SplitView } from "./SplitView";
 import { StatusBar } from "./StatusBar";
 import { YamlView } from "./YamlView";
 import { StartScreen } from "../screens/StartScreen";
+import { OverviewScreen } from "../screens/OverviewScreen";
 import { ProductScreen } from "../screens/ProductScreen";
 import { FilesScreen } from "../screens/FilesScreen";
 import { ShortcutsScreen } from "../screens/ShortcutsScreen";
-import { RegistryScreen } from "../screens/RegistryScreen";
-import { ServicesScreen } from "../screens/ServicesScreen";
+import { PrerequisitesScreen } from "../screens/PrerequisitesScreen";
+import { SystemPage } from "../screens/system";
+import { LookScreen } from "../screens/look/LookScreen";
+import { ValuesScreen } from "../screens/values/ValuesScreen";
+import { TextsScreen } from "../screens/texts/TextsScreen";
 import { ExperienceScreen } from "../screens/ExperienceScreen";
-import { BehaviorScreen } from "../screens/BehaviorScreen";
 import { BuildScreen } from "../screens/BuildScreen";
-import { SummaryScreen } from "../screens/SummaryScreen";
+import { PublishScreen } from "../screens/PublishScreen";
+
+export { NavPane } from "./NavPane";
 
 const useStyles = makeStyles({
   app: {
     display: "grid",
     gridTemplateRows: "auto minmax(0, 1fr) auto auto",
-    height: "100vh",
+    // 100% of the root, not 100vh: the View > size zoom scales the root, and a 100vh box would then be taller than the window.
+    height: "100%",
     backgroundColor: tokens.colorNeutralBackground1,
     color: tokens.colorNeutralForeground1,
   },
-  header: {
-    display: "flex",
-    alignItems: "center",
-    gap: tokens.spacingHorizontalM,
-    padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalL}`,
-    borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
-    flexWrap: "wrap",
-  },
-  title: { fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold, margin: 0 },
-  chips: { display: "flex", gap: tokens.spacingHorizontalS, flexWrap: "wrap" },
-  spacer: { flexGrow: 1 },
-  body: { display: "grid", gridTemplateColumns: "240px minmax(480px, 1fr) 320px", minHeight: 0 },
+  body: { display: "grid", gridTemplateColumns: `${layout.navWidth} minmax(0, 1fr)`, minHeight: 0 },
+  bodyContext: { gridTemplateColumns: `${layout.navWidth} minmax(480px, 1fr) 320px` },
   bodyNarrow: { gridTemplateColumns: "200px minmax(0, 1fr)" },
-  nav: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.spacingVerticalXXS,
-    padding: tokens.spacingVerticalS,
-    borderRight: `1px solid ${tokens.colorNeutralStroke2}`,
-    overflowY: "auto",
-    backgroundColor: tokens.colorNeutralBackground2,
-  },
-  navList: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXXS },
-  navButton: { width: "100%", justifyContent: "flex-start", minHeight: "32px" },
-  navCurrent: { backgroundColor: tokens.colorSubtleBackgroundSelected, fontWeight: tokens.fontWeightSemibold },
-  navLabel: { flexGrow: 1, textAlign: "start" },
-  main: { overflow: "auto", padding: tokens.spacingHorizontalXL, minWidth: 0 },
-  split: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: tokens.spacingHorizontalL },
+  main: { overflow: "auto", padding: space.s5, minWidth: 0 },
+  // The Installer screens page is a workspace of its own: it fills the area, and its panes scroll inside.
+  mainFill: { overflow: "hidden", display: "flex", flexDirection: "column", paddingBlock: space.s2, paddingInline: space.s3 },
+  // Split view: the two panes scroll on their own (see SplitView).
+  mainSplit: { overflow: "hidden", padding: 0 },
   aside: {
     borderLeft: `1px solid ${tokens.colorNeutralStroke2}`,
     overflowY: "auto",
-    padding: tokens.spacingHorizontalM,
+    padding: space.s3,
     backgroundColor: tokens.colorNeutralBackground2,
   },
   overlay: { position: "fixed", insetBlock: "48px 0", insetInlineEnd: 0, width: "320px", zIndex: 10, boxShadow: tokens.shadow16 },
   toast: {
     position: "fixed",
-    insetInlineEnd: tokens.spacingHorizontalL,
+    insetInlineEnd: space.s4,
     insetBlockEnd: "72px",
-    padding: tokens.spacingHorizontalM,
+    padding: space.s3,
     borderRadius: tokens.borderRadiusMedium,
     backgroundColor: tokens.colorNeutralBackground3,
     border: `1px solid ${tokens.colorNeutralStroke1}`,
     display: "flex",
-    gap: tokens.spacingHorizontalS,
+    gap: space.s2,
     alignItems: "center",
     zIndex: 20,
   },
   skip: { position: "absolute", insetInlineStart: "-9999px", ":focus": { insetInlineStart: "8px", top: "8px", zIndex: 30, backgroundColor: tokens.colorNeutralBackground1, padding: "4px 8px" } },
 });
-
-const ICONS: Record<Topic, ReactElement> = {
-  start: <Home20Regular />,
-  product: <Box20Regular />,
-  files: <Document20Regular />,
-  shortcuts: <Link20Regular />,
-  registry: <Database20Regular />,
-  services: <Settings20Regular />,
-  experience: <Color20Regular />,
-  behavior: <Shield20Regular />,
-  build: <Rocket20Regular />,
-};
-
-export const TOPIC_LABEL: Record<Topic, StringKey> = {
-  start: "nav.start",
-  product: "nav.product",
-  files: "nav.files",
-  shortcuts: "nav.shortcuts",
-  registry: "nav.registry",
-  services: "nav.services",
-  experience: "nav.experience",
-  behavior: "nav.behavior",
-  build: "nav.build",
-};
 
 function useNarrow(): boolean {
   const query = "(max-width: 900px)";
@@ -129,66 +82,44 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function NavPane() {
-  const s = useStudio();
-  const store = useStore();
+/** Renders the screen of the current page. A sub-page narrows a shared screen to the keys it owns. */
+export function ScreenSwitch() {
+  const { screen, page: pageId, whole } = useStudio();
   const t = useT();
-  const styles = useStyles();
-  return (
-    <nav className={styles.nav} aria-label={t("nav.label")}>
-      <ul className={styles.navList}>
-        {TOPICS.map((topic) => {
-          const count = s.problemCounts[topic] ?? 0;
-          const current = s.screen === topic;
-          return (
-            <li key={topic}>
-              <Button
-                appearance="subtle"
-                className={mergeClasses(styles.navButton, current && styles.navCurrent)}
-                icon={ICONS[topic]}
-                aria-current={current ? "page" : undefined}
-                onClick={() => store.navigate(topic)}
-              >
-                <span className={styles.navLabel}>{t(TOPIC_LABEL[topic])}</span>
-                {count > 0 && (
-                  <Badge appearance="filled" color="danger" size="small" aria-label={t("nav.problemsBadge", { count })}>
-                    {count}
-                  </Badge>
-                )}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-      <Switch label={t("nav.advanced")} checked={s.showAdvanced} onChange={(_, d) => store.setAdvanced(d.checked)} />
-    </nav>
-  );
-}
-
-function ScreenSwitch() {
-  const { screen } = useStudio();
-  switch (screen) {
-    case "start":
-      return <StartScreen />;
-    case "product":
-      return <ProductScreen />;
-    case "files":
-      return <FilesScreen />;
-    case "shortcuts":
-      return <ShortcutsScreen />;
-    case "registry":
-      return <RegistryScreen />;
-    case "services":
-      return <ServicesScreen />;
-    case "experience":
-      return <ExperienceScreen />;
-    case "behavior":
-      return <BehaviorScreen />;
-    case "build":
-      return <BuildScreen />;
-    default:
-      return <SummaryScreen topic={screen} />;
-  }
+  const page = pageById(pageId);
+  // Pages with their own intro take over the title of the shared screen; the others keep the screen's own heading.
+  const scope = whole ? {} : { keys: page.keys, advanced: page.advanced, title: page.intro ? t(page.title) : undefined, intro: page.intro ? t(page.intro) : undefined };
+  const body = (() => {
+    switch (screen) {
+      case "start":
+        return <StartScreen />;
+      case "overview":
+        return <OverviewScreen />;
+      case "product":
+        return <ProductScreen />;
+      case "files":
+        return <FilesScreen />;
+      case "shortcuts":
+        return <ShortcutsScreen />;
+      case "prerequisites":
+        return <PrerequisitesScreen />;
+      case "registry":
+        return <SystemPage id={pageId} />;
+      case "services":
+        return <SystemPage id={pageId} />;
+      case "experience":
+        return pageId === "look" ? <LookScreen /> : pageId === "texts" ? <TextsScreen /> : <ExperienceScreen />;
+      case "behavior":
+        return <SystemPage id={pageId} />;
+      case "build":
+        return <BuildScreen />;
+      case "publish":
+        return <PublishScreen />;
+      case "values":
+        return <ValuesScreen />;
+    }
+  })();
+  return <PageScope value={scope}>{body}</PageScope>;
 }
 
 /** The whole Studio window: header, navigation, editor, context panel, problems, status bar. */
@@ -198,8 +129,15 @@ export function Shell() {
   const t = useT();
   const styles = useStyles();
   const narrow = useNarrow();
+  // The field help panel is closed by default: every field already has its own "?" button.
   const [contextOpen, setContextOpen] = useState(false);
+  const showContext = contextOpen && s.viewMode !== "split";
   const mainRef = useRef<HTMLElement>(null);
+
+  // A new page starts at the top, not where the previous one was scrolled to (a jump to a field scrolls to that field instead).
+  useEffect(() => {
+    if (s.focusPath === undefined) mainRef.current?.scrollTo?.(0, 0);
+  }, [s.page, s.screen, s.focusToken, s.focusPath]);
 
   // Ctrl+K and Ctrl+Shift+P open the command palette.
   useEffect(() => {
@@ -220,48 +158,21 @@ export function Shell() {
     return () => clearTimeout(id);
   }, [s.notice, store]);
 
-  const p = s.project.product;
-  const title = p.name || t("shell.untitled");
   return (
     <div className={styles.app}>
       <a className={styles.skip} href="#main" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>
         {t("shell.skip")}
       </a>
-      <header className={styles.header}>
-        <h1 className={styles.title}>{title}{p.version ? ` ${p.version}` : ""}</h1>
-        <div className={styles.chips}>
-          {s.project.platform && <Badge appearance="outline">{s.project.platform}</Badge>}
-          {s.project.scope && <Badge appearance="outline">{t(`scope.${s.project.scope}` as StringKey)}</Badge>}
-        </div>
-        <span className={styles.spacer} />
-        <TabList selectedValue={s.viewMode} onTabSelect={(_, d) => store.setViewMode(d.value as "visual" | "yaml" | "split")} size="small" aria-label={t("shell.view")}>
-          <Tab value="visual">{t("view.visual")}</Tab>
-          <Tab value="yaml">{t("view.yaml")}</Tab>
-          <Tab value="split">{t("view.split")}</Tab>
-        </TabList>
-        <Button icon={<Search20Regular />} onClick={() => store.setPalette(true)} aria-keyshortcuts="Control+K">
-          {t("shell.search")}
-        </Button>
-        {narrow && (
-          <Tooltip content={t("context.title")} relationship="label">
-            <Button icon={<Info20Regular />} aria-expanded={contextOpen} onClick={() => setContextOpen((v) => !v)} />
-          </Tooltip>
-        )}
-      </header>
+      <Header narrow={narrow} contextOpen={contextOpen} onToggleContext={() => setContextOpen((v) => !v)} />
 
-      <div className={mergeClasses(styles.body, narrow && styles.bodyNarrow)}>
+      <div className={mergeClasses(styles.body, showContext && !narrow && styles.bodyContext, narrow && styles.bodyNarrow)}>
         <NavPane />
-        <main id="main" ref={mainRef} tabIndex={-1} className={styles.main} aria-label={t(TOPIC_LABEL[s.screen])}>
+        <main id="main" ref={mainRef} tabIndex={-1} className={mergeClasses(styles.main, s.viewMode === "visual" && s.screen === "experience" && s.page === "experience" && styles.mainFill, s.viewMode === "split" && styles.mainSplit)} aria-label={t(pageById(s.page).title)}>
           {s.viewMode === "visual" && <ScreenSwitch />}
           {s.viewMode === "yaml" && <YamlView />}
-          {s.viewMode === "split" && (
-            <div className={styles.split}>
-              <div><ScreenSwitch /></div>
-              <YamlView />
-            </div>
-          )}
+          {s.viewMode === "split" && <SplitView start={<ScreenSwitch />} end={<YamlView fill />} />}
         </main>
-        {(!narrow || contextOpen) && (
+        {showContext && (
           <aside className={mergeClasses(styles.aside, narrow && styles.overlay)} aria-label={t("context.title")}>
             <ContextPanel />
           </aside>

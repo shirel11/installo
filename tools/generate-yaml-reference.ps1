@@ -218,7 +218,7 @@ Add-Line
 Add-Line 'Add this line at the top of `installo.yaml` for completion and validation in editors that use the YAML language server:'
 Add-Line
 Add-Line '```yaml'
-Add-Line '# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json'
+Add-Line '# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json'
 Add-Line '```'
 Add-Line
 Add-Line 'Paths in the file are relative to the folder that contains `installo.yaml`. Properties are written in square brackets, for example `[INSTALLDIR]`.'

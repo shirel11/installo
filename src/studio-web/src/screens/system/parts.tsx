@@ -1,7 +1,8 @@
-import { Button, Card, CardHeader, Checkbox, Input, Select, makeStyles, tokens } from "@fluentui/react-components";
+import { Button, Checkbox, Input, Select, makeStyles, tokens } from "@fluentui/react-components";
 import { Add16Regular, Delete16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FieldShell, HelpButton, pathKey, useDraft } from "../../components/fields";
+import { ItemCard, ItemList, moveActions } from "../../components/ItemCard";
 import { Section } from "../../components/layout";
 import type { PathSegment } from "../../doc/yamlDoc";
 import type { StringKey } from "../../i18n";
@@ -58,50 +59,47 @@ export interface ListSectionProps {
   newItem: () => Record<string, unknown>;
   /** Heading of the card of item `i`. */
   cardTitle: (item: Record<string, unknown>, i: number) => string;
+  /** One line that tells the state of the item without reading its fields. */
+  summary?: (item: Record<string, unknown>, i: number) => string | undefined;
   removeLabel: (title: string) => string;
   /** One sentence under the heading, for a warning that applies to every item. */
   note?: string;
   children: (item: Record<string, unknown>, i: number) => ReactNode;
 }
 
-/** A list section: heading, one sentence when empty, "Add", and one card per item with a Remove button. */
-export function ListSection({ section, path, inline, title, emptyText, addLabel, newItem, cardTitle, removeLabel, note, children }: ListSectionProps) {
+/** A list section: heading, an empty state that teaches, "Add", and one ItemCard per item with Remove and reorder. */
+export function ListSection({ section, path, inline, title, emptyText, addLabel, newItem, cardTitle, summary, removeLabel, note, children }: ListSectionProps) {
   const store = useStore();
-  const styles = useStyles();
   const base: readonly PathSegment[] = path ?? [section];
+  const t = useT();
   const items = useItemsAt(base);
   const Frame = inline ? InlineFrame : Section;
-  return (
+  const frame = (
     <Frame title={title}>
-      {note && <p className={styles.note}>{note}</p>}
-      {items.length === 0 && <p className={styles.empty}>{emptyText}</p>}
-      <div className={styles.actions}>
-        <Button icon={<Add16Regular />} appearance={items.length === 0 ? "primary" : undefined} onClick={() => store.edit((d) => d.insertItem([...base], newItem()))}>
-          {addLabel}
-        </Button>
-      </div>
-      {items.length > 0 && (
-        <ul className={styles.list} aria-label={title}>
-          {items.map((item, i) => {
-            const head = cardTitle(item, i);
-            return (
-              <li key={i}>
-                <Card className={styles.card} role="group" aria-label={head}>
-                  <CardHeader header={<strong className="ltr">{head}</strong>} />
-                  {children(item, i)}
-                  <div className={styles.actions}>
-                    <Button icon={<Delete16Regular />} aria-label={removeLabel(head)} onClick={() => store.edit((d) => d.removeItem([...base], i))}>
-                      {removeLabel(head)}
-                    </Button>
-                  </div>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ItemList label={title} addLabel={addLabel} empty={emptyText} note={note} onAdd={() => store.edit((d) => d.insertItem([...base], newItem()))}>
+        {items.map((item, i) => {
+          const head = cardTitle(item, i);
+          return (
+            <ItemCard
+              key={i}
+              title={head}
+              summary={summary?.(item, i)}
+              ltrTitle
+              collapsible={false}
+              nested={inline}
+              actions={[
+                ...moveActions(i, items.length, (from, to) => store.edit((d) => d.moveItem([...base], from, to)), t, head),
+                { id: "remove", label: removeLabel(head), icon: <Delete16Regular />, onClick: () => store.edit((d) => d.removeItem([...base], i)) },
+              ]}
+            >
+              {children(item, i)}
+            </ItemCard>
+          );
+        })}
+      </ItemList>
     </Frame>
   );
+  return frame;
 }
 
 /** A caption and its content, for a list that sits inside a card. */
@@ -115,8 +113,11 @@ function InlineFrame({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-/** Keeps a draft for a field with its own commit rule; follows the document unless the user is typing. */
-export function useCommitDraft(external: string, commit: (v: string) => void) {
+/**
+ * Keeps a draft for a field with its own commit rule; follows the document unless the user is typing.
+ * `commit` returns false for a value it refuses: the text then stays in the field (with its error) and the document is unchanged.
+ */
+export function useCommitDraft(external: string, commit: (v: string) => void | boolean) {
   const [draft, setDraft] = useState(external);
   const dirty = useRef(false);
   useEffect(() => {
@@ -130,7 +131,7 @@ export function useCommitDraft(external: string, commit: (v: string) => void) {
       setDraft(v);
     },
     onBlur: () => {
-      if (dirty.current && draft !== external) commit(draft);
+      if (dirty.current && draft !== external && commit(draft) === false) return;
       dirty.current = false;
     },
   };
@@ -165,6 +166,7 @@ export function ListTextField({ path, label, helpKey, hint, ltr, validate, alway
   const external = Array.isArray(v) ? v.map(text).join(", ") : text(v);
   const d = useCommitDraft(external, (value) => {
     const parts = value.split(",").map((x) => x.trim()).filter((x) => x !== "");
+    if (validate?.(parts)) return false;
     store.edit((doc2) => {
       if (parts.length === 0) return doc2.has(path) ? doc2.remove(path) : [];
       if (parts.length === 1 && !alwaysList) return Array.isArray(doc2.get(path)) ? doc2.replace(path, parts[0]!) : doc2.set(path, parts[0]!);
@@ -198,7 +200,7 @@ export function PasswordPropertyField({ path, label, helpKey, pattern = PROPERTY
   const d = useCommitDraft(external, (value) => {
     const name = value.trim().replace(/^\[|\]$/g, "");
     if (name === "") return store.setField([...path], "", { removeWhenEmpty: true });
-    if (!pattern.test(name)) return;
+    if (!pattern.test(name)) return false;
     store.setField([...path], `[${name}]`);
   });
   const name = d.draft.trim().replace(/^\[|\]$/g, "");
@@ -227,7 +229,7 @@ export function BoolField({ path, label, helpKey, defaultValue = false }: { path
           store.edit((doc2) => (next === defaultValue ? (doc2.has(path) ? doc2.remove(path) : []) : doc2.set(path, next)));
         }}
       />
-      <HelpButton path={path} helpKey={helpKey} />
+      <HelpButton path={path} helpKey={helpKey} label={label} />
     </div>
   );
 }
@@ -242,7 +244,7 @@ export function NumberField({ path, label, helpKey, hint, min, max, invalidText 
   const bad = (s: string) => s !== "" && (!/^\d+$/.test(s) || Number(s) < min || Number(s) > max);
   const d = useCommitDraft(external, (value) => {
     const s = value.trim();
-    if (bad(s)) return;
+    if (bad(s)) return false;
     if (s === "") store.edit((doc2) => (doc2.has(path) ? doc2.remove(path) : []));
     else store.setField([...path], Number(s));
   });
@@ -268,7 +270,7 @@ export function SecretNameField({ path, label, helpKey, hint, pattern, placehold
   const d = useCommitDraft(literal ? "" : raw, (value) => {
     const name = value.trim();
     if (name === "") return store.setField([...path], "", { removeWhenEmpty: true });
-    if (!pattern.test(name)) return;
+    if (!pattern.test(name)) return false;
     store.setField([...path], name);
   });
   const name = d.draft.trim();
@@ -296,7 +298,8 @@ export function KeyNameField({ parent, name, siblings, label, helpKey, pattern, 
   };
   const d = useCommitDraft(name, (value) => {
     const next = value.trim();
-    if (next === name || problem(value)) return;
+    if (next === name) return;
+    if (problem(value)) return false;
     store.edit((doc) => doc.renameKey([...parent, name], next));
   });
   return (
@@ -347,6 +350,7 @@ export interface MapEditorProps {
 /** A map of names to values: one row per entry with a name box, a value box and Remove. Renaming keeps position and comments. */
 export function MapEditor(p: MapEditorProps) {
   const store = useStore();
+  const t = useT();
   const { doc } = useStudio();
   const styles = useStyles();
   const cur = doc.get(p.path);
@@ -364,7 +368,7 @@ export function MapEditor(p: MapEditorProps) {
     <>
       {entries.length === 0 && <p className={styles.empty}>{p.emptyText}</p>}
       <div className={styles.actions}>
-        <Button icon={<Add16Regular />} appearance={entries.length === 0 ? "primary" : undefined} onClick={add}>
+        <Button icon={<Add16Regular />} onClick={add}>
           {p.addLabel}
         </Button>
       </div>
@@ -382,7 +386,7 @@ export function MapEditor(p: MapEditorProps) {
                     </div>
                     <div className={styles.mapValue}>{p.renderValue ? p.renderValue(valuePath, name) : <MapValueField path={valuePath} label={p.valueLabel} helpKey={p.valueHelp} />}</div>
                     <Button className={styles.mapRemove} icon={<Delete16Regular />} aria-label={p.removeLabel(name)} onClick={() => store.edit((d) => d.remove(valuePath, p.prune ?? true))}>
-                      {p.removeLabel(name)}
+                      {t("common.remove")}
                     </Button>
                   </div>
                   {warn && <p className={styles.warn} role="status">{warn}</p>}
@@ -422,7 +426,7 @@ export function ChoiceChecksField({ path, label, helpKey, options, defaults = []
         {options.map((o) => (
           <Checkbox key={o.value} label={o.label} checked={current.includes(o.value)} onChange={(_, d) => toggle(o.value, d.checked === true)} />
         ))}
-        <HelpButton path={path} helpKey={helpKey} />
+        <HelpButton path={path} helpKey={helpKey} label={label} />
       </div>
     </fieldset>
   );
@@ -468,7 +472,7 @@ export function NumberOrPropertyField({ path, label, helpKey, hint, min, max, in
   const d = useCommitDraft(external, (value) => {
     const s = value.trim();
     const k = kind(s);
-    if (k === "bad") return;
+    if (k === "bad") return false;
     if (k === "empty") store.edit((doc2) => (doc2.has(path) ? doc2.remove(path) : []));
     else store.setField([...path], k === "number" ? Number(s) : s);
   });

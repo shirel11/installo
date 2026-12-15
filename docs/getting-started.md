@@ -30,7 +30,7 @@ installo init --name "Acme Agent" --manufacturer "Acme Ltd"
 This writes a commented `installo.yaml` with a fresh `upgradeCode`. Open it and set the product name, the version and the files:
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/installo/installo/main/schema/installo.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
 schemaVersion: 1
 
 product:

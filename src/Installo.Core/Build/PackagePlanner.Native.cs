@@ -144,6 +144,7 @@ internal sealed partial class PackagePlanner
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rule in _project.Firewall)
         {
+            _at = rule;
             var what = $"The firewall rule '{rule.Name}'";
             if (string.IsNullOrWhiteSpace(rule.Name) || !names.Add(rule.Name))
             {
@@ -203,6 +204,7 @@ internal sealed partial class PackagePlanner
                 string.IsNullOrWhiteSpace(rule.RemoteAddresses) ? null : rule.RemoteAddresses));
         }
 
+        _at = null;
         return result;
     }
 
@@ -374,6 +376,7 @@ internal sealed partial class PackagePlanner
         var xml = new List<XmlEditSpec>();
         foreach (var edit in _project.ConfigEdits)
         {
+            _at = edit;
             var file = FindFile(edit.File);
             if (file is null)
             {
@@ -408,6 +411,7 @@ internal sealed partial class PackagePlanner
             }
         }
 
+        _at = null;
         return (json, xml);
     }
 

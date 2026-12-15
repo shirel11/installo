@@ -55,7 +55,7 @@ inputs:
   native-repo:
     description: Repository whose release holds the installo-native zip.
     required: false
-    default: 'installo/installo'
+    default: 'shirel11/installo'
   native-tag:
     description: Release tag to download the native DLLs from. Empty means the latest release.
     required: false

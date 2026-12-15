@@ -17,7 +17,7 @@ product:
   upgradeCode: 6C0E5B7A-2F41-4D8E-9A53-B1D7C3E48F26
   description: Visual editor for installo.yaml projects. Builds MSI packages without WiX.
   icon: Assets/installo-studio.ico
-  helpUrl: https://github.com/installo/installo
+  helpUrl: https://github.com/shirel11/installo
 
 platform: x64
 scope: perMachine

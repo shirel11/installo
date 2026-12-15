@@ -30,7 +30,7 @@ public static class SigningMapper
         };
         if (provider == SigningProvider.None)
         {
-            return (null, new Diagnostic("INS5002", Severity.Error,
+            return (null, new Diagnostic(SigningCodes.InvalidOptions, Severity.Error,
                 $"Unknown signing provider '{spec.Provider}'. Use certificateStore, pfxFile, azureArtifactSigning or command."));
         }
 

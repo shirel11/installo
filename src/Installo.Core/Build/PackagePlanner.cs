@@ -40,6 +40,7 @@ internal sealed partial class PackagePlanner
 
     private IReadOnlyList<FeatureSpec> _features = [];
     private HashSet<string> _featureIds = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, long> _featureSizes = new Dictionary<string, long>();
     private InstallLayout _layout = null!;
     private MsiVersion _version;
     private string? _productIconId;
@@ -85,6 +86,7 @@ internal sealed partial class PackagePlanner
         }
 
         _layout = layout;
+        _featureSizes = Ui.FeatureScreen.Sizes(files.Select(f => (f.Feature, f.Size)));
         LoadBaselineSequences();
         ResolveVersion(files);
         AddUpdater(files);
@@ -111,6 +113,8 @@ internal sealed partial class PackagePlanner
             BuildServices();
             BuildNativeActions();
             BuildScripts();
+            BuildRequirements();
+            BuildDrivers();
             BuildInstrumentation();
             BuildCom();
             BuildPermissions();
@@ -137,7 +141,6 @@ internal sealed partial class PackagePlanner
         var versionText = _version.ToString();
         var productSeed = $"product|{versionText}|{PlatformName}" + (_project.Upgrade.AllowSameVersionUpgrade ? "|" + contentHash : "");
         var productCode = ChooseProductCode(DeterministicGuid.CreateMsiString(upgradeCode, productSeed));
-        var packageCode = DeterministicGuid.CreateMsiString(upgradeCode, $"package|{versionText}|{PlatformName}|{contentHash}");
 
         BuildInstances(productSeed);
         BuildProperties(productCode);
@@ -152,11 +155,23 @@ internal sealed partial class PackagePlanner
             return null;
         }
 
+        var cabinetFiles = OrderedCabinetFiles();
+        string packageCode;
+        try
+        {
+            packageCode = DeterministicGuid.CreateMsiString(upgradeCode, $"package|{versionText}|{PlatformName}|{ComputePackageHash(contentHash, cabinetFiles)}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Report(Severity.Error, BuildCodes.FileUnreadable, $"A source file could not be read: {ex.Message}");
+            return null;
+        }
+
         var perUserCapable = _project.Scope is InstallScope.PerUser or InstallScope.Dual;
         return new PackagePlan
         {
             Rows = _rows,
-            CabinetFiles = OrderedCabinetFiles(),
+            CabinetFiles = cabinetFiles,
             Codepage = Codepage,
             Template = $"{TemplatePlatform};{_project.Product.Language}",
             WordCount = perUserCapable ? 10 : 2,
@@ -178,21 +193,7 @@ internal sealed partial class PackagePlanner
         _ => "Intel",
     };
 
-    private int Codepage
-    {
-        get
-        {
-            try
-            {
-                var page = CultureInfo.GetCultureInfo(_project.Product.Language).TextInfo.ANSICodePage;
-                return page > 0 ? page : 1252;
-            }
-            catch (CultureNotFoundException)
-            {
-                return 1252;
-            }
-        }
-    }
+    private int Codepage => Ui.UiLanguages.Codepage(_project.Product.Language);
 
     private static DateTime Timestamp()
     {
@@ -205,8 +206,14 @@ internal sealed partial class PackagePlanner
         return FixedTimestamp;
     }
 
-    private void Report(Severity severity, string code, string message) =>
-        _diagnostics.Add(new Diagnostic(code, severity, message));
+    /// <summary>The model entry being processed; problems without an explicit <c>at</c> are located there.</summary>
+    private object? _at;
+
+    /// <summary>Adds a diagnostic. <paramref name="at"/> is the model entry (permission, shortcut, page ...) the message is about, so it gets the file(line,col) of that entry.</summary>
+    private void Report(Severity severity, string code, string message, object? at) =>
+        _diagnostics.Add(new Diagnostic(code, severity, message, _project.Locations.Find(at ?? _at)));
+
+    private void Report(Severity severity, string code, string message) => Report(severity, code, message, null);
 
     private string Claim(HashSet<string> used, string hint) => MsiIdentifier.Create(hint, used);
 
@@ -241,12 +248,20 @@ internal sealed partial class PackagePlanner
             ? [new FeatureSpec(FeatureSpec.ImplicitId, product.Name, null, true, true)]
             : _project.Features;
         _featureIds = _features.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        var declared = new HashSet<string>(StringComparer.Ordinal);
         foreach (var feature in _features)
         {
             if (!MsiIdentifier.IsValid(feature.Id) || feature.Id.Length > 38)
             {
                 Report(Severity.Error, BuildCodes.InvalidProduct, $"Feature id '{feature.Id}' is not valid: use up to 38 letters, digits, '_' or '.', starting with a letter or '_'.");
             }
+
+            if (feature.Parent is not null && !declared.Contains(feature.Parent))
+            {
+                Report(Severity.Error, BuildCodes.InvalidProduct, $"The parent '{feature.Parent}' of feature '{feature.Id}' must be a feature that is declared before it.");
+            }
+
+            declared.Add(feature.Id);
         }
 
         return !HasErrors;
@@ -371,16 +386,71 @@ internal sealed partial class PackagePlanner
             hash.AppendData(SHA256.HashData(stream));
         }
 
-        foreach (var path in _hashedFiles.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))
+        // Only the content counts: scratch files (generated pages, license, language texts) have random names, and the
+        // same content must give the same hash whatever the file is called or where it lives.
+        var resources = new List<string>();
+        foreach (var path in _hashedFiles.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             using var stream = File.OpenRead(path);
-            hash.AppendData(Encoding.UTF8.GetBytes("resource\0" + Path.GetFileName(path) + "\0"));
-            hash.AppendData(SHA256.HashData(stream));
+            resources.Add(Convert.ToHexString(SHA256.HashData(stream)));
+        }
+
+        foreach (var resource in resources.Order(StringComparer.Ordinal))
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes("resource\0" + resource + "\0"));
         }
 
         foreach (var (id, _) in _icons)
         {
             hash.AppendData(Encoding.UTF8.GetBytes("icon\0" + id + "\0"));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>
+    /// Hash of the finished package: the project hash, every table row (file-valued cells by content, not by path) and the
+    /// cabinet files (key and content). The package code derives from it, so identical inputs give an identical MSI and any
+    /// change to the tables or to a packaged file gives a new package code.
+    /// </summary>
+    private string ComputePackageHash(string contentHash, IReadOnlyList<CabEntry> cabinetFiles)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        Add(contentHash);
+        foreach (var table in _rows.UsedTables.OrderBy(t => t.Name, StringComparer.Ordinal))
+        {
+            Add("table:" + table.Name);
+            foreach (var row in _rows.Rows(table))
+            {
+                foreach (var cell in row)
+                {
+                    switch (cell)
+                    {
+                        case null:
+                            Add("\u0002");
+                            break;
+                        case FileInfo file:
+                            using (var stream = file.OpenRead())
+                            {
+                                Add("file:" + Convert.ToHexString(SHA256.HashData(stream)));
+                            }
+
+                            break;
+                        default:
+                            Add(Convert.ToString(cell, CultureInfo.InvariantCulture)!);
+                            break;
+                    }
+                }
+
+                Add("\n");
+            }
+        }
+
+        foreach (var entry in cabinetFiles)
+        {
+            using var stream = File.OpenRead(entry.SourcePath);
+            Add("cab:" + entry.Key + ":" + Convert.ToHexString(SHA256.HashData(stream)));
         }
 
         return Convert.ToHexString(hash.GetHashAndReset());

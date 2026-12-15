@@ -13,7 +13,9 @@ namespace Installo.Core.Build;
 /// (6410 and up, before the commit action at 6590), so files, registry values, services and tasks exist; uninstall actions run right after
 /// InstallInitialize (1810 and up), before the files are removed. A major upgrade removes the old product through the same uninstall
 /// sequence, so uninstall scripts are skipped when <c>UPGRADINGPRODUCTCODE</c> is set unless <c>duringUpgrade</c> is true.
-/// There is no rollback action: a script that fails (and is not ignored) rolls the install back, but its own changes are not undone.
+/// A script that fails (and is not ignored) rolls the install back. Its own changes are undone only when it has a <c>rollback</c> file: that becomes a
+/// rollback custom action (type 256, deferred) scheduled in the sequence slot right before the action it undoes. The <c>upgrade</c> phase runs
+/// when an older version is being replaced (<c>NOT Installed AND INSTALLO_OLDER_FOUND</c>).
 /// </remarks>
 internal sealed partial class PackagePlanner
 {
@@ -24,6 +26,7 @@ internal sealed partial class PackagePlanner
 
     private const int ScriptTypeExeInDirectory = 34;
     private const int ScriptTypeContinue = 64;
+    private const int ScriptTypeRollback = 256;
     private const int ScriptTypeDeferred = 1024;
     private const int ScriptTypeNoImpersonate = 2048;
     private const int ScriptTypeHideTarget = 8192;
@@ -47,7 +50,7 @@ internal sealed partial class PackagePlanner
             if (file is null)
             {
                 Report(Severity.Error, ScriptCodes.RunNotInstalled,
-                    $"{what} is not among the installed files. 'run' is a path relative to the install folder (for example scripts\\setup.ps1) and the file must be part of 'files'.");
+                    $"{what} is not among the installed files. 'run' is a path relative to the install folder (for example scripts\\setup.ps1) and the file must be part of 'files'.", spec);
                 continue;
             }
 
@@ -57,7 +60,7 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
-            var command = ScriptCommand(file, spec);
+            var command = ScriptCommand(file, spec.Run, spec.Arguments);
             if (command.Length > 255)
             {
                 Report(Severity.Error, ScriptCodes.TooLong,
@@ -65,14 +68,44 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
+            string? rollbackCommand = null;
+            if (spec.Rollback is not null)
+            {
+                var rollbackFile = FindFile(spec.Rollback);
+                if (rollbackFile is null)
+                {
+                    Report(Severity.Error, ScriptCodes.RunNotInstalled,
+                        $"The rollback file '{spec.Rollback}' of {what} is not among the installed files. 'rollback' is a path relative to the install folder and the file must be part of 'files'.");
+                    continue;
+                }
+
+                rollbackCommand = ScriptCommand(rollbackFile, spec.Rollback, spec.RollbackArguments ?? spec.Arguments);
+                if (rollbackCommand.Length > 255)
+                {
+                    Report(Severity.Error, ScriptCodes.TooLong,
+                        $"The rollback command line of {what} is {rollbackCommand.Length} characters; the CustomAction table allows 255. Use shorter arguments or a shorter path.");
+                    continue;
+                }
+            }
+
             var type = ScriptTypeExeInDirectory | ScriptTypeDeferred
                 | (spec.Impersonate ? 0 : ScriptTypeNoImpersonate)
                 | (spec.IgnoreExitCode ? ScriptTypeContinue : 0)
                 | (spec.Arguments?.Contains('[') == true ? ScriptTypeHideTarget : 0);
 
+            var rollbackType = ScriptTypeExeInDirectory | ScriptTypeDeferred | ScriptTypeRollback | ScriptTypeContinue
+                | (spec.Impersonate ? 0 : ScriptTypeNoImpersonate)
+                | ((spec.RollbackArguments ?? spec.Arguments)?.Contains('[') == true ? ScriptTypeHideTarget : 0);
+
             foreach (var phase in spec.When)
             {
                 var condition = ScriptCondition(spec, phase, feature);
+                if (phase == ScriptPhase.Upgrade && FixedProductCode)
+                {
+                    Report(Severity.Warning, ScriptCodes.UpgradeNeedsMajorUpgrade,
+                        $"{what} has 'when: upgrade', but 'product.productCode' is fixed (minor upgrade or patch mode), so there is no major upgrade and the script never runs. Use 'install' or 'repair'.");
+                }
+
                 if (condition.Length > 255)
                 {
                     Report(Severity.Error, ScriptCodes.TooLong, $"The condition of {what} is {condition.Length} characters; the sequence table allows 255. Shorten 'condition'.");
@@ -80,8 +113,9 @@ internal sealed partial class PackagePlanner
                 }
 
                 var uninstall = phase == ScriptPhase.Uninstall;
+                var slots = rollbackCommand is null ? 1 : 2; // the rollback action takes the slot right before the action it undoes
                 var sequence = uninstall ? uninstallSlot : installSlot;
-                if (sequence > (uninstall ? UninstallScriptLastSequence : InstallScriptLastSequence))
+                if (sequence + slots - 1 > (uninstall ? UninstallScriptLastSequence : InstallScriptLastSequence))
                 {
                     Report(Severity.Error, ScriptCodes.TooMany,
                         $"Too many scripts: at most {UninstallScriptLastSequence - UninstallScriptFirstSequence + 1} uninstall and {InstallScriptLastSequence - InstallScriptFirstSequence + 1} install or repair actions fit the reserved sequence numbers.");
@@ -90,16 +124,22 @@ internal sealed partial class PackagePlanner
 
                 if (uninstall)
                 {
-                    uninstallSlot++;
+                    uninstallSlot += slots;
                 }
                 else
                 {
-                    installSlot++;
+                    installSlot += slots;
                 }
 
                 var action = $"InstalloScript{number}{phase}";
                 _rows.Add(MsiTables.CustomAction, action, type, "INSTALLDIR", command, null);
-                _rows.Add(MsiTables.InstallExecuteSequence, action, condition, sequence);
+                if (rollbackCommand is not null)
+                {
+                    _rows.Add(MsiTables.CustomAction, action + "Rollback", rollbackType, "INSTALLDIR", rollbackCommand, null);
+                    _rows.Add(MsiTables.InstallExecuteSequence, action + "Rollback", condition, sequence);
+                }
+
+                _rows.Add(MsiTables.InstallExecuteSequence, action, condition, sequence + slots - 1);
 
                 if (spec.IgnoreExitCode && !uninstall)
                 {
@@ -127,13 +167,13 @@ internal sealed partial class PackagePlanner
     }
 
     /// <summary>Full command line of a script: the host program (quoted), its fixed switches, the installed file and the user's arguments.</summary>
-    private string ScriptCommand(FileEntry file, ScriptSpec spec)
+    private string ScriptCommand(FileEntry file, string run, string? scriptArguments)
     {
         // The 32-bit system folder also exists on 32-bit Windows; System64Folder only on 64-bit Windows.
         var system = Is64Bit ? "[System64Folder]" : "[SystemFolder]";
         var path = InstalledPath(file);
-        var arguments = string.IsNullOrWhiteSpace(spec.Arguments) ? "" : " " + spec.Arguments.Trim();
-        return Path.GetExtension(spec.Run).ToLowerInvariant() switch
+        var arguments = string.IsNullOrWhiteSpace(scriptArguments) ? "" : " " + scriptArguments.Trim();
+        return Path.GetExtension(run).ToLowerInvariant() switch
         {
             ".ps1" => $"\"{system}WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{path}\"{arguments}",
             ".cmd" or ".bat" => $"\"{system}cmd.exe\" /c \"\"{path}\"{arguments}\"",
@@ -142,12 +182,13 @@ internal sealed partial class PackagePlanner
     }
 
     /// <summary>Sequence condition: the phase (and feature state) AND the optional extra condition.</summary>
-    private static string ScriptCondition(ScriptSpec spec, ScriptPhase phase, string? feature)
+    private string ScriptCondition(ScriptSpec spec, ScriptPhase phase, string? feature)
     {
         var baseCondition = phase switch
         {
             ScriptPhase.Install => feature is null ? "NOT Installed" : $"&{feature}=3 AND !{feature}<>3",
             ScriptPhase.Repair => feature is null ? "Installed AND REINSTALL" : $"Installed AND REINSTALL AND &{feature}=3",
+            ScriptPhase.Upgrade => $"NOT Installed AND {OlderFoundProperty}" + (feature is null ? "" : $" AND &{feature}=3"),
             _ => (feature is null ? "REMOVE~=\"ALL\"" : $"&{feature}=2 AND !{feature}=3") + (spec.DuringUpgrade ? "" : " AND NOT UPGRADINGPRODUCTCODE"),
         };
 

@@ -18,7 +18,7 @@ export interface Harness {
 }
 
 /** Renders the whole app on a DevHost and waits for the host's `init`. */
-export async function renderStudio(opts: { text?: string; locale?: Locale; theme?: ThemeKind } = {}): Promise<Harness & ReturnType<typeof render>> {
+export async function renderStudio(opts: { text?: string; locale?: Locale; theme?: ThemeKind; /** Stay on the landing page (Overview) instead of opening Product. */ landing?: boolean } = {}): Promise<Harness & ReturnType<typeof render>> {
   const host = new DevHost({ text: opts.text ?? sample, locale: opts.locale ?? "en", theme: opts.theme ?? "light" });
   const client = new HostClient(host);
   const store = new StudioStore(client);
@@ -32,6 +32,8 @@ export async function renderStudio(opts: { text?: string; locale?: Locale; theme
     store.start();
   });
   await waitFor(() => expect(store.getState().ready).toBe(true));
+  // Most screen tests start on Product, as the app did before Overview existed.
+  if (!opts.landing && store.getState().screen === "overview") await act(async () => store.navigate("product"));
   return Object.assign(utils, { store, host, text: () => current });
 }
 
@@ -45,3 +47,5 @@ export async function axeViolations(root: Element = document.body): Promise<stri
 }
 
 export const themeOf = devTheme;
+
+export { autoExpandMore, expandMore, stopAutoExpandMore } from "./expand";

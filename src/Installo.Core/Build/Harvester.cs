@@ -22,14 +22,18 @@ internal static class Harvester
         var all = new List<HarvestedFile>();
         foreach (var set in project.Files)
         {
+            // Every problem of this file set points at its entry in the YAML file.
+            var location = project.Locations.Find(set);
+            void ReportHere(Diagnostic d) => report(location is null ? d : d with { Location = d.Location ?? location });
+
             var feature = set.Feature ?? firstFeature;
             if (!featureIds.Contains(feature))
             {
-                report(new Diagnostic(BuildCodes.InvalidProduct, Severity.Error, $"File set '{set.Source}' refers to unknown feature '{feature}'."));
+                ReportHere(new Diagnostic(BuildCodes.InvalidProduct, Severity.Error, $"File set '{set.Source}' refers to unknown feature '{feature}'."));
                 continue;
             }
 
-            HarvestSet(project.ProjectDirectory, set, feature, all, report);
+            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere);
         }
 
         var seen = new Dictionary<string, HarvestedFile>(StringComparer.OrdinalIgnoreCase);

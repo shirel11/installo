@@ -18,11 +18,14 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
 #include <map>
 #include <memory>
+#include <thread>
 
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
@@ -71,17 +74,20 @@ constexpr UINT_PTR kCopiedTimer = 2;
 constexpr UINT_PTR kShotTimer = 3;
 constexpr UINT_PTR kSpinTimer = 4;
 constexpr UINT WM_EUI_TEST = WM_APP + 5;
+constexpr UINT WM_EUI_FOOTERDONE = WM_APP + 6;
 constexpr int kFieldIdBase = 10000;  // custom page controls: 16 ids per field (main, browse, reveal, radios)
 constexpr int kActionIdBase = 20000; // custom page test buttons
+constexpr int kBlockIdBase = 30000;  // text, link and part controls of block layouts
+constexpr int kFooterIdBase = 40000; // custom footer buttons (pages.json "buttons")
 constexpr float kHostX = 26.0f;      // the page host (scrolling area of a custom page) inside the card, in DIPs
 constexpr float kHostY = 98.0f;
 
 enum ControlId
 {
-    ID_BACK = 1001, ID_NEXT, ID_BROWSE, ID_PATH, ID_ACCEPT, ID_LICENSE, ID_REPAIR, ID_REMOVE, ID_COPY, ID_PAGEHOST = 1100,
+    ID_BACK = 1001, ID_NEXT, ID_BROWSE, ID_PATH, ID_ACCEPT, ID_LICENSE, ID_REPAIR, ID_REMOVE, ID_COPY, ID_FEATURES, ID_LAUNCH, ID_PAGEHOST = 1100,
 };
 
-enum class Page { Welcome, License, Folder, Ready, Maint, Progress, Finish, Custom };
+enum class Page { Welcome, License, Folder, Ready, Maint, Progress, Finish, Custom, Features };
 
 enum class ActionState { Idle, Running, Ok, Failed };
 
@@ -164,7 +170,7 @@ D2D1_COLOR_F SystemAccent()
 
 int g_forceDark = -1; // preview only: -1 follow the system, 0 light, 1 dark
 
-Palette MakePalette()
+Palette MakePalette(int accentOverride)
 {
     Palette p{};
     HIGHCONTRASTW hc{sizeof(hc)};
@@ -184,7 +190,8 @@ Palette MakePalette()
     else
     {
         p.dark = g_forceDark >= 0 ? g_forceDark == 1 : !AppsUseLightTheme();
-        D2D1_COLOR_F accent = SystemAccent();
+        // ui.accent replaces the Windows accent color and gets the same contrast adjustment below
+        D2D1_COLOR_F accent = accentOverride >= 0 ? Rgb(static_cast<unsigned>(accentOverride)) : SystemAccent();
         if (p.dark)
         {
             p.bg = Rgb(0x202020);
@@ -256,8 +263,15 @@ T Proc(const wchar_t* module, const char* name)
     return m ? reinterpret_cast<T>(GetProcAddress(m, name)) : nullptr;
 }
 
+UINT g_previewDpi = 0; // preview only: scale=<factor> draws at 96 * factor dpi (0 follows the monitor)
+
 UINT DpiOf(HWND hwnd)
 {
+    if (g_previewDpi != 0)
+    {
+        return g_previewDpi;
+    }
+
     using Fn = UINT(WINAPI*)(HWND);
     static const Fn fn = Proc<Fn>(L"user32.dll", "GetDpiForWindow");
     if (fn && hwnd)
@@ -355,6 +369,7 @@ public:
     void Begin();
     void ScheduleShot(const std::wstring& path);
     void PaintHost(HWND hostWnd);
+    LRESULT FeatureTreeProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void OnHostScroll(int code);
     void OnHostWheel(int delta);
     void PreviewCustom(const std::wstring& pageId);
@@ -371,11 +386,31 @@ private:
     void Layout();
     void ApplyTheme();
     void MoveCtl(int id, float x, float y, float w, float h);
-    HWND Ctl(int id) const { return GetDlgItem(hwnd_, id); }
+    HWND Ctl(int id) const
+    {
+        HWND c = GetDlgItem(hwnd_, id);
+        return !c && host_ ? GetDlgItem(host_, id) : c; // a part that a block layout moved into the page host
+    }
     void Show(int id, bool visible);
     void LoadLicense();
     void LoadLogo();
+    ComPtr<IWICBitmapSource> LoadPng(const std::wstring& path) const;
     void TryMica();
+    void PlaceStandardControls();
+    // footer buttons (docs/ui-blocks.md, "Buttons")
+    struct FooterCtl
+    {
+        int id = 0;
+        HWND hwnd = nullptr;
+        const pages::FooterButton* def = nullptr;
+    };
+    const std::vector<pages::FooterButton>* FooterButtonsOfCurrent() const;
+    const pages::FooterButton* FooterDef(int id) const;
+    void LayoutFooter();
+    void OnFooterCommand(int id);
+    bool FooterGoto(const std::wstring& target);
+    void FooterRun(const pages::FooterButton& b);
+    float MeasureWidth(const std::wstring& text, float size) const;
 
     // painting
     void OnPaint();
@@ -423,6 +458,7 @@ private:
         pages::Problem problem = pages::Problem::None;
         PathCheck pathCheck = PathCheck::Ok;
         float y = 0.0f, h = 0.0f;          // host local DIPs, in content coordinates
+        float gx = 0.0f, gy = 0.0f, gw = 0.0f; // block layout: the field's place (host local DIPs), see LayoutBlockView
     };
 
     struct ActionView
@@ -433,13 +469,99 @@ private:
         std::wstring text;
         unsigned gen = 0;
         float y = 0.0f;
+        float bx = 0.0f, by = 0.0f, bw = 0.0f; // block layout: the button's place (host local DIPs)
     };
 
     struct PageView
     {
         std::vector<FieldView> fields;
         std::vector<ActionView> actions;
+        // block layouts (a custom page with blocks, or a standard screen with its own blocks)
+        const std::vector<pages::Block>* blocks = nullptr;
+        int screen = -1;                                    // ScreenId of a standard screen, -1 for a custom page
+        std::vector<pages::Placed> placed;                  // result of the last layout
+        std::map<const pages::Field*, size_t> fieldOf;      // block field -> index in fields
+        std::map<const pages::Action*, size_t> actionOf;    // block action -> index in actions
+        std::vector<HWND> ctls;                             // every control created for the blocks
     };
+
+    // block layouts
+    struct CtlInfo
+    {
+        float size = 14.0f;
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+        int color = 0;                  // 0 text, 1 dim, 2 link
+        bool link = false;
+    };
+
+    struct BlockCtl
+    {
+        HWND hwnd = nullptr;
+        std::wstring text;              // what the control shows now
+    };
+
+    struct ImageEntry
+    {
+        ComPtr<IWICBitmapSource> source;
+        ComPtr<ID2D1Bitmap> bitmap;
+        float w = 0.0f, h = 0.0f;       // natural size in pixels
+        bool tried = false;
+    };
+
+    // feature list (the features screen, see the section "feature list" below)
+    void CreateFeatureTree();
+    void PaintFeatureTree(HWND wnd);
+    void DrawFeatureRows(float width, float height);
+    float FeatureRowHeight(const pages::Feature& f) const;
+    float FeatureContentHeight() const;
+    float FeatureViewHeight() const;
+    void FeatureUpdateScroll();
+    void FeatureEnsureVisible();
+    void FeatureScrollTo(float dip);
+    void FeatureToggle(size_t pos);
+    void OnFeaturesChanged();
+    bool FeatureHasChoice() const;
+
+    bool CurrentScreen(pages::ScreenId& id) const;
+    int ViewForPage() const;
+    bool BlockScreenActive() const;
+    bool LaunchOffered() const;
+    std::wstring ButtonName(pages::ButtonRole role, pages::ScreenId screen) const;
+    std::wstring ButtonTokens(const std::wstring& text, pages::ScreenId screen) const;
+    void LaunchInstalledApp();
+    void CloseFinish();
+    bool BuiltInHidden(Page page) const;
+    bool HasVisiblePageBefore() const;
+    bool HasVisiblePageAfter() const;
+    std::wstring ExpandText(const std::wstring& text) const;
+    std::wstring TitleFor(pages::ScreenId id, const std::wstring& builtin) const;
+    std::wstring SubFor(pages::ScreenId id, const std::wstring& builtin) const;
+    void AddBlockControls(PageView& view, int viewIdx, const std::vector<pages::Block>& blocks, bool inputs, int& globalField, int& globalAction);
+    void AddField(PageView& view, int viewIdx, const pages::Field& field, int& globalField);
+    void AddAction(PageView& view, int viewIdx, const pages::Action& action, int& globalAction);
+    void UpdateScroll();
+    void DrawSpinner(float x, float y);
+    HWND MakeStatic(const pages::Block& b, const CtlInfo& info);
+    float MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width) const;
+    float LeafHeight(PageView& view, const pages::Block& b, float width);
+    bool ShownBlock(const pages::Block& b) const;
+    std::wstring PartText(pages::PartKind part) const;
+    float PartHeight(pages::PartKind part, float width) const;
+    ImageEntry* ImageFor(const std::wstring& name);
+    void LayoutBlockView(PageView& view);
+    void PlaceCtl(HWND c, float x, float y, float w, float h);
+    void PlacePart(const pages::Block& b, const pages::Placed& p);
+    void Adopt(int id);
+    void ReleaseAdopted();
+    void ApplyTabOrder(PageView& view);
+    void DrawBlocks(const PageView& view);
+    void DrawBlockField(const FieldView& fv);
+    void DrawBlockPart(const pages::Block& b, const pages::Placed& p);
+    void DrawBlockText(const DRAWITEMSTRUCT& dis);
+    void DrawBlockScreen();
+    void OnBlockCommand(int id, int code);
+    void InvalidateAll();
+    bool ViewShown(size_t viewIdx) const;
 
     const wchar_t* PT(int id) const;
     void BuildInstallSeq();
@@ -482,6 +604,39 @@ private:
     size_t idx_ = 0;
     HWND host_ = nullptr;
     std::vector<PageView> pageViews_;
+    std::array<int, pages::kScreenCount> screenView_{};  // index in pageViews_ of a standard screen with its own blocks, or -1
+    // feature list state
+    pages::FeatureTree featureTree_;
+    pages::ScreenDef featuresDefault_;       // the layout of the features screen when the YAML does not give one
+    HWND featureWnd_ = nullptr;
+    bool featuresShown_ = false;             // the wizard has a features screen (something can be chosen)
+    size_t featureFocus_ = 0;                // position in featureTree_.Rows()
+    float featureScroll_ = 0.0f;             // DIPs
+    bool featureScrollBusy_ = false;
+    float mirrorW_ = 0.0f;                   // width in DIPs used by Mir for right to left, 0 = the window
+    std::map<int, CtlInfo> ctlInfo_;
+    std::map<const pages::Block*, BlockCtl> blockCtl_;   // text, link, heading and text part controls
+    std::map<int, const pages::Block*> blockById_;       // control id -> block (links need their address)
+    std::map<HWND, std::array<int, 5>> placeCache_;      // last SetWindowPos of a block control: x, y, w, h, shown
+    std::map<std::wstring, ImageEntry> images_;
+    std::vector<int> adopted_;                           // ids of standard controls that live in the page host now
+    int nextBlockId_ = kBlockIdBase;
+    // frame of the block host: where the flowing blocks start on the current screen (docs/ui-blocks.md, "A screen with blocks looks like the built-in screen")
+    float hostX_ = 26.0f, hostY_ = 98.0f, hostW_ = 588.0f, hostH_ = 300.0f, padX_ = 14.0f, blockTop_ = 12.0f, blockW_ = 540.0f;
+    bool frameCard_ = true;
+    float sbW_ = 0.0f;       // width of the host scroll bar while it shows (left side in right to left)
+    bool inLayoutCustom_ = false;
+    void LayoutCustomPass();
+    COLORREF cHostBg_ = 0;
+    void ApplyFrame();
+    void DrawWelcomeHero();
+    std::wstring BuiltinSub(pages::ScreenId id) const;
+    bool ScreenHasPart(pages::ScreenId id, pages::PartKind part) const;
+    const D2D1_COLOR_F& HostBg() const { return frameCard_ ? pal_.card : pal_.bg; }
+    std::vector<FooterCtl> footerCtls_;                  // one control per custom button of every page and screen
+    bool footBack_ = false, footNext_ = true, footCancel_ = true, footCopy_ = false, footerReady_ = false;
+    bool footerBusy_ = false;                            // a "run" button with wait is running
+    bool finalPage_ = false;                             // the Next button starts the installation
     std::vector<std::pair<int, int>> fieldIndex_;   // global field number -> (page, field)
     std::vector<std::pair<int, int>> actionIndex_;  // global action number -> (page, action)
     int curCustom_ = -1;
@@ -533,7 +688,7 @@ D2D1_RECT_F Wnd::Mir(float x, float y, float w, float h) const
     float l = S(x), t = S(y), r = S(x + w), b = S(y + h);
     if (rtl_)
     {
-        const float width = S(kW);
+        const float width = S(mirrorW_ > 0.0f ? mirrorW_ : kW); // the feature list draws in its own window, see PaintFeatureTree
         const float nl = width - r, nr = width - l;
         l = nl;
         r = nr;
@@ -607,36 +762,44 @@ bool Wnd::CreateDevice()
 
 void Wnd::ReleaseDevice()
 {
+    for (auto& image : images_)
+    {
+        image.second.bitmap.Reset();
+    }
+
     logo_.Reset();
     brush_.Reset();
     rt_.Reset();
 }
 
-void Wnd::LoadLogo()
+ComPtr<IWICBitmapSource> Wnd::LoadPng(const std::wstring& path) const
 {
-    if (cfg_.logoPath.empty() || !wic_)
-    {
-        return;
-    }
-
+    ComPtr<IWICBitmapSource> source;
     ComPtr<IWICBitmapDecoder> decoder;
-    if (FAILED(wic_->CreateDecoderFromFilename(cfg_.logoPath.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder)))
+    if (path.empty() || !wic_ || FAILED(wic_->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &decoder)))
     {
-        return;
+        return source;
     }
 
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICFormatConverter> converter;
     if (FAILED(decoder->GetFrame(0, &frame)) || FAILED(wic_->CreateFormatConverter(&converter)))
     {
-        return;
+        return source;
     }
 
     if (SUCCEEDED(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0.0,
                                         WICBitmapPaletteTypeMedianCut)))
     {
-        logoSource_ = converter;
+        source = converter;
     }
+
+    return source;
+}
+
+void Wnd::LoadLogo()
+{
+    logoSource_ = LoadPng(cfg_.logoPath);
 }
 
 void Wnd::LoadLicense()
@@ -683,7 +846,7 @@ bool Wnd::Create()
 {
     SetLanguage(cfg_.hebrew);
     rtl_ = cfg_.rtl;
-    pal_ = MakePalette();
+    pal_ = MakePalette(cfg_.accent);
     CreateDeviceIndependent();
     LoadLogo();
     LoadLicense();
@@ -815,8 +978,17 @@ void Wnd::CreateControls()
                                 0, 0, 10, 10, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LICENSE)), inst, nullptr);
     HWND accept = CreateWindowExW(rtlEx, L"BUTTON", Tr(Str::LicenseAccept), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_ACCEPT)), inst, nullptr);
+    // "Launch the program" on the success screen (ui.launchAfterInstall); checked by default
+    HWND launch = CreateWindowExW(rtlEx, L"BUTTON", Expand(Tr(Str::Launch), cfg_.productName, cfg_.productVersion).c_str(), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LAUNCH)), inst, nullptr);
+    if (launch)
+    {
+        SendMessageW(launch, BM_SETCHECK, BST_CHECKED, 0);
+    }
+
     HWND path = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd_,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PATH)), inst, nullptr);
+    CreateFeatureTree();
     CreateCustom();
     button(ID_BROWSE, Tr(Str::Browse), 0);
     button(ID_REPAIR, Tr(Str::MaintRepair), 0);
@@ -825,6 +997,33 @@ void Wnd::CreateControls()
     button(ID_BACK, Tr(Str::Back), 0);
     button(ID_NEXT, Tr(Str::Next), 0);
     button(IDCANCEL, Tr(Str::Cancel), 0);
+    {
+        // one control for each custom footer button of the pages and the screens; ShowPage places the ones of the current screen
+        int footerId = kFooterIdBase;
+        const auto make = [&](const std::vector<pages::FooterButton>& list)
+        {
+            for (const pages::FooterButton& b : list)
+            {
+                if (!b.standard && footerId < kFooterIdBase + 100)
+                {
+                    FooterCtl fc;
+                    fc.id = footerId++;
+                    fc.def = &b;
+                    fc.hwnd = button(fc.id, b.text.c_str(), 0);
+                    footerCtls_.push_back(fc);
+                }
+            }
+        };
+        for (const pages::PageDef& page : cfg_.pageModel.pages)
+        {
+            make(page.buttons);
+        }
+
+        for (const pages::ScreenDef& screen : cfg_.pageModel.screens)
+        {
+            make(screen.buttons);
+        }
+    }
 
     // accessible names for the big maintenance buttons
     const std::wstring repairName = std::wstring(Tr(Str::MaintRepair)) + L"\n" + Expand(Tr(Str::MaintRepairDesc), cfg_.productName, cfg_.productVersion);
@@ -866,6 +1065,7 @@ void Wnd::CreateControls()
     }
 
     UNREFERENCED_PARAMETER(accept);
+    UNREFERENCED_PARAMETER(launch);
 }
 
 void Wnd::ApplyTheme()
@@ -880,10 +1080,11 @@ void Wnd::ApplyTheme()
         DeleteObject(brushField_);
     }
 
-    brushCard_ = CreateSolidBrush(pal_.cCard);
+    cHostBg_ = frameCard_ ? pal_.cCard : ToColorRef(pal_.bg);
+    brushCard_ = CreateSolidBrush(cHostBg_);
     brushField_ = CreateSolidBrush(pal_.cField);
     const wchar_t* theme = pal_.dark && !pal_.highContrast ? L"DarkMode_Explorer" : nullptr;
-    for (int id : std::initializer_list<int>{ID_LICENSE, ID_ACCEPT, ID_PATH})
+    for (int id : std::initializer_list<int>{ID_LICENSE, ID_ACCEPT, ID_LAUNCH, ID_PATH})
     {
         HWND c = Ctl(id);
         if (c)
@@ -922,7 +1123,7 @@ void Wnd::ApplyTheme()
 
 void Wnd::Layout()
 {
-    for (int id : std::initializer_list<int>{ID_LICENSE, ID_ACCEPT, ID_PATH, ID_BROWSE, ID_REPAIR, ID_REMOVE, ID_COPY, ID_BACK, ID_NEXT, IDCANCEL})
+    for (int id : std::initializer_list<int>{ID_LICENSE, ID_ACCEPT, ID_LAUNCH, ID_PATH, ID_BROWSE, ID_REPAIR, ID_REMOVE, ID_COPY, ID_BACK, ID_NEXT, IDCANCEL})
     {
         HWND c = Ctl(id);
         if (c)
@@ -931,21 +1132,457 @@ void Wnd::Layout()
         }
     }
 
-    const float by = kH - kFooterH + 16.0f;
-    const float bw = 104.0f, bh = 32.0f;
-    MoveCtl(IDCANCEL, kW - 24.0f - bw, by, bw, bh);
-    MoveCtl(ID_NEXT, kW - 24.0f - bw - 8.0f - bw, by, bw, bh);
-    MoveCtl(ID_BACK, kW - 24.0f - 3 * bw - 16.0f, by, bw, bh);
-    MoveCtl(ID_COPY, 24.0f, by, 148.0f, bh);
+    for (const FooterCtl& fc : footerCtls_)
+    {
+        SendMessageW(fc.hwnd, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
+    }
+
+    placeCache_.clear(); // the scale may have changed: every control of a block layout is placed again
+    PlaceStandardControls();
+    LayoutCustom();
+}
+
+void Wnd::PlaceStandardControls()
+{
+    LayoutFooter();
 
     MoveCtl(ID_LICENSE, 36.0f, 108.0f, 568.0f, 236.0f);
     MoveCtl(ID_ACCEPT, 36.0f, 356.0f, 568.0f, 32.0f);
+    {
+        bool reboot;
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            reboot = State().rebootNeeded;
+        }
+
+        MoveCtl(ID_LAUNCH, kMargin, reboot ? 168.0f : 124.0f, kW - 2 * kMargin, 32.0f); // below the result text of the success screen
+    }
+
 
     MoveCtl(ID_BROWSE, 500.0f, 150.0f, 100.0f, 36.0f);
     MoveCtl(ID_PATH, 50.0f, 158.0f, 424.0f, 20.0f);
     MoveCtl(ID_REPAIR, kMargin, 120.0f, kW - 2 * kMargin, 84.0f);
     MoveCtl(ID_REMOVE, kMargin, 216.0f, kW - 2 * kMargin, 84.0f);
-    LayoutCustom();
+}
+
+// ---------------------------------------------------------------- footer buttons
+//
+// The footer is one row: the standard buttons Back, Next and Cancel (what the flow shows), the copy button of the failed screen,
+// and the custom buttons of "buttons" in pages.json. EffectiveButtons gives the visual order, LayoutFooterRow places it from the
+// end edge (and the start edge for "side: start"); the window mirrors the authored left to right x for right to left.
+
+const std::vector<pages::FooterButton>* Wnd::FooterButtonsOfCurrent() const
+{
+    if (page_ == Page::Custom)
+    {
+        const int view = idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+        if (view >= 0 && static_cast<size_t>(view) < cfg_.pageModel.pages.size() && !cfg_.pageModel.pages[static_cast<size_t>(view)].buttons.empty())
+        {
+            return &cfg_.pageModel.pages[static_cast<size_t>(view)].buttons;
+        }
+
+        return nullptr;
+    }
+
+    pages::ScreenId id;
+    if (CurrentScreen(id))
+    {
+        const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+        if (def && !def->buttons.empty())
+        {
+            return &def->buttons;
+        }
+    }
+
+    return nullptr;
+}
+
+const pages::FooterButton* Wnd::FooterDef(int id) const
+{
+    for (const FooterCtl& fc : footerCtls_)
+    {
+        if (fc.id == id)
+        {
+            return fc.def;
+        }
+    }
+
+    return nullptr;
+}
+
+float Wnd::MeasureWidth(const std::wstring& text, float size) const
+{
+    if (!dw_)
+    {
+        return pages::kFooterBtnW;
+    }
+
+    ComPtr<IDWriteTextFormat> fmt;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &fmt)))
+    {
+        return pages::kFooterBtnW;
+    }
+
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), 4000.0f, 40.0f, &layout)))
+    {
+        return pages::kFooterBtnW;
+    }
+
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    return m.widthIncludingTrailingWhitespace;
+}
+
+void Wnd::LayoutFooter()
+{
+    if (!footerReady_)
+    {
+        return;
+    }
+
+    const std::vector<pages::FooterButton>* list = FooterButtonsOfCurrent();
+    std::vector<pages::ButtonRole> available;
+    if (footBack_) available.push_back(pages::ButtonRole::Back);
+    if (footNext_) available.push_back(pages::ButtonRole::Next);
+    if (footCancel_) available.push_back(pages::ButtonRole::Cancel);
+    const std::vector<pages::FooterButton> effective = pages::EffectiveButtons(list ? *list : std::vector<pages::FooterButton>(), available);
+
+    struct Entry
+    {
+        int id;
+        const pages::FooterButton* def;
+        std::wstring text;
+    };
+    std::vector<Entry> entries;
+    std::vector<pages::FooterItem> items;
+    const auto textWidth = [&](const std::wstring& text, bool shield) { return MeasureWidth(text, S(14.0f)) / scale_ + 32.0f + (shield ? 24.0f : 0.0f); };
+
+    // the copy button of the failed screen comes first at the start edge (it only exists when the screen's blocks still ask for it)
+    bool copyWanted = footCopy_;
+    pages::ScreenId screen;
+    if (copyWanted && CurrentScreen(screen))
+    {
+        const pages::ScreenDef* def = cfg_.pageModel.Screen(screen);
+        if (def && !def->blocks.empty() && pages::ScreenLayoutUsable(screen, *def))
+        {
+            copyWanted = false;
+            for (const pages::Block* b : pages::VisibleBlocks(def->blocks, [this](const pages::Block& blk) { return ShownBlock(blk); }))
+            {
+                if (b->kind == pages::BlockKind::Part && b->part == pages::PartKind::LogLink)
+                {
+                    copyWanted = true;
+                }
+            }
+        }
+    }
+
+    if (copyWanted)
+    {
+        pages::FooterItem item;
+        item.key = ID_COPY;
+        item.end = false;
+        item.want = item.minWidth = 148.0f;
+        items.push_back(item);
+        entries.push_back({ID_COPY, nullptr, std::wstring()});
+    }
+
+    for (const pages::FooterButton& b : effective)
+    {
+        pages::FooterItem item;
+        Entry entry{0, &b, std::wstring()};
+        if (b.standard)
+        {
+            entry.id = b.role == pages::ButtonRole::Back ? ID_BACK : b.role == pages::ButtonRole::Next ? ID_NEXT : IDCANCEL;
+            if (b.hidden)
+            {
+                continue;
+            }
+
+            if (!b.text.empty())
+            {
+                entry.text = ExpandText(b.text);
+            }
+
+            item.end = true;
+            const bool shield = entry.id == ID_NEXT && cfg_.needsElevation && finalPage_;
+            if (list)
+            {
+                wchar_t cur[128] = {};
+                GetWindowTextW(Ctl(entry.id), cur, 128);
+                item.want = std::max(pages::kFooterBtnW, textWidth(entry.text.empty() ? std::wstring(cur) : entry.text, shield));
+            }
+        }
+        else
+        {
+            const auto found = std::find_if(footerCtls_.begin(), footerCtls_.end(), [&](const FooterCtl& fc)
+            {
+                return list && fc.def >= list->data() && fc.def < list->data() + list->size() && fc.def->id == b.id;
+            });
+            if (found == footerCtls_.end() || !When(b.when))
+            {
+                continue;
+            }
+
+            entry.id = found->id;
+            entry.text = ExpandText(b.text);
+            item.custom = true;
+            item.end = !b.startSide;
+            item.want = std::max(pages::kFooterBtnW, textWidth(entry.text, false));
+            item.minWidth = pages::kFooterMinBtnW;
+        }
+
+        item.key = entry.id;
+        items.push_back(item);
+        entries.push_back(entry);
+    }
+
+    pages::LayoutFooterRow(items, kW);
+
+    const float by = kH - kFooterH + 16.0f;
+    for (const FooterCtl& fc : footerCtls_)
+    {
+        ShowWindow(fc.hwnd, SW_HIDE);
+    }
+
+    for (const int id : std::initializer_list<int>{ID_BACK, ID_NEXT, IDCANCEL})
+    {
+        const bool listed = std::any_of(items.begin(), items.end(), [&](const pages::FooterItem& it) { return it.key == id && it.shown; });
+        if (!listed)
+        {
+            ShowWindow(Ctl(id), SW_HIDE);
+        }
+    }
+
+    if (!copyWanted)
+    {
+        ShowWindow(Ctl(ID_COPY), SW_HIDE);
+    }
+
+    std::vector<HWND> order;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        // Tab goes through the start group first and then the end group, each in list order (the leading side first, also right to left)
+        for (size_t i = 0; i < items.size(); i++)
+        {
+            const pages::FooterItem& it = items[i];
+            if (!it.shown || it.end != (pass == 1))
+            {
+                continue;
+            }
+
+            HWND c = Ctl(it.key);
+            if (!c)
+            {
+                for (const FooterCtl& fc : footerCtls_)
+                {
+                    if (fc.id == it.key)
+                    {
+                        c = fc.hwnd;
+                    }
+                }
+            }
+
+            if (!c)
+            {
+                continue;
+            }
+
+            if (!entries[i].text.empty())
+            {
+                SetWindowTextW(c, entries[i].text.c_str());
+            }
+
+            MoveCtl(it.key, it.x, by, it.w, pages::kFooterBtnH);
+            ShowWindow(c, SW_SHOWNA);
+            order.push_back(c);
+        }
+    }
+
+    for (HWND c : order)
+    {
+        SetWindowPos(c, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    for (const FooterCtl& fc : footerCtls_)
+    {
+        EnableWindow(fc.hwnd, footerBusy_ ? FALSE : TRUE);
+    }
+
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+bool Wnd::FooterGoto(const std::wstring& target)
+{
+    if (!preflowActive_ || footerBusy_)
+    {
+        return false;
+    }
+
+    size_t found = seq_.size();
+    for (size_t i = 0; i < seq_.size() && found == seq_.size(); i++)
+    {
+        if (seq_[i] == Page::Custom)
+        {
+            const int view = i < seqCustom_.size() ? seqCustom_[i] : -1;
+            if (view >= 0 && _wcsicmp(cfg_.pageModel.pages[static_cast<size_t>(view)].id.c_str(), target.c_str()) == 0)
+            {
+                found = i;
+            }
+        }
+        else
+        {
+            const wchar_t* name = seq_[i] == Page::Welcome ? L"welcome" : seq_[i] == Page::License ? L"license" : seq_[i] == Page::Folder ? L"folder"
+                : seq_[i] == Page::Features ? L"features" : seq_[i] == Page::Ready ? L"ready" : L"";
+            if (target == name)
+            {
+                found = i;
+            }
+        }
+    }
+
+    if (found == seq_.size() || found == idx_ || !SeqVisible(found))
+    {
+        return false; // a target that is hidden or not in the flow does nothing
+    }
+
+    if (found > idx_)
+    {
+        // moving forward is validated like Next
+        if (page_ == Page::License && !licenseAccepted_)
+        {
+            return false;
+        }
+
+        if (page_ == Page::Folder)
+        {
+            dir_ = PathText();
+            dirCheck_ = CheckInstallDir(dir_);
+            if (dirCheck_ != PathCheck::Ok)
+            {
+                UpdateNextEnabled();
+                InvalidateAll();
+                return false;
+            }
+        }
+
+        if (page_ == Page::Custom && !ValidateCurrent())
+        {
+            return false;
+        }
+    }
+    else if (page_ == Page::Folder)
+    {
+        dir_ = PathText();
+    }
+
+    idx_ = found;
+    ShowPage(seq_[idx_]);
+    return true;
+}
+
+void Wnd::FooterRun(const pages::FooterButton& b)
+{
+    const std::wstring command = ExpandText(b.value);
+    const std::wstring args = ExpandText(b.args);
+    if (command.empty() || command.find(L'"') != std::wstring::npos || command.find_first_of(L"\r\n") != std::wstring::npos)
+    {
+        return;
+    }
+
+    // no shell: the command is quoted as the program, the arguments follow as written; it starts in the installer UI's user context
+    std::wstring line = L"\"" + command + L"\"" + (args.empty() ? L"" : L" " + args);
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi))
+    {
+        return;
+    }
+
+    CloseHandle(pi.hThread);
+    if (!b.wait)
+    {
+        CloseHandle(pi.hProcess);
+        return;
+    }
+
+    footerBusy_ = true;
+    EnableWindow(Ctl(ID_NEXT), FALSE);
+    EnableWindow(Ctl(ID_BACK), FALSE);
+    EnableWindow(Ctl(IDCANCEL), FALSE);
+    LayoutFooter();
+    SetTimer(hwnd_, kSpinTimer, 100, nullptr);
+    const HWND window = hwnd_;
+    const HANDLE process = pi.hProcess;
+    std::thread([window, process]
+    {
+        WaitForSingleObject(process, INFINITE);
+        CloseHandle(process);
+        PostMessageW(window, WM_EUI_FOOTERDONE, 0, 0);
+    }).detach();
+}
+
+void Wnd::OnFooterCommand(int id)
+{
+    const pages::FooterButton* b = FooterDef(id);
+    if (!b || footerBusy_)
+    {
+        return;
+    }
+
+    if (cfg_.preview)
+    {
+        return; // the editor preview draws the button but never acts
+    }
+
+    switch (b->action)
+    {
+    case pages::ButtonAction::Open:
+        if (b->value.rfind(L"https://", 0) == 0 && b->value.find_first_of(L" \r\n\"") == std::wstring::npos)
+        {
+            ShellExecuteW(hwnd_, L"open", b->value.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+
+        break;
+    case pages::ButtonAction::Run:
+        FooterRun(*b);
+        break;
+    case pages::ButtonAction::Goto:
+        FooterGoto(b->value);
+        break;
+    case pages::ButtonAction::Copy:
+    {
+        const std::wstring text = ExpandText(b->value);
+        if (OpenClipboard(hwnd_))
+        {
+            EmptyClipboard();
+            const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+            if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes))
+            {
+                if (void* p = GlobalLock(mem))
+                {
+                    memcpy(p, text.c_str(), bytes);
+                    GlobalUnlock(mem);
+                    if (!SetClipboardData(CF_UNICODETEXT, mem))
+                    {
+                        GlobalFree(mem);
+                    }
+                }
+                else
+                {
+                    GlobalFree(mem);
+                }
+            }
+
+            CloseClipboard();
+        }
+
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 void Wnd::UpdateTitle()
@@ -961,23 +1598,30 @@ void Wnd::UpdateTitle()
 
 void Wnd::ShowPage(Page page)
 {
+    ReleaseAdopted(); // controls a block layout of the previous screen moved into the page host go back to the window
     page_ = page;
     const bool pre = preflowActive_ && page != Page::Progress && page != Page::Finish;
+    finalPage_ = page == Page::Ready || (pre && !HasVisiblePageAfter());
 
     Show(ID_LICENSE, page == Page::License);
     Show(ID_ACCEPT, page == Page::License);
+    Show(ID_LAUNCH, LaunchOffered() && !BlockScreenActive());
     Show(ID_PATH, page == Page::Folder);
     Show(ID_BROWSE, page == Page::Folder);
     ShowCustom();
     Show(ID_REPAIR, page == Page::Maint);
     Show(ID_REMOVE, page == Page::Maint);
-    Show(ID_COPY, page == Page::Finish && finishResult_ == Result::Failed);
-    Show(ID_BACK, pre && idx_ > 0);
-    Show(ID_NEXT, page != Page::Maint && page != Page::Progress);
-    Show(IDCANCEL, page != Page::Finish && !(page == Page::Progress && !State().cancelVisible));
+    footCopy_ = page == Page::Finish && finishResult_ == Result::Failed;
+    footBack_ = pre && HasVisiblePageBefore();
+    footNext_ = page != Page::Maint && page != Page::Progress;
+    footCancel_ = page != Page::Finish && !(page == Page::Progress && !State().cancelVisible);
+    Show(ID_COPY, footCopy_);
+    Show(ID_BACK, footBack_);
+    Show(ID_NEXT, footNext_);
+    Show(IDCANCEL, footCancel_);
 
     const wchar_t* nextText = Tr(Str::Next);
-    if (page == Page::Ready)
+    if (finalPage_)
     {
         nextText = action_ == Action::Repair ? Tr(Str::Repair) : action_ == Action::Remove ? Tr(Str::Remove) : Tr(Str::Install);
     }
@@ -989,6 +1633,9 @@ void Wnd::ShowPage(Page page)
     SetWindowTextW(Ctl(ID_NEXT), nextText);
     SetWindowTextW(Ctl(IDCANCEL), Tr(Str::Cancel));
     SetWindowTextW(Ctl(ID_COPY), Tr(Str::CopyDetails));
+    SetWindowTextW(Ctl(ID_BACK), Tr(Str::Back));
+    footerReady_ = true;
+    LayoutFooter();
     if (page == Page::Folder)
     {
         SetWindowTextW(Ctl(ID_PATH), dir_.c_str());
@@ -1008,6 +1655,9 @@ void Wnd::ShowPage(Page page)
         break;
     case Page::Custom:
         focus = FirstCustomFocus();
+        break;
+    case Page::Features:
+        focus = Ctl(ID_FEATURES);
         break;
     case Page::Maint:
         focus = Ctl(ID_REPAIR);
@@ -1055,8 +1705,9 @@ void Wnd::UpdateNextEnabled()
         enable = dirCheck_ == PathCheck::Ok;
     }
 
-    EnableWindow(Ctl(ID_NEXT), enable ? TRUE : FALSE);
-    EnableWindow(Ctl(IDCANCEL), cancelling_ ? FALSE : TRUE);
+    EnableWindow(Ctl(ID_NEXT), enable && !footerBusy_ ? TRUE : FALSE);
+    EnableWindow(Ctl(IDCANCEL), cancelling_ || footerBusy_ ? FALSE : TRUE);
+    EnableWindow(Ctl(ID_BACK), footerBusy_ ? FALSE : TRUE);
 }
 
 int Wnd::DefaultId() const
@@ -1130,6 +1781,11 @@ float Wnd::Text(const std::wstring& t, float x, float y, float w, float h, float
         }
 
         clean.push_back(t[i]);
+    }
+
+    if (rtl_ && mnemonic < 0)
+    {
+        clean = pages::IsolateLtr(clean); // paths, addresses and versions keep their own order inside right to left text
     }
 
     ComPtr<IDWriteTextFormat> fmt;
@@ -1215,51 +1871,45 @@ void Wnd::Draw(int pw, int ph)
 
     const std::wstring product = cfg_.productName;
     const std::wstring version = cfg_.productVersion;
-    auto ex = [&](Str s) { return Expand(Tr(s), product, version, cfg_.oldVersion, dir_); };
+    pages::ScreenId current = pages::ScreenId::Welcome;
+    CurrentScreen(current);
+    // %NEXT%, %BACK% and %CANCEL% in a built in text are the labels the buttons of this screen really show (a renamed button too)
+    auto ex = [&](Str s) { return ButtonTokens(Expand(Tr(s), product, version, cfg_.oldVersion, dir_), current); };
 
     // footer
     FillR(0, kH - kFooterH, kW, kFooterH, pal_.footer);
     FillR(0, kH - kFooterH, kW, 1.0f, pal_.footerLine);
+    if (footerBusy_)
+    {
+        DrawSpinner(kW / 2.0f - 9.0f, kH - kFooterH + 23.0f); // a "run" button with wait is running
+    }
+
+    // a standard screen with its own blocks: header and card here, the blocks are in the page host
+    pages::ScreenId screen = pages::ScreenId::Welcome;
+    const bool known = CurrentScreen(screen);
+    if (known && BlockScreenActive())
+    {
+        DrawBlockScreen();
+        return;
+    }
+
+    // title and description the YAML gives to a standard screen replace the built in texts
+    const auto screenTitle = [&](pages::ScreenId id, Str builtin) { return TitleFor(id, ex(builtin)); };
+    const auto screenSub = [&](pages::ScreenId id, Str builtin) { return SubFor(id, ex(builtin)); };
 
     switch (page_)
     {
     case Page::Welcome:
-    {
-        float y = 48.0f;
-        if (logo_)
-        {
-            const D2D1_SIZE_F sz = logo_->GetSize();
-            const float lh = 72.0f;
-            const float lw = sz.height > 0 ? lh * sz.width / sz.height : lh;
-            const D2D1_RECT_F dest = Mir(kMargin, y, std::min(lw, 200.0f), lh);
-            rt_->DrawBitmap(logo_.Get(), dest);
-        }
-        else
-        {
-            FillR(kMargin, y, 72.0f, 72.0f, pal_.accent, 16.0f);
-            const std::wstring letter = product.empty() ? L"I" : std::wstring(1, product[0]);
-            Text(letter, kMargin, y, 72.0f, 72.0f, 36.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.accentText, true, false, true, false, true);
-        }
-
-        y += 72.0f + 28.0f;
-        y += Text(ex(Str::WelcomeTitle), kMargin, y, kW - 2 * kMargin, 80.0f, 28.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text, false, true, false, false, true) + 12.0f;
-        y += Text(cfg_.oldVersionKnown ? ex(Str::UpgradeText) : ex(Str::WelcomeText), kMargin, y, kW - 2 * kMargin, 100.0f, 15.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text) + 12.0f;
-        Text(ex(Str::WelcomeHint), kMargin, y, kW - 2 * kMargin, 30.0f, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
-        if (!cfg_.manufacturer.empty())
-        {
-            Text(cfg_.manufacturer, kMargin, kH - kFooterH - 36.0f, kW - 2 * kMargin, 24.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
-        }
-
+        DrawWelcomeHero();
         break;
-    }
     case Page::License:
-        DrawHeader(ex(Str::LicenseTitle), ex(Str::LicenseSub), kMargin);
+        DrawHeader(screenTitle(pages::ScreenId::License, Str::LicenseTitle), screenSub(pages::ScreenId::License, Str::LicenseSub), kMargin);
         FillR(24.0f, 96.0f, 592.0f, 304.0f, pal_.card, 8.0f);
         StrokeR(24.0f, 96.0f, 592.0f, 304.0f, pal_.cardBorder, 8.0f);
         break;
     case Page::Folder:
     {
-        DrawHeader(ex(Str::FolderTitle), ex(Str::FolderSub), kMargin);
+        DrawHeader(screenTitle(pages::ScreenId::Folder, Str::FolderTitle), screenSub(pages::ScreenId::Folder, Str::FolderSub), kMargin);
         Text(Tr(Str::FolderLabel), 40.0f, 118.0f, 560.0f, 24.0f, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text);
         FillR(40.0f, 150.0f, 448.0f, 36.0f, pal_.field, 6.0f);
         StrokeR(40.0f, 150.0f, 448.0f, 36.0f, GetFocus() == Ctl(ID_PATH) ? pal_.accent : pal_.ctrlBorder, 6.0f, GetFocus() == Ctl(ID_PATH) ? 2.0f : 1.0f);
@@ -1295,8 +1945,8 @@ void Wnd::Draw(int pw, int ph)
     case Page::Ready:
     {
         const bool repair = action_ == Action::Repair, remove = action_ == Action::Remove;
-        DrawHeader(ex(repair ? Str::ReadyRepairTitle : remove ? Str::ReadyRemoveTitle : Str::ReadyTitle),
-                   ex(repair ? Str::ReadyRepairSub : remove ? Str::ReadyRemoveSub : Str::ReadySub), kMargin);
+        DrawHeader(screenTitle(pages::ScreenId::Ready, repair ? Str::ReadyRepairTitle : remove ? Str::ReadyRemoveTitle : Str::ReadyTitle),
+                   screenSub(pages::ScreenId::Ready, repair ? Str::ReadyRepairSub : remove ? Str::ReadyRemoveSub : Str::ReadySub), kMargin);
         float y = 130.0f;
         Text(Tr(Str::ReadyProduct), kMargin, y, 560.0f, 20.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
         y += 20.0f;
@@ -1316,7 +1966,7 @@ void Wnd::Draw(int pw, int ph)
         break;
     }
     case Page::Maint:
-        DrawHeader(ex(Str::MaintTitle), ex(Str::MaintSub), kMargin);
+        DrawHeader(screenTitle(pages::ScreenId::Maint, Str::MaintTitle), screenSub(pages::ScreenId::Maint, Str::MaintSub), kMargin);
         break;
     case Page::Progress:
     {
@@ -1332,7 +1982,7 @@ void Wnd::Draw(int pw, int ph)
         }
 
         const Str head = action_ == Action::Repair ? Str::ProgressRepair : action_ == Action::Remove ? Str::ProgressRemove : Str::ProgressInstall;
-        DrawHeader(ex(head), ex(Str::ProgressSub), kMargin);
+        DrawHeader(screenTitle(pages::ScreenId::Progress, head), screenSub(pages::ScreenId::Progress, Str::ProgressSub), kMargin);
         if (cancelling_ || rolling)
         {
             title = Tr(Str::ProgressCancelling);
@@ -1386,10 +2036,11 @@ void Wnd::Draw(int pw, int ph)
         }
 
         const Str okTitle = action_ == Action::Repair ? Str::DoneRepair : action_ == Action::Remove ? Str::DoneRemove : Str::DoneInstall;
-        std::wstring title = ok ? ex(okTitle) : cancelled ? ex(Str::CancelledTitle) : ex(Str::FailTitle);
-        std::wstring sub = ok ? ex(Str::DoneSub) : cancelled ? ex(Str::CancelledSub) : ex(Str::FailSub);
+        const pages::ScreenId result = ok ? pages::ScreenId::Finish : cancelled ? pages::ScreenId::Cancel : pages::ScreenId::Fail;
+        const std::wstring headline = screenTitle(result, ok ? okTitle : cancelled ? Str::CancelledTitle : Str::FailTitle);
+        const std::wstring subline = screenSub(result, ok ? Str::DoneSub : cancelled ? Str::CancelledSub : Str::FailSub);
         DrawStatusIcon(kMargin, 28.0f, 40.0f, ok || cancelled);
-        DrawHeader(title, sub, kMargin + 56.0f);
+        DrawHeader(headline, subline, kMargin + 56.0f);
         float y = 120.0f;
         if (ok && reboot)
         {
@@ -1418,7 +2069,15 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     }
 
     const int id = static_cast<int>(dis.CtlID);
-    const bool primary = id == ID_NEXT;
+    if (id >= kBlockIdBase && id < kFooterIdBase)
+    {
+        DrawBlockText(dis); // text, link and part texts of a block layout
+        return;
+    }
+
+    const pages::FooterButton* custom = id >= kFooterIdBase ? FooterDef(id) : nullptr;
+    const bool primary = id == ID_NEXT || (custom && custom->style == pages::ButtonStyle::Primary);
+    const bool linkStyle = custom && custom->style == pages::ButtonStyle::Link;
     const bool big = id == ID_REPAIR || id == ID_REMOVE;
     const bool disabled = (dis.itemState & ODS_DISABLED) != 0;
     const bool pressed = (dis.itemState & ODS_SELECTED) != 0;
@@ -1436,8 +2095,9 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     GetWindowTextW(dis.hwndItem, buf, 512);
     std::wstring text = buf;
 
-    const bool inFooter = id == ID_NEXT || id == ID_BACK || id == IDCANCEL || id == ID_COPY;
-    const D2D1_COLOR_F parentBg = inFooter ? pal_.footer : id >= kFieldIdBase ? pal_.card : pal_.bg;
+    const bool inFooter = id == ID_NEXT || id == ID_BACK || id == IDCANCEL || id == ID_COPY || id >= kFooterIdBase;
+    const bool inHost = (id >= kFieldIdBase && id < kFooterIdBase) || std::find(adopted_.begin(), adopted_.end(), id) != adopted_.end();
+    const D2D1_COLOR_F parentBg = inFooter && !inHost ? pal_.footer : inHost ? HostBg() : pal_.bg;
     D2D1_COLOR_F fill = pal_.ctrl, border = pal_.ctrlBorder, fg = pal_.text;
     if (primary)
     {
@@ -1463,6 +2123,13 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
         fill = pal_.ctrl;
         border = pal_.ctrlBorder;
         fg = pal_.disabled;
+    }
+
+    if (linkStyle)
+    {
+        fill = parentBg;
+        border = parentBg;
+        fg = disabled ? pal_.disabled : pal_.highContrast ? pal_.text : pal_.accent;
     }
 
     rt_->BindDC(dis.hDC, &rc);
@@ -1509,6 +2176,13 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
         fmt->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING);
         fmt->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        ComPtr<IDWriteInlineObject> ellipsis;
+        if (SUCCEEDED(dw_->CreateEllipsisTrimmingSign(fmt.Get(), &ellipsis)))
+        {
+            fmt->SetTrimming(&trim, ellipsis.Get()); // a long button text ends with an ellipsis instead of being cut
+        }
+
         if (SUCCEEDED(dw_->CreateTextLayout(clean.c_str(), static_cast<UINT32>(clean.size()), fmt.Get(), maxW, maxH, &layout)) && mn >= 0 && static_cast<size_t>(mn) < clean.size())
         {
             layout->SetUnderline(TRUE, DWRITE_TEXT_RANGE{static_cast<UINT32>(mn), 1});
@@ -1541,7 +2215,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     }
     else
     {
-        const bool shield = primary && cfg_.needsElevation && page_ == Page::Ready && !disabled;
+        const bool shield = primary && cfg_.needsElevation && finalPage_ && !disabled;
         const float iconW = shield ? S(16.0f) + S(8.0f) : 0.0f;
         auto l = layoutFor(text, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, static_cast<float>(w) - S(12.0f) - iconW, static_cast<float>(h), true, true, true);
         if (l)
@@ -1558,7 +2232,16 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
 
             // lay the text out in a box that starts after (or before, in RTL) the icon
             const float boxLeft = rtl_ ? (static_cast<float>(w) - left - m.widthIncludingTrailingWhitespace) : left;
-            l->SetMaxWidth(m.widthIncludingTrailingWhitespace + 1.0f);
+            if (m.widthIncludingTrailingWhitespace + 1.0f < static_cast<float>(w) - S(12.0f) - iconW)
+            {
+                l->SetMaxWidth(m.widthIncludingTrailingWhitespace + 1.0f);
+            }
+
+            if (linkStyle)
+            {
+                l->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(l->GetMaxWidth() > 0 ? text.size() : 0)});
+            }
+
             brush_->SetColor(fg);
             rt_->DrawTextLayout(D2D1::Point2F(boxLeft, 0.0f), l.Get(), brush_.Get());
         }
@@ -1667,6 +2350,14 @@ void Wnd::FinishPreflow(bool cancelled)
     g_choice.action = action_;
     g_choice.installDir = dir_;
     g_choice.dirChanged = _wcsicmp(dir_.c_str(), cfg_.installDir.c_str()) != 0;
+    g_choice.featuresChosen = false;
+    if (!cancelled && featuresShown_ && !BuiltInHidden(Page::Features))
+    {
+        g_choice.featuresChosen = true;
+        g_choice.addLocal = featureTree_.AddLocal();
+        g_choice.removeFeatures = featureTree_.Remove();
+    }
+
     preflowActive_ = false;
     if (!cancelled)
     {
@@ -1677,11 +2368,66 @@ void Wnd::FinishPreflow(bool cancelled)
     SetEvent(g_preDone);
 }
 
+bool Wnd::LaunchOffered() const
+{
+    // the checkbox needs a person to untick it, so it is offered only when the window stays open on the result (or in the preview)
+    return page_ == Page::Finish && finishResult_ == Result::Success && action_ == Action::Install && !cfg_.launchPath.empty()
+           && (cfg_.interactiveFinish || cfg_.preview);
+}
+
+/// Starts the program of ui.launchAfterInstall when the checkbox is ticked. The program runs as the signed-in user, not elevated:
+/// when this process is elevated, explorer.exe starts it with the desktop's (normal) token.
+void Wnd::LaunchInstalledApp()
+{
+    if (cfg_.preview || !LaunchOffered() || SendMessageW(Ctl(ID_LAUNCH), BM_GETCHECK, 0, 0) != BST_CHECKED)
+    {
+        return;
+    }
+
+    std::wstring folder = dir_;
+    if (!folder.empty() && folder.back() != L'\\')
+    {
+        folder.push_back(L'\\');
+    }
+
+    const std::wstring exe = folder + cfg_.launchPath;
+    if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
+    {
+        return;
+    }
+
+    bool elevated = false;
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        TOKEN_ELEVATION e{};
+        DWORD size = 0;
+        elevated = GetTokenInformation(token, TokenElevation, &e, sizeof(e), &size) && e.TokenIsElevated != 0;
+        CloseHandle(token);
+    }
+
+    if (elevated)
+    {
+        const std::wstring arg = L"\"" + exe + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    }
+    else
+    {
+        ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, folder.c_str(), SW_SHOWNORMAL);
+    }
+}
+
+void Wnd::CloseFinish()
+{
+    LaunchInstalledApp();
+    DestroyWindow(hwnd_);
+}
+
 void Wnd::RequestCancel()
 {
     if (page_ == Page::Finish)
     {
-        DestroyWindow(hwnd_);
+        CloseFinish();
         return;
     }
 
@@ -1718,7 +2464,7 @@ void Wnd::OnNext()
 {
     if (page_ == Page::Finish)
     {
-        DestroyWindow(hwnd_);
+        CloseFinish();
         return;
     }
 
@@ -1729,7 +2475,7 @@ void Wnd::OnNext()
         if (dirCheck_ != PathCheck::Ok)
         {
             UpdateNextEnabled();
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            InvalidateAll();
             return;
         }
     }
@@ -1745,16 +2491,20 @@ void Wnd::OnNext()
         return;
     }
 
-    if (idx_ + 1 < seq_.size())
+    size_t next = idx_ + 1;
+    while (next < seq_.size() && !SeqVisible(next))
     {
-        idx_++;
-        while (idx_ + 1 < seq_.size() && !SeqVisible(idx_))
-        {
-            idx_++; // a custom page whose condition does not hold
-        }
-
-        ShowPage(seq_[idx_]);
+        next++; // a custom page whose condition does not hold, or a screen the project hides
     }
+
+    if (next >= seq_.size())
+    {
+        FinishPreflow(false); // every screen that is left is hidden: Next starts the installation
+        return;
+    }
+
+    idx_ = next;
+    ShowPage(seq_[idx_]);
 }
 
 void Wnd::OnBack()
@@ -1764,7 +2514,7 @@ void Wnd::OnBack()
         dir_ = PathText();
     }
 
-    if (idx_ > 0)
+    if (HasVisiblePageBefore())
     {
         idx_--;
         while (idx_ > 0 && !SeqVisible(idx_))
@@ -1997,7 +2747,12 @@ void Wnd::OnProgressUpdate()
     const bool cancelVisible = State().cancelVisible && !cancelling_;
     ShowWindow(Ctl(IDCANCEL), State().cancelVisible ? SW_SHOWNA : SW_HIDE);
     EnableWindow(Ctl(IDCANCEL), cancelVisible ? TRUE : FALSE);
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (BlockScreenActive())
+    {
+        LayoutCustom(); // the status texts of the progress blocks
+    }
+
+    InvalidateAll();
 }
 
 void Wnd::ShowFinish()
@@ -2067,6 +2822,11 @@ void Wnd::OnCommand(int id, int code)
         }
         break;
     case IDCANCEL:
+        if (footerBusy_ || !IsWindowVisible(Ctl(IDCANCEL)))
+        {
+            break; // Esc with the Cancel button hidden does nothing
+        }
+
         RequestCancel();
         break;
     case ID_BROWSE:
@@ -2078,11 +2838,16 @@ void Wnd::OnCommand(int id, int code)
             dir_ = PathText();
             dirCheck_ = CheckInstallDir(dir_);
             UpdateNextEnabled();
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (BlockScreenActive())
+            {
+                LayoutCustom(); // the free space text depends on the folder
+            }
+
+            InvalidateAll();
         }
         else if (code == EN_SETFOCUS || code == EN_KILLFOCUS)
         {
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            InvalidateAll();
         }
         break;
     case ID_ACCEPT:
@@ -2105,7 +2870,14 @@ void Wnd::OnCommand(int id, int code)
         CopyDetails();
         break;
     default:
-        if (id >= kFieldIdBase)
+        if (id >= kFooterIdBase)
+        {
+            if (code == BN_CLICKED)
+            {
+                OnFooterCommand(id);
+            }
+        }
+        else if (id >= kFieldIdBase)
         {
             OnCustomCommand(id, code);
         }
@@ -2183,7 +2955,7 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         HDC dc = reinterpret_cast<HDC>(wp);
         SetTextColor(dc, pal_.cText);
-        SetBkColor(dc, pal_.cCard);
+        SetBkColor(dc, cHostBg_);
         return reinterpret_cast<LRESULT>(brushCard_);
     }
     case WM_DRAWITEM:
@@ -2201,7 +2973,7 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SETTINGCHANGE:
         if (lp && wcscmp(reinterpret_cast<const wchar_t*>(lp), L"ImmersiveColorSet") == 0)
         {
-            pal_ = MakePalette();
+            pal_ = MakePalette(cfg_.accent);
             ApplyTheme();
             TryMica();
             InvalidateRect(hwnd, nullptr, TRUE);
@@ -2233,6 +3005,12 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     }
+    case WM_EUI_FOOTERDONE:
+        footerBusy_ = false;
+        KillTimer(hwnd, kSpinTimer);
+        UpdateNextEnabled();
+        LayoutFooter();
+        return 0;
     case WM_TIMER:
         if (wp == kAnimTimer)
         {
@@ -2253,6 +3031,10 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
             RECT r{0, static_cast<LONG>(S(130.0f)), static_cast<LONG>(S(kW)), static_cast<LONG>(S(290.0f))};
             InvalidateRect(hwnd, &r, FALSE);
+            if (host_ && page_ == Page::Progress && BlockScreenActive())
+            {
+                InvalidateRect(host_, nullptr, FALSE);
+            }
         }
         else if (wp == kShotTimer)
         {
@@ -2263,6 +3045,12 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == kSpinTimer)
         {
             spin_++;
+            if (footerBusy_)
+            {
+                RECT fr{0, static_cast<LONG>(S(kH - kFooterH)), static_cast<LONG>(S(kW)), static_cast<LONG>(S(kH))};
+                InvalidateRect(hwnd, &fr, FALSE);
+            }
+
             if (host_)
             {
                 InvalidateRect(host_, nullptr, FALSE);
@@ -2296,7 +3084,7 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         if (page_ == Page::Finish)
         {
-            DestroyWindow(hwnd);
+            CloseFinish();
         }
         else
         {
@@ -2328,7 +3116,18 @@ void Wnd::Begin()
     {
         preflowActive_ = true;
         idx_ = 0;
-        ShowPage(seq_[0]);
+        while (idx_ < seq_.size() && !SeqVisible(idx_))
+        {
+            idx_++; // the project hides the first screens
+        }
+
+        if (idx_ >= seq_.size())
+        {
+            FinishPreflow(false); // nothing is left to ask
+            return;
+        }
+
+        ShowPage(seq_[idx_]);
     }
     else
     {
@@ -2355,6 +3154,12 @@ void Wnd::PreviewSetup(Page page, int pct, Result result)
     else
     {
         seq_ = {Page::Welcome, Page::License, Page::Folder, Page::Ready};
+        if (page == Page::Features)
+        {
+            seq_ = {Page::Welcome, Page::License, Page::Folder, Page::Features, Page::Ready};
+            seqCustom_.assign(seq_.size(), -1);
+        }
+
         for (size_t i = 0; i < seq_.size(); i++)
         {
             if (seq_[i] == page)
@@ -2504,6 +3309,7 @@ enum PageStr
     PS_Required, PS_Pattern, PS_NotNumber, PS_RangeBoth, PS_RangeMin, PS_RangeMax, PS_Port, PS_Email, PS_Url,
     PS_Show, PS_Hide, PS_Testing, PS_OkPort, PS_OkHttp, PS_OkPath, PS_OkSql,
     PS_FailGeneric, PS_FailArgs, PS_FailTimeout, PS_FailNoDriver, PS_FailHttp, PS_FailLogin, PS_FailNotFound, PS_FailNotWritable, PS_FailInsecure,
+    PS_DiskFree, PS_FeaturesTitle, PS_FeaturesSub, PS_FeatureSpace,
     PS_Count
 };
 
@@ -2540,6 +3346,10 @@ const PageText kPageText[PS_Count] = {
     {L"Not writable: %1", L"אין הרשאת כתיבה: %1"},
     {L"The only SQL Server driver on this computer (%1) cannot encrypt the login. Install \"ODBC Driver 18 for SQL Server\" to test with a password.",
      L"דרייבר SQL Server היחיד במחשב (%1) אינו מצפין את ההתחברות. התקן את \"ODBC Driver 18 for SQL Server\" כדי לבדוק עם סיסמה."},
+    {L"Free space on the destination drive: %1", L"מקום פנוי בכונן היעד: %1"},
+    {L"Choose features", L"בחירת רכיבים"},
+    {L"Choose what to install. Required features are always installed.", L"בחר מה להתקין. רכיבי חובה מותקנים תמיד."},
+    {L"Space required: %1", L"מקום נדרש: %1"},
 };
 
 std::wstring Subst(const wchar_t* tpl, const std::wstring& a = L"", const std::wstring& b = L"")
@@ -2568,6 +3378,11 @@ std::wstring Subst(const wchar_t* tpl, const std::wstring& a = L"", const std::w
 
 const wchar_t* Wnd::PT(int id) const
 {
+    if (const wchar_t* own = PageTextOverride(id))
+    {
+        return own; // strings resource of the language (field validation messages)
+    }
+
     return cfg_.hebrew ? kPageText[id].he : kPageText[id].en;
 }
 
@@ -2633,6 +3448,12 @@ void Wnd::BuildInstallSeq()
 
     seq_.push_back(Page::Folder);
     seqCustom_.push_back(-1);
+    if (featuresShown_)
+    {
+        seq_.push_back(Page::Features);
+        seqCustom_.push_back(-1);
+    }
+
     for (size_t i = 0; i < cfg_.pageModel.pages.size(); i++)
     {
         seq_.push_back(Page::Custom);
@@ -2659,8 +3480,256 @@ HWND Wnd::MakeOwnerButton(HWND parent, int id, const wchar_t* text)
     return b;
 }
 
+void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& globalField)
+{
+    const HINSTANCE inst = reinterpret_cast<HINSTANCE>(&__ImageBase);
+    const DWORD rtlEx = rtl_ ? WS_EX_LAYOUTRTL : 0;
+    FieldView fv;
+    fv.def = &field;
+    fv.baseId = kFieldIdBase + globalField * 16;
+    const auto it = cfg_.pageModel.props.find(field.id);
+    fv.value = it != cfg_.pageModel.props.end() ? it->second : field.def;
+    fieldIndex_.push_back({viewIdx, static_cast<int>(view.fields.size())});
+    view.fieldOf[&field] = view.fields.size();
+    globalField++;
+
+    const auto idOf = [&](int slot) { return reinterpret_cast<HMENU>(static_cast<INT_PTR>(fv.baseId + slot)); };
+    switch (field.type)
+    {
+    case pages::FieldType::Checkbox:
+        fv.main = CreateWindowExW(rtlEx, L"BUTTON", field.label.c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
+                                  0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+        SendMessageW(fv.main, BM_SETCHECK, fv.value == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
+        break;
+    case pages::FieldType::Choice:
+        if (field.options.size() <= 4)
+        {
+            for (size_t i = 0; i < field.options.size(); i++)
+            {
+                DWORD style = WS_CHILD | BS_AUTORADIOBUTTON | BS_MULTILINE | BS_NOTIFY;
+                if (i == 0)
+                {
+                    style |= WS_GROUP | WS_TABSTOP;
+                }
+
+                HWND r = CreateWindowExW(rtlEx, L"BUTTON", field.options[i].c_str(), style, 0, 0, 10, 10, host_, idOf(3 + static_cast<int>(i)), inst, nullptr);
+                SendMessageW(r, BM_SETCHECK, field.options[i] == fv.value ? BST_CHECKED : BST_UNCHECKED, 0);
+                fv.radios.push_back(r);
+            }
+
+            fv.main = fv.radios.empty() ? nullptr : fv.radios[0];
+        }
+        else
+        {
+            fv.main = CreateWindowExW(rtl_ ? WS_EX_RIGHT : 0, L"COMBOBOX", L"", WS_CHILD | WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_HASSTRINGS,
+                                      0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+            for (const auto& o : field.options)
+            {
+                SendMessageW(fv.main, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(o.c_str()));
+            }
+
+            SendMessageW(fv.main, CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(fv.value.c_str()));
+        }
+
+        break;
+    default:
+    {
+        DWORD style = WS_CHILD | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL;
+        if (field.type == pages::FieldType::Password)
+        {
+            style |= ES_PASSWORD;
+        }
+
+        if (rtl_)
+        {
+            style |= ES_RIGHT;
+        }
+
+        fv.main = CreateWindowExW(0, L"EDIT", fv.value.c_str(), style, 0, 0, 10, 10, host_, idOf(0), inst, nullptr);
+        if (fv.main)
+        {
+            SendMessageW(fv.main, EM_SETLIMITTEXT, 1024, 0);
+        }
+
+        if (field.type == pages::FieldType::Path)
+        {
+            fv.side = MakeOwnerButton(host_, fv.baseId + 1, Tr(Str::Browse));
+        }
+        else if (field.type == pages::FieldType::Password)
+        {
+            fv.side = MakeOwnerButton(host_, fv.baseId + 2, PT(PS_Show));
+        }
+
+        break;
+    }
+    }
+
+    for (HWND c : fv.radios)
+    {
+        view.ctls.push_back(c);
+    }
+
+    if (fv.radios.empty() && fv.main)
+    {
+        view.ctls.push_back(fv.main);
+    }
+
+    if (fv.side)
+    {
+        view.ctls.push_back(fv.side);
+    }
+
+    view.fields.push_back(std::move(fv));
+}
+
+void Wnd::AddAction(PageView& view, int viewIdx, const pages::Action& action, int& globalAction)
+{
+    ActionView av;
+    av.def = &action;
+    av.button = MakeOwnerButton(host_, kActionIdBase + globalAction, action.label.c_str());
+    actionIndex_.push_back({viewIdx, static_cast<int>(view.actions.size())});
+    view.actionOf[&action] = view.actions.size();
+    globalAction++;
+    view.ctls.push_back(av.button);
+    view.actions.push_back(std::move(av));
+}
+
+HWND Wnd::MakeStatic(const pages::Block& b, const CtlInfo& info)
+{
+    const int id = nextBlockId_++;
+    HWND c = nullptr;
+    if (info.link)
+    {
+        c = MakeOwnerButton(host_, id, L"");
+        if (c)
+        {
+            SetWindowLongPtrW(c, GWL_STYLE, GetWindowLongPtrW(c, GWL_STYLE) | BS_NOTIFY); // BN_SETFOCUS scrolls the link into view
+        }
+    }
+    else
+    {
+        c = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | SS_OWNERDRAW, 0, 0, 10, 10, host_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                            reinterpret_cast<HINSTANCE>(&__ImageBase), nullptr);
+    }
+
+    if (c)
+    {
+        ctlInfo_[id] = info;
+        blockById_[id] = &b;
+        blockCtl_[&b] = BlockCtl{c, L""};
+    }
+
+    return c;
+}
+
+namespace
+{
+
+/// Which text style a text part uses.
+bool IsTextPart(pages::PartKind part)
+{
+    switch (part)
+    {
+    case pages::PartKind::UpgradeNotice:
+    case pages::PartKind::DiskSpace:
+    case pages::PartKind::ResultMessage:
+        return true; // the other texts (summary, progress status, error details) are drawn by DrawBlockPart like the built in screens
+    default:
+        return false;
+    }
+}
+
+/// Ids of the standard controls that a part moves into the page host.
+std::vector<int> PartControls(pages::PartKind part)
+{
+    switch (part)
+    {
+    case pages::PartKind::LicenseText: return {ID_LICENSE};
+    case pages::PartKind::LicenseAccept: return {ID_ACCEPT};
+    case pages::PartKind::LaunchApp: return {ID_LAUNCH};
+    case pages::PartKind::FolderPicker: return {ID_PATH, ID_BROWSE};
+    case pages::PartKind::MaintenanceOptions: return {ID_REPAIR, ID_REMOVE};
+    case pages::PartKind::FeatureList: return {ID_FEATURES};
+    default: return {};
+    }
+}
+
+} // namespace
+
+void Wnd::AddBlockControls(PageView& view, int viewIdx, const std::vector<pages::Block>& blocks, bool inputs, int& globalField, int& globalAction)
+{
+    for (const pages::Block& b : blocks)
+    {
+        switch (b.kind)
+        {
+        case pages::BlockKind::Text:
+        {
+            CtlInfo info;
+            info.size = b.style == pages::TextStyle::Heading ? 18.0f : b.style == pages::TextStyle::Note ? 12.0f : 14.0f;
+            info.weight = b.style == pages::TextStyle::Heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+            info.color = b.style == pages::TextStyle::Note ? 1 : 0;
+            view.ctls.push_back(MakeStatic(b, info));
+            break;
+        }
+        case pages::BlockKind::Link:
+        {
+            CtlInfo info;
+            info.color = 2;
+            info.link = true;
+            view.ctls.push_back(MakeStatic(b, info));
+            break;
+        }
+        case pages::BlockKind::Group:
+            if (!b.text.empty())
+            {
+                CtlInfo info;
+                info.size = 14.0f;
+                info.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+                view.ctls.push_back(MakeStatic(b, info));
+            }
+
+            AddBlockControls(view, viewIdx, b.blocks, inputs, globalField, globalAction);
+            break;
+        case pages::BlockKind::Columns:
+            for (const auto& column : b.columns)
+            {
+                AddBlockControls(view, viewIdx, column, inputs, globalField, globalAction);
+            }
+
+            break;
+        case pages::BlockKind::Field:
+            if (inputs)
+            {
+                AddField(view, viewIdx, b.field, globalField);
+            }
+
+            break;
+        case pages::BlockKind::Action:
+            if (inputs)
+            {
+                AddAction(view, viewIdx, b.action, globalAction);
+            }
+
+            break;
+        case pages::BlockKind::Part:
+            if (IsTextPart(b.part))
+            {
+                CtlInfo info;
+                info.size = b.part == pages::PartKind::DiskSpace ? 12.0f : 14.0f;
+                info.color = b.part == pages::PartKind::DiskSpace ? 1 : 0;
+                view.ctls.push_back(MakeStatic(b, info));
+            }
+
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 void Wnd::CreateCustom()
 {
+    screenView_.fill(-1);
     if (cfg_.pageModel.Empty())
     {
         return;
@@ -2695,106 +3764,52 @@ void Wnd::CreateCustom()
         return;
     }
 
-    const DWORD rtlEx = rtl_ ? WS_EX_LAYOUTRTL : 0;
     int globalField = 0, globalAction = 0;
     for (size_t pi = 0; pi < cfg_.pageModel.pages.size(); pi++)
     {
         const pages::PageDef& page = cfg_.pageModel.pages[pi];
         PageView view;
-        for (const pages::Field& field : page.fields)
+        if (page.UsesBlocks())
         {
-            FieldView fv;
-            fv.def = &field;
-            fv.baseId = kFieldIdBase + globalField * 16;
-            const auto it = cfg_.pageModel.props.find(field.id);
-            fv.value = it != cfg_.pageModel.props.end() ? it->second : field.def;
-            fieldIndex_.push_back({static_cast<int>(pi), static_cast<int>(view.fields.size())});
-            globalField++;
-
-            const auto idOf = [&](int slot) { return reinterpret_cast<HMENU>(static_cast<INT_PTR>(fv.baseId + slot)); };
-            switch (field.type)
+            view.blocks = &page.blocks;
+            AddBlockControls(view, static_cast<int>(pi), page.blocks, true, globalField, globalAction);
+        }
+        else
+        {
+            for (const pages::Field& field : page.fields)
             {
-            case pages::FieldType::Checkbox:
-                fv.main = CreateWindowExW(rtlEx, L"BUTTON", field.label.c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
-                                          0, 0, 10, 10, host_, idOf(0), inst, nullptr);
-                SendMessageW(fv.main, BM_SETCHECK, fv.value == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
-                break;
-            case pages::FieldType::Choice:
-                if (field.options.size() <= 4)
-                {
-                    for (size_t i = 0; i < field.options.size(); i++)
-                    {
-                        DWORD style = WS_CHILD | BS_AUTORADIOBUTTON | BS_MULTILINE | BS_NOTIFY;
-                        if (i == 0)
-                        {
-                            style |= WS_GROUP | WS_TABSTOP;
-                        }
-
-                        HWND r = CreateWindowExW(rtlEx, L"BUTTON", field.options[i].c_str(), style, 0, 0, 10, 10, host_, idOf(3 + static_cast<int>(i)), inst, nullptr);
-                        SendMessageW(r, BM_SETCHECK, field.options[i] == fv.value ? BST_CHECKED : BST_UNCHECKED, 0);
-                        fv.radios.push_back(r);
-                    }
-
-                    fv.main = fv.radios.empty() ? nullptr : fv.radios[0];
-                }
-                else
-                {
-                    fv.main = CreateWindowExW(rtl_ ? WS_EX_RIGHT : 0, L"COMBOBOX", L"", WS_CHILD | WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_HASSTRINGS,
-                                              0, 0, 10, 10, host_, idOf(0), inst, nullptr);
-                    for (const auto& o : field.options)
-                    {
-                        SendMessageW(fv.main, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(o.c_str()));
-                    }
-
-                    SendMessageW(fv.main, CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(fv.value.c_str()));
-                }
-
-                break;
-            default:
-            {
-                DWORD style = WS_CHILD | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL;
-                if (field.type == pages::FieldType::Password)
-                {
-                    style |= ES_PASSWORD;
-                }
-
-                if (rtl_)
-                {
-                    style |= ES_RIGHT;
-                }
-
-                fv.main = CreateWindowExW(0, L"EDIT", fv.value.c_str(), style, 0, 0, 10, 10, host_, idOf(0), inst, nullptr);
-                if (fv.main)
-                {
-                    SendMessageW(fv.main, EM_SETLIMITTEXT, 1024, 0);
-                }
-
-                if (field.type == pages::FieldType::Path)
-                {
-                    fv.side = MakeOwnerButton(host_, fv.baseId + 1, Tr(Str::Browse));
-                }
-                else if (field.type == pages::FieldType::Password)
-                {
-                    fv.side = MakeOwnerButton(host_, fv.baseId + 2, PT(PS_Show));
-                }
-
-                break;
-            }
+                AddField(view, static_cast<int>(pi), field, globalField);
             }
 
-            view.fields.push_back(std::move(fv));
+            for (const pages::Action& action : page.actions)
+            {
+                AddAction(view, static_cast<int>(pi), action, globalAction);
+            }
         }
 
-        for (const pages::Action& action : page.actions)
+        pageViews_.push_back(std::move(view));
+    }
+
+    // standard screens the YAML gives its own blocks (a layout that is not usable keeps the built in screen)
+    for (size_t k = 0; k < pages::kScreenCount; k++)
+    {
+        const pages::ScreenId id = static_cast<pages::ScreenId>(k);
+        const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+        if (id == pages::ScreenId::Features && featureWnd_ && (!def || !pages::ScreenLayoutUsable(id, *def)))
         {
-            ActionView av;
-            av.def = &action;
-            av.button = MakeOwnerButton(host_, kActionIdBase + globalAction, action.label.c_str());
-            actionIndex_.push_back({static_cast<int>(pi), static_cast<int>(view.actions.size())});
-            globalAction++;
-            view.actions.push_back(std::move(av));
+            def = &featuresDefault_; // the features screen always uses blocks: the YAML's or the default list and disk space
+        }
+        else if (!def || !pages::ScreenLayoutUsable(id, *def))
+        {
+            continue;
         }
 
+        PageView view;
+        view.blocks = &def->blocks;
+        view.screen = static_cast<int>(k);
+        const bool inputs = id == pages::ScreenId::Welcome || id == pages::ScreenId::License || id == pages::ScreenId::Folder || id == pages::ScreenId::Ready;
+        AddBlockControls(view, static_cast<int>(pageViews_.size()), def->blocks, inputs, globalField, globalAction);
+        screenView_[k] = static_cast<int>(pageViews_.size());
         pageViews_.push_back(std::move(view));
     }
 }
@@ -2872,7 +3887,67 @@ bool Wnd::PageVisible(int page) const
 
 bool Wnd::SeqVisible(size_t index) const
 {
-    return index >= seqCustom_.size() || PageVisible(seqCustom_[index]);
+    if (index >= seqCustom_.size())
+    {
+        return true;
+    }
+
+    if (seqCustom_[index] >= 0)
+    {
+        return PageVisible(seqCustom_[index]);
+    }
+
+    return index >= seq_.size() || !BuiltInHidden(seq_[index]);
+}
+
+bool Wnd::BuiltInHidden(Page page) const
+{
+    pages::ScreenId id;
+    switch (page)
+    {
+    case Page::Welcome: id = pages::ScreenId::Welcome; break;
+    case Page::Folder: id = pages::ScreenId::Folder; break;
+    case Page::Features: id = pages::ScreenId::Features; break;
+    case Page::Ready:
+        if (action_ != Action::Install)
+        {
+            return false; // a repair or removal is always confirmed
+        }
+
+        id = pages::ScreenId::Ready;
+        break;
+    default:
+        return false;
+    }
+
+    const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+    return def && def->hidden;
+}
+
+bool Wnd::HasVisiblePageBefore() const
+{
+    for (size_t i = idx_; i > 0; i--)
+    {
+        if (SeqVisible(i - 1))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool Wnd::HasVisiblePageAfter() const
+{
+    for (size_t i = idx_ + 1; i < seq_.size(); i++)
+    {
+        if (SeqVisible(i))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void Wnd::UpdateProblem(FieldView& fv)
@@ -2933,6 +4008,24 @@ void Wnd::RefreshCustom(bool force)
     }
 
     PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+    if (view.blocks)
+    {
+        if (force)
+        {
+            for (PageView& other : pageViews_)
+            {
+                for (HWND c : other.ctls)
+                {
+                    ShowWindow(c, SW_HIDE);
+                    placeCache_.erase(c);
+                }
+            }
+        }
+
+        LayoutCustom(); // a block layout is cheap: every change of a field is a new layout
+        return;
+    }
+
     bool changed = force;
     for (FieldView& fv : view.fields)
     {
@@ -2980,20 +4073,47 @@ void Wnd::RefreshCustom(bool force)
 
 void Wnd::LayoutCustom()
 {
+    if (inLayoutCustom_)
+    {
+        return;
+    }
+
+    inLayoutCustom_ = true;
+    const float before = sbW_;
+    LayoutCustomPass();
+    if (sbW_ != before)
+    {
+        placeCache_.clear(); // the scroll bar appeared or went away: the content width changed, place everything again
+        LayoutCustomPass();
+    }
+
+    inLayoutCustom_ = false;
+}
+
+void Wnd::LayoutCustomPass()
+{
     if (!host_)
     {
         return;
     }
 
-    MoveCtl(ID_PAGEHOST, kHostX, kHostY, kHostW, kHostH);
+    ApplyFrame();
+    MoveCtl(ID_PAGEHOST, hostX_, hostY_, hostW_, hostH_);
     if (curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
     {
         return;
     }
 
     PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+    if (view.blocks)
+    {
+        LayoutBlockView(view);
+        UpdateScroll();
+        return;
+    }
+
     const auto px = [&](float v) { return static_cast<int>(std::lround(S(v))); };
-    const auto mx = [&](float x, float w) { return rtl_ ? kHostW - x - w : x; };
+    const auto mx = [&](float x, float w) { return rtl_ ? hostW_ - sbW_ - x - w : x; };
     const auto place = [&](HWND c, float x, float y, float w, float h, bool show)
     {
         if (!c)
@@ -3073,22 +4193,28 @@ void Wnd::LayoutCustom()
     }
 
     contentH_ = y + 4.0f;
-    const float maxScroll = std::max(0.0f, contentH_ - kHostH);
+    UpdateScroll();
+}
+
+void Wnd::UpdateScroll()
+{
+    const float maxScroll = std::max(0.0f, contentH_ - hostH_);
     scrollY_ = std::min(scrollY_, maxScroll);
     SCROLLINFO si{sizeof(si)};
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
     si.nMin = 0;
     si.nMax = static_cast<int>(std::lround(S(contentH_)));
-    si.nPage = static_cast<UINT>(std::lround(S(kHostH)));
+    si.nPage = static_cast<UINT>(std::lround(S(hostH_)));
     si.nPos = static_cast<int>(std::lround(S(scrollY_)));
     SetScrollInfo(host_, SB_VERT, &si, TRUE);
     ShowScrollBar(host_, SB_VERT, maxScroll > 0.0f);
+    sbW_ = maxScroll > 0.0f ? static_cast<float>(GetSystemMetricsForDpi(SM_CXVSCROLL, dpi_)) / scale_ : 0.0f;
     InvalidateRect(host_, nullptr, FALSE);
 }
 
 void Wnd::ScrollTo(float dip)
 {
-    const float maxScroll = std::max(0.0f, contentH_ - kHostH);
+    const float maxScroll = std::max(0.0f, contentH_ - hostH_);
     dip = std::max(0.0f, std::min(dip, maxScroll));
     if (dip == scrollY_)
     {
@@ -3110,8 +4236,8 @@ void Wnd::OnHostScroll(int code)
     {
     case SB_LINEUP: target -= line; break;
     case SB_LINEDOWN: target += line; break;
-    case SB_PAGEUP: target -= kHostH * 0.9f; break;
-    case SB_PAGEDOWN: target += kHostH * 0.9f; break;
+    case SB_PAGEUP: target -= hostH_ * 0.9f; break;
+    case SB_PAGEDOWN: target += hostH_ * 0.9f; break;
     case SB_THUMBTRACK:
     case SB_THUMBPOSITION: target = static_cast<float>(si.nTrackPos) / scale_; break;
     case SB_TOP: target = 0.0f; break;
@@ -3143,15 +4269,16 @@ void Wnd::EnsureVisible(HWND ctl)
     {
         ScrollTo(top - 8.0f);
     }
-    else if (bottom + 4.0f > scrollY_ + kHostH)
+    else if (bottom + 4.0f > scrollY_ + hostH_)
     {
-        ScrollTo(bottom - kHostH + 8.0f);
+        ScrollTo(bottom - hostH_ + 8.0f);
     }
 }
 
 void Wnd::ShowCustom()
 {
-    const bool on = page_ == Page::Custom && host_ != nullptr;
+    const int view = ViewForPage();
+    const bool on = host_ != nullptr && view >= 0 && static_cast<size_t>(view) < pageViews_.size();
     if (host_)
     {
         ShowWindow(host_, on ? SW_SHOWNA : SW_HIDE);
@@ -3162,18 +4289,19 @@ void Wnd::ShowCustom()
         return;
     }
 
-    curCustom_ = idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+    curCustom_ = view;
     scrollY_ = 0.0f;
-    if (curCustom_ >= 0)
+    for (FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
     {
-        for (FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
-        {
-            fv.value = FieldValue(fv);
-            UpdateProblem(fv);
-        }
+        fv.value = FieldValue(fv);
+        UpdateProblem(fv);
     }
 
     RefreshCustom(true);
+    if (pageViews_[static_cast<size_t>(curCustom_)].blocks)
+    {
+        ApplyTabOrder(pageViews_[static_cast<size_t>(curCustom_)]);
+    }
 }
 
 HWND Wnd::FirstCustomFocus() const
@@ -3264,8 +4392,26 @@ void Wnd::CollectProperties()
     g_choice.properties.clear();
     for (size_t i = 0; i < pageViews_.size(); i++)
     {
-        if (!PageVisible(static_cast<int>(i)))
+        if (!ViewShown(i))
         {
+            continue;
+        }
+
+        if (pageViews_[i].blocks)
+        {
+            // the fields whose blocks are shown now (their own condition and the conditions of the groups around them)
+            PageView& view = pageViews_[i];
+            for (const pages::Block* b : pages::VisibleBlocks(*view.blocks, [this](const pages::Block& blk) { return ShownBlock(blk); }))
+            {
+                const auto found = b->kind == pages::BlockKind::Field ? view.fieldOf.find(&b->field) : view.fieldOf.end();
+                if (found != view.fieldOf.end())
+                {
+                    FieldView& fv = view.fields[found->second];
+                    fv.value = FieldValue(fv);
+                    g_choice.properties.emplace_back(fv.def->id, fv.value);
+                }
+            }
+
             continue;
         }
 
@@ -3284,6 +4430,12 @@ void Wnd::CollectProperties()
 
 void Wnd::OnCustomCommand(int id, int code)
 {
+    if (id >= kBlockIdBase)
+    {
+        OnBlockCommand(id, code);
+        return;
+    }
+
     if (id >= kActionIdBase)
     {
         const size_t ga = static_cast<size_t>(id - kActionIdBase);
@@ -3528,8 +4680,8 @@ void Wnd::PaintHost(HWND hostWnd)
             rt_->BindDC(mem, &rc);
             rt_->BeginDraw();
             rt_->SetTransform(D2D1::Matrix3x2F::Identity());
-            rt_->Clear(pal_.card);
-            rt_->SetTransform(D2D1::Matrix3x2F::Translation(-S(kHostX), -S(kHostY)));
+            rt_->Clear(HostBg());
+            rt_->SetTransform(D2D1::Matrix3x2F::Translation(-S(rtl_ ? kW - hostX_ - hostW_ + sbW_ : hostX_), -S(hostY_)));
             DrawCustom();
             rt_->SetTransform(D2D1::Matrix3x2F::Identity());
             if (rt_->EndDraw() == D2DERR_RECREATE_TARGET)
@@ -3549,6 +4701,20 @@ void Wnd::PaintHost(HWND hostWnd)
     EndPaint(hostWnd, &ps);
 }
 
+void Wnd::DrawSpinner(float x, float y)
+{
+    const D2D1_RECT_F r = Mir(x, y, 18.0f, 18.0f);
+    const float cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f, rad = S(7.0f);
+    for (int i = 0; i < 8; i++)
+    {
+        const float angle = (static_cast<float>(i) + static_cast<float>(spin_ % 8)) * 0.785398f;
+        D2D1_COLOR_F c = pal_.accent;
+        c.a = 0.15f + 0.85f * static_cast<float>(i) / 7.0f;
+        brush_->SetColor(c);
+        rt_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * std::cos(angle), cy + rad * std::sin(angle)), S(1.9f), S(1.9f)), brush_.Get());
+    }
+}
+
 void Wnd::DrawCustom()
 {
     if (curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
@@ -3557,8 +4723,14 @@ void Wnd::DrawCustom()
     }
 
     const PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
-    const float top = kHostY - scrollY_; // main DIP of host local y = 0
-    const float left = kHostX;
+    if (view.blocks)
+    {
+        DrawBlocks(view);
+        return;
+    }
+
+    const float top = hostY_ - scrollY_; // main DIP of host local y = 0
+    const float left = hostX_;
     for (const FieldView& fv : view.fields)
     {
         if (!fv.visible)
@@ -3611,17 +4783,7 @@ void Wnd::DrawCustom()
         const float sx = left + kInputX + 172.0f + 12.0f;
         if (av.state == ActionState::Running)
         {
-            const D2D1_RECT_F r = Mir(sx, y + 7.0f, 18.0f, 18.0f);
-            const float cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f, rad = S(7.0f);
-            for (int i = 0; i < 8; i++)
-            {
-                const float angle = (static_cast<float>(i) + static_cast<float>(spin_ % 8)) * 0.785398f;
-                D2D1_COLOR_F c = pal_.accent;
-                c.a = 0.15f + 0.85f * static_cast<float>(i) / 7.0f;
-                brush_->SetColor(c);
-                rt_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + rad * std::cos(angle), cy + rad * std::sin(angle)), S(1.9f), S(1.9f)), brush_.Get());
-            }
-
+            DrawSpinner(sx, y + 7.0f);
             Text(av.text, sx + 26.0f, y, kInputW - 172.0f - 12.0f - 26.0f, kCtlH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, true, true);
         }
         else if (av.state != ActionState::Idle)
@@ -3630,6 +4792,1768 @@ void Wnd::DrawCustom()
             Text(av.text, sx + 26.0f, y, kInputW - 172.0f - 12.0f - 26.0f, kCtlH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, av.state == ActionState::Ok ? pal_.text : pal_.error,
                  false, true, true);
         }
+    }
+}
+
+// ---------------------------------------------------------------- block layouts
+//
+// A custom page with blocks and a standard screen with its own blocks share this code. The blocks are laid out top to
+// bottom by pages::LayoutBlocks (PagesLogic.cpp) inside the page host; this part supplies the heights of the leaf blocks and
+// then puts the controls where the layout says. Text and links are owner drawn child windows (so screen readers see their
+// text and links can take the focus); frames, field labels, images and the folder and progress parts are painted by the host.
+
+constexpr float kBlockTop = 12.0f;      // space above the first block (host local DIPs)
+constexpr float kBlockW = 540.0f;       // width of the content (host width minus margins and the scroll bar)
+constexpr float kBlockLabelH = 20.0f;   // label above a field
+constexpr float kActionW = 172.0f;
+constexpr float kLicenseBoxH = 240.0f;   // 236 box plus 4: the checkbox sits 12 below the box like the built in screen
+constexpr float kFolderPickerH = 72.0f;
+constexpr float kProgressBarH = 44.0f;
+constexpr float kMaintBtnH = 84.0f;
+constexpr float kFeatureListH = 236.0f;      // the checkbox tree of the features screen
+constexpr float kFeatureRowH = 34.0f;        // a feature row without a description
+constexpr float kFeatureRowDescH = 54.0f;    // a feature row with a description
+constexpr float kFeatureIndent = 22.0f;      // indent of each nesting level
+constexpr float kFeatureBox = 18.0f;         // checkbox size
+
+bool Wnd::CurrentScreen(pages::ScreenId& id) const
+{
+    switch (page_)
+    {
+    case Page::Welcome: id = pages::ScreenId::Welcome; return true;
+    case Page::License: id = pages::ScreenId::License; return true;
+    case Page::Folder: id = pages::ScreenId::Folder; return true;
+    case Page::Ready: id = pages::ScreenId::Ready; return true;
+    case Page::Features: id = pages::ScreenId::Features; return true;
+    case Page::Maint: id = pages::ScreenId::Maint; return true;
+    case Page::Progress: id = pages::ScreenId::Progress; return true;
+    case Page::Finish:
+        id = finishResult_ == Result::Failed ? pages::ScreenId::Fail : finishResult_ == Result::Cancelled ? pages::ScreenId::Cancel : pages::ScreenId::Finish;
+        return true;
+    default:
+        return false;
+    }
+}
+
+int Wnd::ViewForPage() const
+{
+    if (page_ == Page::Custom)
+    {
+        return idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+    }
+
+    pages::ScreenId id;
+    return CurrentScreen(id) ? screenView_[static_cast<size_t>(id)] : -1;
+}
+
+bool Wnd::BlockScreenActive() const
+{
+    return host_ != nullptr && page_ != Page::Custom && ViewForPage() >= 0;
+}
+
+bool Wnd::ViewShown(size_t viewIdx) const
+{
+    if (viewIdx < cfg_.pageModel.pages.size())
+    {
+        return PageVisible(static_cast<int>(viewIdx));
+    }
+
+    if (viewIdx >= pageViews_.size())
+    {
+        return false;
+    }
+
+    // a standard screen counts when the wizard goes through it and the project does not hide it
+    Page page;
+    switch (static_cast<pages::ScreenId>(pageViews_[viewIdx].screen))
+    {
+    case pages::ScreenId::Welcome: page = Page::Welcome; break;
+    case pages::ScreenId::License: page = Page::License; break;
+    case pages::ScreenId::Folder: page = Page::Folder; break;
+    case pages::ScreenId::Ready: page = Page::Ready; break;
+    case pages::ScreenId::Features: page = Page::Features; break;
+    default: return false;
+    }
+
+    for (size_t i = 0; i < seq_.size() && i < seqCustom_.size(); i++)
+    {
+        if (seq_[i] == page && seqCustom_[i] < 0)
+        {
+            return SeqVisible(i);
+        }
+    }
+
+    return false;
+}
+
+std::wstring Wnd::ExpandText(const std::wstring& text) const
+{
+    return pages::ExpandReferences(text, [this](const std::wstring& name) -> std::wstring
+    {
+        if (name == L"ProductName")
+        {
+            return cfg_.productName;
+        }
+
+        if (name == L"ProductVersion")
+        {
+            return cfg_.productVersion;
+        }
+
+        return LiveProp(name);
+    });
+}
+
+std::wstring Wnd::TitleFor(pages::ScreenId id, const std::wstring& builtin) const
+{
+    const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+    return def && def->hasTitle ? ExpandText(def->title) : builtin;
+}
+
+std::wstring Wnd::SubFor(pages::ScreenId id, const std::wstring& builtin) const
+{
+    const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+    return def && def->hasDescription ? ExpandText(def->description) : builtin;
+}
+
+void Wnd::InvalidateAll()
+{
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (host_)
+    {
+        InvalidateRect(host_, nullptr, FALSE);
+    }
+}
+
+float Wnd::MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width) const
+{
+    if (!dw_ || text.empty())
+    {
+        return 0.0f;
+    }
+
+    ComPtr<IDWriteTextFormat> fmt;
+    if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(size), L"", &fmt)))
+    {
+        return 0.0f;
+    }
+
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), S(std::max(width, 1.0f)), 10000.0f, &layout)))
+    {
+        return 0.0f;
+    }
+
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    return std::ceil(m.height / scale_);
+}
+
+bool Wnd::ShownBlock(const pages::Block& b) const
+{
+    return When(b.when) && (b.kind != pages::BlockKind::Field || When(b.field.when));
+}
+
+std::wstring Wnd::PartText(pages::PartKind part) const
+{
+    const auto ex = [&](Str s) { return Expand(Tr(s), cfg_.productName, cfg_.productVersion, cfg_.oldVersion, dir_); };
+    switch (part)
+    {
+    case pages::PartKind::UpgradeNotice:
+        return cfg_.oldVersionKnown ? ex(Str::UpgradeText) : std::wstring();
+    case pages::PartKind::DiskSpace:
+    {
+        // on the features screen: the space the selected features need (from the file sizes in pages.json), then the free space
+        std::wstring need;
+        if (page_ == Page::Features && featureTree_.SelectedSize() > 0)
+        {
+            need = Subst(PT(PS_FeatureSpace), pages::FormatSize(featureTree_.SelectedSize()));
+        }
+
+        // only a drive letter path is asked (a typed network path could block the window)
+        ULARGE_INTEGER freeBytes{};
+        if (dir_.size() < 3 || !iswalpha(dir_[0]) || dir_[1] != L':' || (dir_[2] != L'\\' && dir_[2] != L'/')
+            || !GetDiskFreeSpaceExW(dir_.substr(0, 3).c_str(), &freeBytes, nullptr, nullptr))
+        {
+            return need;
+        }
+
+        const double mb = static_cast<double>(freeBytes.QuadPart) / (1024.0 * 1024.0);
+        wchar_t amount[32] = {};
+        if (mb >= 1024.0)
+        {
+            swprintf(amount, 32, L"%.1f GB", mb / 1024.0);
+        }
+        else
+        {
+            swprintf(amount, 32, L"%.0f MB", mb);
+        }
+
+        const std::wstring free = Subst(PT(PS_DiskFree), amount);
+        return need.empty() ? free : need + L"    " + free;
+    }
+    case pages::PartKind::Summary:
+    {
+        std::wstring s = std::wstring(Tr(Str::ReadyProduct)) + L": " + cfg_.productName + L" " + cfg_.productVersion;
+        if (action_ == Action::Install)
+        {
+            s += L"\n" + std::wstring(Tr(Str::ReadyFolder)) + L": " + dir_;
+        }
+
+        if (cfg_.needsElevation)
+        {
+            s += L"\n" + std::wstring(Tr(Str::ReadyAdmin));
+        }
+
+        return s;
+    }
+    case pages::PartKind::ProgressStatus:
+    {
+        std::wstring title, detail;
+        bool rolling = false;
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            title = State().actionTitle;
+            detail = State().actionDetail;
+            rolling = State().rollingBack;
+        }
+
+        if (cancelling_ || rolling)
+        {
+            title = Tr(Str::ProgressCancelling);
+            detail.clear();
+        }
+        else if (title.empty())
+        {
+            title = Tr(Str::ProgressPrepare);
+        }
+
+        return detail.empty() ? title : title + L"\n" + detail;
+    }
+    case pages::PartKind::ResultMessage:
+    {
+        bool reboot = false;
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            reboot = State().rebootNeeded;
+        }
+
+        // the subtitle already says what happened; this part adds only the restart note
+        return finishResult_ == Result::Success && reboot ? std::wstring(Tr(Str::DoneReboot)) : std::wstring();
+    }
+    case pages::PartKind::ErrorDetails:
+    {
+        std::lock_guard<std::mutex> g(State().lock);
+        return State().failText.empty() ? std::wstring(Tr(Str::FailNoDetail)) : State().failText;
+    }
+    default:
+        return L"";
+    }
+}
+
+float Wnd::PartHeight(pages::PartKind part, float width) const
+{
+    switch (part)
+    {
+    case pages::PartKind::LicenseText: return kLicenseBoxH;
+    case pages::PartKind::LicenseAccept: return kCtlH;
+    case pages::PartKind::FolderPicker: return kFolderPickerH + (dirCheck_ == PathCheck::Ok ? 0.0f : 22.0f);
+    case pages::PartKind::ProgressBar: return kProgressBarH;
+    case pages::PartKind::ProgressStatus: return 78.0f;
+    case pages::PartKind::ErrorDetails: return 280.0f;
+    case pages::PartKind::UpgradeNotice:
+    {
+        // the welcome hero already shows the upgrade text; the part adds it only when the project replaced that text
+        const pages::ScreenDef* def = cfg_.pageModel.Screen(pages::ScreenId::Welcome);
+        return cfg_.oldVersionKnown && def && def->hasDescription ? MeasureText(PartText(part), 14.0f, DWRITE_FONT_WEIGHT_NORMAL, width) : 0.0f;
+    }
+    case pages::PartKind::Summary:
+    {
+        float h = 20.0f + MeasureText(cfg_.productName + L" " + cfg_.productVersion, 15.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, width) + 16.0f;
+        if (action_ == Action::Install)
+        {
+            h += 20.0f + MeasureText(dir_, 15.0f, DWRITE_FONT_WEIGHT_NORMAL, width) + 16.0f;
+        }
+
+        return cfg_.needsElevation ? h + MeasureText(Tr(Str::ReadyAdmin), 13.0f, DWRITE_FONT_WEIGHT_NORMAL, width) : h - 16.0f;
+    }
+    case pages::PartKind::ResultMessage: return PartText(part).empty() ? 0.0f : 32.0f;
+    case pages::PartKind::MaintenanceOptions: return 2.0f * kMaintBtnH + 12.0f;
+    case pages::PartKind::LogLink: return 0.0f; // the copy button of the failed screen is in the footer
+    case pages::PartKind::FeatureList: return kFeatureListH;
+    case pages::PartKind::LaunchApp: return LaunchOffered() ? kCtlH : 0.0f; // only when ui.launchAfterInstall is set and the install succeeded
+    default:
+        return MeasureText(PartText(part), part == pages::PartKind::DiskSpace ? 12.0f : 14.0f, DWRITE_FONT_WEIGHT_NORMAL, width);
+    }
+}
+
+Wnd::ImageEntry* Wnd::ImageFor(const std::wstring& name)
+{
+    ImageEntry& e = images_[name];
+    if (!e.tried)
+    {
+        e.tried = true;
+        // a resource name is a plain file name inside the resource folder
+        bool plain = !name.empty() && name.size() < 64;
+        for (const wchar_t c : name)
+        {
+            plain = plain && (iswalnum(c) || c == L'_' || c == L'-' || c == L'.');
+        }
+
+        if (plain && name.find(L"..") == std::wstring::npos)
+        {
+            const auto file = cfg_.imageFiles.find(name);
+            e.source = LoadPng(file != cfg_.imageFiles.end() ? file->second : cfg_.resourcePath + name);
+            if (!e.source && name.find(L'.') == std::wstring::npos)
+            {
+                e.source = LoadPng(cfg_.resourcePath + name + L".png");
+            }
+        }
+
+        UINT w = 0, h = 0;
+        if (e.source && SUCCEEDED(e.source->GetSize(&w, &h)) && w > 0 && h > 0)
+        {
+            e.w = static_cast<float>(w);
+            e.h = static_cast<float>(h);
+        }
+        else
+        {
+            e.source.Reset();
+        }
+    }
+
+    if (!e.source)
+    {
+        return nullptr;
+    }
+
+    if (!e.bitmap && rt_)
+    {
+        rt_->CreateBitmapFromWicBitmap(e.source.Get(), nullptr, &e.bitmap);
+    }
+
+    return &e;
+}
+
+namespace
+{
+
+/// Size of an image block in DIPs inside a column that is maxW wide: the height of the block (or the natural height capped
+/// at the default), narrowed to the column keeping the proportions.
+D2D1_SIZE_F ImageSize(const pages::Block& b, float naturalW, float naturalH, float maxW)
+{
+    float h = b.height > 0 ? static_cast<float>(b.height) : std::min(naturalH, static_cast<float>(pages::kDefaultImageHeight));
+    float w = h * naturalW / naturalH;
+    if (w > maxW)
+    {
+        w = maxW;
+        h = w * naturalH / naturalW;
+    }
+
+    return D2D1::SizeF(w, h);
+}
+
+} // namespace
+
+float Wnd::LeafHeight(PageView& view, const pages::Block& b, float width)
+{
+    switch (b.kind)
+    {
+    case pages::BlockKind::Text:
+        return MeasureText(ExpandText(b.text), b.style == pages::TextStyle::Heading ? 18.0f : b.style == pages::TextStyle::Note ? 12.0f : 14.0f,
+                           b.style == pages::TextStyle::Heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, width);
+    case pages::BlockKind::Link:
+        return std::max(24.0f, MeasureText(ExpandText(b.text), 14.0f, DWRITE_FONT_WEIGHT_NORMAL, width));
+    case pages::BlockKind::Field:
+    {
+        const auto found = view.fieldOf.find(&b.field);
+        if (found == view.fieldOf.end())
+        {
+            return 0.0f; // fields are not allowed on this screen
+        }
+
+        const pages::Field& field = b.field;
+        const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
+        const bool checkbox = field.type == pages::FieldType::Checkbox;
+        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : kCtlH;
+        return (checkbox ? 0.0f : kBlockLabelH) + ctlH + 2.0f + kMsgH;
+    }
+    case pages::BlockKind::Action:
+    {
+        const auto found = view.actionOf.find(&b.action);
+        if (found == view.actionOf.end())
+        {
+            return 0.0f;
+        }
+
+        const ActionView& av = view.actions[found->second];
+        return kCtlH + (av.state == ActionState::Idle ? 0.0f : 6.0f + std::max(18.0f, MeasureText(av.text, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, width - 26.0f)));
+    }
+    case pages::BlockKind::Image:
+    {
+        const ImageEntry* e = ImageFor(b.image);
+        return e ? ImageSize(b, e->w, e->h, width).height : 0.0f;
+    }
+    case pages::BlockKind::Part:
+        return view.screen >= 0 && pages::PartBelongsTo(b.part, static_cast<pages::ScreenId>(view.screen)) ? PartHeight(b.part, width) : 0.0f;
+    default:
+        return 0.0f;
+    }
+}
+
+void Wnd::PlaceCtl(HWND c, float x, float y, float w, float h)
+{
+    if (!c)
+    {
+        return;
+    }
+
+    const auto px = [&](float v) { return static_cast<int>(std::lround(S(v))); };
+    const std::array<int, 5> key{px(rtl_ ? hostW_ - sbW_ - x - w : x), px(y - scrollY_), px(w), px(h), 1};
+    const auto it = placeCache_.find(c);
+    if (it != placeCache_.end() && it->second == key && IsWindowVisible(c))
+    {
+        return;
+    }
+
+    SendMessageW(c, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
+    SetWindowPos(c, nullptr, key[0], key[1], key[2], key[3], SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    placeCache_[c] = key;
+}
+
+void Wnd::Adopt(int id)
+{
+    HWND c = Ctl(id);
+    if (c && GetParent(c) != host_)
+    {
+        SetParent(c, host_);
+        adopted_.push_back(id);
+    }
+}
+
+void Wnd::ReleaseAdopted()
+{
+    if (adopted_.empty())
+    {
+        return;
+    }
+
+    for (const int id : adopted_)
+    {
+        HWND c = GetDlgItem(host_, id);
+        if (c)
+        {
+            ShowWindow(c, SW_HIDE);
+            SetParent(c, hwnd_);
+            placeCache_.erase(c);
+        }
+    }
+
+    adopted_.clear();
+    PlaceStandardControls();
+}
+
+void Wnd::PlacePart(const pages::Block& b, const pages::Placed& p)
+{
+    const float x = padX_ + p.x, y = blockTop_ + p.y;
+    switch (b.part)
+    {
+    case pages::PartKind::LicenseText:
+        Adopt(ID_LICENSE);
+        PlaceCtl(Ctl(ID_LICENSE), x, y, p.w, p.h - 4.0f); // the part is 4 taller: the built in screen puts the checkbox 12 below the box
+        break;
+    case pages::PartKind::LicenseAccept:
+        Adopt(ID_ACCEPT);
+        PlaceCtl(Ctl(ID_ACCEPT), x, y, p.w, p.h);
+        break;
+    case pages::PartKind::LaunchApp:
+        if (LaunchOffered())
+        {
+            Adopt(ID_LAUNCH);
+            PlaceCtl(Ctl(ID_LAUNCH), x, y, p.w, p.h);
+        }
+
+        break;
+    case pages::PartKind::FolderPicker:
+    {
+        Adopt(ID_PATH);
+        Adopt(ID_BROWSE);
+        const float frameW = p.w - 112.0f;
+        PlaceCtl(Ctl(ID_PATH), x + 6.0f, y + 32.0f + 8.0f, frameW - 16.0f, 20.0f);
+        PlaceCtl(Ctl(ID_BROWSE), x + p.w - 100.0f, y + 32.0f, 100.0f, 36.0f);
+        break;
+    }
+    case pages::PartKind::FeatureList:
+        Adopt(ID_FEATURES);
+        PlaceCtl(Ctl(ID_FEATURES), x + 3.0f, y + 3.0f, p.w - 6.0f, p.h - 6.0f);
+        break;
+    case pages::PartKind::MaintenanceOptions:
+        Adopt(ID_REPAIR);
+        Adopt(ID_REMOVE);
+        PlaceCtl(Ctl(ID_REPAIR), x, y, p.w, kMaintBtnH);
+        PlaceCtl(Ctl(ID_REMOVE), x, y + kMaintBtnH + 12.0f, p.w, kMaintBtnH);
+        break;
+    default:
+        break;
+    }
+}
+
+void Wnd::LayoutBlockView(PageView& view)
+{
+    pages::LayoutHooks hooks;
+    hooks.visible = [this](const pages::Block& b) { return ShownBlock(b); };
+    hooks.height = [this, &view](const pages::Block& b, float w) { return LeafHeight(view, b, w); };
+    float total = 0.0f;
+    view.placed = pages::LayoutBlocks(*view.blocks, blockW_ - sbW_, hooks, total);
+    contentH_ = blockTop_ + total + blockTop_;
+
+    for (FieldView& fv : view.fields)
+    {
+        fv.visible = false;
+    }
+
+    std::set<HWND> used;
+    const auto setText = [&](const pages::Block& b, const std::wstring& text) -> HWND
+    {
+        const auto it = blockCtl_.find(&b);
+        if (it == blockCtl_.end())
+        {
+            return nullptr;
+        }
+
+        if (it->second.text != text)
+        {
+            it->second.text = text;
+            SetWindowTextW(it->second.hwnd, text.c_str());
+            InvalidateRect(it->second.hwnd, nullptr, FALSE);
+        }
+
+        used.insert(it->second.hwnd);
+        return it->second.hwnd;
+    };
+
+    for (const pages::Placed& p : view.placed)
+    {
+        const pages::Block& b = *p.block;
+        const float x = padX_ + p.x, y = blockTop_ + p.y;
+        switch (b.kind)
+        {
+        case pages::BlockKind::Text:
+        case pages::BlockKind::Link:
+            PlaceCtl(setText(b, ExpandText(b.text)), x, y, p.w, p.h);
+            break;
+        case pages::BlockKind::Group:
+            if (!b.text.empty())
+            {
+                PlaceCtl(setText(b, ExpandText(b.text)), x + pages::kGroupPad, y + pages::kGroupPad, p.w - 2 * pages::kGroupPad, pages::kGroupHeadingH - 2.0f);
+            }
+
+            break;
+        case pages::BlockKind::Field:
+        {
+            const auto found = view.fieldOf.find(&b.field);
+            if (found == view.fieldOf.end())
+            {
+                break;
+            }
+
+            FieldView& fv = view.fields[found->second];
+            const pages::Field& field = *fv.def;
+            fv.visible = true;
+            fv.gx = x;
+            fv.gy = y;
+            fv.gw = p.w;
+            const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
+            const bool checkbox = field.type == pages::FieldType::Checkbox;
+            const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : kCtlH;
+            const float ctlY = y + (checkbox ? 0.0f : kBlockLabelH);
+            fv.y = ctlY;
+            fv.h = ctlH;
+            switch (field.type)
+            {
+            case pages::FieldType::Checkbox:
+                PlaceCtl(fv.main, x, ctlY, p.w, ctlH);
+                break;
+            case pages::FieldType::Choice:
+                if (radios)
+                {
+                    for (size_t i = 0; i < fv.radios.size(); i++)
+                    {
+                        PlaceCtl(fv.radios[i], x, ctlY + kRadioH * static_cast<float>(i), p.w, kRadioH);
+                    }
+                }
+                else
+                {
+                    PlaceCtl(fv.main, x, ctlY + 1.0f, p.w, kCtlH);
+                }
+
+                break;
+            default:
+            {
+                float editW = p.w;
+                if (field.type == pages::FieldType::Path)
+                {
+                    editW = p.w - kSideBtnW - 8.0f;
+                    PlaceCtl(fv.side, x + editW + 8.0f, ctlY, kSideBtnW, kCtlH);
+                }
+                else if (field.type == pages::FieldType::Password)
+                {
+                    editW = p.w - kRevealW - 8.0f;
+                    PlaceCtl(fv.side, x + editW + 8.0f, ctlY, kRevealW, kCtlH);
+                }
+
+                PlaceCtl(fv.main, x + 10.0f, ctlY + 6.0f, editW - 20.0f, 20.0f);
+                break;
+            }
+            }
+
+            for (HWND c : fv.radios)
+            {
+                used.insert(c);
+            }
+
+            for (HWND c : {fv.main, fv.side})
+            {
+                if (c)
+                {
+                    used.insert(c);
+                }
+            }
+
+            break;
+        }
+        case pages::BlockKind::Action:
+        {
+            const auto found = view.actionOf.find(&b.action);
+            if (found == view.actionOf.end())
+            {
+                break;
+            }
+
+            ActionView& av = view.actions[found->second];
+            av.bx = x;
+            av.by = y;
+            av.bw = p.w;
+            PlaceCtl(av.button, x, y, std::min(kActionW, p.w), kCtlH);
+            used.insert(av.button);
+            break;
+        }
+        case pages::BlockKind::Part:
+        {
+            for (const int id : PartControls(b.part))
+            {
+                used.insert(Ctl(id));
+            }
+
+            if (IsTextPart(b.part))
+            {
+                PlaceCtl(setText(b, PartText(b.part)), x, y, p.w, p.h);
+            }
+            else
+            {
+                PlacePart(b, p);
+            }
+
+            break;
+        }
+        default:
+            break;
+        }
+    }
+
+    // everything the layout did not place (a block whose condition is false, a part that is not in the layout) is hidden
+    for (HWND c : view.ctls)
+    {
+        if (c && used.find(c) == used.end())
+        {
+            ShowWindow(c, SW_HIDE);
+            placeCache_.erase(c);
+        }
+    }
+
+    for (const int id : adopted_)
+    {
+        HWND c = Ctl(id);
+        if (c && used.find(c) == used.end())
+        {
+            ShowWindow(c, SW_HIDE);
+            placeCache_.erase(c);
+        }
+    }
+}
+
+void Wnd::ApplyTabOrder(PageView& view)
+{
+    // Tab follows the z order: put the controls at the bottom one after the other in the order of the blocks
+    const auto toBottom = [](HWND c)
+    {
+        if (c)
+        {
+            SetWindowPos(c, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    };
+
+    std::function<void(const std::vector<pages::Block>&)> walk = [&](const std::vector<pages::Block>& list)
+    {
+        for (const pages::Block& b : list)
+        {
+            const auto text = blockCtl_.find(&b);
+            if (text != blockCtl_.end())
+            {
+                toBottom(text->second.hwnd);
+            }
+
+            if (b.kind == pages::BlockKind::Field)
+            {
+                const auto found = view.fieldOf.find(&b.field);
+                if (found != view.fieldOf.end())
+                {
+                    const FieldView& fv = view.fields[found->second];
+                    if (fv.radios.empty())
+                    {
+                        toBottom(fv.main);
+                    }
+
+                    for (HWND r : fv.radios)
+                    {
+                        toBottom(r);
+                    }
+
+                    toBottom(fv.side);
+                }
+            }
+            else if (b.kind == pages::BlockKind::Action)
+            {
+                const auto found = view.actionOf.find(&b.action);
+                if (found != view.actionOf.end())
+                {
+                    toBottom(view.actions[found->second].button);
+                }
+            }
+            else if (b.kind == pages::BlockKind::Part)
+            {
+                for (const int id : PartControls(b.part))
+                {
+                    toBottom(Ctl(id));
+                }
+            }
+
+            walk(b.blocks);
+            for (const auto& column : b.columns)
+            {
+                walk(column);
+            }
+        }
+    };
+    walk(*view.blocks);
+}
+
+void Wnd::OnBlockCommand(int id, int code)
+{
+    const auto it = blockById_.find(id);
+    if (it == blockById_.end())
+    {
+        return;
+    }
+
+    if (code == BN_SETFOCUS)
+    {
+        EnsureVisible(GetDlgItem(host_, id));
+        InvalidateRect(GetDlgItem(host_, id), nullptr, FALSE);
+        return;
+    }
+
+    if (code == BN_CLICKED && it->second->kind == pages::BlockKind::Link && it->second->url.rfind(L"https://", 0) == 0)
+    {
+        ShellExecuteW(hwnd_, L"open", it->second->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
+// ---- painting
+
+void Wnd::DrawBlockText(const DRAWITEMSTRUCT& dis)
+{
+    const auto it = ctlInfo_.find(static_cast<int>(dis.CtlID));
+    if (it == ctlInfo_.end() || !dw_)
+    {
+        return;
+    }
+
+    const CtlInfo& info = it->second;
+    RECT rc = dis.rcItem;
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0)
+    {
+        return;
+    }
+
+    const int len = GetWindowTextLengthW(dis.hwndItem);
+    std::wstring text(static_cast<size_t>(len) + 1, L'\0');
+    GetWindowTextW(dis.hwndItem, text.data(), len + 1);
+    text.resize(static_cast<size_t>(len));
+    if (rtl_)
+    {
+        text = pages::IsolateLtr(text); // paths, addresses and versions keep their own order inside right to left text
+    }
+
+    ComPtr<IDWriteTextFormat> fmt;
+    ComPtr<IDWriteTextLayout> layout;
+    if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, info.weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(info.size), L"", &fmt)))
+    {
+        return;
+    }
+
+    fmt->SetReadingDirection(rtl_ ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), static_cast<float>(w), static_cast<float>(h), &layout)))
+    {
+        return;
+    }
+
+    if (info.link)
+    {
+        layout->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(text.size())});
+    }
+
+    D2D1_COLOR_F color = info.color == 1 ? pal_.textDim : info.color == 2 ? pal_.accent : pal_.text;
+    if (info.link && pal_.highContrast)
+    {
+        color = pal_.text;
+    }
+
+    rt_->BindDC(dis.hDC, &rc);
+    rt_->BeginDraw();
+    rt_->Clear(HostBg());
+    brush_->SetColor(color);
+    rt_->DrawTextLayout(D2D1::Point2F(0.0f, 0.0f), layout.Get(), brush_.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (info.link && (dis.itemState & ODS_FOCUS) != 0)
+    {
+        brush_->SetColor(pal_.highContrast ? pal_.text : pal_.accent);
+        rt_->DrawRectangle(D2D1::RectF(1.0f, 1.0f, static_cast<float>(w) - 1.0f, static_cast<float>(h) - 1.0f), brush_.Get(), 1.5f * scale_);
+    }
+
+    if (rt_->EndDraw() == D2DERR_RECREATE_TARGET)
+    {
+        ReleaseDevice();
+    }
+}
+
+void Wnd::DrawWelcomeHero()
+{
+    const std::wstring product = cfg_.productName;
+    const auto ex = [&](Str s) { return Expand(Tr(s), cfg_.productName, cfg_.productVersion, cfg_.oldVersion, dir_); };
+    float y = 48.0f;
+    if (logo_)
+    {
+        const D2D1_SIZE_F sz = logo_->GetSize();
+        const float lh = 72.0f;
+        const float lw = sz.height > 0 ? lh * sz.width / sz.height : lh;
+        const D2D1_RECT_F dest = Mir(kMargin, y, std::min(lw, 200.0f), lh);
+        rt_->DrawBitmap(logo_.Get(), dest);
+    }
+    else
+    {
+        FillR(kMargin, y, 72.0f, 72.0f, pal_.accent, 16.0f);
+        const std::wstring letter = product.empty() ? L"I" : std::wstring(1, product[0]);
+        Text(letter, kMargin, y, 72.0f, 72.0f, 36.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.accentText, true, false, true, false, true);
+    }
+
+    y += 72.0f + 28.0f;
+    y += Text(TitleFor(pages::ScreenId::Welcome, ex(Str::WelcomeTitle)), kMargin, y, kW - 2 * kMargin, 80.0f, 28.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text, false, true, false, false, true) + 12.0f;
+    y += Text(SubFor(pages::ScreenId::Welcome, ex(cfg_.oldVersionKnown ? Str::UpgradeText : Str::WelcomeText)), kMargin, y, kW - 2 * kMargin, 100.0f, 15.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text) + 12.0f;
+    Text(ButtonTokens(ex(Str::WelcomeHint), pages::ScreenId::Welcome), kMargin, y, kW - 2 * kMargin, 30.0f, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+    if (!cfg_.manufacturer.empty())
+    {
+        Text(cfg_.manufacturer, kMargin, kH - kFooterH - 36.0f, kW - 2 * kMargin, 24.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+    }
+}
+
+void Wnd::ApplyFrame()
+{
+    // where the flowing blocks start on this screen: the same spot as the built in content (docs/ui-blocks.md)
+    float x = 40.0f, y = 110.0f, w = 540.0f;
+    bool card = true;
+    int cardKey = -1;
+    pages::ScreenId id = pages::ScreenId::Welcome;
+    if (page_ == Page::Custom)
+    {
+        const int view = idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+        if (view >= 0 && static_cast<size_t>(view) < cfg_.pageModel.pages.size())
+        {
+            cardKey = cfg_.pageModel.pages[static_cast<size_t>(view)].card;
+            if (static_cast<size_t>(view) < pageViews_.size() && !pageViews_[static_cast<size_t>(view)].blocks)
+            {
+                // a "fields" page (no blocks) is laid out for a 588 wide host at the card's inner edge: input column 186 + 372 wide ends at 558.
+                // The block frame (540 wide) is narrower and clipped the outer edge of the inputs.
+                x = 30.0f;
+                y = 102.0f;
+                w = 580.0f;
+            }
+        }
+    }
+    else if (CurrentScreen(id))
+    {
+        switch (id)
+        {
+        case pages::ScreenId::Welcome: x = 32.0f; y = 268.0f; w = 576.0f; card = false; break;
+        case pages::ScreenId::License: x = 36.0f; y = 108.0f; w = 568.0f; break;
+        case pages::ScreenId::Folder: x = 40.0f; y = 118.0f; w = 560.0f; card = false; break;
+        case pages::ScreenId::Ready: x = 32.0f; y = 130.0f; w = 576.0f; card = false; break;
+        case pages::ScreenId::Maint: x = 32.0f; y = 120.0f; w = 576.0f; card = false; break;
+        case pages::ScreenId::Progress: x = 32.0f; y = 150.0f; w = 576.0f; card = false; break;
+        case pages::ScreenId::Finish:
+        case pages::ScreenId::Fail:
+        case pages::ScreenId::Cancel: x = 32.0f; y = 120.0f; w = 576.0f; card = false; break;
+        default: break;
+        }
+
+        if (const pages::ScreenDef* def = cfg_.pageModel.Screen(id))
+        {
+            cardKey = def->card;
+        }
+    }
+
+    frameCard_ = cardKey >= 0 ? cardKey != 0 : card;
+    const float pad = 4.0f; // room for the focus ring of a field at the edge of the host
+    hostX_ = x - pad;
+    hostY_ = y - pad;
+    hostW_ = w + 2 * pad;
+    hostH_ = kH - kFooterH - 8.0f - hostY_;
+    if (frameCard_)
+    {
+        hostH_ = 398.0f - hostY_; // stays inside the card
+    }
+    else if (id == pages::ScreenId::Welcome && page_ != Page::Custom)
+    {
+        hostH_ = kH - kFooterH - 36.0f - hostY_; // the manufacturer line below stays visible
+    }
+    padX_ = pad;
+    blockTop_ = pad;
+    blockW_ = w;
+    cHostBg_ = frameCard_ ? pal_.cCard : ToColorRef(pal_.bg);
+    if (brushCard_)
+    {
+        DeleteObject(brushCard_);
+    }
+
+    brushCard_ = CreateSolidBrush(cHostBg_);
+}
+
+void Wnd::DrawBlockScreen()
+{
+    pages::ScreenId id = pages::ScreenId::Welcome;
+    CurrentScreen(id);
+    const auto ex = [&](Str s) { return Expand(Tr(s), cfg_.productName, cfg_.productVersion, cfg_.oldVersion, dir_); };
+    std::wstring title;
+    switch (id)
+    {
+    case pages::ScreenId::Welcome: title = ex(Str::WelcomeTitle); break;
+    case pages::ScreenId::License: title = ex(Str::LicenseTitle); break;
+    case pages::ScreenId::Folder: title = ex(Str::FolderTitle); break;
+    case pages::ScreenId::Features: title = PT(PS_FeaturesTitle); break;
+    case pages::ScreenId::Ready: title = ex(action_ == Action::Repair ? Str::ReadyRepairTitle : action_ == Action::Remove ? Str::ReadyRemoveTitle : Str::ReadyTitle); break;
+    case pages::ScreenId::Maint: title = ex(Str::MaintTitle); break;
+    case pages::ScreenId::Progress: title = ex(action_ == Action::Repair ? Str::ProgressRepair : action_ == Action::Remove ? Str::ProgressRemove : Str::ProgressInstall); break;
+    case pages::ScreenId::Finish: title = ex(action_ == Action::Repair ? Str::DoneRepair : action_ == Action::Remove ? Str::DoneRemove : Str::DoneInstall); break;
+    case pages::ScreenId::Fail: title = ex(Str::FailTitle); break;
+    case pages::ScreenId::Cancel: title = ex(Str::CancelledTitle); break;
+    }
+
+    if (id == pages::ScreenId::Welcome)
+    {
+        DrawWelcomeHero();
+        return;
+    }
+
+    float x = kMargin;
+    if (id == pages::ScreenId::Finish || id == pages::ScreenId::Fail || id == pages::ScreenId::Cancel)
+    {
+        DrawStatusIcon(kMargin, 28.0f, 40.0f, id != pages::ScreenId::Fail);
+        x = kMargin + 56.0f;
+    }
+
+    // the built in subtitle stays unless the project sets a description (an empty one removes it)
+    DrawHeader(TitleFor(id, title), SubFor(id, BuiltinSub(id)), x);
+    if (frameCard_)
+    {
+        FillR(24.0f, 96.0f, 592.0f, 304.0f, pal_.card, 8.0f);
+        StrokeR(24.0f, 96.0f, 592.0f, 304.0f, pal_.cardBorder, 8.0f);
+    }
+}
+
+/// The label a standard button of a screen shows: the new text of the screen's "buttons" entry when there is one, else the built in
+/// one (the forward button reads Install, Repair or Remove on the ready screen and Finish on the result screens). Mnemonics are removed.
+std::wstring Wnd::ButtonName(pages::ButtonRole role, pages::ScreenId screen) const
+{
+    std::wstring name;
+    if (const pages::ScreenDef* def = cfg_.pageModel.Screen(screen))
+    {
+        for (const pages::FooterButton& b : def->buttons)
+        {
+            if (b.standard && b.role == role && !b.text.empty())
+            {
+                name = ExpandText(b.text);
+            }
+        }
+    }
+
+    if (name.empty())
+    {
+        switch (role)
+        {
+        case pages::ButtonRole::Back:
+            name = Tr(Str::Back);
+            break;
+        case pages::ButtonRole::Cancel:
+            name = Tr(Str::Cancel);
+            break;
+        default:
+            if (screen == pages::ScreenId::Ready)
+            {
+                name = action_ == Action::Repair ? Tr(Str::Repair) : action_ == Action::Remove ? Tr(Str::Remove) : Tr(Str::Install);
+            }
+            else if (screen == pages::ScreenId::Finish || screen == pages::ScreenId::Fail || screen == pages::ScreenId::Cancel)
+            {
+                name = Tr(Str::Finish);
+            }
+            else
+            {
+                name = Tr(Str::Next);
+            }
+
+            break;
+        }
+    }
+
+    std::wstring plain;
+    for (size_t i = 0; i < name.size(); i++)
+    {
+        // "&&" is a literal ampersand, a single "&" marks the mnemonic; a "(&N)" suffix (East Asian languages) goes with it
+        if (name[i] == L'(' && i + 3 < name.size() && name[i + 1] == L'&' && name[i + 3] == L')')
+        {
+            i += 3;
+            continue;
+        }
+
+        if (name[i] == L'&')
+        {
+            if (i + 1 < name.size() && name[i + 1] == L'&')
+            {
+                plain.push_back(L'&');
+                i++;
+            }
+
+            continue;
+        }
+
+        plain.push_back(name[i]);
+    }
+
+    return plain;
+}
+
+std::wstring Wnd::ButtonTokens(const std::wstring& text, pages::ScreenId screen) const
+{
+    std::wstring s = text;
+    const struct
+    {
+        const wchar_t* token;
+        pages::ButtonRole role;
+    } map[] = {{L"%NEXT%", pages::ButtonRole::Next}, {L"%BACK%", pages::ButtonRole::Back}, {L"%CANCEL%", pages::ButtonRole::Cancel}};
+    for (const auto& m : map)
+    {
+        const size_t len = wcslen(m.token);
+        size_t at = s.find(m.token);
+        if (at == std::wstring::npos)
+        {
+            continue;
+        }
+
+        const std::wstring name = ButtonName(m.role, screen);
+        for (; at != std::wstring::npos; at = s.find(m.token, at + name.size()))
+        {
+            s.replace(at, len, name);
+        }
+    }
+
+    return s;
+}
+
+std::wstring Wnd::BuiltinSub(pages::ScreenId id) const
+{
+    const auto ex = [&](Str s) { return ButtonTokens(Expand(Tr(s), cfg_.productName, cfg_.productVersion, cfg_.oldVersion, dir_), id); };
+    const bool repair = action_ == Action::Repair, remove = action_ == Action::Remove;
+    switch (id)
+    {
+    case pages::ScreenId::License: return ex(Str::LicenseSub);
+    case pages::ScreenId::Folder: return ex(Str::FolderSub);
+    case pages::ScreenId::Features: return std::wstring(PT(PS_FeaturesSub));
+    case pages::ScreenId::Ready: return ex(repair ? Str::ReadyRepairSub : remove ? Str::ReadyRemoveSub : Str::ReadySub);
+    case pages::ScreenId::Maint: return ex(Str::MaintSub);
+    case pages::ScreenId::Progress: return ex(Str::ProgressSub);
+    case pages::ScreenId::Finish: return ex(Str::DoneSub);
+    case pages::ScreenId::Fail: return ex(Str::FailSub);
+    case pages::ScreenId::Cancel: return ex(Str::CancelledSub);
+    default: return std::wstring();
+    }
+}
+
+void Wnd::DrawBlockField(const FieldView& fv)
+{
+    const pages::Field& field = *fv.def;
+    const float left = hostX_ + fv.gx;
+    const float top = hostY_ - scrollY_ + fv.gy;
+    const bool checkbox = field.type == pages::FieldType::Checkbox;
+    if (!checkbox)
+    {
+        Text(field.label + (field.required ? L" *" : L""), left, top, fv.gw, kBlockLabelH, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, true, true);
+    }
+
+    const float ctlY = top + (checkbox ? 0.0f : kBlockLabelH);
+    const bool showError = fv.touched && HasProblem(fv);
+    if (!checkbox && field.type != pages::FieldType::Choice)
+    {
+        float frameW = fv.gw;
+        if (field.type == pages::FieldType::Path)
+        {
+            frameW -= kSideBtnW + 8.0f;
+        }
+        else if (field.type == pages::FieldType::Password)
+        {
+            frameW -= kRevealW + 8.0f;
+        }
+
+        const bool focus = GetFocus() == fv.main;
+        FillR(left, ctlY, frameW, kCtlH, pal_.field, 6.0f);
+        StrokeR(left, ctlY, frameW, kCtlH, showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
+    }
+
+    const float msgY = ctlY + fv.h + 2.0f;
+    if (showError)
+    {
+        Text(ProblemText(fv), left, msgY, fv.gw, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.error, false, false);
+    }
+    else if (!field.hint.empty())
+    {
+        Text(field.hint, left, msgY, fv.gw, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+    }
+}
+
+void Wnd::DrawBlockPart(const pages::Block& b, const pages::Placed& p)
+{
+    const float x = hostX_ + padX_ + p.x;
+    const float y = hostY_ - scrollY_ + blockTop_ + p.y;
+    if (b.part == pages::PartKind::FolderPicker)
+    {
+        Text(Tr(Str::FolderLabel), x, y, p.w, 24.0f, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text);
+        const float frameW = p.w - 112.0f;
+        const bool focus = GetFocus() == Ctl(ID_PATH);
+        FillR(x, y + 32.0f, frameW, 36.0f, pal_.field, 6.0f);
+        StrokeR(x, y + 32.0f, frameW, 36.0f, focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus ? 2.0f : 1.0f);
+        const wchar_t* problem = nullptr;
+        switch (dirCheck_)
+        {
+        case PathCheck::Empty: problem = Tr(Str::FolderEmpty); break;
+        case PathCheck::Relative: problem = Tr(Str::FolderRelative); break;
+        case PathCheck::Invalid: problem = Tr(Str::FolderInvalid); break;
+        case PathCheck::TooLong: problem = Tr(Str::FolderLong); break;
+        default: break;
+        }
+
+        if (problem)
+        {
+            Text(problem, x, y + 78.0f, p.w, 40.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.error);
+        }
+    }
+    else if (b.part == pages::PartKind::FeatureList)
+    {
+        const bool focus = GetFocus() == Ctl(ID_FEATURES);
+        FillR(x, y, p.w, p.h, pal_.field, 6.0f);
+        StrokeR(x, y, p.w, p.h, focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus ? 2.0f : 1.0f);
+    }
+    else if (b.part == pages::PartKind::ProgressBar)
+    {
+        const float by = y, bh = 8.0f, bw = p.w;
+        FillR(x, by, bw, bh, pal_.ctrlBorder, bh / 2);
+        if (indeterminate_)
+        {
+            const float seg = bw * 0.3f;
+            const float pos = (bw + seg) * marquee_ - seg;
+            const float l = std::max(0.0f, pos), r = std::min(bw, pos + seg);
+            if (r > l)
+            {
+                FillR(x + l, by, r - l, bh, pal_.accent, bh / 2);
+            }
+        }
+        else
+        {
+            const float fw = bw * static_cast<float>(shown_) / 100.0f;
+            if (fw > 0.5f)
+            {
+                FillR(x, by, std::max(fw, bh), bh, pal_.accent, bh / 2);
+            }
+
+            Text(std::to_wstring(static_cast<int>(shown_)) + L"%", x, y + 20.0f, 200.0f, 24.0f, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+        }
+    }
+    else if (b.part == pages::PartKind::Summary)
+    {
+        // the same caption and value pairs as the built in ready screen
+        float ty = y;
+        Text(Tr(Str::ReadyProduct), x, ty, p.w, 20.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+        ty += 20.0f;
+        ty += Text(cfg_.productName + L" " + cfg_.productVersion, x, ty, p.w, 24.0f, 15.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text) + 16.0f;
+        if (action_ == Action::Install)
+        {
+            Text(Tr(Str::ReadyFolder), x, ty, p.w, 20.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+            ty += 20.0f;
+            ty += Text(dir_, x, ty, p.w, 64.0f, 15.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text) + 16.0f;
+        }
+
+        if (cfg_.needsElevation)
+        {
+            Text(Tr(Str::ReadyAdmin), x, ty, p.w, 40.0f, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim);
+        }
+    }
+    else if (b.part == pages::PartKind::ProgressStatus)
+    {
+        std::wstring title, detail;
+        bool rolling = false;
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            title = State().actionTitle;
+            detail = State().actionDetail;
+            rolling = State().rollingBack;
+        }
+
+        if (cancelling_ || rolling)
+        {
+            title = Tr(Str::ProgressCancelling);
+            detail.clear();
+        }
+        else if (title.empty())
+        {
+            title = Tr(Str::ProgressPrepare);
+        }
+
+        Text(title, x, y, p.w, 30.0f, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text, false, false);
+        Text(detail, x, y + 32.0f, p.w, 22.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+    }
+    else if (b.part == pages::PartKind::ErrorDetails)
+    {
+        std::wstring failText;
+        int code = 0;
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            failText = State().failText;
+            code = State().resultCode;
+        }
+
+        const float used = Text(Expand(Tr(Str::FailCode), cfg_.productName, cfg_.productVersion, L"", L"", std::to_wstring(code)), x, y, p.w, 24.0f, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.error) + 8.0f;
+        FillR(x, y + used, p.w, p.h - used, pal_.card, 8.0f);
+        StrokeR(x, y + used, p.w, p.h - used, pal_.cardBorder, 8.0f);
+        Text(failText.empty() ? std::wstring(Tr(Str::FailNoDetail)) : failText, x + 12.0f, y + used + 10.0f, p.w - 24.0f, p.h - used - 20.0f, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+    }
+}
+
+void Wnd::DrawBlocks(const PageView& view)
+{
+    for (const pages::Placed& p : view.placed)
+    {
+        const pages::Block& b = *p.block;
+        const float x = hostX_ + padX_ + p.x;
+        const float y = hostY_ - scrollY_ + blockTop_ + p.y;
+        switch (b.kind)
+        {
+        case pages::BlockKind::Group:
+            StrokeR(x, y, p.w, p.h, pal_.cardBorder, 8.0f);
+            break;
+        case pages::BlockKind::Image:
+        {
+            ImageEntry* e = ImageFor(b.image);
+            if (e && e->bitmap)
+            {
+                const D2D1_SIZE_F size = ImageSize(b, e->w, e->h, p.w);
+                const float dx = b.align == pages::Align::Center ? (p.w - size.width) / 2.0f : b.align == pages::Align::End ? p.w - size.width : 0.0f;
+                rt_->DrawBitmap(e->bitmap.Get(), Mir(x + dx, y, size.width, size.height), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            }
+
+            break;
+        }
+        case pages::BlockKind::Field:
+        {
+            const auto found = view.fieldOf.find(&b.field);
+            if (found != view.fieldOf.end())
+            {
+                DrawBlockField(view.fields[found->second]);
+            }
+
+            break;
+        }
+        case pages::BlockKind::Action:
+        {
+            const auto found = view.actionOf.find(&b.action);
+            if (found == view.actionOf.end())
+            {
+                break;
+            }
+
+            const ActionView& av = view.actions[found->second];
+            const float ry = y + kCtlH + 6.0f;
+            const float tw = p.w - 26.0f;
+            if (av.state == ActionState::Running)
+            {
+                DrawSpinner(x, ry);
+                Text(av.text, x + 26.0f, ry, tw, p.h - kCtlH - 6.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, true, false);
+            }
+            else if (av.state != ActionState::Idle)
+            {
+                DrawStatusIcon(x, ry, 18.0f, av.state == ActionState::Ok);
+                Text(av.text, x + 26.0f, ry, tw, p.h - kCtlH - 6.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, av.state == ActionState::Ok ? pal_.text : pal_.error, false, true, false);
+            }
+
+            break;
+        }
+        case pages::BlockKind::Part:
+            DrawBlockPart(b, p);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- feature list
+//
+// The features screen is a block screen (its default layout is the list and the disk space text). The list itself is one window
+// of its own class that owns the keyboard and the mouse: Up, Down, Home, End, Page Up, Page Down move, Space (or a click) toggles.
+// The state and the rules (parents, required, hidden) are pages::FeatureTree (PagesLogic.cpp, tested in selftest). Rows are painted
+// with Direct2D into the window's own device context, like the page host does; Mir mirrors with the width of this window.
+
+namespace
+{
+
+LRESULT CALLBACK FeatureTreeThunk(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_NCCREATE)
+    {
+        const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lp);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+    }
+
+    auto* self = reinterpret_cast<Wnd*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    return self ? self->FeatureTreeProc(hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+} // namespace
+
+bool Wnd::FeatureHasChoice() const
+{
+    for (const auto& node : featureTree_.Nodes())
+    {
+        if (!node.def.hidden && !node.def.required)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void Wnd::CreateFeatureTree()
+{
+    if (cfg_.pageModel.features.empty())
+    {
+        return;
+    }
+
+    const auto& props = cfg_.pageModel.props;
+    const auto value = [&](const wchar_t* name) { const auto it = props.find(name); return it == props.end() ? std::wstring() : it->second; };
+    featureTree_.Init(cfg_.pageModel.features, value(L"ADDLOCAL"), value(L"REMOVE"));
+    if (!FeatureHasChoice())
+    {
+        return; // nothing to choose: no features screen
+    }
+
+    static const bool registered = []
+    {
+        WNDCLASSEXW wc{sizeof(wc)};
+        wc.lpfnWndProc = FeatureTreeThunk;
+        wc.hInstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        wc.lpszClassName = L"InstalloEuiFeatureTree";
+        wc.hbrBackground = nullptr;
+        return RegisterClassExW(&wc) != 0;
+    }();
+    if (!registered)
+    {
+        return;
+    }
+
+    DWORD ex = 0;
+    if (rtl_)
+    {
+        ex |= WS_EX_LEFTSCROLLBAR;
+    }
+
+    featureWnd_ = CreateWindowExW(ex, L"InstalloEuiFeatureTree", PT(PS_FeaturesTitle), WS_CHILD | WS_TABSTOP | WS_VSCROLL, 0, 0, 10, 10, hwnd_,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FEATURES)), reinterpret_cast<HINSTANCE>(&__ImageBase), this);
+    if (!featureWnd_)
+    {
+        return;
+    }
+
+    featuresShown_ = true;
+    const std::vector<size_t> rows = featureTree_.Rows();
+    for (size_t pos = 0; pos < rows.size(); pos++)
+    {
+        if (featureTree_.CanToggle(rows[pos]))
+        {
+            featureFocus_ = pos; // start on the first feature the user can change
+            break;
+        }
+    }
+
+    pages::Block list, disk;
+    list.kind = disk.kind = pages::BlockKind::Part;
+    list.part = pages::PartKind::FeatureList;
+    disk.part = pages::PartKind::DiskSpace;
+    featuresDefault_.present = true;
+    featuresDefault_.blocks = {list, disk};
+}
+
+float Wnd::FeatureRowHeight(const pages::Feature& f) const
+{
+    return f.description.empty() ? kFeatureRowH : kFeatureRowDescH;
+}
+
+float Wnd::FeatureContentHeight() const
+{
+    float total = 0.0f;
+    for (const size_t i : featureTree_.Rows())
+    {
+        total += FeatureRowHeight(featureTree_.Nodes()[i].def);
+    }
+
+    return total;
+}
+
+float Wnd::FeatureViewHeight() const
+{
+    RECT rc{};
+    GetClientRect(featureWnd_, &rc);
+    return static_cast<float>(rc.bottom - rc.top) / scale_;
+}
+
+void Wnd::FeatureUpdateScroll()
+{
+    if (!featureWnd_ || featureScrollBusy_)
+    {
+        return;
+    }
+
+    featureScrollBusy_ = true;
+    const float content = FeatureContentHeight(), view = FeatureViewHeight();
+    featureScroll_ = std::max(0.0f, std::min(featureScroll_, content - view));
+    SCROLLINFO si{sizeof(si)};
+    si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+    si.nMin = 0;
+    si.nMax = static_cast<int>(std::lround(S(content)));
+    si.nPage = static_cast<UINT>(std::lround(S(view)));
+    si.nPos = static_cast<int>(std::lround(S(featureScroll_)));
+    SetScrollInfo(featureWnd_, SB_VERT, &si, TRUE);
+    ShowScrollBar(featureWnd_, SB_VERT, content > view + 0.5f);
+    featureScrollBusy_ = false;
+}
+
+void Wnd::FeatureScrollTo(float dip)
+{
+    const float maxScroll = std::max(0.0f, FeatureContentHeight() - FeatureViewHeight());
+    dip = std::max(0.0f, std::min(dip, maxScroll));
+    if (dip != featureScroll_)
+    {
+        featureScroll_ = dip;
+        FeatureUpdateScroll();
+        InvalidateRect(featureWnd_, nullptr, FALSE);
+    }
+}
+
+void Wnd::FeatureEnsureVisible()
+{
+    const std::vector<size_t> rows = featureTree_.Rows();
+    float top = 0.0f;
+    for (size_t pos = 0; pos < rows.size(); pos++)
+    {
+        const float h = FeatureRowHeight(featureTree_.Nodes()[rows[pos]].def);
+        if (pos == featureFocus_)
+        {
+            if (top < featureScroll_)
+            {
+                FeatureScrollTo(top);
+            }
+            else if (top + h > featureScroll_ + FeatureViewHeight())
+            {
+                FeatureScrollTo(top + h - FeatureViewHeight());
+            }
+
+            return;
+        }
+
+        top += h;
+    }
+}
+
+void Wnd::OnFeaturesChanged()
+{
+    InvalidateRect(featureWnd_, nullptr, FALSE);
+    if (BlockScreenActive())
+    {
+        LayoutCustom(); // the space the selection needs is a text of the layout
+    }
+
+    InvalidateAll();
+    NotifyWinEvent(EVENT_OBJECT_STATECHANGE, featureWnd_, OBJID_CLIENT, CHILDID_SELF);
+}
+
+void Wnd::FeatureToggle(size_t pos)
+{
+    const std::vector<size_t> rows = featureTree_.Rows();
+    if (pos < rows.size() && featureTree_.Toggle(rows[pos]))
+    {
+        OnFeaturesChanged();
+    }
+}
+
+LRESULT Wnd::FeatureTreeProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        PaintFeatureTree(hwnd);
+        return 0;
+    case WM_SIZE:
+        FeatureUpdateScroll();
+        break;
+    case WM_GETDLGCODE:
+        return DLGC_WANTARROWS | DLGC_WANTCHARS;
+    case WM_SETFOCUS:
+    case WM_KILLFOCUS:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        if (host_)
+        {
+            InvalidateRect(host_, nullptr, FALSE); // the frame around the list shows the focus
+        }
+
+        if (msg == WM_SETFOCUS)
+        {
+            FeatureEnsureVisible();
+        }
+
+        return 0;
+    case WM_LBUTTONDOWN:
+    {
+        SetFocus(hwnd);
+        const float y = static_cast<float>(GET_Y_LPARAM(lp)) / scale_ + featureScroll_;
+        float top = 0.0f;
+        const std::vector<size_t> rows = featureTree_.Rows();
+        for (size_t pos = 0; pos < rows.size(); pos++)
+        {
+            const float h = FeatureRowHeight(featureTree_.Nodes()[rows[pos]].def);
+            if (y >= top && y < top + h)
+            {
+                featureFocus_ = pos;
+                FeatureToggle(pos);
+                InvalidateRect(hwnd, nullptr, FALSE);
+                break;
+            }
+
+            top += h;
+        }
+
+        return 0;
+    }
+    case WM_CHAR:
+        return 0; // Space is handled in WM_KEYDOWN; this keeps the system from beeping
+    case WM_KEYDOWN:
+    {
+        const std::vector<size_t> rows = featureTree_.Rows();
+        if (rows.empty())
+        {
+            break;
+        }
+
+        const size_t last = rows.size() - 1;
+        size_t pos = std::min(featureFocus_, last);
+        switch (wp)
+        {
+        case VK_UP: pos = pos > 0 ? pos - 1 : 0; break;
+        case VK_DOWN: pos = std::min(pos + 1, last); break;
+        case VK_HOME: pos = 0; break;
+        case VK_END: pos = last; break;
+        case VK_PRIOR: pos = pos > 4 ? pos - 4 : 0; break;
+        case VK_NEXT: pos = std::min(pos + 4, last); break;
+        case VK_SPACE:
+            featureFocus_ = pos;
+            FeatureToggle(pos);
+            return 0;
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+
+        featureFocus_ = pos;
+        FeatureEnsureVisible();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        NotifyWinEvent(EVENT_OBJECT_FOCUS, hwnd, OBJID_CLIENT, CHILDID_SELF);
+        return 0;
+    }
+    case WM_MOUSEWHEEL:
+    {
+        const float maxScroll = FeatureContentHeight() - FeatureViewHeight();
+        if (maxScroll <= 0.0f)
+        {
+            return SendMessageW(host_ ? host_ : GetParent(hwnd), msg, wp, lp); // nothing to scroll here: scroll the page
+        }
+
+        FeatureScrollTo(featureScroll_ - static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / 120.0f * 48.0f);
+        return 0;
+    }
+    case WM_VSCROLL:
+    {
+        SCROLLINFO si{sizeof(si)};
+        si.fMask = SIF_ALL;
+        GetScrollInfo(hwnd, SB_VERT, &si);
+        float target = featureScroll_;
+        switch (LOWORD(wp))
+        {
+        case SB_LINEUP: target -= 24.0f; break;
+        case SB_LINEDOWN: target += 24.0f; break;
+        case SB_PAGEUP: target -= FeatureViewHeight() * 0.9f; break;
+        case SB_PAGEDOWN: target += FeatureViewHeight() * 0.9f; break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: target = static_cast<float>(si.nTrackPos) / scale_; break;
+        case SB_TOP: target = 0.0f; break;
+        case SB_BOTTOM: target = FeatureContentHeight(); break;
+        default: break;
+        }
+
+        FeatureScrollTo(target);
+        return 0;
+    }
+    default:
+        break;
+    }
+
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+void Wnd::PaintFeatureTree(HWND wnd)
+{
+    PAINTSTRUCT ps;
+    HDC hdc = BeginPaint(wnd, &ps);
+    RECT rc;
+    GetClientRect(wnd, &rc);
+    const int w = rc.right - rc.left, h = rc.bottom - rc.top;
+    if (w > 0 && h > 0 && CreateDevice())
+    {
+        HDC mem = CreateCompatibleDC(hdc);
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (bmp)
+        {
+            HGDIOBJ old = SelectObject(mem, bmp);
+            rt_->BindDC(mem, &rc);
+            rt_->BeginDraw();
+            rt_->SetTransform(D2D1::Matrix3x2F::Identity());
+            rt_->Clear(pal_.field);
+            mirrorW_ = static_cast<float>(w) / scale_;
+            DrawFeatureRows(mirrorW_, static_cast<float>(h) / scale_);
+            mirrorW_ = 0.0f;
+            if (rt_->EndDraw() == D2DERR_RECREATE_TARGET)
+            {
+                ReleaseDevice();
+            }
+
+            SetLayout(hdc, 0);
+            BitBlt(hdc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+            DeleteObject(bmp);
+        }
+
+        DeleteDC(mem);
+    }
+
+    EndPaint(wnd, &ps);
+}
+
+void Wnd::DrawFeatureRows(float width, float height)
+{
+    const std::vector<size_t> rows = featureTree_.Rows();
+    const bool focused = GetFocus() == featureWnd_;
+    float y = -featureScroll_;
+    for (size_t pos = 0; pos < rows.size(); pos++)
+    {
+        const size_t index = rows[pos];
+        const pages::FeatureTree::Node& node = featureTree_.Nodes()[index];
+        const float rowH = FeatureRowHeight(node.def);
+        if (y + rowH >= 0.0f && y <= height)
+        {
+            if (focused && pos == featureFocus_)
+            {
+                FillR(3.0f, y + 1.0f, width - 6.0f, rowH - 2.0f, pal_.ctrlHover, 6.0f);
+                StrokeR(3.0f, y + 1.0f, width - 6.0f, rowH - 2.0f, pal_.accent, 6.0f, 1.5f);
+            }
+
+            const bool locked = !featureTree_.CanToggle(index);
+            const pages::FeatureTree::Check state = featureTree_.StateOf(index);
+            const float bx = 12.0f + static_cast<float>(node.depth) * kFeatureIndent, by = y + 8.0f;
+            if (state == pages::FeatureTree::Check::Off)
+            {
+                StrokeR(bx, by, kFeatureBox, kFeatureBox, locked ? pal_.disabled : pal_.ctrlBorder, 4.0f, 1.5f);
+            }
+            else
+            {
+                D2D1_COLOR_F fill = pal_.accent;
+                if (locked)
+                {
+                    fill.a = 0.5f; // a required feature: checked, and the box looks disabled
+                }
+
+                FillR(bx, by, kFeatureBox, kFeatureBox, fill, 4.0f);
+                brush_->SetColor(pal_.accentText);
+                const float line = 2.0f * scale_;
+                const D2D1_RECT_F box = Mir(bx, by, kFeatureBox, kFeatureBox); // the mark is drawn from the box corner, never mirrored
+                const auto point = [&](float dx, float dy) { return D2D1::Point2F(box.left + S(dx), box.top + S(dy)); };
+                if (state == pages::FeatureTree::Check::On)
+                {
+                    rt_->DrawLine(point(4.5f, 9.5f), point(7.5f, 12.5f), brush_.Get(), line);
+                    rt_->DrawLine(point(7.5f, 12.5f), point(13.5f, 5.5f), brush_.Get(), line);
+                }
+                else
+                {
+                    rt_->DrawLine(point(4.5f, 9.0f), point(13.5f, 9.0f), brush_.Get(), line);
+                }
+            }
+
+            const float tx = bx + kFeatureBox + 10.0f, tw = std::max(20.0f, width - tx - 12.0f);
+            Text(node.def.title, tx, y + 6.0f, tw, 22.0f, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, false, false);
+            if (!node.def.description.empty())
+            {
+                Text(node.def.description, tx, y + 28.0f, tw, 20.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false, false);
+            }
+        }
+
+        y += rowH;
     }
 }
 
@@ -4002,6 +6926,36 @@ std::wstring Utf8ToWide(const std::string& text)
     return wide;
 }
 
+/// Three features with a nested one, for the preview of the features screen when the project has none to choose.
+std::vector<pages::Feature> SampleFeatures(bool hebrew)
+{
+    const auto make = [](const wchar_t* id, const wchar_t* parent, const wchar_t* title, const wchar_t* description, bool isDefault, bool required, long long size)
+    {
+        pages::Feature f;
+        f.id = id;
+        f.parent = parent;
+        f.title = title;
+        f.description = description;
+        f.isDefault = isDefault;
+        f.required = required;
+        f.size = size;
+        return f;
+    };
+
+    if (hebrew)
+    {
+        return {make(L"App", L"", L"קבצי התוכנה", L"הקבצים הדרושים להפעלת התוכנה", true, true, 52428800),
+                make(L"Tools", L"", L"כלי שורת פקודה", L"מוסיף את הפקודה sample ל-PATH", true, false, 4194304),
+                make(L"Completion", L"Tools", L"השלמה אוטומטית", L"", false, false, 262144),
+                make(L"Samples", L"", L"פרויקטים לדוגמה", L"דוגמאות שמראות איך מתחילים", false, false, 10485760)};
+    }
+
+    return {make(L"App", L"", L"Application files", L"The files the program needs to run.", true, true, 52428800),
+            make(L"Tools", L"", L"Command line tools", L"Adds the sample command to the PATH.", true, false, 4194304),
+            make(L"Completion", L"Tools", L"Shell completion", L"", false, false, 262144),
+            make(L"Samples", L"", L"Sample projects", L"Examples that show how to get started.", false, false, 10485760)};
+}
+
 void UiPreviewRun(const wchar_t* commandLine)
 {
     std::wstring cl = commandLine ? commandLine : L"";
@@ -4075,17 +7029,53 @@ void UiPreviewRun(const wchar_t* commandLine)
     if (const std::wstring v = get(L"vendor"); !v.empty()) cfg.manufacturer = v;
     if (const std::wstring v = get(L"dir"); !v.empty()) cfg.installDir = v;
     cfg.logoPath = get(L"logo");
+    cfg.launchPath = get(L"launch"); // ui.launchAfterInstall: the program shown as a checkbox on the success screen
+    if (const std::wstring v = get(L"accent"); !v.empty())
+    {
+        cfg.accent = ParseAccent(v);
+    }
+
+    if (const std::wstring v = get(L"resources"); !v.empty())
+    {
+        // folder with the resource files of the project (img0, img1, ... of the image blocks)
+        cfg.resourcePath = v.back() == L'\\' ? v : v + L"\\";
+    }
+
+    for (int i = 0; i < 64; i++)
+    {
+        // img0=<full path>, img1=... : the PNG files of the image blocks
+        const std::wstring name = L"img" + std::to_wstring(i);
+        if (const std::wstring v = get(name.c_str()); !v.empty())
+        {
+            cfg.imageFiles[name] = v;
+        }
+    }
+
     cfg.flow = Flow::Install;
     cfg.preview = true;
     cfg.needsElevation = get(L"shield") == L"1";
     cfg.hebrew = get(L"lang") == L"he";
     cfg.rtl = cfg.hebrew || get(L"rtl") == L"1";
+    if (const std::wstring v = get(L"strings"); !v.empty())
+    {
+        // strings=<file>: the strings resource of the language (any language; en and he are built in), as the build writes it
+        LoadOverrides(ReadWholeFile(v));
+        if (OverrideMeta().hasBase) cfg.hebrew = OverrideMeta().baseHebrew;
+        if (OverrideMeta().hasRtl) cfg.rtl = OverrideMeta().rtl;
+    }
     const std::string licenseFile = get(L"license").empty() ? std::string() : ReadWholeFile(get(L"license"));
     cfg.licenseRtf = !licenseFile.empty() ? licenseFile : "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs20 \\b License terms\\b0\\par This is sample license text. You may use this software at your own risk.\\par\\par Second paragraph with more words to fill the box.\\par}";
     if (get(L"old") == L"1")
     {
         cfg.oldVersion = L"2.3.0";
         cfg.oldVersionKnown = true;
+    }
+
+    if (const std::wstring v = get(L"scale"); !v.empty())
+    {
+        // the factor of the request (1 = 100 percent); the server accepts 0.5 to 4
+        const double factor = _wtof(v.c_str());
+        g_previewDpi = factor >= 0.5 && factor <= 4.0 ? static_cast<UINT>(std::lround(96.0 * factor)) : 0;
     }
 
     const std::wstring dark = get(L"dark");
@@ -4099,7 +7089,7 @@ void UiPreviewRun(const wchar_t* commandLine)
         customId = page.substr(7);
         const std::wstring file = get(L"pages");
         const std::string json = file.empty() ? std::string(kSamplePages) : ReadWholeFile(file);
-        if (!pages::ParseModel(json, cfg.pageModel))
+        if (!pages::ParseModel(json, cfg.pageModel, &ProjectText))
         {
             MessageBoxW(nullptr, L"pages.json could not be read.", L"Installo preview", MB_OK | MB_ICONERROR);
             return;
@@ -4110,12 +7100,23 @@ void UiPreviewRun(const wchar_t* commandLine)
             cfg.pageModel.atoms[L"&Server=3"] = true;
         }
     }
+    else if (!get(L"pages").empty() && !pages::ParseModel(ReadWholeFile(get(L"pages")), cfg.pageModel, &ProjectText))
+    {
+        MessageBoxW(nullptr, L"pages.json could not be read.", L"Installo preview", MB_OK | MB_ICONERROR);
+        return;
+    }
     else if (page == L"license") p = Page::License;
     else if (page == L"folder") p = Page::Folder;
+    else if (page == L"features") p = Page::Features;
     else if (page == L"ready") p = Page::Ready;
     else if (page == L"maint") p = Page::Maint;
     else if (page == L"progress") p = Page::Progress;
     else if (page == L"ok" || page == L"fail" || page == L"cancel") p = Page::Finish;
+    if (p == Page::Features && cfg.pageModel.features.empty())
+    {
+        cfg.pageModel.features = SampleFeatures(cfg.hebrew); // the project has nothing to choose: show what the screen looks like
+    }
+
     const Result result = page == L"fail" ? Result::Failed : page == L"cancel" ? Result::Cancelled : Result::Success;
     const std::wstring pct = get(L"pct");
 

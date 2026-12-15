@@ -25,13 +25,13 @@ function ToggleRow({ path, label, helpKey, checked, onChange }: { path: readonly
   return (
     <div className={styles.row} data-path={pathKey(path)} onFocus={() => store.setActivePath([...path])}>
       <Checkbox label={label} checked={checked} onChange={(_, d) => onChange(d.checked === true)} />
-      <HelpButton path={path} helpKey={helpKey} />
+      <HelpButton path={path} helpKey={helpKey} label={label} />
     </div>
   );
 }
 
 /** The MSIX output: off, on with the defaults (true), or on with a publisher and the other details. */
-export function MsixOutput() {
+export function MsixOutput({ bare }: { bare?: boolean } = {}) {
   const t = useT();
   const store = useStore();
   const { doc } = useStudio();
@@ -43,13 +43,15 @@ export function MsixOutput() {
   const manufacturer = text(doc.get(["product", "manufacturer"]));
   return (
     <div className={styles.box}>
-      <ToggleRow
-        path={["outputs", "msix"]}
-        label={t("out.msix")}
-        helpKey="help.outputs.msix"
-        checked={on}
-        onChange={(next) => store.edit((d) => (next ? d.set(["outputs", "msix"], true) : d.has(["outputs", "msix"]) ? d.remove(["outputs", "msix"]) : []))}
-      />
+      {!bare && (
+        <ToggleRow
+          path={["outputs", "msix"]}
+          label={t("out.msix")}
+          helpKey="help.outputs.msix"
+          checked={on}
+          onChange={(next) => store.edit((d) => (next ? d.set(["outputs", "msix"], true) : d.has(["outputs", "msix"]) ? d.remove(["outputs", "msix"]) : []))}
+        />
+      )}
       {on && <p className={sys.note}>{t("out.msixNote")}</p>}
       {on && !details && (
         <>

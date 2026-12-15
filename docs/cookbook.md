@@ -61,6 +61,7 @@ ui:
   style: modern
   logo: assets/logo.png
   launchAfterInstall: AcmeNotes.exe
+  accent: "#0067C0"        # accent color of the installer screens (default: the Windows accent color)
 ```
 
 The default install folder is `[ProgramFiles]\[Manufacturer]\[ProductName]`, which becomes the 64-bit Program Files folder for an x64 package. Use `version: from-assembly` to read the version from the first shortcut target or executable.
@@ -78,6 +79,12 @@ services:
     account: NT SERVICE\AcmeSync
     start: delayedAuto
     dependencies: [Tcpip]
+    recovery:            # what Windows does when the service crashes
+      first: restart
+      second: restart
+      later: none
+      restartDelaySeconds: 60
+      resetAfterDays: 1
 
 firewall:
   - name: Acme Sync (inbound)
@@ -567,7 +574,7 @@ Prerequisites on the build machine: the Windows SDK (`signtool.exe`) and Microso
 In GitHub Actions, with the reusable action from this repository:
 
 ```yaml
-- uses: installo/installo/.github/actions/installo-build@main
+- uses: shirel11/installo/.github/actions/installo-build@main
   with:
     project: installo.yaml
     signing-env: |
@@ -604,7 +611,7 @@ jobs:
           [IO.File]::WriteAllBytes('certs/codesign.pfx', [Convert]::FromBase64String($env:PFX_BASE64))
         env:
           PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
-      - uses: installo/installo/.github/actions/installo-build@main
+      - uses: shirel11/installo/.github/actions/installo-build@main
         with:
           project: installo.yaml
           signing-env: |

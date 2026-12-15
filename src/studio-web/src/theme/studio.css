@@ -18,3 +18,29 @@ code, .mono { font-family: var(--installo-font-mono, "Cascadia Code", Consolas, 
   [aria-selected="true"], [aria-current="page"], [aria-current="step"] { outline: 2px solid Highlight; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Density. Compact is the default; `ui-comfortable` on <html> brings the roomier sizes back. The values are read through theme/tokens.ts. */
+:root {
+  --ins-s1: 4px; --ins-s2: 6px; --ins-s3: 8px; --ins-s4: 12px; --ins-s5: 16px; --ins-s6: 24px; --ins-s7: 36px;
+  --ins-lh-body: 18px;
+  --ins-fs-subtitle: 14px; --ins-lh-subtitle: 20px;
+  --ins-fs-title: 18px; --ins-lh-title: 24px;
+  --ins-fs-display: 24px; --ins-lh-display: 32px;
+  --ins-nav-width: 216px;
+}
+:root.ui-comfortable {
+  --ins-s1: 4px; --ins-s2: 8px; --ins-s3: 12px; --ins-s4: 16px; --ins-s5: 24px; --ins-s6: 32px; --ins-s7: 48px;
+  --ins-lh-body: 20px;
+  --ins-fs-subtitle: 16px; --ins-lh-subtitle: 24px;
+  --ins-fs-title: 20px; --ins-lh-title: 28px;
+  --ins-fs-display: 28px; --ins-lh-display: 36px;
+  --ins-nav-width: 248px;
+}
+/* Compact Fluent sizes: 28px controls instead of 32px. */
+html:not(.ui-comfortable) .fui-Input { min-height: 28px; }
+html:not(.ui-comfortable) .fui-Select__select { height: 28px; }
+html:not(.ui-comfortable) .fui-Button:not(.fui-Button--icon-only) { padding-block: 3px; }
+
+/* UI scale (View menu in the status bar). CSS zoom on <body>; the height is widened so the zoomed page still fills the window. */
+html.ui-scale-90 body { zoom: 0.9; height: calc(100vh / 0.9); }
+html.ui-scale-110 body { zoom: 1.1; height: calc(100vh / 1.1); }

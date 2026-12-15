@@ -14,7 +14,7 @@ namespace Installo.Server;
 public sealed partial class InstalloServer
 {
     /// <summary>Protocol version in <c>major.minor</c> form. A client with a different major version is refused.</summary>
-    public const string ProtocolVersion = "1.0";
+    public const string ProtocolVersion = "1.1";
 
     private readonly MessageFraming _framing;
     private readonly ServerOptions _options;
@@ -231,6 +231,23 @@ public sealed partial class InstalloServer
             "installo/scanFolder" => ScanFolder(p),
             "installo/resolveFiles" => ResolveFiles(p),
             "installo/readImage" => ReadImage(p),
+            "installo/hashFile" => await HashFileAsync(p, ct).ConfigureAwait(false),
+            "installo/references" => References(p),
+            "installo/import" => await ImportAsync(p, ct).ConfigureAwait(false),
+            "installo/templates" => Templates(),
+            "installo/init" => Init(p),
+            "installo/sign" => await SignAsync(p, id, ct).ConfigureAwait(false),
+            "installo/outputs" => await OutputsAsync(p, id, ct).ConfigureAwait(false),
+            "installo/patch" => await PatchAsync(p, id, ct).ConfigureAwait(false),
+            "installo/patchShow" => await PatchShowAsync(p, ct).ConfigureAwait(false),
+            "installo/transform" => await TransformAsync(p, id, ct).ConfigureAwait(false),
+            "installo/transformShow" => await TransformShowAsync(p, ct).ConfigureAwait(false),
+            "installo/feed" => await FeedAsync(p, ct).ConfigureAwait(false),
+            "installo/analyzeLog" => await AnalyzeLogAsync(p, ct).ConfigureAwait(false),
+            "installo/doctor" => await DoctorAsync(p, ct).ConfigureAwait(false),
+            "installo/explain" => Explain(p),
+            "installo/quickFixes" => QuickFixList(p),
+            "installo/suggest" => await SuggestAsync(p, ct).ConfigureAwait(false),
             _ => throw new RpcException(RpcErrors.MethodNotFound, $"Method '{method}' is not supported."),
         };
     }

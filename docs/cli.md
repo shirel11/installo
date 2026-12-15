@@ -228,13 +228,23 @@ With `--verbose` it also prints the client and server phases, every error found,
 
 Exit code `0` when the logged operation succeeded (a restart-required result counts as success), `1` when it failed or the result is unknown, or when the file is missing or the argument is wrong.
 
+### `installo suggest`
+
+Looks at a publish folder and proposes project settings as YAML snippets: prerequisites, services, firewall and URL reservations for web apps, license, main executable and icon, config edits and signing of unsigned binaries. Read only.
+
+```
+installo suggest <publish folder> [--project <csproj>] [--yaml-dir <folder>] [--format json]
+```
+
 ### `installo doctor`
 
 Checks a product that is installed on this machine. Read only: it never changes the system.
 
 ```
-installo doctor <productCode|upgradeCode|name> [--format json] [--verbose]
+installo doctor [<productCode|upgradeCode|name>] [--format json] [--verbose]
 ```
+
+Without an argument it checks this machine instead: Windows Installer, signtool, ICE, PatchWiz, makeappx, the embedded UI, bootstrapper, updater and the Sandbox, each with a fix hint.
 
 The argument is a product code GUID, an UpgradeCode GUID, or part of the product name. Per-user products of other users are not visible. It checks:
 

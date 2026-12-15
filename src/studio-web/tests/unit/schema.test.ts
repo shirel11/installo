@@ -72,7 +72,9 @@ describe("read model, search and offsets", () => {
     expect(topicOfPath(["eventLogs"])).toBe("behavior");
     expect(topicOfPath(["upgrade", "baseline"])).toBe("behavior");
     expect(topicOfPath(["iis", "sites"])).toBe("services");
-    expect(topicOfPath(["variables", "server"])).toBe("build");
+    expect(topicOfPath(["variables", "server"])).toBe("values");
+    expect(topicOfPath(["assets", "logo"])).toBe("values");
+    expect(topicOfPath(["texts", "greeting"])).toBe("experience");
     expect(topicOfPath(["profiles", "prod", "server"])).toBe("build");
     expect(topicOfPath(["expect", 0])).toBe("build");
   });

@@ -5,6 +5,7 @@ using Installo.Cli.Sandbox;
 using Installo.Core.Build;
 using Installo.Core.Model;
 using Installo.Core.Parsing;
+using Installo.Core.Pipeline;
 using Installo.Core.Signing;
 
 namespace Installo.Cli.Tests;

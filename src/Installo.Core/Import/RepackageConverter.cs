@@ -121,7 +121,7 @@ public static partial class RepackageConverter
             if (project is not null)
             {
                 yaml = YamlProjectWriter.Write(project, _notes);
-                var check = ProjectParser.Parse(yaml, Path.Combine(options.OutputDirectory, options.YamlFileName));
+                var check = ProjectLoader.LoadText(yaml, Path.Combine(options.OutputDirectory, options.YamlFileName));
                 foreach (var d in check.Diagnostics.Where(d => d.Severity == Severity.Error))
                 {
                     _log.Add(ImportCodes.RepackageYamlInvalid, Severity.Error, "The generated YAML does not parse: " + d.Message + " (converter bug).");

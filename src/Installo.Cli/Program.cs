@@ -14,9 +14,9 @@ public static class Program
           installo init --list-templates
           installo build [<installo.yaml or folder>] [-o|--output <msi>] [--intermediate <dir>]
                          [--no-validate] [--warnaserror] [--no-sign] [--no-outputs] [--baseline <old.msi>]
+                         [--profile <name>] [--var name=value]...
           installo diff <old.msi> <new.msi> [--report <md>]
           installo outputs <msi> [<installo.yaml>] [-o|--output <dir>] [--sbom] [--psadt] [--answers] [--pdf] [--msix] [--no-sign]
-                         [--profile <name>] [--var name=value]...
                          [--profile <name>] [--var name=value]...
           installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
@@ -26,7 +26,8 @@ public static class Program
           installo import wix|msi|inno|vdproj <input> [-o <installo.yaml>]
           installo repackage <setup.exe|installer.msi> [--args "<silent args>"] [--output <folder>] [--timeout <minutes>] [--keep-open]
           installo log <msi-log> [--format json]
-          installo doctor <productCode|upgradeCode|name> [--format json]
+          installo doctor [<productCode|upgradeCode|name>] [--format json]
+          installo suggest <publish folder> [--project <.sln|.csproj>] [--yaml-dir <folder>] [--format json]
           installo explain <msi> [--format json]
           installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>] [--from <edited.msi>]
                              [--applies-to exact|family|any] [--no-ice]   |   transform show <mst> --msi <product.msi>
@@ -132,6 +133,7 @@ public static class Program
             "test" => Commands.Test(ctx),
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
+            "suggest" => Commands.Suggest(ctx),
             "explain" => Commands.Explain(ctx),
             "serve" => Commands.Serve(ctx),
             "import" => Commands.Import(ctx),
@@ -260,6 +262,10 @@ public static class Program
                 break;
             case "lint":
                 AddProfileOptions(values);
+                break;
+            case "suggest":
+                values["--project"] = "project";
+                values["--yaml-dir"] = "yaml-dir";
                 break;
             case "log":
             case "doctor":

@@ -1,0 +1,47 @@
+// Which document value an in-place text edit writes. The replica marks editable texts with data-edit (see replica/index.ts).
+import { str } from "../doc/model";
+import type { ButtonItem } from "../screens/experience/buttons";
+import { findNode, type Path, type ScreenModel } from "../screens/experience/blocks";
+
+export interface EditSpec {
+  path: Path;
+  /** The text the editor starts with: the value in the document, or the text the screen shows when the document has none. */
+  value: string;
+  multiline: boolean;
+  /** Empty text removes the key (true) or cancels the edit (false). */
+  optional: boolean;
+  /** Set for a footer button: the text goes through the button edits (they write the default list first). */
+  button?: ButtonItem;
+  /** Set when the text is a text key reference: `path` is then the translation of the canvas language. */
+  keyed?: string;
+  /** The text before the edit: the project text, or the built-in text of the default language. */
+  previous?: string;
+  /** What an emptied text is written as, instead of removing the key (the subtitle of a built-in screen: empty means no subtitle). */
+  emptyValue?: string;
+}
+
+/**
+ * `kind` is the value of data-edit, `blockKey` the data-block-path of the block the element sits in (undefined for the header),
+ * `shown` the text on the replica. `null` when this element has nothing to write to (a part of the built-in layout).
+ */
+export function resolveEdit(model: ScreenModel, kind: string, blockKey: string | undefined, shown: string, get: (p: Path) => unknown): EditSpec | null {
+  if (kind === "title" || kind === "description") {
+    const path = [...model.base, kind];
+    const standardDescription = kind === "description" && model.screen !== "custom";
+    return { path, value: str(get(path)) || shown, multiline: false, optional: kind === "description" || model.screen !== "custom", emptyValue: standardDescription ? "" : undefined };
+  }
+  const node = blockKey ? findNode(model, blockKey) : undefined;
+  const dp = node?.dataPath;
+  if (!node || !dp) return null;
+  let key: string | undefined;
+  let optional = false;
+  if (kind === "text") key = node.kind === "text" ? "text" : node.kind === "link" ? "link" : node.kind === "action" ? "label" : node.kind === "group" ? "group" : undefined;
+  else if (kind === "label" && node.kind === "field") key = "label";
+  else if (kind === "hint" && node.kind === "field") {
+    key = "hint";
+    optional = true;
+  }
+  if (!key) return null;
+  const path = [...dp, key];
+  return { path, value: str(get(path)), multiline: kind === "text" && node.kind === "text", optional };
+}

@@ -114,4 +114,21 @@ public sealed class StudioMethodTests : IDisposable
             Assert.Equal(System.Text.Json.JsonValueKind.Null, none.ValueKind);
         }
     }
+
+    [Fact]
+    public async Task HashFile_returns_sha256_and_size_and_rejects_a_missing_file()
+    {
+        byte[] bytes = [1, 2, 3, 4, 5];
+        File.WriteAllBytes(Path.Combine(_dir, "payload.bin"), bytes);
+        var uri = new Uri(Path.Combine(_dir, "installo.yaml")).AbsoluteUri;
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var result = TestClient.Result(await client.RequestAsync("installo/hashFile", $$"""{"uri":{{Json(uri)}},"path":"payload.bin"}"""));
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), result.GetProperty("sha256").GetString());
+        Assert.Equal(5, result.GetProperty("size").GetInt64());
+
+        var missing = await client.RequestAsync("installo/hashFile", $$"""{"uri":{{Json(uri)}},"path":"nope.bin"}""");
+        Assert.Equal(-32602, missing.GetProperty("error").GetProperty("code").GetInt32());
+    }
 }

@@ -76,6 +76,19 @@ public enum EnvironmentAction
     Prepend,
 }
 
+/// <summary>What Windows does after a service failure (YAML <c>services[].recovery</c>).</summary>
+public enum ServiceFailureAction
+{
+    /// <summary>Nothing.</summary>
+    None,
+    /// <summary>Restart the service.</summary>
+    Restart,
+    /// <summary>Restart the computer.</summary>
+    Reboot,
+    /// <summary>Run a command.</summary>
+    Run,
+}
+
 /// <summary>Windows service start type.</summary>
 public enum ServiceStart
 {

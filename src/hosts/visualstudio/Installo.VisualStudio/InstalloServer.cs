@@ -142,7 +142,7 @@ namespace Installo.VisualStudio
             var why = string.IsNullOrWhiteSpace(setting)
                 ? "Could not find the installo tool on PATH."
                 : "The file in the Installo > Server path option does not exist: " + setting;
-            InstalloLog.Write(why + " Diagnostics, hover, completion and the Installo commands are off until it is installed (https://github.com/installo/installo/blob/main/docs/getting-started.md).");
+            InstalloLog.Write(why + " Diagnostics, hover, completion and the Installo commands are off until it is installed (https://github.com/shirel11/installo/blob/main/docs/getting-started.md).");
             await InstalloLog.ShowMessageAsync("Installo: " + why + "\n\nSet Tools > Options > Installo > General > Server path, or install the installo tool.").ConfigureAwait(false);
         }
 

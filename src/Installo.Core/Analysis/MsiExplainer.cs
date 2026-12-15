@@ -54,6 +54,10 @@ public static partial class MsiExplainer
         var registry = Registry(db);
         var (actions, binaries) = Actions(db);
         var services = db.ReadRows("ServiceInstall", "Name", "DisplayName", "StartType", "StartName", "Dependencies");
+        // MsiServiceConfig (ConfigType 3 = delayed auto start, Argument "1") turns the Automatic start type into Automatic (delayed start).
+        var delayed = db.TableExists("MsiServiceConfig")
+            ? db.ReadRows("MsiServiceConfig", "Name", "ConfigType", "Argument").Where(r => r[1] == "3" && r[2] == "1").Select(r => r[0]!).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : [];
         var installedNames = services.Select(r => r[0]!).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var signature = Signature(db);
         var reboot = RebootHints(db, props);
@@ -66,18 +70,18 @@ public static partial class MsiExplainer
         var system = actions.Count(a => a.Risk == ActionRisk.High);
         if (system > 0)
         {
-            diagnostics.Add(new Diagnostic("INS8201", Severity.Info,
+            diagnostics.Add(new Diagnostic(AnalysisCodes.ExplainCustomActionsAsSystem, Severity.Info,
                 $"{system} custom action(s) run code as SYSTEM (deferred, no impersonation). Review them before deploying."));
         }
 
         if (!signature.Signed)
         {
-            diagnostics.Add(new Diagnostic("INS8202", Severity.Info, "The MSI is not digitally signed. Windows shows an unknown publisher and some policies block it."));
+            diagnostics.Add(new Diagnostic(AnalysisCodes.ExplainNotSigned, Severity.Info, "The MSI is not digitally signed. Windows shows an unknown publisher and some policies block it."));
         }
 
         if (reboot.Count > 0)
         {
-            diagnostics.Add(new Diagnostic("INS8203", Severity.Info, "The package can request a restart. Use /norestart and handle exit code 3010 in your deployment."));
+            diagnostics.Add(new Diagnostic(AnalysisCodes.ExplainCanRestart, Severity.Info, "The package can request a restart. Use /norestart and handle exit code 3010 in your deployment."));
         }
 
         return new MsiExplanation
@@ -99,7 +103,7 @@ public static partial class MsiExplainer
             TotalSizeBytes = files.Sum(f => long.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0),
             Shortcuts = Shortcuts(db, dirs),
             ServicesInstalled = services
-                .Select(r => new ExplainedService(r[0]!, r[1], StartType(r[2]), string.IsNullOrEmpty(r[3]) ? "LocalSystem" : r[3]!, SplitDependencies(r[4])))
+                .Select(r => new ExplainedService(r[0]!, r[1], delayed.Contains(r[0]!) && r[2] == "2" ? "Automatic (delayed start)" : StartType(r[2]), string.IsNullOrEmpty(r[3]) ? "LocalSystem" : r[3]!, SplitDependencies(r[4])))
                 .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList(),
             ServicesControlled = ServiceControls(db, installedNames),
             Registry = registry,

@@ -28,12 +28,12 @@ public sealed class MsiBuilderFeatureTests : BuildTestBase
         Assert.Equal("TARGETDIR", dirs["DesktopFolder"][1]);
         Assert.Equal("TARGETDIR", dirs["StartupFolder"][1]);
 
-        var fileKey = Query(msi, "SELECT `File`, `FileName` FROM `File`", 2).Single(f => f[1]!.EndsWith("Tool.exe", StringComparison.Ordinal))[0];
         var shortcuts = Query(msi, "SELECT `Shortcut`, `Directory_`, `Name`, `Component_`, `Target`, `Arguments`, `Description`, `WkDir` FROM `Shortcut`", 8);
         Assert.Equal(3, shortcuts.Count);
         var menu = shortcuts.Single(s => s[1] == "ProgramMenuDir");
         Assert.EndsWith("|Test Tool.lnk", menu[2]);
-        Assert.Equal($"[#{fileKey}]", menu[4]);
+        // Not [#FileKey]: the file lives in another component than the shortcut, which ICE69 flags. The folder property resolves to the same file.
+        Assert.Equal("[INSTALLDIR]Tool.exe", menu[4]);
         Assert.Equal("--run", menu[5]);
         Assert.Equal("Runs the tool", menu[6]);
         Assert.Equal("INSTALLDIR", menu[7]);

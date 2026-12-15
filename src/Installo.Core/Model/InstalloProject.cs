@@ -31,6 +31,10 @@ public sealed record InstalloProject(
     IReadOnlyDictionary<string, string> Properties,
     string ProjectDirectory)
 {
+    /// <summary>Where the entries of this project were written in the YAML file (empty for a project built in code).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public SourceMap Locations { get; init; } = new();
+
     /// <summary>Installer UI settings.</summary>
     public UiSpec Ui { get; init; } = UiSpec.Default;
 
@@ -92,6 +96,12 @@ public sealed record InstalloProject(
     /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
     public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
 
+    /// <summary>What the computer must have before the install starts (launch conditions and searches).</summary>
+    public RequirementsSpec Requirements { get; init; } = new();
+
+    /// <summary>Device driver packages installed with pnputil (per-machine only).</summary>
+    public IReadOnlyList<DriverSpec> Drivers { get; init; } = [];
+
     /// <summary>COM class, type library and interface registration.</summary>
     public ComSpec Com { get; init; } = new();
 
@@ -108,6 +118,12 @@ public sealed record InstalloProject(
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
     /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>
     public InstancesSpec Instances { get; init; } = new();
+
+    /// <summary>Named files (YAML <c>assets</c>); references <c>${asset:name}</c> are already replaced by their paths.</summary>
+    public IReadOnlyList<AssetSpec> Assets { get; init; } = [];
+
+    /// <summary>Translatable texts (YAML <c>texts</c>); references <c>${text:key}</c> may still be in the texts of the modern UI screens.</summary>
+    public IReadOnlyList<TextSpec> Texts { get; init; } = [];
 
     /// <summary>The only schema version understood today.</summary>
     public const int CurrentSchemaVersion = 1;

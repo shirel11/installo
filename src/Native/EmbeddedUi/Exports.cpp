@@ -362,20 +362,17 @@ std::wstring DefaultInstallDir(MSIHANDLE h, const Config& cfg, bool perMachine)
 void LoadPages(MSIHANDLE h, const std::wstring& res, Config& cfg)
 {
     pages::Model model;
-    if (!pages::ParseModel(ReadFileBytes(res + L"pages.json"), model) || model.Empty())
+    if (!pages::ParseModel(ReadFileBytes(res + L"pages.json"), model, &ProjectText) || model.Empty())
     {
         return; // unreadable definition: the wizard continues without the custom pages
     }
 
+    // conditions and [PROPERTY] references of every page, block and screen; the fields of pages written with fields or with blocks
     std::set<std::wstring> identifiers, atoms;
-    for (const auto& page : model.pages)
+    pages::CollectModelReferences(model, identifiers, atoms);
+    for (const pages::Field* field : pages::AllFields(model))
     {
-        pages::CollectCondition(page.when, identifiers, atoms);
-        for (const auto& field : page.fields)
-        {
-            pages::CollectCondition(field.when, identifiers, atoms);
-            model.props[field.id] = GetProp(h, field.id.c_str());
-        }
+        model.props[field->id] = GetProp(h, field->id.c_str());
     }
 
     for (const auto& name : identifiers)
@@ -384,6 +381,13 @@ void LoadPages(MSIHANDLE h, const std::wstring& res, Config& cfg)
         {
             model.props[name] = GetProp(h, name.c_str());
         }
+    }
+
+    if (!model.features.empty())
+    {
+        // a selection from the command line (msiexec /i app.msi ADDLOCAL=... REMOVE=...) is where the features screen starts
+        model.props[L"ADDLOCAL"] = GetProp(h, L"ADDLOCAL");
+        model.props[L"REMOVE"] = GetProp(h, L"REMOVE");
     }
 
     if (!atoms.empty() && GetProp(h, L"CostingComplete") != L"1")
@@ -400,6 +404,42 @@ void LoadPages(MSIHANDLE h, const std::wstring& res, Config& cfg)
     }
 
     cfg.pageModel = std::move(model);
+}
+
+/// The features the user checked go to ADDLOCAL and the ones left unchecked to REMOVE (a default feature must be removed
+/// explicitly, ADDLOCAL alone would leave it on), exactly what the standard feature tree dialog ends up with. An empty list
+/// removes the property. When costing already ran in this session the states are also set directly, so the choice holds
+/// whether or not the install sequence costs again.
+void ApplyFeatureChoice(MSIHANDLE h, const Choice& choice)
+{
+    MsiSetPropertyW(h, L"ADDLOCAL", choice.addLocal.c_str());
+    MsiSetPropertyW(h, L"REMOVE", choice.removeFeatures.c_str());
+    if (GetProp(h, L"CostingComplete") != L"1")
+    {
+        return;
+    }
+
+    const auto apply = [&](const std::wstring& list, INSTALLSTATE state)
+    {
+        size_t pos = 0;
+        while (pos <= list.size())
+        {
+            size_t end = list.find(L',', pos);
+            if (end == std::wstring::npos)
+            {
+                end = list.size();
+            }
+
+            if (end > pos)
+            {
+                MsiSetFeatureStateW(h, list.substr(pos, end - pos).c_str(), state); // the result is not needed: the properties above decide
+            }
+
+            pos = end + 1;
+        }
+    };
+    apply(choice.addLocal, INSTALLSTATE_LOCAL);
+    apply(choice.removeFeatures, INSTALLSTATE_ABSENT);
 }
 
 // ---------------------------------------------------------------- Initialize
@@ -442,15 +482,48 @@ int DoInitialize(MSIHANDLE h, LPCWSTR resourcePath, LPDWORD level)
     }
 
     cfg.resourcePath = res;
+    cfg.accent = ParseAccent(GetProp(h, L"INSTALLO_UI_ACCENT"));
+    cfg.launchPath = GetProp(h, L"INSTALLO_LAUNCH_PATH");
     const int lang = _wtoi(GetProp(h, L"ProductLanguage").c_str());
     const int primary = lang & 0x3FF;
-    cfg.hebrew = primary == LANG_HEBREW;
-    cfg.rtl = cfg.hebrew || primary == LANG_ARABIC;
-    SetLanguage(cfg.hebrew);
-    if (FileExists(res + L"strings.txt"))
+    cfg.hebrew = primary == LANG_HEBREW; // built-in table of packages written before the strings resources carried language data
     {
-        LoadOverrides(ReadFileBytes(res + L"strings.txt"));
+        // Right to left comes from Windows' locale data for the product language; the strings resource (_Rtl) overrides it.
+        DWORD layout = 0;
+        if (GetLocaleInfoW(MAKELCID(static_cast<LANGID>(lang), SORT_DEFAULT), LOCALE_IREADINGLAYOUT | LOCALE_RETURN_NUMBER, reinterpret_cast<LPWSTR>(&layout),
+                           sizeof(layout) / sizeof(wchar_t)) > 0)
+        {
+            cfg.rtl = layout == 1;
+        }
     }
+
+    // languages.txt (ui.languages with several languages): strings.<culture>.txt of the language that fits the user, else strings.txt.
+    std::wstring stringsFile = L"strings.txt";
+    if (FileExists(res + L"languages.txt"))
+    {
+        const std::wstring culture = ChooseCulture(ReadFileBytes(res + L"languages.txt"), GetProp(h, L"INSTALLO_LANG"));
+        if (!culture.empty())
+        {
+            stringsFile = L"strings." + culture + L".txt";
+        }
+    }
+
+    if (FileExists(res + stringsFile))
+    {
+        LoadOverrides(ReadFileBytes(res + stringsFile));
+    }
+
+    if (OverrideMeta().hasBase)
+    {
+        cfg.hebrew = OverrideMeta().baseHebrew;
+    }
+
+    if (OverrideMeta().hasRtl)
+    {
+        cfg.rtl = OverrideMeta().rtl;
+    }
+
+    SetLanguage(cfg.hebrew);
 
     if (FileExists(res + L"logo.png"))
     {
@@ -549,6 +622,11 @@ int DoInitialize(MSIHANDLE h, LPCWSTR resourcePath, LPDWORD level)
             for (const auto& property : choice.properties)
             {
                 MsiSetPropertyW(h, property.first.c_str(), property.second.c_str()); // an empty value removes the property
+            }
+
+            if (choice.featuresChosen)
+            {
+                ApplyFeatureChoice(h, choice);
             }
         }
         else if (cfg.flow == Flow::Maintenance)

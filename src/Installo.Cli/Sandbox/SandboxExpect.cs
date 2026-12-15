@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Installo.Core.Diagnostics;
+using Installo.Core.Lifecycle;
 using Installo.Core.Model;
 
 namespace Installo.Cli.Sandbox;
@@ -30,19 +31,6 @@ internal sealed record SandboxAssertion(int Index, string Description, string Ph
             $"Assertion skipped ({Phase}): {Description}. {Message}"),
         _ => null,
     };
-}
-
-/// <summary>Diagnostic codes of the Sandbox assertions (INS7010 to INS7019).</summary>
-internal static class SandboxCodes
-{
-    /// <summary>An <c>expect</c> assertion did not hold.</summary>
-    public const string AssertionFailed = "INS7010";
-
-    /// <summary>An <c>expect</c> assertion could not be evaluated (unknown property, script error).</summary>
-    public const string AssertionError = "INS7011";
-
-    /// <summary>An <c>expect</c> assertion was skipped (its step failed or there was no baseline).</summary>
-    public const string AssertionSkipped = "INS7012";
 }
 
 /// <summary>Writes the <c>expect.json</c> file and holds the PowerShell that evaluates it inside the Sandbox.</summary>

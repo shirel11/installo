@@ -49,7 +49,7 @@ public static class UiTablesWriter
 
         WriteProperties(db, options);
         WriteTextStyles(db, options);
-        WriteUiText(db, options.Language);
+        WriteUiText(db, options.Language, options.Overrides);
         WriteErrors(db);
         WriteActionText(db);
         WriteBinaries(db, options, rtl);
@@ -164,11 +164,11 @@ public static class UiTablesWriter
         }
     }
 
-    private static void WriteUiText(MsiDatabase db, int language)
+    private static void WriteUiText(MsiDatabase db, int language, IReadOnlyDictionary<string, string>? overrides)
     {
         foreach (string key in UiStrings.Keys.Where(k => k.StartsWith(UiStrings.UiTextPrefix, StringComparison.Ordinal)))
         {
-            string text = UiStrings.Get(language, key);
+            string text = overrides is not null && overrides.TryGetValue(key, out var own) ? own : UiStrings.Get(language, key);
             Insert(db, MsiTables.UIText, key[UiStrings.UiTextPrefix.Length..], text.Length == 0 ? null : text);
         }
     }
@@ -291,10 +291,7 @@ public static class UiTablesWriter
             if (rtl)
             {
                 x = d.DialogWidth - c.X - c.Width;
-                if (c.Type is not ("Bitmap" or "Line" or "ProgressBar"))
-                {
-                    attributes |= UiAttributes.ControlBiDi;
-                }
+                attributes |= UiAttributes.ControlBiDiFor(c.Type);
             }
 
             string? next = null;
