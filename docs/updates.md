@@ -30,10 +30,12 @@ The build adds the **Updater** folder to the install directory:
 
 `requireSignedMsi` is `true` when the project has a `signing` section: the updater then also requires a valid Authenticode signature on the downloaded MSI.
 
-The build looks for the built updater in `INSTALLO_UPDATER_DIR`, then in the `updater` folder next to the tool, then in `src\Installo.Updater\bin\...` of a source checkout. Without it the build fails with `INS3251`. For a small, self-contained updater (no .NET on the customer machine):
+The build looks for the built updater in `INSTALLO_UPDATER_DIR`, then in the `updater` folder next to the tool, then in `src\Installo.Updater\bin\...` of a source checkout. Without it the build fails with `INS3251`.
+
+The `updater` folder next to the tool holds a **self-contained** updater (one file, trimmed, about 15 MB, win-x64), so the customer machine needs no .NET runtime. Building the tool from source publishes it there; `-p:UpdaterSelfContained=false` copies a small framework-dependent updater instead, which needs the .NET 10 runtime on the customer machine. To publish it yourself:
 
 ```
-dotnet publish src/Installo.Updater -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o artifacts/updater
+dotnet publish src/Installo.Updater -c Release --self-contained -o artifacts/updater
 set INSTALLO_UPDATER_DIR=artifacts\updater
 ```
 
