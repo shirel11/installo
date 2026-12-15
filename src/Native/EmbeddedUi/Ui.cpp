@@ -2439,7 +2439,21 @@ void Wnd::Capture(const wchar_t* path)
     void* bits = nullptr;
     HBITMAP bmp = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
     HGDIOBJ old = SelectObject(mem, bmp);
-    BitBlt(mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
+    // The preview window sits off screen, so it is drawn into the bitmap instead of copied from the screen.
+    if (!PrintWindow(hwnd_, mem, PW_RENDERFULLCONTENT))
+    {
+        BitBlt(mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT);
+    }
+    else if (bits && (GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) != 0)
+    {
+        // PrintWindow gives a right-to-left window mirrored: flip each row back.
+        GdiFlush();
+        auto* px = static_cast<DWORD*>(bits);
+        for (int y = 0; y < h; y++)
+        {
+            std::reverse(px + static_cast<size_t>(y) * w, px + static_cast<size_t>(y) * w + w);
+        }
+    }
     SelectObject(mem, old);
     ComPtr<IWICBitmap> wicBmp;
     if (bits && SUCCEEDED(wic_->CreateBitmapFromHBITMAP(bmp, nullptr, WICBitmapIgnoreAlpha, &wicBmp)))
@@ -4120,7 +4134,15 @@ void UiPreviewRun(const wchar_t* commandLine)
     if (wnd.Create())
     {
         PlaceWindow(wnd.Hwnd(), DpiOf(wnd.Hwnd()));
-        ShowWindow(wnd.Hwnd(), SW_SHOW);
+        const bool shotOnly = !get(L"shot").empty();
+        if (shotOnly)
+        {
+            // Studio asks for a picture only: keep the window off screen, out of the taskbar and never active.
+            SetWindowLongPtrW(wnd.Hwnd(), GWL_EXSTYLE, (GetWindowLongPtrW(wnd.Hwnd(), GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
+            SetWindowPos(wnd.Hwnd(), nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        ShowWindow(wnd.Hwnd(), shotOnly ? SW_SHOWNOACTIVATE : SW_SHOW);
         if (!customId.empty())
         {
             wnd.PreviewCustom(customId);
