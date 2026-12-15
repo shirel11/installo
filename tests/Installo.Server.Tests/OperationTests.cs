@@ -209,7 +209,7 @@ public sealed class OperationTests : IDisposable
         var response = await client.RequestAsync("installo/preview", """{"page":"welcome","lang":"en"}""");
         var error = response.GetProperty("error");
         Assert.Equal(-32010, error.GetProperty("code").GetInt32());
-        Assert.Contains("build-native.ps1 -Preview", error.GetProperty("message").GetString());
+        Assert.Contains("build-native.ps1", error.GetProperty("message").GetString());
         Assert.Equal("previewDllMissing", error.GetProperty("data").GetProperty("reason").GetString());
     }
 
@@ -225,7 +225,7 @@ public sealed class OperationTests : IDisposable
         var response = await client.RequestAsync("installo/preview", """{"page":"folder","lang":"he","dark":true,"scale":1.5}""");
         var error = response.GetProperty("error");
         Assert.Equal("previewExportMissing", error.GetProperty("data").GetProperty("reason").GetString());
-        Assert.Contains("build-native.ps1 -Preview", error.GetProperty("message").GetString());
+        Assert.Contains("build-native.ps1", error.GetProperty("message").GetString());
     }
 
     [Fact]

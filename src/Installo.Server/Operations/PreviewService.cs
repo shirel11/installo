@@ -158,10 +158,10 @@ internal sealed partial class PreviewService
         }
         else
         {
-            dll = EmbeddedUiLocator.FindDll(platform);
+            dll = EmbeddedUiLocator.FindDll(platform, preview: true);
         }
 
-        const string Hint = "Build it with: src\\Native\\EmbeddedUi\\build-native.ps1 -Preview";
+        const string Hint = "Build it with: src\\Native\\EmbeddedUi\\build-native.ps1";
         if (dll is null)
         {
             throw new RpcException(RpcErrors.OperationFailed, $"The embedded UI preview DLL ({platform}) was not found. {Hint}", new { reason = "previewDllMissing" });
@@ -171,7 +171,7 @@ internal sealed partial class PreviewService
         {
             throw new RpcException(
                 RpcErrors.OperationFailed,
-                $"'{dll.FullName}' was built without the preview export, so it cannot render pages. Rebuild it with: src\\Native\\EmbeddedUi\\build-native.ps1 -Preview",
+                $"'{dll.FullName}' was built without the preview export, so it cannot render pages. Rebuild it with: src\\Native\\EmbeddedUi\\build-native.ps1",
                 new { reason = "previewExportMissing" });
         }
 

@@ -28,8 +28,10 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <TargetName>InstalloEmbeddedUi</TargetName>
-    <OutDir>$(MSBuildThisFileDirectory)bin\$(PlatformShortName)\$(Configuration)\</OutDir>
-    <IntDir>$(MSBuildThisFileDirectory)obj\$(PlatformShortName)\$(Configuration)\</IntDir>
+    <EuiOutName>$(Configuration)</EuiOutName>
+    <EuiOutName Condition="'$(EuiPreview)'=='true'">Preview</EuiOutName>
+    <OutDir>$(MSBuildThisFileDirectory)bin\$(PlatformShortName)\$(EuiOutName)\</OutDir>
+    <IntDir>$(MSBuildThisFileDirectory)obj\$(PlatformShortName)\$(EuiOutName)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
