@@ -203,9 +203,9 @@ public sealed class ExpectTests : IDisposable
 
         var specs = new List<ExpectSpec>
         {
-            new(ExpectKind.File, @"[INSTALLDIR]\System32\notepad.exe") { MinVersion = "1.0" },
+            new(ExpectKind.File, @"[INSTALLDIR]\System32\cmd.exe") { MinVersion = "1.0" },
             new(ExpectKind.File, @"System32\no-such-file.exe"),
-            new(ExpectKind.File, @"System32\notepad.exe") { MinVersion = "99.0" },
+            new(ExpectKind.File, @"System32\cmd.exe") { MinVersion = "99.0" },
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion") { ValueName = "CurrentBuildNumber" },
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion") { ValueName = "CurrentBuildNumber", Value = "not-a-build" },
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Installo-no-such-key"),
@@ -236,7 +236,7 @@ public sealed class ExpectTests : IDisposable
         var r = ByDescription(output);
         string Status(string description, string phase = "install") => r[description + "|" + phase].Status;
 
-        Assert.Equal("pass", Status(specs[0].Description));
+        Assert.True(Status(specs[0].Description) == "pass", r[specs[0].Description + "|install"].Actual);
         Assert.Contains("version", r[specs[0].Description + "|install"].Actual);
         Assert.Equal("fail", Status(specs[1].Description));
         Assert.Equal("fail", Status(specs[2].Description));

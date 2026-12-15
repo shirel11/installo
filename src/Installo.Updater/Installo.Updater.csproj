@@ -10,6 +10,8 @@
     <!-- Always win-x64, so one restore serves the plain build and the self-contained publish (see Installo.Cli.csproj and docs/updates.md). -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <!-- The RID above would make the dll x64-only; the tests load it, and on ARM64 they run in an ARM64 process. -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
     <PublishSingleFile>true</PublishSingleFile>
     <PublishTrimmed>true</PublishTrimmed>
   </PropertyGroup>
