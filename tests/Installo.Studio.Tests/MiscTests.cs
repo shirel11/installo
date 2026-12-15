@@ -43,18 +43,11 @@ public class LocTests
 public class ProjectTemplateTests
 {
     [Fact]
-    public void RendersValidLookingYaml()
+    public void New_file_has_no_project_so_Studio_opens_the_setup_wizard()
     {
-        string yaml = ProjectTemplate.Render("My \"App\"", "Acme", Guid.Parse("8f3c2a64-5b1d-4e7a-9c0b-2d6e1a4f7b93"));
-        Assert.Contains("name: \"My \\\"App\\\"\"", yaml);
-        Assert.Contains("manufacturer: \"Acme\"", yaml);
-        Assert.Contains("upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93", yaml);
-        Assert.Contains("schemaVersion: 1", yaml);
-        Assert.DoesNotContain("\u2014", yaml);
+        Assert.All(ProjectTemplate.Empty.Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.StartsWith("#", line));
+        Assert.DoesNotContain("\u2014", ProjectTemplate.Empty);
     }
-
-    [Fact]
-    public void Quote_StripsLineBreaks() => Assert.Equal("\"a b\"", ProjectTemplate.Quote("a\r\nb"));
 }
 
 public class RecentFilesTests

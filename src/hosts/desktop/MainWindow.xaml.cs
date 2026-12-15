@@ -355,20 +355,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        string folderName = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(save.FileName))) ?? string.Empty;
-        IReadOnlyList<string>? values = PromptWindow.Ask(
-            this,
-            Loc.T("newTitle"),
-            [new PromptField(Loc.T("productName"), folderName), new PromptField(Loc.T("manufacturer"), string.Empty)],
-            Loc.T("create"));
-        if (values is null)
-        {
-            return;
-        }
-
         try
         {
-            AttachDocument(StudioDocument.Create(save.FileName, ProjectTemplate.Render(values[0], values[1], Guid.NewGuid())));
+            // The file starts without a project, so the web UI opens its setup wizard (import a .sln/.csproj or pick a template).
+            AttachDocument(StudioDocument.Create(save.FileName, ProjectTemplate.Empty));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
