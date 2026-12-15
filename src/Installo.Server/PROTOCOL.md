@@ -256,7 +256,7 @@ Result: `{ "mimeType": "image/png", "png": "<base64>", "width": 640, "height": 4
   answers `-32800`. Up to two renders run at the same time.
 - A render that takes more than 10 seconds is killed (`-32010`, `data.reason` `previewTimeout`).
 - If the DLL is not built, or was built without the preview export, the error `-32010` explains it and says to run
-  `src\Native\EmbeddedUi\build-native.ps1 -Preview`.
+  `src\Native\EmbeddedUi\build-native.ps1` (it always builds the preview copy into `bin\<arch>\Preview`).
 - The DLL is searched in the same places as the build (`INSTALLO_EMBEDDED_UI_DIR`, next to the tool, the repository
   `src\Native\EmbeddedUi\bin` folder).
 

@@ -8,7 +8,9 @@
   src/Native/EmbeddedUi/bin/<x86|x64|arm64>/Release/InstalloEmbeddedUi.dll and skip, with a clear message, when it is missing.
 
 .PARAMETER Configuration  Release (default) or Debug.
-.PARAMETER Preview        Also compile the developer-only PreviewEmbeddedUIW export (never use for shipping builds).
+.PARAMETER Preview        Kept for old command lines. The developer-only preview copy (with the PreviewEmbeddedUIW export,
+                          used by Studio to draw installer screens) is always built, into bin/<arch>/Preview, apart from the
+                          shipping DLL in bin/<arch>/Release, which never has the export.
 #>
 param(
     [ValidateSet('Release', 'Debug')] [string] $Configuration = 'Release',
@@ -36,10 +38,12 @@ else { Write-Host 'ARM64 C++ build tools not installed: skipping ARM64.' }
 
 foreach ($platform in $platforms) {
     $args = @($project, "/p:Configuration=$Configuration", "/p:Platform=$platform", '/v:minimal', '/nologo', '/m')
-    if ($Preview) { $args += '/p:EuiPreview=true' }
     Write-Host "Building $platform $Configuration ..."
     & $msbuild @args
     if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $platform ($LASTEXITCODE)." }
+    Write-Host "Building $platform Preview (for the Studio preview, never shipped) ..."
+    & $msbuild @args '/p:EuiPreview=true'
+    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $platform Preview ($LASTEXITCODE)." }
 }
 
 Write-Host 'Done. Output: src/Native/EmbeddedUi/bin/<arch>/' $Configuration

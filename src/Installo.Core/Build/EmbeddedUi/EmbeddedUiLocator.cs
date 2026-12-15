@@ -11,8 +11,9 @@ public static class EmbeddedUiLocator
     /// <c>src\Native\EmbeddedUi\bin\&lt;platform&gt;\Release</c> in any parent folder of the app base (the <c>build-native.ps1</c> layout).
     /// </summary>
     /// <param name="platform">Package platform: <c>x86</c>, <c>x64</c> or <c>arm64</c> (case-insensitive).</param>
+    /// <param name="preview">Find the developer preview copy (<c>Preview</c> folders) instead of the shipping DLL.</param>
     /// <returns>The DLL, or <see langword="null"/> when it has not been built.</returns>
-    public static FileInfo? FindDll(string platform)
+    public static FileInfo? FindDll(string platform, bool preview = false)
     {
         var folder = platform.ToLowerInvariant() switch
         {
@@ -26,13 +27,13 @@ public static class EmbeddedUiLocator
         var overrideDir = Environment.GetEnvironmentVariable(DllDirectoryVariable);
         if (!string.IsNullOrWhiteSpace(overrideDir))
         {
-            candidates.Add(Path.Combine(overrideDir, folder, EmbeddedUiRows.DllFileName));
+            candidates.Add(preview ? Path.Combine(overrideDir, folder, "Preview", EmbeddedUiRows.DllFileName) : Path.Combine(overrideDir, folder, EmbeddedUiRows.DllFileName));
         }
 
-        candidates.Add(Path.Combine(AppContext.BaseDirectory, "native", folder, EmbeddedUiRows.DllFileName));
+        candidates.Add(preview ? Path.Combine(AppContext.BaseDirectory, "native", folder, "Preview", EmbeddedUiRows.DllFileName) : Path.Combine(AppContext.BaseDirectory, "native", folder, EmbeddedUiRows.DllFileName));
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            candidates.Add(Path.Combine(dir.FullName, "src", "Native", "EmbeddedUi", "bin", folder, "Release", EmbeddedUiRows.DllFileName));
+            candidates.Add(Path.Combine(dir.FullName, "src", "Native", "EmbeddedUi", "bin", folder, preview ? "Preview" : "Release", EmbeddedUiRows.DllFileName));
         }
 
         var found = candidates.FirstOrDefault(File.Exists);
