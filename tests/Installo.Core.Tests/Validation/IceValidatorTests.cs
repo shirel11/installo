@@ -133,4 +133,24 @@ public sealed class IceValidatorTests : IDisposable
         Assert.Equal(code, d.Code);
         Assert.Contains(fragment, d.Message);
     }
+
+    [Fact]
+    public void CollapsePerUserIce91_replaces_per_file_warnings_with_one_info_line()
+    {
+        var input = new List<Diagnostic>
+        {
+            new("ICE91", Severity.Warning, "File 'a.dll' installs to a per-user folder"),
+            new("ICE91", Severity.Warning, "File 'b.dll' installs to a per-user folder"),
+            new("ICE03", Severity.Error, "Other problem"),
+        };
+
+        var result = IceValidator.CollapsePerUserIce91(input, perUser: true);
+
+        Assert.Equal(2, result.Count);
+        var info = Assert.Single(result, d => d.Code == "ICE91");
+        Assert.Equal(Severity.Info, info.Severity);
+        Assert.Contains("2 file(s)", info.Message);
+        Assert.Contains(result, d => d.Code == "ICE03");
+        Assert.Same(input, IceValidator.CollapsePerUserIce91(input, perUser: false));
+    }
 }

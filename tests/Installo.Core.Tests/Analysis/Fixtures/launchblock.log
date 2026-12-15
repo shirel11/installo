@@ -1,0 +1,49 @@
+=== Verbose logging started: 15/12/2026  21:42:44  Build type: SHIP UNICODE 5.00.10011.00  Calling process: C:\Windows\system32\msiexec.exe ===
+MSI (c) (24:24) [21:42:44:724]: Resetting cached policy values
+MSI (c) (24:24) [21:42:44:724]: Machine policy value 'Debug' is 0
+MSI (c) (24:24) [21:42:44:724]: ******* RunEngine:
+           ******* Product: C:\e2e\preq\out\Installo E2E Probe Req-1.0.0-x64.msi
+           ******* Action: 
+           ******* CommandLine: **********
+MSI (c) (24:24) [21:42:44:724]: Client-side and UI is none or basic: Running entire install on the server.
+MSI (c) (24:24) [21:42:44:724]: Grabbed execution mutex.
+MSI (c) (24:24) [21:42:44:751]: Cloaking enabled.
+MSI (c) (24:24) [21:42:44:751]: Attempting to enable all disabled privileges before calling Install on Server
+MSI (c) (24:24) [21:42:44:754]: Incrementing counter to disable shutdown. Counter after increment: 0
+MSI (s) (88:C0) [21:42:44:793]: Running installation inside multi-package transaction C:\e2e\preq\out\Installo E2E Probe Req-1.0.0-x64.msi
+MSI (s) (88:C0) [21:42:44:793]: Grabbed execution mutex.
+MSI (s) (88:3C) [21:42:44:797]: Resetting cached policy values
+MSI (s) (88:3C) [21:42:44:797]: Machine policy value 'Debug' is 0
+MSI (s) (88:3C) [21:42:44:797]: ******* RunEngine:
+           ******* Product: C:\e2e\preq\out\Installo E2E Probe Req-1.0.0-x64.msi
+           ******* Action: 
+           ******* CommandLine: **********
+MSI (s) (88:3C) [21:42:44:818]: Machine policy value 'DisableUserInstalls' is 0
+MSI (s) (88:3C) [21:42:44:818]: Note: 1: 2203 2: C:\Windows\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+MSI (s) (88:3C) [21:42:44:843]: SRSetRestorePoint skipped for this transaction.
+MSI (s) (88:3C) [21:42:44:882]: File will have security applied from OpCode.
+MSI (s) (88:3C) [21:44:45:961]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+MSI (s) (88:3C) [21:44:45:961]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+MSI (s) (88:3C) [21:44:45:969]: Note: 1: 2203 2: C:\Windows\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+MSI (s) (88:3C) [21:44:45:981]: Doing action: FindRelatedProducts
+Action start 21:44:45: FindRelatedProducts.
+MSI (s) (88:3C) [21:44:45:985]: Doing action: LaunchConditions
+Action ended 21:44:45: FindRelatedProducts. Return value 1.
+Action start 21:44:45: LaunchConditions.
+MSI (s) (88:3C) [21:44:45:989]: Product: Installo E2E Probe Req -- E2E probe blocked by custom requirement
+
+E2E probe blocked by custom requirement
+Action ended 21:44:45: LaunchConditions. Return value 3.
+Action ended 21:44:45: INSTALL. Return value 3.
+MSI (s) (88:3C) [21:44:46:125]: Note: 1: 1708 
+MSI (s) (88:3C) [21:44:46:125]: Product: Installo E2E Probe Req -- Installation failed.
+
+MSI (s) (88:3C) [21:44:46:125]: ‏‏Windows Installer התקין את המוצר. שם המוצר: Installo E2E Probe Req. גירסת המוצר: 1.0.0. שפת המוצר: 1033. יצרן: InstalloE2EProbeCo 7f3a. מצב הצלחה או שגיאה של ההתקנה: 1603.
+
+MSI (s) (88:3C) [21:44:46:125]: Deferring clean up of packages/files, if any exist
+MSI (s) (88:3C) [21:44:46:125]: MainEngineThread is returning 1603
+MSI (s) (88:C0) [21:44:46:143]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+MSI (s) (88:C0) [21:44:46:144]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+MSI (s) (88:C0) [21:44:46:145]: Decrementing counter to disable shutdown. If counter >= 0, shutdown will be denied.  Counter after decrement: -1
+MSI (c) (24:24) [21:44:46:145]: Decrementing counter to disable shutdown. If counter >= 0, shutdown will be denied.  Counter after decrement: -1
+MSI (c) (24:24) [21:44:46:145]: MainEngineThread is returning 1603

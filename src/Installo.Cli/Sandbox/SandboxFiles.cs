@@ -97,6 +97,31 @@ internal static class SandboxFiles
         $steps = New-Object System.Collections.Generic.List[object]
         $fatal = ''
 
+        # Offline trust lookups. Inside this disposable Sandbox only: msiexec's "SOFTWARE RESTRICTION POLICY: Verifying package"
+        # step builds a certificate chain, and without network every online lookup (revocation lists, the automatic root
+        # certificate update) runs into its timeout, about 2 minutes per msiexec run. Ignore revocation and shorten the chain
+        # URL timeouts (CryptoAPI chain engine settings, WinTrust "Software Publishing" State, WTPF_IGNOREREVOKATION 0x200 and
+        # WTPF_IGNOREREVOCATIONONTS 0x20000). The host is never touched: this script only runs in the Sandbox.
+        function Set-OfflineTrust {
+            try {
+                $wt = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WinTrust\Trust Providers\Software Publishing'
+                if (-not (Test-Path -LiteralPath $wt)) { New-Item -Path $wt -Force | Out-Null }
+                $state = 0x23c00
+                $cur = (Get-ItemProperty -LiteralPath $wt -Name State -ErrorAction SilentlyContinue).State
+                if ($null -ne $cur) { $state = [int]$cur }
+                Set-ItemProperty -LiteralPath $wt -Name State -Type DWord -Value ($state -bor 0x200 -bor 0x20000)
+                $chain = 'HKLM:\SOFTWARE\Microsoft\SystemCertificates\ChainEngine\Config'
+                if (-not (Test-Path -LiteralPath $chain)) { New-Item -Path $chain -Force | Out-Null }
+                Set-ItemProperty -LiteralPath $chain -Name ChainUrlRetrievalTimeoutMilliseconds -Type DWord -Value 1000
+                Set-ItemProperty -LiteralPath $chain -Name ChainRevAccumulativeUrlRetrievalTimeoutMilliseconds -Type DWord -Value 2000
+                $auth = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot'
+                if (-not (Test-Path -LiteralPath $auth)) { New-Item -Path $auth -Force | Out-Null }
+                Set-ItemProperty -LiteralPath $auth -Name DisableRootAutoUpdate -Type DWord -Value 1
+                Write-Host 'Offline trust settings applied.'
+            } catch { Write-Host ('Offline trust settings not applied: ' + $_.Exception.Message) }
+        }
+        Set-OfflineTrust
+
         function Get-Snapshot {
             $set = New-Object System.Collections.Generic.HashSet[string]
             $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu'), (Join-Path $env:PUBLIC 'Desktop'))

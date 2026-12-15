@@ -82,6 +82,8 @@ After the remove step the script compares the machine with the state after insta
 
 ## Good to know
 
+- Slow msiexec runs offline: without network, the "SOFTWARE RESTRICTION POLICY: Verifying package" step of msiexec builds a certificate chain and waits for each online lookup (revocation lists, automatic root update) to time out, about 2 minutes per run. The generated Sandbox script therefore starts with `Set-OfflineTrust`, which ignores revocation checks (WinTrust `Software Publishing` State, `WTPF_IGNOREREVOKATION`), shortens the chain URL timeouts (`ChainEngine\Config`) and turns off the automatic root update. These settings exist only inside the disposable Sandbox and never touch your machine. Not verified inside a Sandbox yet: if a run is still slow, check the `Verifying package` line in the step log.
+- The command does not need a console: started hidden or from a script it still waits for the result, writes `installo-test-result.txt` into its work folder, and closes the Sandbox when it ends (also after a timeout) unless `--keep-open` is given.
 - The assertions run as the Sandbox user with administrator rights. Networking in the Sandbox is off, but `localhost` works.
 - A program started by `run` may write files (logs, caches) into the install directory. Uninstall does not remove files it did not install, so they can show up as leftovers (INS7003). Use `--version` style commands, or point the program at a temp folder.
 - Values from the YAML are never pasted into the PowerShell script. `installo test` writes them as data to `expect.json` next to the script, and the script reads that file and passes the values to .NET and WMI APIs. Program arguments are handed to the process directly, not through a shell.

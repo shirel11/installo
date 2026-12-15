@@ -73,7 +73,7 @@ internal static partial class Commands
             {
                 _ = RepackageCapture.Parse(text);
                 return text;
-            });
+            }, ctx.Args.Has("keep-open"));
         }
         finally
         {

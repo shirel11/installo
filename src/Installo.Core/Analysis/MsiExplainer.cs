@@ -138,7 +138,7 @@ public static partial class MsiExplainer
         "1" => (ExplainScope.PerMachine, "Installs for all users. Needs administrator rights."),
         "2" when perUser == "1" => (ExplainScope.Either, "Installs per-user by default; the user can choose per-machine. Elevated installs can pass ALLUSERS=1."),
         "2" => (ExplainScope.Either, "Installs per-machine when run elevated, otherwise per-user."),
-        _ => (ExplainScope.PerUser, "Installs for the current user only. No administrator rights needed."),
+        _ => (ExplainScope.PerUser, "Installs for the current user only, even when started elevated (ALLUSERS is not set, so the Add/Remove Programs entry is under HKCU). No administrator rights needed."),
     };
 
     private static string DirName(string? defaultDir)

@@ -167,4 +167,39 @@ public sealed class MsiLogAnalyzerTests : IDisposable
         Assert.True(MsiErrorCatalog.IsNoise(2262));
         Assert.Null(MsiErrorCatalog.ForMessage(9999));
     }
+
+    [Fact]
+    public void Launch_condition_failure_is_the_primary_cause_not_the_benign_ipi_note()
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("launchblock", "utf8"));
+        Assert.Equal(LogOutcome.Failed, a.Outcome);
+        Assert.Equal("LaunchConditions", a.FailingAction);
+        Assert.Equal(MsiLogAnalyzer.LaunchConditionCode, a.PrimaryError?.Code);
+        Assert.Equal("E2E probe blocked by custom requirement", a.PrimaryError?.Message);
+        Assert.Equal("Blocked by a launch condition", a.Explanation?.Title);
+        Assert.Contains("E2E probe blocked by custom requirement", a.Explanation?.Explanation);
+        Assert.Equal(1603, a.ExitCodeExplanation?.Code);
+        Assert.DoesNotContain(a.Diagnostics, d => d.Message.Contains("Cannot open database", StringComparison.Ordinal));
+        // The harmless notes are still listed, after the real entries.
+        Assert.All(a.Errors, e => Assert.True(e.Code is 2203 or 1402 or 1708 or 0));
+    }
+
+    [Fact]
+    public void Refused_downgrade_is_reported_as_a_downgrade()
+    {
+        var a = MsiLogAnalyzer.Analyze(Load("downgrade", "utf8"));
+        Assert.Equal(LogOutcome.Failed, a.Outcome);
+        Assert.Equal("Downgrade refused", a.Explanation?.Title);
+        Assert.Contains("newer version", a.PrimaryError?.Message);
+        Assert.Contains("Uninstall the newer version", a.Explanation?.Fix);
+    }
+
+    [Fact]
+    public void Only_benign_notes_never_become_the_primary_error()
+    {
+        Assert.True(MsiErrorCatalog.IsBenign(2203, @"2: C:\Windows\Installer\inprogressinstallinfo.ipi 3: -2147287038"));
+        Assert.False(MsiErrorCatalog.IsBenign(2203, @"2: C:\temp\app.msi 3: 3"));
+        Assert.True(MsiErrorCatalog.IsBenign(1402, @"2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2"));
+        Assert.False(MsiErrorCatalog.IsBenign(1402, @"2: HKEY_LOCAL_MACHINE\Software\Vendor 3: 5"));
+    }
 }

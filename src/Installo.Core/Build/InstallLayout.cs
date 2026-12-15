@@ -26,7 +26,7 @@ internal sealed partial record InstallLayout(string Root, IReadOnlyList<string> 
         ["AppDataFolder"] = "AppDataFolder",
     };
 
-    [GeneratedRegex(@"^\[(?<root>[A-Za-z0-9_]+)\](?:[\\/](?<rest>.*))?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\[(?<root>[A-Za-z0-9_]+)\](?:[\\/]?(?<rest>.*))?$", RegexOptions.CultureInvariant)]
     private static partial Regex TemplatePattern();
 
     /// <summary>The path used for component GUID names, for example <c>programfiles64folder\acme\agent</c> (lower case).</summary>

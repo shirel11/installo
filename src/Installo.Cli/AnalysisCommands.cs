@@ -59,7 +59,9 @@ internal static partial class Commands
             }
 
             if (a.PrimaryError is { } e)
-                o.WriteLine($"Error:    {e.Code}: {Shorten(e.Message)}");
+                o.WriteLine(e.Code == MsiLogAnalyzer.LaunchConditionCode
+                    ? $"Blocked:  {Shorten(e.Message)}"
+                    : $"Error:    {e.Code}: {Shorten(e.Message)}");
             if (a.Explanation is { } x)
             {
                 o.WriteLine($"Meaning:  {x.Title}. {x.Explanation}");

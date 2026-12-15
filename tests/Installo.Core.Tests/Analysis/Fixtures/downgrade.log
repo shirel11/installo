@@ -1,0 +1,49 @@
+=== Verbose logging started: 15/12/2026  21:40:30  Build type: SHIP UNICODE 5.00.10011.00  Calling process: C:\Windows\system32\msiexec.exe ===
+MSI (c) (7C:38) [21:40:30:699]: Resetting cached policy values
+MSI (c) (7C:38) [21:40:30:699]: Machine policy value 'Debug' is 0
+MSI (c) (7C:38) [21:40:30:699]: ******* RunEngine:
+           ******* Product: C:\e2e\p\out\Installo E2E Probe 7f3a-1.0.0-x64.msi
+           ******* Action: 
+           ******* CommandLine: **********
+MSI (c) (7C:38) [21:40:30:701]: Client-side and UI is none or basic: Running entire install on the server.
+MSI (c) (7C:38) [21:40:30:701]: Grabbed execution mutex.
+MSI (c) (7C:38) [21:40:30:711]: Cloaking enabled.
+MSI (c) (7C:38) [21:40:30:711]: Attempting to enable all disabled privileges before calling Install on Server
+MSI (c) (7C:38) [21:40:30:711]: Incrementing counter to disable shutdown. Counter after increment: 0
+MSI (s) (88:B8) [21:40:30:731]: Running installation inside multi-package transaction C:\e2e\p\out\Installo E2E Probe 7f3a-1.0.0-x64.msi
+MSI (s) (88:B8) [21:40:30:731]: Grabbed execution mutex.
+MSI (s) (88:28) [21:40:30:731]: Resetting cached policy values
+MSI (s) (88:28) [21:40:30:731]: Machine policy value 'Debug' is 0
+MSI (s) (88:28) [21:40:30:731]: ******* RunEngine:
+           ******* Product: C:\e2e\p\out\Installo E2E Probe 7f3a-1.0.0-x64.msi
+           ******* Action: 
+           ******* CommandLine: **********
+MSI (s) (88:28) [21:40:30:731]: Machine policy value 'DisableUserInstalls' is 0
+MSI (s) (88:28) [21:40:30:731]: Note: 1: 2203 2: C:\Windows\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+MSI (s) (88:28) [21:40:30:743]: SRSetRestorePoint skipped for this transaction.
+MSI (s) (88:28) [21:40:30:743]: File will have security applied from OpCode.
+MSI (s) (88:28) [21:42:32:371]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+MSI (s) (88:28) [21:42:32:373]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+MSI (s) (88:28) [21:42:32:391]: Note: 1: 2203 2: C:\Windows\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+Action start 21:42:32: FindRelatedProducts.
+MSI (s) (88:28) [21:42:32:418]: PROPERTY CHANGE: Adding INSTALLO_NEWER_FOUND property. Its value is '{1E660490-C35F-586A-9024-4C9BCB1401A1}'.
+MSI (s) (88:28) [21:42:32:426]: Doing action: LaunchConditions
+Action ended 21:42:32: FindRelatedProducts. Return value 1.
+Action start 21:42:32: LaunchConditions.
+MSI (s) (88:28) [21:42:32:454]: Product: Installo E2E Probe 7f3a -- A newer version of Installo E2E Probe 7f3a is already installed. Uninstall it first if you really want to install this older version.
+
+A newer version of Installo E2E Probe 7f3a is already installed. Uninstall it first if you really want to install this older version.
+Action ended 21:42:32: LaunchConditions. Return value 3.
+Action ended 21:42:32: INSTALL. Return value 3.
+MSI (s) (88:28) [21:42:32:818]: Note: 1: 1708 
+MSI (s) (88:28) [21:42:32:818]: Product: Installo E2E Probe 7f3a -- Installation failed.
+
+MSI (s) (88:28) [21:42:32:818]: ‏‏Windows Installer התקין את המוצר. שם המוצר: Installo E2E Probe 7f3a. גירסת המוצר: 1.0.0. שפת המוצר: 1033. יצרן: InstalloE2EProbeCo 7f3a. מצב הצלחה או שגיאה של ההתקנה: 1603.
+
+MSI (s) (88:28) [21:42:32:830]: Deferring clean up of packages/files, if any exist
+MSI (s) (88:28) [21:42:32:833]: MainEngineThread is returning 1603
+MSI (s) (88:B8) [21:42:32:849]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+MSI (s) (88:B8) [21:42:32:857]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+MSI (s) (88:B8) [21:42:32:857]: Decrementing counter to disable shutdown. If counter >= 0, shutdown will be denied.  Counter after decrement: -1
+MSI (c) (7C:38) [21:42:32:867]: Decrementing counter to disable shutdown. If counter >= 0, shutdown will be denied.  Counter after decrement: -1
+MSI (c) (7C:38) [21:42:32:867]: MainEngineThread is returning 1603

@@ -9,6 +9,9 @@ public static partial class MsiLogAnalyzer
 {
     private const string Mask = "********";
 
+    /// <summary>Pseudo message number of <see cref="LogError"/> for a failed launch condition or a refused downgrade (not a real installer number).</summary>
+    public const int LaunchConditionCode = 0;
+
     /// <summary>Reads and analyzes a log file. UTF-16 (with or without BOM), UTF-8 and ANSI are supported.</summary>
     /// <param name="logPath">Path of the log file.</param>
     public static MsiLogAnalysis Analyze(string logPath)
@@ -59,6 +62,8 @@ public static partial class MsiLogAnalyzer
         var failureIdx = -1;
         string? failingAction = null, caName = null, caLocation = null;
         var mutexBusy = false;
+        string? currentAction = null, blockMessage = null;
+        var actionMessages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < lines.Length; i++)
         {
@@ -93,7 +98,17 @@ public static partial class MsiLogAnalyzer
             }
 
             if (ActionStart().Match(line) is { Success: true } a)
+            {
                 starts[a.Groups["n"].Value] = (i + 1, ParseTime(a.Groups["t"].Value));
+                currentAction = a.Groups["n"].Value;
+            }
+            else if (currentAction is not null && ProductMessage().Match(line) is { Success: true } pm
+                && !ProductResult().IsMatch(line) && !actionMessages.ContainsKey(currentAction))
+            {
+                // "Product: <name> -- <text>" inside an action is the message that action showed the user,
+                // for example the text of a failed launch condition.
+                actionMessages[currentAction] = pm.Groups["m"].Value.Trim();
+            }
             else if (ActionEnd().Match(line) is { Success: true } e)
             {
                 var name = e.Groups["n"].Value;
@@ -114,6 +129,10 @@ public static partial class MsiLogAnalyzer
                     failureIdx = i;
                     failingAction = name;
                 }
+
+                if (ret == 3 && blockMessage is null && actionMessages.TryGetValue(name, out var shown)
+                    && (name.Equals("LaunchConditions", StringComparison.OrdinalIgnoreCase) || DowngradeText().IsMatch(shown)))
+                    blockMessage = shown;
             }
 
             if (Error().Match(line) is { Success: true } er)
@@ -199,21 +218,46 @@ public static partial class MsiLogAnalyzer
             outcome = LogOutcome.SucceededRebootRequired;
 
         // Primary error: the closest real error at or before the failure, else the first error, else the last one.
+        // A failed launch condition or a refused downgrade is the real cause and wins over any note.
+        // Known harmless notes (see MsiErrorCatalog.IsBenign) rank below every real error and are never the
+        // primary error, so a blocked install is not blamed on "inprogressinstallinfo.ipi".
         LogError? primary = null;
+        ErrorExplanation? blockExplanation = null;
         if (outcome == LogOutcome.Failed)
         {
-            if (failureIdx >= 0)
+            if (blockMessage is not null)
             {
-                var window = redactedErrors.Where(e => e.Line <= failureIdx + 1 && e.Line >= failureIdx + 1 - 60).ToList();
-                primary = window.LastOrDefault(e => messageLines.Contains(e.Line)) ?? window.LastOrDefault();
+                var message = redactor.Redact(blockMessage);
+                primary = new LogError(LaunchConditionCode, message, failureIdx + 1);
+                blockExplanation = DowngradeText().IsMatch(blockMessage)
+                    ? new ErrorExplanation(LaunchConditionCode, "Downgrade refused",
+                        $"The package refused to install because a newer version is already on the machine: \"{message}\".",
+                        "Uninstall the newer version first, or install a package with a higher version number.")
+                    : new ErrorExplanation(LaunchConditionCode, "Blocked by a launch condition",
+                        $"The package checked a requirement before installing and it was not met: \"{message}\".",
+                        "Fix what the message says (the machine does not meet a requirement of the package), or change the requirement in the project, then install again.");
             }
-            primary ??= redactedErrors.FirstOrDefault();
-            if (primary is null && mutexBusy)
-                primary = new LogError(1618, "Another installation is in progress.", 0);
+            else
+            {
+                var real = redactedErrors.Where(e => !MsiErrorCatalog.IsBenign(e.Code, e.Message)).ToList();
+                if (failureIdx >= 0)
+                {
+                    var window = real.Where(e => e.Line <= failureIdx + 1 && e.Line >= failureIdx + 1 - 60).ToList();
+                    primary = window.LastOrDefault(e => messageLines.Contains(e.Line)) ?? window.LastOrDefault();
+                }
+
+                primary ??= real.FirstOrDefault();
+                if (primary is null && mutexBusy)
+                    primary = new LogError(1618, "Another installation is in progress.", 0);
+            }
         }
 
+        // Benign notes stay in the list but come after the real errors.
+        redactedErrors = [.. redactedErrors.Where(e => !MsiErrorCatalog.IsBenign(e.Code, e.Message)),
+            .. redactedErrors.Where(e => MsiErrorCatalog.IsBenign(e.Code, e.Message))];
+
         var exitExplanation = exitCode is { } ec ? MsiErrorCatalog.ForExitCode(ec) : null;
-        var explanation = primary is { } p0 ? MsiErrorCatalog.ForMessage(p0.Code) : null;
+        var explanation = blockExplanation ?? (primary is { } p0 ? MsiErrorCatalog.ForMessage(p0.Code) : null);
         if (explanation is null && outcome == LogOutcome.Failed)
             explanation = exitExplanation;
         var exitExtra = exitExplanation is not null && !ReferenceEquals(exitExplanation, explanation) && outcome == LogOutcome.Failed
@@ -307,6 +351,12 @@ public static partial class MsiLogAnalyzer
 
     [GeneratedRegex(@"Product: (?<p>.+?) -- (?:Installation|Removal|Configuration)(?: operation)? (?<r>completed successfully|failed)")]
     private static partial Regex ProductResult();
+
+    [GeneratedRegex(@"Product: (?<p>.+?) -- (?<m>.+)$")]
+    private static partial Regex ProductMessage();
+
+    [GeneratedRegex(@"newer version|downgrade|later version", RegexOptions.IgnoreCase)]
+    private static partial Regex DowngradeText();
 
     [GeneratedRegex(@"Product Name: (?<n>.+?)\. Product Version: (?<v>.+?)\. Product Language: \d+\. Manufacturer: .*?Installation success or error status: (?<s>\d+)")]
     private static partial Regex ProductInfo();

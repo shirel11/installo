@@ -40,14 +40,20 @@ public sealed class MsiExplainerTests : BuildTestBase
         Assert.True(e.Registry.Total >= 0);
     }
 
-    [Theory]
-    [InlineData(InstallScope.PerUser, ExplainScope.Either)]
-    [InlineData(InstallScope.Dual, ExplainScope.Either)]
-    public void Single_package_authoring_scopes(InstallScope scope, ExplainScope expected)
+    [Fact]
+    public void Dual_scope_is_single_package_authoring()
     {
-        var e = MsiExplainer.Explain(BuildOk(NewProject(p => p with { Scope = scope })).OutputPath!);
-        Assert.Equal(expected, e.Scope);
+        var e = MsiExplainer.Explain(BuildOk(NewProject(p => p with { Scope = InstallScope.Dual })).OutputPath!);
+        Assert.Equal(ExplainScope.Either, e.Scope);
         Assert.Contains("per-user by default", e.ScopeNote, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PerUser_scope_is_per_user_even_when_elevated()
+    {
+        var e = MsiExplainer.Explain(BuildOk(NewProject(p => p with { Scope = InstallScope.PerUser })).OutputPath!);
+        Assert.Equal(ExplainScope.PerUser, e.Scope);
+        Assert.Contains("even when started elevated", e.ScopeNote, StringComparison.Ordinal);
     }
 
     [Fact]

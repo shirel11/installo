@@ -242,25 +242,11 @@ public sealed class MsiBuilderTests : BuildTestBase
     {
         var first = BuildOk(NewProject(), "one.msi").OutputPath!;
         var second = BuildOk(NewProject(), "two.msi").OutputPath!;
-        Assert.Equal(Dump(first), Dump(second));
+        AssertSameDump(first, second);
         Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
     }
 
-    [Fact]
-    public void Build_UsesSourceDateEpochWhenSet()
-    {
-        var old = Environment.GetEnvironmentVariable("SOURCE_DATE_EPOCH");
-        try
-        {
-            Environment.SetEnvironmentVariable("SOURCE_DATE_EPOCH", "1700000000");
-            using var db = MsiDatabase.OpenReadOnly(BuildOk(NewProject()).OutputPath!);
-            Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000).UtcDateTime, db.SummaryInfo.CreateTime);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("SOURCE_DATE_EPOCH", old);
-        }
-    }
+    // Build_UsesSourceDateEpochWhenSet lives in ProcessEnvironmentTests: it changes a process-wide variable.
 
     [Theory]
     [InlineData(Platform.X86, "Intel;1033", "ProgramFilesFolder", "0")]
@@ -278,15 +264,50 @@ public sealed class MsiBuilderTests : BuildTestBase
         Assert.All(Query(msi, "SELECT `Attributes` FROM `Component`", 1), r => Assert.Equal(componentAttributes, r[0]));
     }
 
-    [Theory]
-    [InlineData(InstallScope.PerUser)]
-    [InlineData(InstallScope.Dual)]
-    public void Build_PerUserAndDual_UseSinglePackageAuthoring(InstallScope scope)
+    [Fact]
+    public void Build_Dual_UsesSinglePackageAuthoring()
     {
-        var msi = BuildOk(NewProject(p => p with { Scope = scope })).OutputPath!;
+        var msi = BuildOk(NewProject(p => p with { Scope = InstallScope.Dual })).OutputPath!;
         var props = Properties(msi);
         Assert.Equal("2", props["ALLUSERS"]);
         Assert.Equal("1", props["MSIINSTALLPERUSER"]);
+        using var db = MsiDatabase.OpenReadOnly(msi);
+        Assert.Equal(10, db.SummaryInfo.WordCount);
+    }
+
+    [Theory]
+    [InlineData(InstallScope.PerMachine)]
+    [InlineData(InstallScope.PerUser)]
+    public void Build_SetsArpInstallLocationAfterCostFinalize(InstallScope scope)
+    {
+        var msi = BuildOk(NewProject(p => p with { Scope = scope })).OutputPath!;
+        var action = Query(msi, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction` WHERE `Action`='InstalloSetArpLocation'", 4).Single();
+        Assert.Equal("51", action[1]);
+        Assert.Equal("ARPINSTALLLOCATION", action[2]);
+        Assert.Equal("[INSTALLDIR]", action[3]);
+        var seq = Query(msi, "SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`='InstalloSetArpLocation'", 1).Single();
+        var cost = Query(msi, "SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action`='CostFinalize'", 1).Single();
+        Assert.True(int.Parse(seq[0]!) > int.Parse(cost[0]!));
+    }
+
+    [Theory]
+    [InlineData(@"[LocalAppDataFolder]Acme\App")]
+    [InlineData(@"[LocalAppDataFolder]\Acme\App")]
+    public void Build_InstallDir_AcceptsFolderPropertyWithOrWithoutBackslash(string installDir)
+    {
+        var result = Build(NewProject(p => p with { Scope = InstallScope.PerUser, InstallDir = installDir }));
+        Assert.DoesNotContain(Errors(result), d => d.Code == BuildCodes.InvalidInstallDir);
+    }
+
+    [Fact]
+    public void Build_PerUser_IsTrulyPerUserEvenWhenElevated()
+    {
+        // ALLUSERS unset means the per-user context even for an elevated run (Microsoft docs, ALLUSERS property).
+        // ALLUSERS=2 would let an elevated run go per-machine (ARP entry in HKLM) and ignore MSIINSTALLPERUSER.
+        var msi = BuildOk(NewProject(p => p with { Scope = InstallScope.PerUser })).OutputPath!;
+        var props = Properties(msi);
+        Assert.DoesNotContain("ALLUSERS", props.Keys);
+        Assert.DoesNotContain("MSIINSTALLPERUSER", props.Keys);
         using var db = MsiDatabase.OpenReadOnly(msi);
         Assert.Equal(10, db.SummaryInfo.WordCount);
     }

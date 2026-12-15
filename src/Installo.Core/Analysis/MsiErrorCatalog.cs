@@ -54,7 +54,7 @@ public static class MsiErrorCatalog
         E(1935, "Assembly installation error", "Installing an assembly (.NET or Win32) failed. The HRESULT in the message is the cause.", "Check the HRESULT, repair the .NET Framework / VC++ runtime, and make sure the assembly is intact."),
         E(1601, "Out of disk space", "The volume does not have enough free space.", "Free disk space on the shown volume and retry."),
         E(1603, "File held in use", "A file is held by a running process (message text shows the process).", "Close the process shown or let Restart Manager restart it."),
-        E(2203, "Cannot open database file", "The MSI (or the cached copy) cannot be opened. The system error says why (3 = path not found, 5 = access denied).", "Check the path and permissions. For a missing cached package in C:\\Windows\\Installer use 'installo doctor'."),
+        E(2203, "Cannot open database file", "The MSI (or the cached copy) cannot be opened (when the file is inprogressinstallinfo.ipi this is a harmless note: the installer looked for an earlier interrupted install and found none). The system error says why (3 = path not found, 5 = access denied).", "Check the path and permissions. For a missing cached package in C:\\Windows\\Installer use 'installo doctor'."),
         E(2205, "Table does not exist", "Normally harmless: Windows Installer probes optional tables (such as Error) that the package does not have.", "Ignore unless this is the only clue near the failure."),
         E(2219, "Invalid Installer database format", "The MSI file is corrupt or not an MSI.", "Rebuild or download the file again."),
         E(2228, "Unknown table in SQL query", "Normally harmless: an optional table (such as Error) is missing in the package.", "Ignore unless it appears right at the failure."),
@@ -88,6 +88,15 @@ public static class MsiErrorCatalog
 
     /// <summary>Message numbers that appear in healthy logs and should not be reported as the cause.</summary>
     public static bool IsNoise(int code) => code is 2205 or 2228 or 2262;
+
+    /// <summary>
+    /// Notes that appear in healthy logs and in blocked installs alike: 2203 on <c>inprogressinstallinfo.ipi</c> (the
+    /// installer probing for an earlier interrupted install) and 1402 on the <c>MS Setup (ACME)\User Info</c> key (the
+    /// optional user name and company lookup). They must never be reported as the cause of a failure.
+    /// </summary>
+    public static bool IsBenign(int code, string message) =>
+        (code == 2203 && message.Contains(".ipi", StringComparison.OrdinalIgnoreCase))
+        || (code == 1402 && message.Contains("MS Setup (ACME)", StringComparison.OrdinalIgnoreCase));
 
     private static ErrorExplanation E(int code, string title, string explanation, string fix) =>
         new(code, title, explanation, fix);

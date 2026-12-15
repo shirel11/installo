@@ -125,24 +125,7 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.True(MsiHasTable(arm.OutputPath!, "Dialog"));
     }
 
-    [Fact]
-    public void EmbeddedUiLocator_UsesTheEnvironmentOverrideFirst()
-    {
-        var folder = Path.Combine(Root, "eui", "x64");
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, EmbeddedUiRows.DllFileName), "x");
-        var old = Environment.GetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable, Path.Combine(Root, "eui"));
-            Assert.Equal(Path.Combine(folder, EmbeddedUiRows.DllFileName), EmbeddedUiLocator.FindDll("X64")!.FullName);
-            Assert.Throws<ArgumentException>(() => EmbeddedUiLocator.FindDll("mips"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(EmbeddedUiLocator.DllDirectoryVariable, old);
-        }
-    }
+    // EmbeddedUiLocator_UsesTheEnvironmentOverrideFirst lives in ProcessEnvironmentTests: it changes a process-wide variable.
 
     [BothNativeDllsFact]
     public void ModernStyle_AddsEmbeddedUiRowsWithLogoAndLicense()

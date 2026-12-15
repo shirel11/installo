@@ -157,17 +157,64 @@ internal static class SandboxRunner
     }
 
     /// <summary>Starts the sandbox and waits up to <paramref name="timeout"/> for <c>results.json</c>. Returns null on timeout.</summary>
-    public static SandboxResult? Run(string wsb, string workFolder, TimeSpan timeout) =>
-        Run(wsb, workFolder, SandboxFiles.ResultName, timeout, SandboxResult.Parse);
+    public static SandboxResult? Run(string wsb, string workFolder, TimeSpan timeout, bool keepOpen = false) =>
+        Run(wsb, workFolder, SandboxFiles.ResultName, timeout, SandboxResult.Parse, keepOpen);
+
+    /// <summary>Process names of Windows Sandbox (host side) that <see cref="Close"/> ends.</summary>
+    private static readonly string[] SandboxProcessNames = ["WindowsSandboxRemoteSession", "WindowsSandboxClient", "WindowsSandbox"];
+
+    /// <summary>
+    /// Closes the Sandbox this tool started: waits up to <paramref name="grace"/> for the guest shutdown to finish on its own,
+    /// then ends the host processes. <see cref="Run{T}"/> refuses to start while another Sandbox runs, so these processes are ours.
+    /// </summary>
+    public static void Close(TimeSpan grace)
+    {
+        var clock = Stopwatch.StartNew();
+        while (IsRunning() && clock.Elapsed < grace)
+            Thread.Sleep(1000);
+        foreach (var name in SandboxProcessNames)
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // Already gone or not ours to end.
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Starts the sandbox and waits up to <paramref name="timeout"/> for the result file <paramref name="resultName"/>
     /// (relative to the work folder). The text is handed to <paramref name="parse"/>; a <see cref="JsonException"/> means the file is still
     /// being written, so the next poll tries again. Returns null on timeout.
     /// </summary>
-    public static T? Run<T>(string wsb, string workFolder, string resultName, TimeSpan timeout, Func<string, T> parse) where T : class
+    public static T? Run<T>(string wsb, string workFolder, string resultName, TimeSpan timeout, Func<string, T> parse, bool keepOpen = false) where T : class
     {
-        using var started = Process.Start(new ProcessStartInfo(ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false });
+        // No console is needed: no handles are inherited or redirected, so a hidden or detached start behaves the same.
+        using var started = Process.Start(new ProcessStartInfo(ExecutablePath, $"\"{wsb}\"") { UseShellExecute = false, CreateNoWindow = false });
+        try
+        {
+            return WaitForResult(workFolder, resultName, timeout, parse);
+        }
+        finally
+        {
+            // Success, timeout or an exception: the Sandbox does not outlive the command unless --keep-open was given.
+            if (!keepOpen)
+                Close(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    private static T? WaitForResult<T>(string workFolder, string resultName, TimeSpan timeout, Func<string, T> parse) where T : class
+    {
         var resultPath = Path.Combine(workFolder, resultName);
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < timeout)

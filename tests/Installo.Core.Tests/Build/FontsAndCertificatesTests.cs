@@ -377,6 +377,6 @@ public sealed class FontsAndCertificatesTests : BuildTestBase
             Fonts = [new FontSpec("fonts/Acme.ttf")],
             Certificates = [new CertificateSpec(certs.Cer, CertificateStore.TrustedPeople), new CertificateSpec(certs.Pfx, CertificateStore.My)],
         });
-        Assert.Equal(Dump(BuildOk(project, "a.msi").OutputPath!), Dump(BuildOk(project, "b.msi").OutputPath!));
+        AssertSameDump(BuildOk(project, "a.msi").OutputPath!, BuildOk(project, "b.msi").OutputPath!);
     }
 }

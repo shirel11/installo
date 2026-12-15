@@ -238,7 +238,7 @@ public static class BuildPipeline
         else
         {
             Progress("[5/8] Validating (ICE)");
-            all.AddRange(IceValidator.Validate(msi));
+            all.AddRange(IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser));
             if (HasErrors(all, false))
                 return Finish(null);
         }

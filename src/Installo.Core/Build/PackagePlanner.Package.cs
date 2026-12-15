@@ -87,9 +87,13 @@ internal sealed partial class PackagePlanner
     }
 
     /// <summary>
-    /// Scope: PerMachine sets ALLUSERS=1. PerUser and Dual use Microsoft's single-package authoring: ALLUSERS=2 with
-    /// MSIINSTALLPERUSER=1 (per-user by default, per-machine only when the user asks for it), plus the "no elevation" bit
-    /// in the summary word count.
+    /// Scope (Microsoft docs: ALLUSERS property, MSIINSTALLPERUSER property, Single Package Authoring):
+    /// PerMachine sets ALLUSERS=1. PerUser sets neither ALLUSERS nor MSIINSTALLPERUSER: "if ALLUSERS is not set, the
+    /// system uses the per-user installation context", even when the installer runs elevated, so the Add/Remove Programs
+    /// entry goes to HKCU. ALLUSERS=2 must not be used for PerUser: it lets an elevated run switch to per-machine (HKLM)
+    /// and MSIINSTALLPERUSER is then ignored. Dual uses single-package authoring: ALLUSERS=2 with MSIINSTALLPERUSER=1
+    /// (per-user by default, per-machine only when the user asks for it). PerUser and Dual also set the "no elevation"
+    /// bit in the summary word count.
     /// </summary>
     private void BuildProperties(string productCode)
     {
@@ -109,7 +113,7 @@ internal sealed partial class PackagePlanner
         {
             props["ALLUSERS"] = "1";
         }
-        else
+        else if (_project.Scope == InstallScope.Dual)
         {
             props["ALLUSERS"] = "2";
             props["MSIINSTALLPERUSER"] = "1";
@@ -223,6 +227,8 @@ internal sealed partial class PackagePlanner
     /// to the UI builder. The upgrade actions are added: FindRelatedProducts, MigrateFeatureStates (after CostFinalize) and,
     /// in the execute sequence, RemoveExistingProducts between InstallValidate and InstallInitialize.
     /// </summary>
+    private const string SetArpLocationAction = "InstalloSetArpLocation";
+
     private void BuildSequences()
     {
         // A fixed ProductCode is a minor upgrade: no FindRelatedProducts or MigrateFeatureStates.
@@ -244,6 +250,12 @@ internal sealed partial class PackagePlanner
         {
             execExtras.Add(new StandardAction("MsiConfigureServices", 5850, "VersionNT"));
         }
+
+        // ARPINSTALLLOCATION fills "InstallLocation" of the Add/Remove Programs entry. A type 51 action (property set from
+        // a formatted string) right after CostFinalize, when INSTALLDIR is final, in the execute sequence only: it also
+        // runs on the server in UI installs, where it sees the folder the user picked.
+        _rows.Add(MsiTables.CustomAction, SetArpLocationAction, 51, "ARPINSTALLLOCATION", "[INSTALLDIR]", null);
+        execExtras.Add(new StandardAction(SetArpLocationAction, 1010));
 
         AddSequence(MsiTables.InstallExecuteSequence, StandardActions.InstallExecuteSequence, execExtras);
         AddSequence(MsiTables.InstallUISequence, StandardActions.InstallUISequence, upgradeCommon);

@@ -108,7 +108,7 @@ internal static partial class Commands
             var wsb = SandboxRunner.Prepare(work, msi, baseline, manufacturer, ctx.Args.Has("keep-open"),
                 project?.Expect, project?.Platform ?? Platform.X64, project?.Scope ?? InstallScope.PerMachine, properties, modifyPlan, rollback);
             ctx.Progress($"Starting Windows Sandbox, waiting up to {minutes} minutes");
-            result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes));
+            result = SandboxRunner.Run(wsb, work, TimeSpan.FromMinutes(minutes), ctx.Args.Has("keep-open"));
             logs = Path.Combine(work, "logs");
         }
         catch (InvalidOperationException ex)
@@ -124,11 +124,28 @@ internal static partial class Commands
 
         if (result is null)
         {
-            ctx.Err.WriteLine($"error: timed out after {minutes} minutes without results. Logs so far: {logs}");
+            var message = $"error: timed out after {minutes} minutes without results.{(ctx.Args.Has("keep-open") ? "" : " The Sandbox was closed.")} Logs so far: {logs}";
+            ctx.Err.WriteLine(message);
+            WriteFinalReport(work, message); // a run without a console still leaves a readable verdict
             return 1;
         }
 
-        return ReportTest(ctx, result, logs);
+        var exit = ReportTest(ctx, result, logs);
+        WriteFinalReport(work, exit == 0 ? "Test passed." : "Test failed. See results.json and the logs in this folder.");
+        return exit;
+    }
+
+    /// <summary>Writes <c>installo-test-result.txt</c> in the work folder, so the verdict exists even when the command ran without a console.</summary>
+    private static void WriteFinalReport(string work, string text)
+    {
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "installo-test-result.txt"), text + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The report is a convenience; the exit code remains the result.
+        }
     }
 
     internal static int ReportTest(CommandContext ctx, SandboxResult result, string logs)

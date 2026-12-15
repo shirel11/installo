@@ -115,7 +115,7 @@ public sealed class InstanceTests : BuildTestBase
             Assert.Equal(Properties(a)["UpgradeCode"], Properties(b)["UpgradeCode"]);
         }
 
-        Assert.Equal(Dump(first), Dump(second));
+        AssertSameDump(first, second);
         Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(second));
     }
 

@@ -147,6 +147,25 @@ public abstract class BuildTestBase : IDisposable
         return sb.ToString();
     }
 
+    /// <summary>Asserts two MSIs have identical <see cref="Dump"/> output and, on a difference, reports the first differing line with context.</summary>
+    protected static void AssertSameDump(string expectedMsi, string actualMsi)
+    {
+        var a = Dump(expectedMsi).Split('\n');
+        var b = Dump(actualMsi).Split('\n');
+        for (var i = 0; i < Math.Max(a.Length, b.Length); i++)
+        {
+            var left = i < a.Length ? a[i].TrimEnd('\r') : "<end>";
+            var right = i < b.Length ? b[i].TrimEnd('\r') : "<end>";
+            if (left == right)
+            {
+                continue;
+            }
+
+            var table = a.Take(i + 1).LastOrDefault(l => l.StartsWith("== ", StringComparison.Ordinal)) ?? "?";
+            Assert.Fail($"MSI dumps differ at line {i + 1} (section '{table.TrimEnd('\r')}'):{Environment.NewLine}  first : {left}{Environment.NewLine}  second: {right}");
+        }
+    }
+
     protected static (string? Version, string? Language) SystemExeVersion() =>
         FileInfoReader.GetFileVersion(Path.Combine(Environment.SystemDirectory, "hostname.exe"));
 }

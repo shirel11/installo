@@ -53,7 +53,7 @@ public static class Program
     };
 
     private static Task<int> Main(string[] args) =>
-        RunAsync(args, Console.Out, Console.Error, ansiCapable: !Console.IsOutputRedirected);
+        RunAsync(args, new SafeWriter(Console.Out), new SafeWriter(Console.Error), ansiCapable: !Console.IsOutputRedirected && Environment.UserInteractive);
 
     /// <summary>Runs the tool in-process and returns the exit code (0 success, 1 errors, 2 unexpected failure).</summary>
     /// <param name="args">Command line arguments.</param>
@@ -289,6 +289,34 @@ public static class Program
     {
         var info = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         return (info ?? "0.0.0").Split('+')[0];
+    }
+
+    /// <summary>
+    /// Console writer that ignores I/O errors. A command started without a console (hidden or detached, for example from a
+    /// script) can get invalid standard handles; progress output must not end such a long running command half way.
+    /// </summary>
+    private sealed class SafeWriter(TextWriter inner) : TextWriter
+    {
+        public override System.Text.Encoding Encoding => inner.Encoding;
+
+        public override void Write(char value) => Try(() => inner.Write(value));
+
+        public override void Write(string? value) => Try(() => inner.Write(value));
+
+        public override void WriteLine(string? value) => Try(() => inner.WriteLine(value));
+
+        public override void Flush() => Try(inner.Flush);
+
+        private static void Try(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 }
 

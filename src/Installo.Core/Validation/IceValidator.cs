@@ -19,6 +19,32 @@ public static unsafe class IceValidator
     private static readonly object Gate = new();
     private static List<List<string>>? s_captured;
 
+    /// <summary>
+    /// ICE91 warns once per file that is installed to a per-user folder (for example LocalAppData), because such a file
+    /// would be shared by users in a per-machine package. For <c>scope: perUser</c> that is exactly the intended layout,
+    /// so the warnings are replaced by one informational line with the count. Other scopes are returned unchanged.
+    /// </summary>
+    /// <param name="diagnostics">ICE results.</param>
+    /// <param name="perUser">True when the project scope is perUser.</param>
+    public static IReadOnlyList<Diagnostic> CollapsePerUserIce91(IReadOnlyList<Diagnostic> diagnostics, bool perUser)
+    {
+        if (!perUser)
+        {
+            return diagnostics;
+        }
+
+        var ice91 = diagnostics.Where(d => d.Code.Equals("ICE91", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (ice91.Count == 0)
+        {
+            return diagnostics;
+        }
+
+        var result = diagnostics.Where(d => !ice91.Contains(d)).ToList();
+        result.Add(new Diagnostic("ICE91", Severity.Info,
+            $"{ice91.Count} file(s) are installed to per-user folders. This is expected for a per-user package (ICE91 is shown once instead of per file)."));
+        return result;
+    }
+
     /// <summary>Validates <paramref name="msiPath"/> and returns ICE errors and warnings as diagnostics.</summary>
     /// <param name="msiPath">The package to validate. It is not modified (a temp copy is used).</param>
     /// <param name="cubPath">Path to darice.cub, or null to locate it automatically.</param>

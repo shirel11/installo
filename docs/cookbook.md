@@ -209,6 +209,8 @@ environment:
 
 With `scope: perUser`, `[ProgramFiles]` maps to `%LocalAppData%\Programs`. Installo warns (INS3016) when a per-user package still contains something that needs administrator rights, such as HKLM values, machine environment variables, services or firewall rules. That mix triggers repair prompts, so fix it rather than ignoring it. Use `scope: dual` to let the user choose.
 
+How the scopes are written (Microsoft docs: ALLUSERS property, MSIINSTALLPERUSER property, Single Package Authoring): `perMachine` sets `ALLUSERS=1`. `perUser` sets no `ALLUSERS` and no `MSIINSTALLPERUSER`, because an unset `ALLUSERS` always means the per-user context, even when the installer runs elevated, so the Add/Remove Programs entry is under HKCU; `ALLUSERS=2` would let an elevated run switch to per-machine. `dual` sets `ALLUSERS=2` and `MSIINSTALLPERUSER=1` (per-user by default, per-machine on request). `perUser` and `dual` also set the "elevated privileges are not required" bit of the summary Word Count. Every scope sets `ARPINSTALLLOCATION` to the install folder. Installo reports ICE91 (one warning per file in a per-user folder) as a single info line for `perUser`.
+
 ## Config edits with properties
 
 Write values into an installed JSON or XML file at install time. The value can reference a public property, so IT can set it on the command line.
