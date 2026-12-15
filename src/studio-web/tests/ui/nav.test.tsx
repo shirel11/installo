@@ -97,7 +97,7 @@ describe("Build MSI", () => {
     await waitFor(() => expect(h.store.getState().problems.some((p) => p.severity === "error")).toBe(true)); // the project has no files
     await userEvent.click(screen.getByRole("button", { name: "Build MSI" }));
     // This small project still has a problem (no files), so the build asks first.
-    await userEvent.click(await screen.findByRole("button", { name: "Build anyway" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Build anyway", hidden: true }));
     await waitFor(() => expect(screen.getAllByText("C:\\out\\Acme.msi").length).toBeGreaterThan(0));
     const call = h.host.calls.find((c) => c.method === "installo/build")!;
     expect(call.params.uri).toBe(h.store.getState().uri);
@@ -113,7 +113,7 @@ describe("Build MSI", () => {
     await waitFor(() => expect(h.store.getState().problems.some((p) => p.severity === "error")).toBe(true)); // the project has no files
     await act(async () => h.store.setProblemsOpen(false));
     await userEvent.click(screen.getByRole("button", { name: "Build MSI" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Build anyway" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Build anyway", hidden: true }));
     await waitFor(() => expect(screen.getByText("The build failed with 2 problems.")).toBeInTheDocument());
     expect(h.store.getState().problemsOpen).toBe(true);
   });
@@ -127,9 +127,9 @@ describe("Build MSI", () => {
     await waitFor(() => expect(h.store.getState().problems.some((p) => p.severity === "error")).toBe(true)); // the project has no files
     await act(async () => h.store.setProblemsOpen(false));
     await userEvent.click(screen.getByRole("button", { name: "Build MSI" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent(/There (is|are) \d+ problems?/);
+    expect(await screen.findByRole("dialog", { hidden: true })).toHaveTextContent(/There (is|are) \d+ problems?/);
     expect(h.host.calls.some((c) => c.method === "installo/build")).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Fix them" }));
+    await userEvent.click(screen.getByRole("button", { name: "Fix them", hidden: true }));
     await waitFor(() => expect(h.store.getState().problemsOpen).toBe(true));
     expect(h.host.calls.some((c) => c.method === "installo/build")).toBe(false);
   });

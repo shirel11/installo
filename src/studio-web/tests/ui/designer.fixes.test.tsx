@@ -31,7 +31,10 @@ async function open(text: string, step?: string, opts: { locale?: "en" | "he" } 
   const h = await renderStudio({ text, locale: opts.locale });
   await act(async () => h.store.navigate("experience"));
   await act(async () => h.store.setAdvanced(false));
-  if (step) await userEvent.click(within(strip()).getByRole("button", { name: step }));
+  if (step) {
+    await userEvent.click(within(strip()).getByRole("button", { name: step }));
+    await waitFor(() => expect(within(strip()).getByRole("button", { name: step })).toHaveAttribute("aria-current", "step"));
+  }
   return h;
 }
 const strip = () => screen.getByRole("toolbar", { name: /Screens of the installer|מסכי ההתקנה/ });
@@ -301,7 +304,6 @@ describe("D9: the designer gets the room", () => {
   it("puts the toast over the content: it is not in the flow of the strip", async () => {
     await open(BOTH, "Database");
     await userEvent.click(screen.getByRole("button", { name: "עברית" }));
-    expect([document.querySelectorAll("[data-block-path]").length, document.querySelector("[data-designer]")?.textContent?.slice(0,200), [...document.querySelectorAll("[data-flow-step],[aria-current=step]")].map((e) => e.textContent)]).toEqual([]);
     await userEvent.dblClick(block("Text: Welcome").querySelector("[data-edit='text']") as HTMLElement);
     const box = await screen.findByRole("textbox", { name: "Edit text: Text: Welcome" });
     await userEvent.clear(box);

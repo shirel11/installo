@@ -6,7 +6,7 @@ import { useT } from "../state/context";
 import type { ButtonItem } from "../screens/experience/buttons";
 import { whyNotHide } from "../screens/experience/buttons";
 import { useBarPlacement, type Box } from "./barPlacement";
-import { footerDropAt, footerLine } from "./footerDrag";
+import { footerDropAt, footerLine, swallowNextClick } from "./footerDrag";
 import type { ButtonRenderInfo } from "./replica";
 import { useController } from "./useController";
 
@@ -77,7 +77,7 @@ export function ButtonShell({ info, rtl, onEdit }: { info: ButtonRenderInfo; rtl
         if (item.std) ctl.moveButtonTo(item, drop.index);
         else ctl.moveButtonToSide(item, drop.index, drop.side);
         // The click that follows the drag must not toggle anything.
-        window.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+        swallowNextClick();
       }
     };
     cleanup.current = () => {

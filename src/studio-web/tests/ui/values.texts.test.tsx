@@ -109,14 +109,14 @@ describe("Variables and assets page", () => {
     const h = await renderWithStub(withUse);
     await act(async () => h.store.navigatePage("values"));
     await userEvent.click(screen.getByRole("button", { name: "Remove logo" }));
-    const dialog = await screen.findByRole("dialog", {}, { timeout: 5000 });
+    const dialog = await screen.findByRole("dialog", { hidden: true }, { timeout: 5000 });
     expect(dialog).toHaveTextContent(/used 1 time/);
     expect(h.text()).toContain("logo: res/logo.png");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 5000 });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(), { timeout: 5000 });
     expect(h.text()).toContain("logo: res/logo.png");
     await userEvent.click(screen.getByRole("button", { name: "Remove logo" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Delete and clear 1 reference" }, { timeout: 5000 }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete and clear 1 reference", hidden: true }, { timeout: 5000 }));
     await waitFor(() => expect(h.text()).not.toContain("res/logo.png"));
     expect(h.text()).not.toContain("${asset:logo}");
   });

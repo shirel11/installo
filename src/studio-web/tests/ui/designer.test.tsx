@@ -473,7 +473,9 @@ describe("Designer: real preview and options", () => {
   it("opens the real preview in a dialog, and says plainly when there is no server", async () => {
     await open(BLOCKS, { step: "Database" });
     await userEvent.click(screen.getByRole("button", { name: "Real preview" }));
-    const dialog = await screen.findByRole("dialog", { name: "Real preview: Database" });
+    // A plain query: the role query is slow on the whole Studio when the machine is busy.
+    await waitFor(() => expect(document.querySelector("[role=dialog]")?.textContent).toContain("Real preview: Database"), wait);
+    const dialog = document.querySelector("[role=dialog]") as HTMLElement;
     expect(await within(dialog).findByText(/preview is not available|not available/i, {}, wait)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

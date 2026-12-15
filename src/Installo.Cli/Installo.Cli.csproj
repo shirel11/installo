@@ -25,11 +25,12 @@
   <!--
     The updater that products with updates get is published next to the tool, into the updater folder (found by
     UpdaterLocator). It is self-contained (single file, trimmed, about 15 MB) because end-user machines usually do not
-    have the .NET runtime. Set UpdaterSelfContained=false for a small framework-dependent copy.
+    have the .NET runtime. It is built into its own bin and obj folders, so that it does not collide with the plain
+    build of the same project (the tests reference it) when both run in one solution build. Set UpdaterSelfContained=false for a small framework-dependent copy.
   -->
   <Target Name="PublishUpdater" AfterTargets="Build">
     <PropertyGroup>
-      <UpdaterPublishProperties>Configuration=$(Configuration);SelfContained=true;DebugType=none;GenerateDocumentationFile=false;PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))updater\</UpdaterPublishProperties>
+      <UpdaterPublishProperties>Configuration=$(Configuration);SelfContained=true;DebugType=none;GenerateDocumentationFile=false;OutputPath=bin\publish\$(Configuration)\;IntermediateOutputPath=obj\publish\$(Configuration)\;PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))updater\</UpdaterPublishProperties>
     </PropertyGroup>
     <MSBuild Projects="..\Installo.Updater\Installo.Updater.csproj" Targets="Publish" Condition="'$(UpdaterSelfContained)' != 'false'" Properties="$(UpdaterPublishProperties)" />
     <ItemGroup Condition="'$(UpdaterSelfContained)' == 'false'">
