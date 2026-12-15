@@ -146,4 +146,27 @@ public sealed class InstallerTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Old_download_folders_are_removed_and_recent_ones_kept()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "installo-upd-clean-" + Guid.NewGuid().ToString("N"));
+        var old = Directory.CreateDirectory(Path.Combine(root, "Installo-Update-old")).FullName;
+        File.WriteAllText(Path.Combine(old, "update.msi"), "x");
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
+        var recent = Directory.CreateDirectory(Path.Combine(root, "Installo-Update-new")).FullName;
+        var other = Directory.CreateDirectory(Path.Combine(root, "something-else")).FullName;
+        Directory.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddDays(-2));
+        try
+        {
+            UpdateInstaller.RemoveOldDownloads(root);
+            Assert.False(Directory.Exists(old));
+            Assert.True(Directory.Exists(recent));
+            Assert.True(Directory.Exists(other));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
