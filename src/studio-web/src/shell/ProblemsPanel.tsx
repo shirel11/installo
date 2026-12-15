@@ -1,6 +1,7 @@
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
 import { ChevronDown16Regular, ChevronUp16Regular, ErrorCircle16Filled, Info16Filled, Warning16Filled } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { DiagnosticText, diagnosticLabel } from "../components/DiagnosticText";
 import { useStore, useStudio, useT } from "../state/context";
 import { problemSummary, tally, type Severity } from "../state/problems";
 import { useQuickFixes } from "../state/serverTools";
@@ -62,10 +63,10 @@ export function ProblemsPanel() {
             {s.problems.map((p) => (
               <li key={p.id}>
                 <div className={styles.item}>
-                  <Button appearance="subtle" className={styles.row} aria-label={`${t(`severity.${p.severity}` as never)}: ${p.code ? p.code + " " : ""}${p.message}`} onClick={() => store.goToProblem(p)} icon={<span className={styles[p.severity]}>{ICON[p.severity]}</span>}>
+                  <Button appearance="subtle" className={styles.row} aria-label={`${t(`severity.${p.severity}` as never)}: ${p.code ? p.code + " " : ""}${diagnosticLabel(s.locale, p)}`} onClick={() => store.goToProblem(p)} icon={<span className={styles[p.severity]}>{ICON[p.severity]}</span>}>
                     <span className="sr-only">{t(`severity.${p.severity}` as never)}: </span>
                     {p.code && <span className={styles.code}>{p.code}</span>}
-                    <bdi>{p.message}</bdi>
+                    <DiagnosticText code={p.code} message={p.message} yamlCode={p.yamlCode} />
                   </Button>
                   <ProblemActions problem={p} fixes={fixes} whyOpen={why === p.id} onWhy={() => setWhy(why === p.id ? undefined : p.id)} />
                 </div>

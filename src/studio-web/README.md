@@ -32,6 +32,11 @@ npm run screenshots   # needs: npx playwright install chromium
 
 Each area has its own file: `i18n/en/<area>.ts` and `i18n/he/<area>.ts` (shell, nav, ui, overview, start, product, files, prerequisites, screens, look, system, distribute, publish, designer). `en/index.ts` and `he/index.ts` merge them. To add strings, edit only your area's two files, or create `<area>.ts` in both folders and list it in both `index.ts`. A key must exist in both languages and in exactly one file (tests check this).
 
+### Hebrew and code
+
+- `makeT("he")` wraps code in Unicode isolates (U+2066 to U+2069) so punctuation stays put: runs of Latin words with a path, flag or symbol in a Hebrew template, `${...}`, `#RRGGBB`, `[PROPERTY]`, `.ext`, dotted names and versions, and every code-like parameter value (see `needsIsolation`). English output is unchanged. Where JSX is rendered use `<bdi dir="ltr">`.
+- Server diagnostics are localized on the client: `i18n/he/diagnostics.ts` (data, split by code area in `he/diag/`) has one Hebrew sentence per `INS` code and `i18n/en/diagnostics.ts` is generated from `docs/diagnostics.md` (`node scripts/gen-diagnostics-en.mjs`). A test reads the docs, so a new code needs its Hebrew entry. `DiagnosticText` shows the sentence, the quoted values of the English message as left-to-right details, and the original message on a second line; the English UI shows the message as it is. YAML syntax errors use `yaml.*` strings by parser code, Overview suggestions use `sug.kind.*` by kind (`i18n/diagnostics.ts`).
+
 ## Components (`src/components`, tokens in `src/theme/tokens.ts`)
 
 - `Screen` page frame: title, one-line intro, `actions`, content up to 1040px (`wide` for the designer).

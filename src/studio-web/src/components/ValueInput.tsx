@@ -318,9 +318,9 @@ export function ValueInput(props: ValueInputProps) {
       {checks.length > 0 && (
         <div className={styles.chips} role="group" aria-label={t("value.tokens")}>
           {checks.map((c) => (
-            <Tooltip key={c.token} content={c.known ? (c.value ? t("value.tokenValue", { token: c.token, value: c.value }) : c.token) : t("value.unknown", { token: c.token })} relationship="description">
+            <Tooltip key={c.token} content={c.known ? (c.value ? t("value.tokenValue", { token: c.token, value: c.value }) : <bdi dir="ltr">{c.token}</bdi>) : t("value.unknown", { token: c.token })} relationship="description">
               <Badge appearance="outline" color={c.known ? "informative" : "warning"} shape="rounded" className={styles.insertText}>
-                {c.token}
+                <bdi dir="ltr">{c.token}</bdi>
               </Badge>
             </Tooltip>
           ))}

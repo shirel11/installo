@@ -29,6 +29,15 @@ Installo is pre-1.0. Security fixes go into the latest release only.
 | Latest release | Yes |
 | Older releases | No |
 
+## How this repository is protected
+
+- Private vulnerability reporting is enabled (the Security tab, **Report a vulnerability**).
+- Dependabot alerts and security updates are enabled, and Dependabot proposes weekly version updates for NuGet, npm and GitHub Actions (`.github/dependabot.yml`).
+- Secret scanning and push protection are enabled.
+- CodeQL analyzes the C# and JavaScript or TypeScript code (`.github/workflows/codeql.yml`).
+- Third-party GitHub Actions are pinned to commit SHAs.
+- The `main` branch cannot be force pushed or deleted.
+
 ## Safe use
 
 See [docs/security.md](docs/security.md) for signing order, permission linting, DLL planting and how to handle secrets in CI.

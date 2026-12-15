@@ -20,10 +20,11 @@ import { enTexts } from "./texts";
 import { enView } from "./view";
 import { enRefs } from "./refs";
 import { enVariables } from "./variables";
+import { enProblems } from "./problems";
 
 /** Every part, so a test can check that no key is defined twice. */
-export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enValues, enVariables, enTexts, enPickers, enView, enRefs] as const;
+export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enValues, enVariables, enTexts, enPickers, enView, enRefs, enProblems] as const;
 
-export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enValues, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs } as const;
+export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enValues, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs, ...enProblems } as const;
 
 export type StringKey = keyof typeof en;

@@ -1,6 +1,7 @@
 import { Button, Link, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { Wrench16Regular, QuestionCircle16Regular } from "@fluentui/react-icons";
 import { useEffect, useState } from "react";
+import { hasHebrewDiagnostic, localizeDiagnostic } from "../i18n/diagnostics";
 import { canBuild } from "../state/buildRunner";
 import { useStore, useStudio, useT } from "../state/context";
 import type { Problem } from "../state/problems";
@@ -45,6 +46,7 @@ export function ProblemActions({ problem, fixes, onWhy, whyOpen }: { problem: Pr
 /** The inline answer of "Why": what the code means and where the documentation is. */
 export function WhyText({ problem }: { problem: Problem }) {
   const store = useStore();
+  const s = useStudio();
   const t = useT();
   const styles = useStyles();
   const [answer, setAnswer] = useState<CodeExplanation | undefined | "loading">("loading");
@@ -59,9 +61,10 @@ export function WhyText({ problem }: { problem: Problem }) {
   if (answer === "loading") return <p className={styles.why} role="status">{t("why.loading")}</p>;
   if (!answer || !answer.meaning) return <p className={styles.why} role="status">{t("why.unknown")}</p>;
   const href = answer.href ?? problem.href;
+  const local = hasHebrewDiagnostic(problem.code) ? localizeDiagnostic(s.locale, { code: problem.code, message: problem.message }) : undefined;
   return (
     <p className={styles.why} role="status">
-      <bdi>{answer.meaning}</bdi>
+      {local ? <>{local.text} <bdi dir="auto" lang="en">{answer.meaning}</bdi></> : <bdi>{answer.meaning}</bdi>}
       {href && (
         <>
           {" "}

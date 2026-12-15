@@ -8,6 +8,19 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 
 ### Added
 
+- **Installo Studio, the visual editor.** A React and Fluent UI web app with three hosts: a desktop app (WPF and WebView2, with auto save), a VS Code extension and a Visual Studio extension. Navigation by task (Overview, Product, Variables and assets, What gets installed, Required software, Installer screens, System changes, Build and distribute), a Start page with templates and a new installer wizard, Visual, YAML and Split views, a Problems panel with quick fixes, a command palette, field help, density and size settings, and an English and Hebrew interface. Edits are minimal and keep comments and key order. See the [user guide](docs/user-guide.md).
+- **Installer screen designer.** A drag and drop, WYSIWYG designer for every installer screen: flow strip, toolbox, canvas with in-place text editing, properties, keyboard moves, light and dark, a canvas language, undo and redo, custom pages, and a real preview drawn by the native UI. Editable footer buttons with actions (open a web page, run a program, go to a screen, copy text). See [ui-blocks](docs/ui-blocks.md).
+- **Variables, assets and text keys.** `${name}`, `${asset:name}` and `${text:key}` references, with a value picker (Ctrl+Space), usage counts, "did you mean" checks (`INS1137`, `INS1138`, `INS3128`, `INS3129`) and a Translations page with CSV import and export. See [variables-and-texts](docs/variables-and-texts.md).
+- **Languages.** Eleven built-in installer languages, including Hebrew and Arabic right to left, chosen at run time from the user's Windows languages, with `ui.strings` overrides. See [languages](docs/languages.md).
+- **Requirements.** A `requirements:` section that stops the install early with a clear message (Windows version, architecture, administrator, memory, required or forbidden software, custom conditions). See [requirements](docs/requirements.md).
+- **Drivers.** A `drivers:` section that installs `.inf` drivers with `pnputil`, with rollback. See [drivers](docs/drivers.md).
+- **Nested features.** Optional features can contain features, with a feature selection screen. See [ui-blocks](docs/ui-blocks.md#the-features-screen-optional-features-the-end-user-can-choose).
+- **More commands.** `init --template` with templates for common app types, `import` (WiX, MSI, Inno Setup, Visual Studio setup projects), `suggest`, `explain`, `transform` and `patch`, and `feed`. See the [CLI reference](docs/cli.md).
+- **MSBuild integration.** The `Installo.Build` and `Installo.Sdk` packages. See [msbuild](docs/msbuild.md).
+- **Deterministic output.** Identifiers and table contents are the same for the same input.
+- **Documentation.** A documentation index, a user guide and getting started guide (also in Hebrew), a concepts page, an updated architecture page and contributing guide.
+- **Repository setup.** Dependabot, CodeQL, issue and pull request templates, CODEOWNERS and an `.editorconfig`.
+- **CI fixes.** The Release build, the updater built as AnyCPU so ARM64 test hosts can load it, and the `expect` test using `cmd.exe`.
 - **Authoring.** MSI packages from `installo.yaml` with a JSON Schema (`schema/installo.schema.json`): product identity, files and globs, features, shortcuts, registry values, environment variables, services, properties, upgrade settings.
 - **Direct MSI writing.** Tables through `msi.dll` and cabinets through `cabinet.dll`, without WiX. Deterministic GUIDs (UUIDv5) and identifiers, correct components and key paths, always-on major upgrade.
 - **Parsing diagnostics.** Line numbered messages with stable `INS1xxx` codes and "did you mean" suggestions.
@@ -41,4 +54,5 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 
 ### Not yet available
 
-- Patches (MSP) and a visual editor ([Installo Studio](docs/STUDIO.md) design).
+- Managed custom actions.
+- A published release: there is no NuGet package, installer or editor extension to download yet.

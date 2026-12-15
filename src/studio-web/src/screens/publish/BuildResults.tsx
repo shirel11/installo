@@ -3,6 +3,7 @@ import { CheckmarkCircle16Filled, CheckmarkCircle20Filled, DismissCircle20Filled
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { Screen, Section } from "../../components/layout";
+import { DiagnosticText } from "../../components/DiagnosticText";
 import { ProblemActions, WhyText } from "../../shell/ProblemExtras";
 import { canBuild, runValidate } from "../../state/buildRunner";
 import type { ServerDiagnostic } from "../../state/buildTypes";
@@ -51,7 +52,7 @@ function DiagnosticRow({ problem, fixes, goTo }: { problem: Problem; fixes: read
       <span className={sh.text}>
         <span>
           {problem.code && <span className={sh.code}>{problem.code} </span>}
-          <bdi>{problem.message}</bdi>
+          <DiagnosticText code={problem.code} message={problem.message} yamlCode={problem.yamlCode} />
         </span>
       </span>
       <span className={sh.actions}>

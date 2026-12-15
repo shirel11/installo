@@ -1,6 +1,7 @@
 import { Button, Field, Input, Select, Spinner, Textarea, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
 import { Open16Regular } from "@fluentui/react-icons";
 import { useState, type ReactNode } from "react";
+import { DiagnosticText } from "../../components/DiagnosticText";
 import { Advanced, Screen, Section } from "../../components/layout";
 import { useStore, useStudio, useT } from "../../state/context";
 import type { ServerDiagnostic } from "../../state/buildTypes";
@@ -73,7 +74,7 @@ function DiagnosticList({ list }: { list: ServerDiagnostic[] | undefined }) {
           <span className={sh.text}>
             <span>
               {d.code && <span className={sh.code}>{d.code} </span>}
-              <bdi>{d.message}</bdi>
+              <DiagnosticText code={d.code} message={d.message ?? ""} />
             </span>
           </span>
           <span />

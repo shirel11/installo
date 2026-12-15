@@ -11,6 +11,8 @@ export type Severity = "error" | "warning" | "info";
 export interface Problem {
   id: string;
   source: "host" | "schema" | "yaml" | "refs";
+  /** For a YAML syntax error: the parser's error code (DUPLICATE_KEY, BAD_INDENT ...), used to show it in the UI language. */
+  yamlCode?: string;
   severity: Severity;
   code?: string;
   message: string;
@@ -102,7 +104,7 @@ const patternKeys: Record<string, "issue.pattern.version" | "issue.pattern.upgra
 export function computeProblems(doc: YamlDoc, text: string, hostDiagnostics: LspDiagnostic[], t: TFunction): Problem[] {
   const out: Problem[] = [];
   for (const [i, e] of doc.errors.entries()) {
-    out.push({ id: `yaml:${i}`, source: "yaml", severity: "error", message: e.message, offset: e.offset, topic: "product" });
+    out.push({ id: `yaml:${i}`, source: "yaml", severity: "error", yamlCode: e.code, message: e.message, offset: e.offset, topic: "product" });
   }
   if (doc.errors.length === 0 && !doc.isEmpty) {
     const js = doc.toJS();

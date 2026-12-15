@@ -100,8 +100,8 @@ export class YamlDoc {
   // ---------------------------------------------------------------- reading
 
   /** Syntax errors reported by the parser, with UTF-16 offsets. */
-  get errors(): { message: string; offset: number; length: number }[] {
-    return this.doc.errors.map((e) => ({ message: e.message.split("\n")[0] ?? e.message, offset: e.pos[0], length: Math.max(1, e.pos[1] - e.pos[0]) }));
+  get errors(): { message: string; code: string; offset: number; length: number }[] {
+    return this.doc.errors.map((e) => ({ code: e.code, message: e.message.split("\n")[0] ?? e.message, offset: e.pos[0], length: Math.max(1, e.pos[1] - e.pos[0]) }));
   }
 
   /** True for an empty file or a file with only comments. */

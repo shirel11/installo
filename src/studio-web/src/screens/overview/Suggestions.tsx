@@ -1,6 +1,7 @@
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
 import { Add16Regular, Lightbulb20Regular } from "@fluentui/react-icons";
 import { Section } from "../../components/layout";
+import { localizeSuggestion } from "../../i18n/diagnostics";
 import { useStore, useStudio, useT } from "../../state/context";
 import { mergeSnippet, publishFolderOf, suggestionKey, useSuggestions, type Suggestion } from "../../state/serverTools";
 import { space, typeScale } from "../../theme/tokens";
@@ -35,22 +36,25 @@ export function SuggestionsBlock() {
       <ul className={styles.list} aria-label={t("sug.title")}>
         {shown.map((sug) => {
           const applicable = mergeSnippet(s.doc, sug.yaml) !== undefined;
+          const local = localizeSuggestion(s.locale, sug);
+          const title = local?.title ?? sug.title;
           return (
             <li key={suggestionKey(sug)} className={styles.row}>
               <span className={styles.icon} aria-hidden="true"><Lightbulb20Regular /></span>
               <span className={styles.text}>
-                <span className={styles.title}>{sug.title}</span>
-                <p className={styles.reason}>{sug.reason}</p>
+                <span className={styles.title}><bdi>{title}</bdi></span>
+                <p className={styles.reason}>{local ? local.reason : sug.reason}</p>
+                {local && <p className={styles.review} dir="auto" lang="en">{local.original}</p>}
                 {sug.confidence === "low" && <p className={styles.review}>{t("sug.review")}</p>}
                 {!applicable && <p className={styles.review}>{t("sug.manual")}</p>}
               </span>
               <span className={styles.actions}>
                 {applicable && (
-                  <Button size="small" appearance="secondary" icon={<Add16Regular />} disabled={s.readOnly} aria-label={t("sug.addNamed", { title: sug.title })} onClick={() => add(sug)}>
+                  <Button size="small" appearance="secondary" icon={<Add16Regular />} disabled={s.readOnly} aria-label={t("sug.addNamed", { title })} onClick={() => add(sug)}>
                     {t("sug.add")}
                   </Button>
                 )}
-                <Button size="small" appearance="subtle" aria-label={t("sug.dismissNamed", { title: sug.title })} onClick={() => store.dismissSuggestion(suggestionKey(sug))}>
+                <Button size="small" appearance="subtle" aria-label={t("sug.dismissNamed", { title })} onClick={() => store.dismissSuggestion(suggestionKey(sug))}>
                   {t("sug.dismiss")}
                 </Button>
               </span>

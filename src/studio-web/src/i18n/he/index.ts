@@ -20,7 +20,8 @@ import { heTexts } from "./texts";
 import { heView } from "./view";
 import { heRefs } from "./refs";
 import { heVariables } from "./variables";
+import { heProblems } from "./problems";
 
-export const heParts = [heShell, heNav, heUi, heOverview, heStart, heProduct, heFiles, hePrerequisites, heScreens, heSystem, heDistribute, hePublish, heLook, heDesigner, heValues, heVariables, heTexts, hePickers, heView, heRefs] as const;
+export const heParts = [heShell, heNav, heUi, heOverview, heStart, heProduct, heFiles, hePrerequisites, heScreens, heSystem, heDistribute, hePublish, heLook, heDesigner, heValues, heVariables, heTexts, hePickers, heView, heRefs, heProblems] as const;
 
-export const he: Record<StringKey, string> = { ...heShell, ...heNav, ...heUi, ...heOverview, ...heStart, ...heProduct, ...heFiles, ...hePrerequisites, ...heScreens, ...heSystem, ...heDistribute, ...hePublish, ...heLook, ...heDesigner, ...heValues, ...heVariables, ...heTexts, ...hePickers, ...heView, ...heRefs } as Record<StringKey, string>;
+export const he: Record<StringKey, string> = { ...heShell, ...heNav, ...heUi, ...heOverview, ...heStart, ...heProduct, ...heFiles, ...hePrerequisites, ...heScreens, ...heSystem, ...heDistribute, ...hePublish, ...heLook, ...heDesigner, ...heValues, ...heVariables, ...heTexts, ...hePickers, ...heView, ...heRefs, ...heProblems } as Record<StringKey, string>;

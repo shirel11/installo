@@ -2,28 +2,40 @@
 
 # Installo
 
-בניית חבילות MSI אמינות מקובץ YAML קצר. בלי WiX, בלי XML.
+[![CI](https://github.com/shirel11/installo/actions/workflows/ci.yml/badge.svg)](https://github.com/shirel11/installo/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+**בניית התקנות <span dir="ltr">MSI</span> אמינות מקובץ <span dir="ltr">YAML</span> קצר, או בעורך ויזואלי. בלי <span dir="ltr">WiX</span>, בלי <span dir="ltr">XML</span>.**
 
 [English](README.md) | עברית
 
-> **מצב: לפני 1.0.** פורמט ה-YAML, ה-CLI והאבחונים כבר שמישים ומכוסים בבדיקות, אבל פרטים עוד עשויים להשתנות. ראו את [CHANGELOG.md](CHANGELOG.md).
+<span dir="ltr">Installo</span> הוא כלי ב-<span dir="ltr">.NET 10</span> שכותב חבילת <span dir="ltr">Windows Installer</span> (<span dir="ltr">`.msi`</span>) ישירות דרך <span dir="ltr">`msi.dll`</span> ו-<span dir="ltr">`cabinet.dll`</span>. מתארים את המוצר בקובץ <span dir="ltr">`installo.yaml`</span>, ביד או ב-<span dir="ltr">**Installo Studio**</span>, עורך ויזואלי עם מעצב מסכים שמראה את ההתקנה כמו שהיא תיראה באמת. ההתקנה יוצאת נכונה כברירת מחדל, נבדקת בכללי <span dir="ltr">ICE</span> של מיקרוסופט, מושווית לגרסה הקודמת כדי שהשדרוגים ימשיכו לעבוד, נחתמת, ומקבלת קבצים מוכנים ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>.
 
-Installo הוא כלי שורת פקודה ב-<span dir="ltr">.NET 10</span> שכותב חבילת Windows Installer (<span dir="ltr">`.msi`</span>) ישירות דרך <span dir="ltr">`msi.dll`</span> ו-<span dir="ltr">`cabinet.dll`</span>. מתארים את המוצר בקובץ <span dir="ltr">`installo.yaml`</span>, וההתקנה יוצאת נכונה כברירת מחדל, נבדקת בכללי <span dir="ltr">ICE</span> של מיקרוסופט, מושווית לגרסה הקודמת כדי שהשדרוגים ימשיכו לעבוד, נחתמת, ומקבלת קבצים מוכנים ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>.
+> **מצב: לפני 1.0, ועדיין בלי גרסה שפורסמה.** פורמט ה-<span dir="ltr">YAML</span>, ה-<span dir="ltr">CLI</span> והאבחונים שמישים ומכוסים בבדיקות, אבל פרטים עוד עשויים להשתנות. כרגע בונים מהמקור. ראו [מצב הפרויקט](#מצב-הפרויקט) ואת [CHANGELOG.md](CHANGELOG.md).
 
-## דוגמה ב-30 שניות
+## מה מייחד אותו
+
+- **קובץ <span dir="ltr">YAML</span> קצר** עם <span dir="ltr">JSON Schema</span> במקום <span dir="ltr">XML</span>. קריא ב-<span dir="ltr">pull request</span>.
+- **בלי <span dir="ltr">WiX</span> ובלי <span dir="ltr">DTF</span>.** ה-<span dir="ltr">MSI</span> נכתב דרך ממשקי <span dir="ltr">Windows</span> עצמה.
+- **<span dir="ltr">Studio</span> ויזואלי** (אפליקציית שולחן עבודה, <span dir="ltr">VS Code</span>, <span dir="ltr">Visual Studio</span>) שעורך את אותו <span dir="ltr">YAML</span> ושומר על ההערות שלכם.
+- **מעצב מסכים:** גוררים ועורכים את עמודי ההתקנה על קנבס שנראה כמו ההתקנה האמיתית.
+- **נכון כברירת מחדל.** <span dir="ltr">Components</span>, <span dir="ltr">GUID</span>ים ולוגיקת השדרוג נוצרים אוטומטית, ואותו קלט נותן אותם מזהים.
+- **שדרוגים בטוחים.** בדיקת <span dir="ltr">ICE</span> בכל בנייה, ו-<span dir="ltr">Upgrade Guard</span> שמשווה לגרסה הקודמת.
+- **שפות, כולל מימין לשמאל.** אחת-עשרה שפות מובנות, וממשק מודרני שמתהפך לעברית ולערבית.
+
+## דוגמה מינימלית
 
 <span dir="ltr">`installo.yaml`</span>:
 
-</div>
-
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/shirel11/installo/main/schema/installo.schema.json
 schemaVersion: 1
 
 product:
   name: Acme Agent
   manufacturer: Acme Ltd
   version: 1.4.0
-  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93   # נוצר פעם אחת ולא משתנה
+  upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93   # generated once, never changes
 
 files:
   - source: publish/
@@ -35,64 +47,52 @@ shortcuts:
     location: startMenu
 ```
 
-<div dir="rtl" align="right">
-
-בנייה:
-
-</div>
-
 ```powershell
 installo build
 ```
 
-<div dir="rtl" align="right">
+מתקבל הקובץ <span dir="ltr">`out\Acme Agent-1.4.0-x64.msi`</span>, אחרי בדיקת <span dir="ltr">ICE</span>. הפקודה <span dir="ltr">`installo init`</span> יוצרת קובץ התחלה עם הערות ו-<span dir="ltr">`upgradeCode`</span> חדש, ו-<span dir="ltr">`installo init --list-templates`</span> מציגה תבניות לסוגי אפליקציות נפוצים.
 
-התוצאה היא <span dir="ltr">`out\Acme Agent-1.4.0-x64.msi`</span> אחרי בדיקת <span dir="ltr">ICE</span>. הפקודה <span dir="ltr">`installo init`</span> יוצרת קובץ התחלה מוער עם <span dir="ltr">`upgradeCode`</span> חדש.
+## התחלה מהירה
 
-## יכולות עיקריות
-
-- **נכון כברירת מחדל.** רכיבים, <span dir="ltr">GUID</span>ים ורצף השדרוג נוצרים אוטומטית, ודטרמיניסטיים: אותו קלט נותן אותה חבילה.
-- **בדיקות <span dir="ltr">ICE</span> בכל בנייה.** שגיאה מפילה את הבנייה.
-- **<span dir="ltr">Upgrade Guard</span>.** משווה לגרסה שפורסמה ומזהיר על שינויים ששוברים שדרוג, תיקון או הסרה. ראו [upgrades](docs/upgrades.md).
-- **ממשק התקנה מודרני** בתוך ה-MSI עצמו (בלי EXE עוטף): ערכת נושא בהירה וכהה, <span dir="ltr">DPI</span> לכל מסך, ופריסה מימין לשמאל. אם הוא לא נטען, חוזרים לדיאלוגים הקלאסיים.
-- **הרשאות** על תיקיות, מפתחות רג'יסטרי ושירותים, כולל <span dir="ltr">SDDL</span> גולמי, עם אזהרות על הרשאות מסוכנות.
-- **חומת אש, שירותים, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות ועריכת קובצי הגדרות.** הכול הצהרתי ועם <span dir="ltr">Rollback</span>.
-- **פלט ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>** ומדריך פריסה ל-IT.
-- **חתימה:** מאגר תעודות, קובץ <span dir="ltr">PFX</span>, <span dir="ltr">Azure Artifact Signing</span> או פקודה חיצונית.
-- **עמודי אשף מותאמים.** מקטע <span dir="ltr">`pages:`</span> מוסיף לאשף שדות מוקלדים (טקסט, סיסמה, מספר, פורט, נתיב, בחירה, תיבת סימון, <span dir="ltr">URL</span>, דוא"ל), תנאים, ולידציה וכפתורי בדיקה (חיבור ל-<span dir="ltr">SQL</span>, פורט, <span dir="ltr">HTTP</span>, תיקייה). כל שדה הוא מאפיין ציבורי, ולכן בהתקנה שקטה אפשר להגדיר אותו בשורת הפקודה. ראו [מתכונים](docs/cookbook.md#custom-pages-with-a-sql-test-button).
-- **דרישות קדם ו-<span dir="ltr">`setup.exe`</span>.** מציינים לפי מזהה את <span dir="ltr">.NET</span>, <span dir="ltr">VC++</span>, <span dir="ltr">WebView2</span> או <span dir="ltr">Windows App SDK</span>, או מוסיפים מתקינים ודרייברים משלכם עם כללי זיהוי. Installo בונה <span dir="ltr">`setup.exe`</span> נייטיבי קטן שמזהה מה חסר, מתקין, מוודא אחרי ההתקנה (קוד יציאה <span dir="ltr">20701</span> אם המוצר לא נמצא), ואז מריץ את ה-<span dir="ltr">MSI</span>. קבצים שמורדים מאומתים לפי <span dir="ltr">SHA-256</span> או לפי החותם. ראו [מתכונים](docs/cookbook.md#prerequisites-net-and-vc) ו-[אבטחה](docs/security.md#setupexe-bootstrapper).
-- **בדיקת מחזור חיים ב-<span dir="ltr">Windows Sandbox</span>:** <span dir="ltr">`installo test`</span> מתקין, משדרג, מתקן ומסיר, ומדווח על שאריות. הוא שומר את יומן <span dir="ltr">msiexec</span> של כל שלב, תמלול של הסקריפט וקובץ <span dir="ltr">`results.json`</span>.
-- **פתרון תקלות.** <span dir="ltr">`installo log`</span> הופך יומן <span dir="ltr">msiexec</span> מפורט לפעולה שנכשלה, לסיבה הסבירה ולפתרון, ו-<span dir="ltr">`installo doctor`</span> בודק מוצר שכבר מותקן (חבילת ה-<span dir="ltr">MSI</span> השמורה, רכיבים פגומים, גרסאות כפולות). ראו [מתכונים](docs/cookbook.md#troubleshoot-a-failed-install-with-installo-log).
-- **תמיכה בעורכים.** <span dir="ltr">`installo serve`</span> הוא שרת שפה ואוטומציה (אבחונים, הסברים, השלמה) לעורכי קוד ול-[Installo Studio](docs/STUDIO.md). הפרוטוקול מתועד ב-<span dir="ltr">[`src/Installo.Server/PROTOCOL.md`](src/Installo.Server/PROTOCOL.md)</span>.
-- **אבחונים ברורים** עם קודים יציבים <span dir="ltr">`INSxxxx`</span>. ראו [diagnostics](docs/diagnostics.md).
-
-## התקנה
-
-</div>
-
-```powershell
-# אחרי שהגרסה הראשונה תתפרסם ב-NuGet
-dotnet tool install -g Installo.Cli
-installo version
-```
-
-<div dir="rtl" align="right">
-
-בנייה מהמקור: נדרש <span dir="ltr">.NET 10 SDK</span>, ולחלקים הנייטיביים גם <span dir="ltr">Visual Studio</span> עם עומס העבודה "<span dir="ltr">Desktop development with C++</span>".
-
-</div>
+עדיין אין גרסה ארוזה, לכן בונים מהמקור (נדרש <span dir="ltr">.NET 10 SDK</span>. לחלקים הנייטיביים נדרש <span dir="ltr">Visual Studio</span> עם עומס העבודה "Desktop development with C++"):
 
 ```powershell
 git clone https://github.com/shirel11/installo.git
 cd installo
+
 ./src/Native/CustomActions/build-native.ps1
 ./src/Native/EmbeddedUi/build-native.ps1
-./src/Native/Bootstrapper/build-native.ps1   # רק לפרויקטים עם דרישות קדם (setup.exe)
+./src/Native/Bootstrapper/build-native.ps1   # only for projects with prerequisites (setup.exe)
+
 dotnet build Installo.slnx
-dotnet test Installo.slnx
+dotnet run --project src/Installo.Cli -- build samples/basic
 ```
 
-<div dir="rtl" align="right">
+הפקודה <span dir="ltr">`dotnet build`</span> לא בונה קוד נייטיבי, לכן מריצים את הסקריפטים פעם אחת, ושוב אחרי שינוי בקוד הנייטיבי. בלי ה-<span dir="ltr">DLL</span>ים, <span dir="ltr">`installo build`</span> מדווח <span dir="ltr">INS3026</span>, <span dir="ltr">INS3028</span> או <span dir="ltr">INS3040</span> בפרויקט שצריך אותם.
+
+המשיכו ל[תחילת עבודה](docs/he/getting-started.md): ההתקנה הראשונה שלכם תוך כ-10 דקות, עם <span dir="ltr">Studio</span> או משורת הפקודה. חבילת <span dir="ltr">dotnet tool</span> (<span dir="ltr">`Installo.Cli`</span>) מתוכננת אך עדיין לא פורסמה.
+
+## יכולות
+
+**כתיבה**
+- <span dir="ltr">YAML</span> עם <span dir="ltr">JSON Schema</span>, אבחונים עם מספר שורה וקודים יציבים (<span dir="ltr">`INSxxxx`</span>) והצעות "התכוונת ל...".
+- <span dir="ltr">Installo Studio</span>: טפסים לכל חלק, מעצב המסכים, משתנים, קבצים בשם וטקסטים לתרגום, לוח בעיות, פלטת פקודות וממשק באנגלית ובעברית.
+- תבניות ל-<span dir="ltr">WPF</span>, <span dir="ltr">WinForms</span>, <span dir="ltr">WinUI 3</span>, שירותים, <span dir="ltr">ASP.NET Core</span>, <span dir="ltr">worker</span>, <span dir="ltr">console</span>, <span dir="ltr">VSTO</span> ו-<span dir="ltr">C++</span>. ייבוא מ-<span dir="ltr">WiX</span>, <span dir="ltr">Inno Setup</span>, פרויקטי התקנה של <span dir="ltr">Visual Studio</span> ו-<span dir="ltr">MSI</span> קיים, או אריזה מחדש של <span dir="ltr">setup.exe</span>.
+
+**מה מותקן**
+- קבצים עם דפוסים והחרגות, <span dir="ltr">features</span> מקוננים, קיצורי דרך, סוגי קבצים, פרוטוקולי <span dir="ltr">URL</span>, תפריט קליק ימני, פונטים ותעודות, <span dir="ltr">merge modules</span>, מופעים מרובים.
+- רג'יסטרי, משתני סביבה, שירותים, הרשאות עם בדיקות, חומת אש, משימות מתוזמנות, עריכת קובצי הגדרות, סקריפטים, <span dir="ltr">COM</span>, <span dir="ltr">IIS</span>, סקריפטי <span dir="ltr">SQL</span>, דרייברים. הכול הצהרתי, עם גלגול לאחור.
+
+**חוויית ההתקנה**
+- ממשק מודרני נייטיבי בתוך ה-<span dir="ltr">MSI</span> (בהיר וכהה, <span dir="ltr">DPI</span> לכל מסך, מימין לשמאל) עם גיבוי קלאסי, עמודים מותאמים עם שדות, ולידציה וכפתורי בדיקה, כפתורי תחתית ניתנים לעריכה, אחת-עשרה שפות, ומפתחות טקסט לתרגומים שלכם.
+- דרישות קדם ו-<span dir="ltr">setup.exe</span>: <span dir="ltr">.NET</span>, <span dir="ltr">VC++</span>, <span dir="ltr">WebView2</span>, <span dir="ltr">Windows App SDK</span> או תוכנות ודרייברים משלכם, עם כללי זיהוי. דרישות מערכת שעוצרות את ההתקנה מוקדם עם הודעה ברורה.
+
+**איכות ופריסה**
+- <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span> מול גרסת בסיס, בדיקת התקנה, תיקון, שדרוג והסרה ב-<span dir="ltr">Windows Sandbox</span> עם בדיקות משלכם, <span dir="ltr">`installo log`</span> ו-<span dir="ltr">`installo doctor`</span>.
+- חתימה בסדר הנכון.
+- פלטים: חבילת <span dir="ltr">Intune</span>, קובצי <span dir="ltr">winget</span>, מדריך פריסה ל-<span dir="ltr">IT</span>, <span dir="ltr">SBOM</span>, <span dir="ltr">PSADT</span>, <span dir="ltr">ADMX</span>, <span dir="ltr">MSIX</span>, עדכונים מובנים, וטרנספורמים ו-<span dir="ltr">patches</span> למנהלי מערכות.
+- <span dir="ltr">CLI</span>, שילוב <span dir="ltr">MSBuild</span>, <span dir="ltr">GitHub Action</span>, משימה ל-<span dir="ltr">Azure DevOps</span> ושרת שפה (<span dir="ltr">`installo serve`</span>).
 
 ## דרישות
 
@@ -103,15 +103,22 @@ dotnet test Installo.slnx
 
 ## השוואה בקצרה
 
-ל-<span dir="ltr">WiX</span>, ל-<span dir="ltr">Advanced Installer</span> ול-<span dir="ltr">Visual Studio Installer Projects</span> יש יכולות ש-Installo עדיין חסרות (חבילות עדכון <span dir="ltr">MSP</span>, עורך ויזואלי, <span dir="ltr">Bootstrapper</span> רב-חבילות שניתן להתאמה מלאה). הטבלה המלאה והעדכנית ב-[README באנגלית](README.md#how-it-compares). Installo מתאים כשרוצים הגדרה קטנה וקריאה שנשמרת ב-<span dir="ltr">git</span>, שדרוגים בטוחים ובנייה ידידותית ל-<span dir="ltr">CI</span>.
+ל-<span dir="ltr">WiX</span>, ל-<span dir="ltr">Advanced Installer</span> ול-<span dir="ltr">Visual Studio Installer Projects</span> יש יכולות ש-Installo עדיין חסרות (למשל <span dir="ltr">managed custom actions</span> ו-<span dir="ltr">Bootstrapper</span> רב-חבילות שניתן להתאמה מלאה). הטבלה המלאה ב-[README באנגלית](README.md#how-it-compares). Installo מתאים כשרוצים הגדרה קטנה וקריאה שנשמרת ב-<span dir="ltr">git</span>, שדרוגים בטוחים ובנייה ידידותית ל-<span dir="ltr">CI</span>.
 
 ## מצב הפרויקט
 
-לפני 1.0. עובד היום: ניתוח ו-<span dir="ltr">lint</span>, בניית <span dir="ltr">MSI</span>, <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלט ל-<span dir="ltr">Intune</span> ול-<span dir="ltr">winget</span>, הרשאות, חומת אש, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות, עריכת הגדרות, הממשק המודרני, עמודי אשף מותאמים, דרישות קדם וחבילת ההתקנה <span dir="ltr">`setup.exe`</span> (כולל דרייברים), בדיקת <span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span> ו-<span dir="ltr">`installo serve`</span>. עדיין לא זמין: חבילות עדכון <span dir="ltr">MSP</span> ועורך ויזואלי ([Installo Studio](docs/STUDIO.md)).
+לפני 1.0 ובלי גרסה שפורסמה. אין עדיין חבילת <span dir="ltr">NuGet</span>, מתקין או הרחבה ל-<span dir="ltr">VS Code</span> או ל-<span dir="ltr">Visual Studio</span> להורדה.
+
+- **עובד ומכוסה בבדיקות:** ניתוח ו-<span dir="ltr">lint</span>, בניית <span dir="ltr">MSI</span>, <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלטים, שינויי מערכת, הממשק המודרני, עמודים מותאמים, דרישות קדם ו-<span dir="ltr">setup.exe</span>, בדיקת <span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span>, <span dir="ltr">`installo serve`</span> וה-<span dir="ltr">UI</span> של <span dir="ltr">Studio</span>.
+- **לא מאומת ב-<span dir="ltr">CI</span>:** בדיקת ה-<span dir="ltr">Sandbox</span> ואריזה מחדש דורשות <span dir="ltr">Windows Sandbox</span>, שאין בריצות המתארחות. משימת <span dir="ltr">ARM64</span> היא רשות. ה-hosts של <span dir="ltr">VS Code</span> ו-<span dir="ltr">Visual Studio</span> מכוסים בבדיקות יחידה בלבד.
+- **לא זמין:** <span dir="ltr">managed custom actions</span>. טרנספורמים ו-<span dir="ltr">patches</span> קיימים אך חדשים ופחות מנוסים.
 
 ## תיעוד
 
-- [תחילת עבודה](docs/getting-started.md)
+התחילו ב[אינדקס התיעוד](docs/README.md).
+
+- [תחילת עבודה](docs/he/getting-started.md) ו[מדריך למשתמש](docs/he/user-guide.md) (בעברית)
+- [Concepts](docs/concepts.md) ו[User guide](docs/user-guide.md) (באנגלית)
 - [מדריך ה-YAML](docs/yaml-reference.md)
 - [מתכונים](docs/cookbook.md)
 - [פקודות ה-CLI](docs/cli.md)

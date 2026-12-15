@@ -1,5 +1,6 @@
 import { Button, Spinner, makeStyles, tokens } from "@fluentui/react-components";
 import { useEffect, useState } from "react";
+import { DiagnosticText } from "../components/DiagnosticText";
 import { Section } from "../components/layout";
 import type { ServerDiagnostic } from "../state/buildTypes";
 import { useStore, useT } from "../state/context";
@@ -84,7 +85,7 @@ export function ImportReview({ kind, path, onCancel }: { kind: ImportKind; path:
               <span className={sh.text}>
                 <span>
                   {d.code && <span className={sh.code}>{d.code} </span>}
-                  <bdi>{d.message}</bdi>
+                  <DiagnosticText code={d.code} message={d.message ?? ""} />
                 </span>
               </span>
               <span />
