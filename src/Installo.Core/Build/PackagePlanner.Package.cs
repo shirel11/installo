@@ -89,8 +89,8 @@ internal sealed partial class PackagePlanner
     /// <summary>
     /// Scope (Microsoft docs: ALLUSERS property, MSIINSTALLPERUSER property, Single Package Authoring):
     /// PerMachine sets ALLUSERS=1. PerUser sets neither ALLUSERS nor MSIINSTALLPERUSER: "if ALLUSERS is not set, the
-    /// system uses the per-user installation context", even when the installer runs elevated, so the Add/Remove Programs
-    /// entry goes to HKCU. ALLUSERS=2 must not be used for PerUser: it lets an elevated run switch to per-machine (HKLM)
+    /// system uses the per-user installation context", even when the installer runs elevated (verified in Windows Sandbox:
+    /// the log says "installed per-user", Assignment=0). ALLUSERS=2 must not be used for PerUser: it lets an elevated run switch to per-machine
     /// and MSIINSTALLPERUSER is then ignored. Dual uses single-package authoring: ALLUSERS=2 with MSIINSTALLPERUSER=1
     /// (per-user by default, per-machine only when the user asks for it). PerUser and Dual also set the "no elevation"
     /// bit in the summary word count.

@@ -11,7 +11,7 @@ installo explain Acme.msi
 | Part | Meaning |
 |---|---|
 | Product, Manufacturer, ProductCode, UpgradeCode | Identity of the product and its upgrade family. |
-| Installs for | Per-machine (`ALLUSERS=1`, needs admin), per-user (no `ALLUSERS` property: per-user even when started elevated, Add/Remove Programs entry in HKCU), or either (`ALLUSERS=2`; with `MSIINSTALLPERUSER=1` it is per-user by default). |
+| Installs for | Per-machine (`ALLUSERS=1`, needs admin), per-user (no `ALLUSERS` property: per-user even when started elevated: Windows Installer registers the product for that user only), or either (`ALLUSERS=2`; with `MSIINSTALLPERUSER=1` it is per-user by default). |
 | Platform | x86, x64 or arm64, from the Template summary property. |
 | Install to | The install folder, with standard folders in brackets such as `[ProgramFiles64Folder]`. |
 | Contents | Number of files and components and the total file size. |
