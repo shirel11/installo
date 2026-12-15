@@ -231,8 +231,8 @@ public sealed class OperationTests : IDisposable
     [Fact]
     public async Task Preview_renders_a_png_and_caches_it_when_the_preview_dll_is_built()
     {
-        // Optional: needs `build-native.ps1 -Preview` and a desktop session. Without the DLL there is nothing to check.
-        var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64");
+        // Optional: needs the preview DLL from build-native.ps1 and a desktop session. Without it there is nothing to check.
+        var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64", preview: true);
         if (dll is null || !System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(dll.FullName)).Contains("PreviewEmbeddedUIW", StringComparison.Ordinal))
         {
             return;
@@ -266,7 +266,7 @@ public sealed class OperationTests : IDisposable
 
     private static bool PreviewDllBuilt()
     {
-        var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64");
+        var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64", preview: true);
         return dll is not null && System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(dll.FullName)).Contains("PreviewEmbeddedUIW", StringComparison.Ordinal);
     }
 
@@ -329,7 +329,7 @@ public sealed class OperationTests : IDisposable
     [Fact]
     public async Task Preview_draws_the_real_project_and_a_custom_page_and_falls_back_to_sample_text()
     {
-        // Optional: needs `build-native.ps1 -Preview` and a desktop session.
+        // Optional: needs the preview DLL from build-native.ps1 and a desktop session.
         if (!PreviewDllBuilt())
         {
             return;
