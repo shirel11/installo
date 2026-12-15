@@ -53,10 +53,32 @@ type Detect = { state: "idle" } | { state: "busy" } | { state: "none" } | { stat
 
 const baseName = (p: string): string => p.split(/[\\/]/).pop() ?? p;
 
+/** The icon file as a data URL, read by the server (the web UI cannot read files). Undefined while loading or when it cannot be shown. */
+function useImage(path: string | undefined): string | undefined {
+  const store = useStore();
+  const [url, setUrl] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setUrl(undefined);
+    const file = path?.replace(/,\s*-?\d+$/, "").trim(); // "app.ico,0" names an icon index
+    if (!file) return;
+    let live = true;
+    const uri = store.getState().uri;
+    store.client.rpc<{ mimeType: string; data: string } | null>("installo/readImage", { ...(uri ? { uri } : {}), path: file }).then(
+      (r) => live && r && setUrl(`data:${r.mimeType};base64,${r.data}`),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, store]);
+  return url;
+}
+
 /** How the shortcut looks in the Start menu and on the desktop. */
-function ShortcutPreview({ name, locs }: { name: string; locs: Loc[] }) {
+function ShortcutPreview({ name, locs, icon }: { name: string; locs: Loc[]; icon?: string }) {
   const t = useT();
   const styles = useStyles();
+  const image = useImage(icon);
   const word = (l: Loc) => (l === "desktop" ? t("shortcuts.onDesktop") : l === "startup" ? t("shortcuts.onStartup") : t("shortcuts.inStart"));
   const where = locs.map(word).join(", ");
   return (
@@ -65,7 +87,7 @@ function ShortcutPreview({ name, locs }: { name: string; locs: Loc[] }) {
         <div key={l} className={styles.frame} aria-hidden="true">
           <p className={styles.cap}>{word(l)}</p>
           <div className={styles.tile}>
-            <span className={styles.icon}><AppGeneric20Regular /></span>
+            <span className={styles.icon}>{image ? <img src={image} alt="" width={32} height={32} /> : <AppGeneric20Regular />}</span>
             <span>{name || "?"}</span>
           </div>
         </div>
@@ -244,7 +266,7 @@ export function ShortcutsScreen() {
                     <GroupText group={g} field="target" label={t("shortcuts.target")} ltr required list="shortcut-targets" />
                   </Grid>
                   <LocationChecks checked={locs} minOne onChange={(l, on) => toggle(g, l, on)} />
-                  <ShortcutPreview name={first.name} locs={locs} />
+                  <ShortcutPreview name={first.name} locs={locs} icon={first.icon} />
                   <Advanced>
                     <Grid>
                       <GroupText group={g} field="arguments" label={t("shortcuts.arguments")} ltr />

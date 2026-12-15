@@ -230,6 +230,7 @@ public sealed partial class InstalloServer
             "installo/inspectProject" => InspectProject(p),
             "installo/scanFolder" => ScanFolder(p),
             "installo/resolveFiles" => ResolveFiles(p),
+            "installo/readImage" => ReadImage(p),
             _ => throw new RpcException(RpcErrors.MethodNotFound, $"Method '{method}' is not supported."),
         };
     }

@@ -21,6 +21,14 @@ describe("Shortcuts screen (auto)", () => {
     for (const x of list) expect(x).toMatchObject({ name: "Acme Studio", target: "app/Acme.exe", icon: "bin/publish/Acme.exe" });
   });
 
+  it("shows the shortcut's real icon in the preview tiles", async () => {
+    const h = await renderWithStub(PROJECT("files: [a/]\nshortcuts:\n  - name: T\n    target: T.exe\n    location: desktop\n    icon: res/app.ico,0\n"), {
+      "installo/readImage": (p) => (p.path === "res/app.ico" ? { mimeType: "image/x-icon", data: "AAABAA==" } : null),
+    });
+    await act(async () => h.store.navigate("shortcuts"));
+    await waitFor(() => expect(document.querySelector('img[src="data:image/x-icon;base64,AAABAA=="]')).not.toBeNull());
+  });
+
   it("unchecking a place removes only that shortcut entry", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\nshortcuts:\n  - name: T\n    target: T.exe\n    location: desktop\n  - name: T\n    target: T.exe\n    location: startMenu\n"));
     await act(async () => h.store.navigate("shortcuts"));
