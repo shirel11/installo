@@ -101,7 +101,7 @@ describe("Build results", () => {
     expect(screen.getByText(/Nothing has been built yet/)).toBeInTheDocument();
     await waitFor(() => expect(h.store.getState().problems.length).toBeGreaterThan(0));
     await userEvent.click(screen.getByRole("button", { name: "Build MSI" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Build anyway" })); // the project has an unknown key
+    await userEvent.click(await screen.findByRole("button", { name: "Build anyway", hidden: true })); // the project has an unknown key
     await waitFor(() => expect(h.store.getState().lastBuild?.success).toBe(false));
     expect(screen.getByText("The build failed")).toBeInTheDocument();
     const errors = await screen.findByRole("group", { name: "Errors (1)" });

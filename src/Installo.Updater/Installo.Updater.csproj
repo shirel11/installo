@@ -19,7 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Installo.Updates\Installo.Updates.csproj" />
+    <!-- The publish in Installo.Cli passes extra properties; Updates must not see them, or it is built twice into the same folders. -->
+    <ProjectReference Include="..\Installo.Updates\Installo.Updates.csproj" GlobalPropertiesToRemove="SelfContained;DebugType;GenerateDocumentationFile;PublishDir;OutputPath;IntermediateOutputPath" />
   </ItemGroup>
 
 </Project>

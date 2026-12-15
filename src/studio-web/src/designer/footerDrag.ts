@@ -65,7 +65,12 @@ export function footerLine(footer: HTMLElement): { move(x: number): void; remove
   };
 }
 
-const swallowNextClick = () => window.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+// The click that ends a drag on the same element is swallowed. A drag that ends elsewhere makes no click, so the guard is dropped at once instead of eating the next real click.
+export const swallowNextClick = () => {
+  const stop = (c: Event) => c.stopPropagation();
+  window.addEventListener("click", stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
+};
 
 /**
  * Starts the drag of a new button from the toolbox. A press that does not move is a click (left to the button). While the pointer is over the footer a line
