@@ -25,7 +25,7 @@
   <ItemGroup>
     <Compile Remove="Host\**;Sdk\**" />
     <None Remove="Host\**;Sdk\**" />
-    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Utilities.Core" Version="18.13.1" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <ItemGroup>
