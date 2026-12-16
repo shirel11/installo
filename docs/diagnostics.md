@@ -230,7 +230,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3015"></a>`INS3015` | Warning | Text contains characters the database codepage cannot store. |
 | <a id="ins3016"></a>`INS3016` | Warning | A per-user package contains something that needs administrator rights. |
 | <a id="ins3017"></a>`INS3017` | Warning | A service password is stored in clear text in the MSI. |
-| <a id="ins3018"></a>`INS3018` | Info | the version read from a file was shortened to three fields. |
+| <a id="ins3018"></a>`INS3018` | Info | the version read from a file has a 4th field, which upgrades ignore. |
 | <a id="ins3019"></a>`INS3019` | Error | A file set target folder is not valid. |
 | <a id="ins3020"></a>`INS3020` | Error | The product identity (name, manufacturer, upgrade code, features) is not usable. |
 | <a id="ins3021"></a>`INS3021` | Warning | A value was longer than the MSI column allows and was shortened. |

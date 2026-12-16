@@ -75,10 +75,12 @@ public static class ProductVersionResolver
             return null;
         }
 
+        // The 4th field is kept, so the MSI carries the program's exact version. A trailing .0 is dropped (1.2.3.0 is 1.2.3).
         if (parsed.Revision is > 0)
         {
             report(new Diagnostic(BuildCodes.VersionTrimmed, Severity.Info,
-                $"The version '{text}' of '{source.RelPath}' was shortened to {parsed.Major}.{parsed.Minor}.{parsed.Build}; Windows Installer upgrades ignore the 4th field."));
+                $"The version '{text}' of '{source.RelPath}' has a 4th field. It is kept, but Windows Installer upgrades ignore it: raise one of the first three fields for an upgrade."));
+            return parsed;
         }
 
         return new MsiVersion(parsed.Major, parsed.Minor, parsed.Build);

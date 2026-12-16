@@ -153,8 +153,18 @@ public static unsafe class IceValidator
         if (package.TableExists("MergeErrors"))
         {
             package.Execute("DROP TABLE `MergeErrors`");
-            package.Commit();
         }
+
+        // The engine looks the ProductCode up on this machine when it opens the package: with another build of the
+        // same product installed it refuses with 1638. The temp copy gets a throwaway code so validation never
+        // depends on what is installed. No ICE compares the ProductCode to anything but the GUID format.
+        if (package.TableExists("Property"))
+        {
+            package.Execute(
+                $"UPDATE `Property` SET `Value` = '{Guid.NewGuid().ToString("B").ToUpperInvariant()}' WHERE `Property` = 'ProductCode'");
+        }
+
+        package.Commit();
     }
 
     private static List<List<string>> RunSequence(string packagePath)

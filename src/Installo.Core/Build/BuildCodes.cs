@@ -37,7 +37,7 @@ public static class BuildCodes
     public const string NeedsAdmin = "INS3016";
     /// <summary>Warning: a service password is stored in clear text in the MSI.</summary>
     public const string ServicePasswordInClear = "INS3017";
-    /// <summary>Info: the version read from a file was shortened to three fields.</summary>
+    /// <summary>Info: the version read from a file has a 4th field, which upgrades ignore.</summary>
     public const string VersionTrimmed = "INS3018";
     /// <summary>A file set target folder is not valid.</summary>
     public const string InvalidTarget = "INS3019";

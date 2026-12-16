@@ -77,7 +77,8 @@ public sealed class ProgramVersionBuildTests : IDisposable
         var yaml = WriteProject(withVersionedDll: true);
         var dll = Path.Combine(_dir, "publish", "Mill.dll");
         var found = MsiVersion.Parse(ExecutableVersionReader.Read(Path.Combine(_dir, "publish", "Mill.exe"))!.Version);
-        var expected = $"{found.Major}.{found.Minor}.{found.Build}";
+        // A non-zero 4th field is kept (1.0.0.1 stays 1.0.0.1); a trailing .0 is dropped.
+        var expected = found.Revision is > 0 ? found.ToString() : $"{found.Major}.{found.Minor}.{found.Build}";
         Assert.Equal(dll, ExecutableVersionReader.Read(Path.Combine(_dir, "publish", "Mill.exe"))!.File);
 
         var result = BuildPipeline.Run(Options(yaml));

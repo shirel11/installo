@@ -184,7 +184,7 @@ export const enDiagnostics: Record<string, string> = {
   INS3015: "Text contains characters the database codepage cannot store.",
   INS3016: "A per-user package contains something that needs administrator rights.",
   INS3017: "A service password is stored in clear text in the MSI.",
-  INS3018: "the version read from a file was shortened to three fields.",
+  INS3018: "the version read from a file has a 4th field, which upgrades ignore.",
   INS3019: "A file set target folder is not valid.",
   INS3020: "The product identity (name, manufacturer, upgrade code, features) is not usable.",
   INS3021: "A value was longer than the MSI column allows and was shortened.",

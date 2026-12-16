@@ -373,6 +373,9 @@ public sealed class MsiBuilderTests : BuildTestBase
         Assert.Equal(props["ARPPRODUCTICON"], Query(msi, "SELECT `Name` FROM `Icon`", 1).Single()[0]);
     }
 
+    /// <summary>The version as the build keeps it: a non-zero 4th field stays, a trailing .0 is dropped.</summary>
+    private static string KeptVersion(MsiVersion v) => v.Revision is > 0 ? v.ToString() : $"{v.Major}.{v.Minor}.{v.Build}";
+
     [Fact]
     public void Build_VersionFromAssembly_ReadsTheFirstShortcutTarget()
     {
@@ -383,7 +386,7 @@ public sealed class MsiBuilderTests : BuildTestBase
             Shortcuts = [new ShortcutSpec("Tool", "Tool.exe", ShortcutLocation.StartMenu)],
         });
         var props = Properties(BuildOk(project).OutputPath!);
-        Assert.Equal($"{expected.Major}.{expected.Minor}.{expected.Build}", props["ProductVersion"]);
+        Assert.Equal(KeptVersion(expected), props["ProductVersion"]);
     }
 
     [Fact]
@@ -391,7 +394,7 @@ public sealed class MsiBuilderTests : BuildTestBase
     {
         var expected = MsiVersion.Parse(SystemExeVersion().Version!);
         var fromAssembly = NewProject(p => p with { Product = p.Product with { Version = default, VersionFromAssembly = true } });
-        Assert.Equal($"{expected.Major}.{expected.Minor}.{expected.Build}", Properties(BuildOk(fromAssembly).OutputPath!)["ProductVersion"]);
+        Assert.Equal(KeptVersion(expected), Properties(BuildOk(fromAssembly).OutputPath!)["ProductVersion"]);
 
         var noExe = fromAssembly with { Files = [new FileSet("app/readme.txt", "", [])] };
         var result = Build(noExe, "none.msi");
