@@ -326,12 +326,23 @@ Installer UI settings.
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `style` | enum | no | `"modern"` | `modern`, `classic`, `none` | modern is the embedded Direct2D UI (falls back to classic), classic is the standard dialogs, none shows only a progress bar. |
-| `logo` | string | no | - | - | PNG shown by the modern UI, relative to this file. Ignored when style is none. |
-| `launchAfterInstall` | string | no | - | - | Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page. |
+| `logo` | string | no | - | - | Image shown by the modern UI, relative to this file: .png, .ico (largest frame), .jpg, .jpeg or .bmp. Converted to PNG at build time. Ignored when style is none. |
+| `launchAfterInstall` | string or object | no | - | - | Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page: a path, or an object with path, checked (default true), text and when. |
 | `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the modern installer screens as #RRGGBB (buttons, progress bar, focus). Default: the Windows accent color. Adjusted for contrast on the light or dark surface and ignored in high contrast. setup.exe uses it too when bundle.accent is not set. |
 | `languages` | list of enum | no | - | at least 1 item(s); items: `en`, `he`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, `ar`, `ja`, `zh-CN` | Languages of the modern UI, the first is the default. The UI shows the language that matches the user's Windows display language and falls back to the default. The classic dialogs use the default language only. See docs/languages.md. |
 | `strings` | map of text to map of text to string | no | - | - | Texts that replace built-in installer texts: language, then string key and text. Keys are listed in docs/languages.md; an unknown key is a warning. |
 | `screens` | object | no | - | - | Edits of the standard screens of the modern UI. A screen that is not listed keeps its default look. |
+
+No other keys are allowed.
+
+### ui.launchAfterInstall with `path`
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `path` | string | yes | - | - | Installed file, relative to INSTALLDIR, for example bin\App.exe. |
+| `checked` | boolean | no | `true` | - | Whether the checkbox starts ticked. false: the user has to tick it. |
+| `text` | string | no | - | - | Text of the checkbox (may be ${text:key}). Default: Launch &lt;product>. |
+| `when` | string | no | - | - | MSI condition: the checkbox is offered only when it holds. It may use the values of input fields on the finish screen. |
 
 No other keys are allowed.
 

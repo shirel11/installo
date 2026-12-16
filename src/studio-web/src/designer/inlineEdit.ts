@@ -34,6 +34,11 @@ export function resolveEdit(model: ScreenModel, kind: string, blockKey: string |
     const previous = strings.builtIn(key);
     return { path, value: str(get(path)) || previous, multiline: false, optional: true, previous, override: { culture: strings.culture, key } };
   }
+  // The own caption of the launch check box: the object form of ui.launchAfterInstall (the replica only marks it editable when the text is written).
+  if (kind === "launchText") {
+    const path: Path = ["ui", "launchAfterInstall", "text"];
+    return { path, value: str(get(path)) || shown, multiline: false, optional: true, previous: str(get(path)) };
+  }
   if (kind === "title" || kind === "description") {
     const path = [...model.base, kind];
     const standardDescription = kind === "description" && model.screen !== "custom";

@@ -11,6 +11,8 @@ import { duplicateValue, insertBlock, insertedPath, moveBlock, movedPath, remove
 import {
   containers as allContainers,
   findNode,
+  flatten,
+  isHeroPart,
   isRequiredPart,
   locate,
   newBlockValue,
@@ -28,7 +30,8 @@ import {
   type ScreenModel,
 } from "../screens/experience/blocks";
 import { useNames } from "./names";
-import { builtInByKey, builtInTexts, type ReplicaLang } from "./replica";
+import { builtInByKey, builtInKeys, builtInTexts, type ReplicaLang } from "./replica";
+import { builtinOf, type BuiltinId } from "./builtinParts";
 import { seedTexts, projectLanguages, type SeedTexts } from "./seed";
 import { sessionOf } from "./session";
 import { addTextEntryEdits, baseCulture, keyRef, wholeKey } from "./textKeys";
@@ -46,6 +49,12 @@ export interface Controller {
   selectedNode: BlockNode | undefined;
   /** The selected footer button (a button key is a path ending in `buttons.<n>`). */
   selectedButton: ButtonItem | undefined;
+  /** The selected built-in part (title, subtitle, hint, logo...) of the screen, which is not a block. */
+  selectedBuiltin: BuiltinId | undefined;
+  /** The `ui.strings` key (`Eui.WelcomeTitle`) a built-in text part is bound to. */
+  textKeyOf(id: BuiltinId): string | undefined;
+  /** Opens the Translations page on a built-in text of the canvas language (`ui.strings.<culture>.<key>`). */
+  openTranslations(key: string): void;
   history: TextHistory;
   stageRef: RefObject<HTMLDivElement | null>;
   /** The language the canvas shows (the replica has the native texts of `en` and `he`). */
@@ -144,7 +153,14 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const languages = projectLanguages((p) => s.doc.get(p));
   const defaultCulture = languages[0]!;
   const initialLang = (): ReplicaLang => (baseCulture(defaultCulture) === "he" ? "he" : baseCulture(defaultCulture) === "en" ? "en" : s.locale === "he" ? "he" : "en");
-  const [lang, setLang] = useState<ReplicaLang>(initialLang);
+  const [lang, setLangState] = useState<ReplicaLang>(() => session.lang ?? initialLang());
+  const setLang = useCallback(
+    (l: ReplicaLang) => {
+      session.lang = l;
+      setLangState(l);
+    },
+    [session],
+  );
   const canvasCulture = languages.find((l) => baseCulture(l) === lang);
   const translating = languages.length > 1 && canvasCulture !== undefined && baseCulture(defaultCulture) !== lang;
   const seed = seedTexts(defaultCulture);
@@ -156,6 +172,9 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   textRef.current = s.text;
   const selectedNode = selected ? findNode(model, selected) : undefined;
   const selectedButton = selected ? model.buttons.find((b) => b.key === selected) : undefined;
+  const selectedBuiltin = builtinOf(selected);
+  const screenKeys = builtInKeys(model);
+  const textKeyOf = (id: BuiltinId): string | undefined => (id === "title" ? screenKeys.title : id === "subtitle" ? screenKeys.subtitle : id === "hint" && model.screen === "welcome" ? "Eui.WelcomeHint" : undefined);
 
   const announce = useCallback((message: string) => {
     flip.current = !flip.current;
@@ -205,13 +224,16 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const select = useCallback(
     (key: string | null, focus = false) => {
       setSelected(key);
-      if (focus) focusBlock(key);
+      // A built-in part has no element that takes the focus: the stage keeps it.
+      if (focus) focusBlock(builtinOf(key) ? null : key);
     },
-    [focusBlock],
+    [focusBlock, setSelected],
   );
 
   const containerOf = (p: Path) => all.find((x) => x.key === keyOf(p));
-  const canDelete = (n: BlockNode) => !isRequiredPart(model, n) && !(model.nodes.length === 1 && model.nodes[0] === n);
+  // A welcome list that names no hero part gets all four, so the last one cannot be taken out (it would bring the others back).
+  const lastHero = (n: BlockNode) => isHeroPart(n.part) && flatten(model).filter((x) => isHeroPart(x.part)).length === 1;
+  const canDelete = (n: BlockNode) => !isRequiredPart(model, n) && !lastHero(n) && !(model.nodes.length === 1 && model.nodes[0] === n);
   const canDuplicate = (n: BlockNode) => n.kind !== "part" && !n.virtual;
 
   const add = (item: PaletteItem, to?: Drop) => {
@@ -290,7 +312,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const remove = (n: BlockNode) => {
     const name = names.blockName(n);
     if (!canDelete(n)) {
-      announce(isRequiredPart(model, n) ? t("designer.announce.locked", { name }) : t("blocks.lastOne"));
+      announce(isRequiredPart(model, n) ? t("designer.announce.locked", { name }) : lastHero(n) ? t("designer.announce.heroLast") : t("blocks.lastOne"));
       return;
     }
     history.boundary();
@@ -486,6 +508,9 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     selected,
     selectedNode,
     selectedButton,
+    selectedBuiltin,
+    textKeyOf,
+    openTranslations: (key) => store.navigatePage("texts", ["ui", "strings", culture, key]),
     history,
     stageRef,
     lang,

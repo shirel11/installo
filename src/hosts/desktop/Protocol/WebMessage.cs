@@ -18,8 +18,8 @@ internal sealed record RpcMessage(JsonElement Id, string Method, JsonElement? Pa
 /// <summary>Open a file relative to the YAML folder.</summary>
 internal sealed record OpenFileMessage(string Path) : WebMessage;
 
-/// <summary>Show a native picker. The answer is an <c>rpcResult</c> with the same id.</summary>
-internal sealed record PickFilesMessage(JsonElement Id, bool Folder, bool Multiple) : WebMessage;
+/// <summary>Show a native picker. The answer is an <c>rpcResult</c> with the same id. <c>Accept</c> lists the file extensions (no dot, letters and digits only) a file picker is limited to; empty offers all files.</summary>
+internal sealed record PickFilesMessage(JsonElement Id, bool Folder, bool Multiple, IReadOnlyList<string>? Accept = null) : WebMessage;
 
 /// <summary>Show the YAML text at an offset.</summary>
 internal sealed record RevealTextMessage(int Offset) : WebMessage;

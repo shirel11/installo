@@ -55,12 +55,16 @@ const useStyles = makeStyles({
   groupRow: { backgroundColor: tokens.colorNeutralBackground2 },
   groupBtn: { justifyContent: "flex-start", fontWeight: 600, width: "100%" },
   modified: { boxShadow: `inset 0 0 0 1px ${tokens.colorBrandStroke1}`, borderRadius: tokens.borderRadiusMedium },
+  flash: { backgroundColor: tokens.colorBrandBackground2, boxShadow: `inset 0 0 0 2px ${tokens.colorBrandStroke1}` },
   cellRow: { display: "flex", alignItems: "center", gap: space.s1 },
   mark: { color: tokens.colorBrandForeground1, ...typeScale.caption },
 });
 
+/** Identifies the input of one key in one language, so a navigation can find and focus it. */
+const cellId = (key: string, culture: string): string => `${key}|${culture}`;
+
 /** One editable built-in text: shows the shipped text until the project overrides it; a modified cell can go back to the shipped text. */
-function BuiltInCell({ row, culture, languages }: { row: BuiltInRow; culture: string; languages: string[] }) {
+function BuiltInCell({ row, culture, languages, flash }: { row: BuiltInRow; culture: string; languages: string[]; flash?: boolean }) {
   const store = useStore();
   const t = useT();
   const { locale } = useStudio();
@@ -73,9 +77,10 @@ function BuiltInCell({ row, culture, languages }: { row: BuiltInRow; culture: st
   return (
     <div className={styles.cellRow}>
       <Input
-        className={mergeClasses(styles.cellInput, modified && styles.modified)}
+        className={mergeClasses(styles.cellInput, modified && styles.modified, flash && styles.flash)}
         dir={isRtlCulture(culture) ? "rtl" : "ltr"}
         lang={culture}
+        data-cell={cellId(row.key, culture)}
         value={d.draft}
         aria-label={name}
         aria-description={modified ? t("texts.builtIn.modifiedCell") : undefined}
@@ -99,7 +104,7 @@ function BuiltInCell({ row, culture, languages }: { row: BuiltInRow; culture: st
 }
 
 /** One editable cell: the text of one key in one language, written in the direction of that language. */
-function Cell({ row, culture, languages, placeholder }: { row: TextRow; culture: string; languages: string[]; placeholder?: string }) {
+function Cell({ row, culture, languages, placeholder, flash }: { row: TextRow; culture: string; languages: string[]; placeholder?: string; flash?: boolean }) {
   const store = useStore();
   const t = useT();
   const { locale } = useStudio();
@@ -111,9 +116,10 @@ function Cell({ row, culture, languages, placeholder }: { row: TextRow; culture:
   const gap = row.missing.includes(culture);
   return (
     <Input
-      className={mergeClasses(styles.cellInput, gap && styles.missing)}
+      className={mergeClasses(styles.cellInput, gap && styles.missing, flash && styles.flash)}
       dir={rtl ? "rtl" : "ltr"}
       lang={culture}
+      data-cell={cellId(row.key, culture)}
       value={d.draft}
       placeholder={placeholder}
       aria-label={`${row.key}: ${lang ? languageLabel(lang, locale) : culture}`}
@@ -138,6 +144,9 @@ export function TextsScreen() {
   const [builtInOpen, setBuiltInOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState<{ id: string } | undefined>(undefined);
+  const [flash, setFlash] = useState<string | undefined>(undefined);
+  const appliedFocus = useRef(-1);
 
   const listed = useMemo(() => {
     const v = doc.get(["ui", "languages"]);
@@ -163,6 +172,48 @@ export function TextsScreen() {
   const builtInShown = onlyMissing ? [] : builtIn.map((g) => ({ ...g, rows: g.rows.filter((r) => builtInMatches(r, query, languages)) })).filter((g) => g.rows.length > 0);
   const builtInTotal = builtIn.reduce((n, g) => n + g.rows.length, 0);
   const builtInModified = builtIn.reduce((n, g) => n + g.rows.filter((r) => languages.some((l) => isModified(r, l))).length, 0);
+  // A navigation from the designer ("Go to field") opens the row: built-in texts through ["ui","strings",culture,key], user texts through ["texts",key,...].
+  // The focus token is applied once; it waits until the catalog has loaded when it points at a built-in text.
+  const focusPath = s.focusPath;
+  useEffect(() => {
+    if (!focusPath || appliedFocus.current === s.focusToken) return;
+    if (focusPath[0] === "ui" && focusPath[1] === "strings" && typeof focusPath[2] === "string" && typeof focusPath[3] === "string") {
+      if (builtIn.length === 0) return; // the shipped texts are still loading
+      appliedFocus.current = s.focusToken;
+      const culture = focusPath[2];
+      const key = focusPath[3];
+      const group = builtIn.find((g) => g.rows.some((r) => r.key === key));
+      if (!group) return;
+      setQuery("");
+      setOnlyMissing(false);
+      setBuiltInOpen(true);
+      setOpenGroups((now) => new Set(now).add(group.id));
+      setTarget({ id: cellId(key, culture) });
+    } else if (focusPath[0] === "texts" && typeof focusPath[1] === "string") {
+      appliedFocus.current = s.focusToken;
+      const key = focusPath[1];
+      const culture = typeof focusPath[2] === "string" && languages.includes(focusPath[2]) ? focusPath[2] : def;
+      if (!rows.some((r) => r.key === key)) return;
+      setQuery("");
+      setOnlyMissing(false);
+      setTarget({ id: cellId(key, culture) });
+    } else {
+      appliedFocus.current = s.focusToken;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.focusToken, focusPath, builtIn, rows]);
+  // Once the row is rendered, scroll to its cell, focus it and flash it briefly.
+  useEffect(() => {
+    if (!target) return;
+    const el = [...document.querySelectorAll<HTMLInputElement>("input[data-cell]")].find((x) => x.dataset.cell === target.id);
+    if (!el) return;
+    el.focus();
+    el.scrollIntoView?.({ block: "center" });
+    setFlash(target.id);
+    const timer = setTimeout(() => setFlash(undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [target]);
+
   const toggleGroup = (id: string) => setOpenGroups((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const shown = rows.filter((r) => rowMatches(r, query) && (!onlyMissing || r.missing.length > 0));
   const missingTotal = rows.filter((r) => r.missing.length > 0).length;
@@ -312,7 +363,7 @@ export function TextsScreen() {
                     </td>
                     {languages.map((l) => (
                       <td key={l} className={styles.td}>
-                        <Cell row={row} culture={l} languages={languages} placeholder={row.plain && l !== def ? t("texts.sameEverywhere") : l !== def ? (row.values[def] ?? undefined) : undefined} />
+                        <Cell row={row} culture={l} languages={languages} flash={flash === cellId(row.key, l)} placeholder={row.plain && l !== def ? t("texts.sameEverywhere") : l !== def ? (row.values[def] ?? undefined) : undefined} />
                       </td>
                     ))}
                     <td className={styles.td}>
@@ -392,7 +443,7 @@ export function TextsScreen() {
                                   </td>
                                   {languages.map((l) => (
                                     <td key={l} className={styles.td}>
-                                      <BuiltInCell row={row} culture={l} languages={languages} />
+                                      <BuiltInCell row={row} culture={l} languages={languages} flash={flash === cellId(row.key, l)} />
                                     </td>
                                   ))}
                                 </tr>

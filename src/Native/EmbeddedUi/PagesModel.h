@@ -90,6 +90,8 @@ enum class PartKind
 {
     UpgradeNotice, LicenseText, LicenseAccept, FolderPicker, DiskSpace, Summary, ProgressBar, ProgressStatus, ResultMessage,
     LaunchApp, MaintenanceOptions, ErrorDetails, LogLink, FeatureList,
+    // the hero of the welcome screen: logo, title, subtitle (the description) and the hint line under it
+    Logo, Title, Subtitle, Hint,
 };
 
 /// The standard screens. Finish, Fail and Cancel are the three results of the last page.
@@ -181,6 +183,15 @@ struct Feature
     long long size = 0;                // installed bytes of the feature's own files, 0 when unknown
 };
 
+/// ui.launchAfterInstall details (pages.json "launch"): whether the checkbox starts ticked, its own text and the condition that shows it.
+struct LaunchDef
+{
+    bool present = false;
+    bool checked = true;
+    std::wstring text;                 // empty: the built-in "Launch <product>"
+    std::wstring when;                 // empty: always offered after a successful install
+};
+
 /// The pages plus what the condition evaluator needs that is not a field: a snapshot of other properties and the
 /// results of feature/component conditions (for example "&Server=3"), both taken once while the installer handle is valid.
 struct Model
@@ -190,9 +201,10 @@ struct Model
     std::map<std::wstring, std::wstring> props;
     std::map<std::wstring, bool> atoms;
     std::vector<Feature> features;     // selectable features, empty when the package has nothing to choose
+    LaunchDef launch;
     bool Empty() const
     {
-        if (!pages.empty() || !features.empty())
+        if (!pages.empty() || !features.empty() || launch.present)
         {
             return false;
         }
@@ -236,6 +248,10 @@ bool PartBelongsTo(PartKind part, ScreenId screen);
 /// required part (licenseText and licenseAccept, folderPicker, progressBar, maintenanceOptions) is present without a "when".
 /// When this is false the UI keeps the built-in layout (it never breaks the install because of a bad layout).
 bool ScreenLayoutUsable(ScreenId id, const ScreenDef& screen);
+
+/// True when the list (groups and columns included) places any of the welcome hero parts (logo, title, subtitle, hint). A welcome list
+/// that places none of them starts with the whole hero.
+bool HasHeroPart(const std::vector<Block>& blocks);
 
 /// Every field in the model (pages written with fields, with blocks, and the screens), in document order.
 std::vector<const Field*> AllFields(const Model& model);

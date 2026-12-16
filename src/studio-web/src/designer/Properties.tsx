@@ -6,10 +6,13 @@ import { FieldShell, HelpButton, SelectField, TextField } from "../components/fi
 import { str } from "../doc/model";
 import { useStore, useStudio, useT } from "../state/context";
 import type { StringKey } from "../i18n";
-import { ACTION_RUNS, HIDEABLE, SCREEN_CARD, freeParts, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
+import { ACTION_RUNS, HIDEABLE, SCREEN_CARD, freeParts, isHeroPart, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
 import { FIELD_TYPES, type PageFieldModel } from "../screens/experience/flow";
 import { resetButtons } from "../screens/experience/buttonEdits";
 import { ButtonProperties } from "./ButtonProperties";
+import { BuiltinProperties } from "./BuiltinProperties";
+import { LaunchProgramField } from "./LaunchFields";
+import { Outline } from "./Outline";
 import { LangField } from "./LangField";
 import { MoveMenu } from "./MoveMenu";
 import { isolateRuns } from "./replica";
@@ -328,13 +331,27 @@ function ScreenProperties() {
         <LangField path={[...base, "title"]} label={t("blocks.screen.title")} helpKey="designer.help.screenTitle" placeholder={std ? t(`experience.page.${std}`) : undefined} required={!std} builtIn={std ? "title" : undefined} />
         <LangField path={[...base, "description"]} label={t("blocks.screen.description")} helpKey="designer.help.screenDescription" builtIn={std ? "description" : undefined} />
         {std === "license" && <TextField path={["product", "license"]} label={t("designer.props.licenseFile")} helpKey="designer.help.licenseFile" ltr refType="file" placeholder="LICENSE.md" />}
-        {std === "finish" && <TextField path={["ui", "launchAfterInstall"]} label={t("experience.finish.launch")} helpKey="designer.help.launch" ltr refType="file" />}
+        {std === "finish" && <LaunchProgramField label={t("experience.finish.launch")} helpKey="designer.help.launch" ltr refType="file" />}
         {std === "finish" && freeParts(model).includes("launchApp") && (
           <Button size="small" appearance="outline" icon={<Add16Regular />} onClick={() => ctl.add({ id: "part-launchApp", kind: "part", simple: true, part: "launchApp" })}>
             {t("designer.launch.add")}
           </Button>
         )}
       </Group>
+      {std === "welcome" && freeParts(model).some(isHeroPart) && (
+        <div className={styles.group} data-welcome-removed="">
+          <p className={styles.note}>{t("designer.welcome.removed")}</p>
+          <div className={styles.row}>
+            {freeParts(model)
+              .filter(isHeroPart)
+              .map((part) => (
+                <Button key={part} size="small" appearance="outline" icon={<Add16Regular />} onClick={() => ctl.add({ id: `part-${part}`, kind: "part", simple: true, part })}>
+                  {t(`blocks.part.${part}`)}
+                </Button>
+              ))}
+          </div>
+        </div>
+      )}
       <Group title={t("designer.props.layout")}>
         <Toggle path={[...base, "card"]} label={t("designer.props.card")} checked={model.card} helpKey="designer.props.cardHelp" onChange={(v) => store.setField([...base, "card"], v === (std ? SCREEN_CARD[std] : true) ? "" : v, { removeWhenEmpty: true })} />
         {std && (
@@ -406,7 +423,16 @@ export function Properties({ open = true, onToggle }: { open?: boolean; onToggle
           <CollapseButton open onToggle={onToggle} side="end" labelOpen={t("designer.pane.props.expand")} labelClose={t("designer.pane.props.collapse")} />
         </div>
       )}
-      {ctl.selectedNode ? <BlockProperties key={ctl.selectedNode.key} node={ctl.selectedNode} /> : ctl.selectedButton ? <ButtonProperties key={ctl.selectedButton.key} item={ctl.selectedButton} /> : <ScreenProperties />}
+      <Outline />
+      {ctl.selectedNode ? (
+        <BlockProperties key={ctl.selectedNode.key} node={ctl.selectedNode} />
+      ) : ctl.selectedButton ? (
+        <ButtonProperties key={ctl.selectedButton.key} item={ctl.selectedButton} />
+      ) : ctl.selectedBuiltin ? (
+        <BuiltinProperties key={ctl.selectedBuiltin} id={ctl.selectedBuiltin} />
+      ) : (
+        <ScreenProperties />
+      )}
     </section>
   );
 }

@@ -89,8 +89,46 @@ Adding, moving or editing an element must not change how the existing content lo
 
 - **Subtitle.** The built-in subtitle (the line under the title) stays. It is removed only when `description` is written and empty (`description: ""`); a non-empty `description` replaces it. (Before, any `blocks` dropped the subtitle.)
 - **Card.** `card: true | false` decides whether the content sits on the bordered card (24,96, 592x304). The default is per screen: `true` for `license`, `features` and for every custom page, `false` for `welcome`, `folder`, `ready`, `maint`, `progress`, `finish`, `fail`, `cancel`. A screen without `card` therefore looks like its built-in version; set `card: true` to put the blocks on a card. `pages[].card` works the same on a custom page (default `true`).
-- **Where the blocks start.** Each screen has its own origin for the flowing blocks (x, y, width in DIPs of the 640x480 client area): `license` 36,108 / 568 (on the card), `folder` 40,118 / 560, `ready` 32,130 / 576, `maint` 32,120 / 576, `progress` 32,150 / 576, `finish`, `fail` and `cancel` 32,120 / 576, `welcome` 32,268 / 576 (under the logo, title, text and hint, which are always drawn), custom pages and `features` 40,110 / 540 on the card. Blocks are 8 apart.
+- **Where the blocks start.** Each screen has its own origin for the flowing blocks (x, y, width in DIPs of the 640x480 client area): `license` 36,108 / 568 (on the card), `folder` 40,118 / 560, `ready` 32,130 / 576, `maint` 32,120 / 576, `progress` 32,150 / 576, `finish`, `fail` and `cancel` 32,120 / 576, `welcome` 32,48 / 576 (the hero is part of the flow, see below), custom pages and `features` 40,110 / 540 on the card. Blocks are 8 apart.
 - **Parts draw as the built-in screen does.** `summary`: a dim 12 pt caption, then the value in 15 pt semi-bold (product and version), the same for the install folder, then the administrator note in 13 pt dim (when elevation is needed). `progressStatus` 78 high, `progressBar` 44 high (the bar, then the percent text under it), `resultMessage` 32 high (only the restart note; the subtitle already says the rest), `errorDetails` 280 high (red error code, then the card with the details), `folderPicker` 72 high (label, then the field 32 below it, Browse 100 wide, gap 12), `licenseText` 240 high (the box is 236; the checkbox sits 12 below the box as on the built-in screen), `maintenanceOptions` 180 high. `logLink` is the footer button at the start of the footer, wherever it is in the list.
+
+## The layout rule: one vertical flow
+
+This is the rule the native UI follows and the Studio canvas has to mirror exactly. It holds for every standard screen with `blocks` and every custom page, in every language, at any scale.
+
+1. **One column.** The content is a single column at the screen origin (table above), as wide as the origin says. Built-in parts and added blocks are items of the same list, in list order, each as wide as the column, `8` DIPs apart. Nothing is positioned by hand and nothing overlaps: an added block never sits on a built-in line, it pushes what follows it down.
+2. **Above the flow.** Every screen except `welcome` has its title (22 pt) and its subtitle (13 pt, replaced or removed by `description`) fixed at the top, drawn by the screen, not part of the list. They end at y 108 at most, the flow starts at y 118 or lower, so they never meet. The finish pages draw their status icon left of the title.
+3. **The welcome hero is in the flow.** Its four lines are the parts `logo`, `title`, `subtitle` and `hint` (only on `welcome`, optional, at most once, `title` and `subtitle` take the screen's `title` and `description`). They carry their own space under them on top of the 8: `logo` 72 high plus 20, `title` (28 pt semi-bold, measured at the column width, so a long product name wraps) plus 4, `subtitle` (15 pt, measured) plus 4, `hint` (13 pt, dim, measured) plus 8. **A welcome list that names none of the four starts with all four, in that order**, then the list. A list that names some of them draws only those, where it puts them (an input between `title` and `subtitle` is `[logo, title, field, subtitle, hint]`). The manufacturer line stays fixed under the content area.
+4. **Heights** (DIPs at 100%): text and link are measured at the column width (body 14 pt, `heading` 18 pt semi-bold, `note` 12 pt, a link at least 24); a field is its label (20, none for a checkbox) plus its control (edit, combo, path and password 32; checkbox 28; a choice with up to 4 options is one 28 row per option) plus, **only when the field can show something under it**, 2 and a message line of 16 (a non-empty `hint`, `required`, `pattern`, `min` or `max`, or type `number`, `port`, `path`, `url`, `email`); an action is 32 plus, once it has run, 6 and its result text; an image is its height capped to the column; a group is 12 padding, a 24 heading (only when the heading is not empty), its blocks and 12 padding; columns split the width equally with 16 between and are as high as the highest column; a spacer is 8, 16 or 32 (in addition to the 8 gap). A block that is not shown (its `when` is false, an empty text part, a `launchApp` that is not offered) takes no height and no gap.
+5. **Too much content scrolls.** The flow lives in a scrolling area that ends 8 above the footer (above the manufacturer line on `welcome`, inside the card on a card screen). The window never grows. The scroll bar sits at the end edge (the left in right to left), the mouse wheel and the keyboard focus scroll, and the focused field is always scrolled into view.
+6. **Glass band.** Edit boxes, checkboxes, radio buttons and buttons cannot sit in the top 96 DIPs (the translucent header band of the window). When the flow would put an input or an action there (a `welcome` list that opens with one), the whole flow moves down until the first of them starts at y 96.
+7. **Right to left.** The column, the order of columns, the controls and the text mirror: every block is flush with the right edge, text and labels are right aligned (also English text inside a Hebrew installer), the check box and radio glyphs are at the right, the scroll bar is at the left. Vertical positions do not change.
+
+The preview can write the rectangles it computed (`layout=<file>` of `PreviewEmbeddedUIW`, see `tests/Installo.Core.Tests/Build/EmbeddedUi/BlockLayoutPreviewTests.cs`): the blocks of the flow and the real child windows, in DIPs of the 640 x 480 client area. The tests check rule 1, 2, 4 (the 8 gap and the message line), 5, 6 and 7 for the welcome, ready, folder, finish, fail, cancel, maintenance and progress screens in English and Hebrew.
+
+### Inputs on every screen but progress
+
+A `field` block (input, checkbox, choice, path, password; not `action`) fits on `welcome`, `license`, `folder`, `ready`, `maint`, `finish`, `fail`, `cancel` and custom pages. Its id is a public property like any field id.
+
+- `welcome`, `license`, `folder`, `ready` and custom pages: the values are set as properties when the user goes on, before the install sequence starts. Next is blocked while a visible field is not valid (required, number, port, path, e-mail, url, pattern). `action` blocks (test buttons) work here only.
+- `maint`: the values are set as properties like the pages before it, and are passed to the execute sequence of Repair or Remove (so an install condition or a custom action can read them). Clicking Repair or Remove validates the fields first and stays on the screen when one is not valid.
+- `finish`, `fail`, `cancel`: setup has already run, so the value is not passed to the install. It is live for the screen itself: `[PROPERTY]` in texts, links and button actions (`open`, `copy`, `run` arguments), conditions (`when`) of other blocks and of the footer buttons, and the `when` of `ui.launchAfterInstall`. A checkbox ticked here can therefore show or hide a link, change the text of a button or decide whether the program starts.
+- `progress`: display only (text, heading, note, image, link, spacer, group, columns, and the parts `progressStatus` and `progressBar`). Setup is running there, nobody can type, and a value could not reach the sequence that is already executing. A `field` or `action` block on `progress` (and on `features`) is the error INS1068 with that explanation. The build never ignores a block silently.
+
+### Launch after install
+
+`ui.launchAfterInstall` is a path (the checkbox "Launch <product>", ticked) or an object:
+
+```yaml
+ui:
+  launchAfterInstall:
+    path: bin/Mill.exe        # installed file, relative to the install folder (required)
+    checked: false            # not ticked by default (default true)
+    text: Open Mill now       # own text, may be ${text:key} (default: Launch <product>)
+    when: OPEN_NOW = "1"      # offered only when it holds; may use inputs of the finish screen
+```
+
+The checkbox is a built-in part (`launchApp`) of the `finish` screen: it appears where the list puts it, or last on the default layout. `checked`, `text` and `when` are written to `pages.json` as `"launch": { "checked": false, "text": "...", "when": "..." }` (version 2, only when one of them is set). The classic dialog honours `checked` (property `INSTALLO_LAUNCH_CHECKED`); its text and `when` are modern UI only.
 
 ## Buttons
 
@@ -127,36 +165,36 @@ Default set (when `buttons` is absent), in list order: `back`, `next`, `cancel`,
 
 Status: implemented in `src/Native/EmbeddedUi` (`Ui.cpp`, `PagesLogic.cpp`) and the builder. A `blocks` list equal to the default parts of a screen renders pixel for pixel like the default screen (checked with `PreviewEmbeddedUI` PNGs in en and he for all ten screens). What was needed:
 
-1. `Ui.cpp` `DrawBlockScreen`: draw the built-in subtitle unless the screen's `description` is present and empty (today `SubFor` returns empty for any screen with blocks); draw the card only when `card` resolves to true (`license`, custom pages, or `card: true`); draw the `welcome` hero (logo, title, text, hint, manufacturer) and start the blocks at y 268.
+1. `Ui.cpp` `DrawBlockScreen`: draw the built-in subtitle unless the screen's `description` is present and empty (today `SubFor` returns empty for any screen with blocks); draw the card only when `card` resolves to true (`license`, custom pages, or `card: true`); draw the `welcome` hero (logo, title, text, hint) as parts of the flow (the flow starts at y 48, no fixed 268) and the manufacturer line below it.
 2. Origin per screen in `LayoutBlockView`, `DrawBlocks`, `DrawBlockPart`, `PlacePart` (today `kHostX`, `kHostY`, `kPadX`, `kBlockTop`, `kBlockW` are global): use the table in "A screen with blocks looks like the built-in screen".
 3. `PartText(Summary)` and `DrawBlockPart`: draw `summary` as caption and value pairs with the default page's fonts (12 dim, 15 semi-bold, 15), the administrator note last; `PartHeight` from the sizes above (`ProgressStatus` 78, `ProgressBar` 44 with the percent text, `ResultMessage` 32 and only the restart note, `ErrorDetails` 280 with the red code and the details card, `FolderPicker` 72, `LicenseText` 236).
 4. `PlacePart(LogLink)`: place the copy button in the footer at the inline start (as the default fail page does), not in the host.
 5. `ShowPage` footer: place Back, Next and Cancel from the end edge instead of fixed slots (Next at 512 when there is no Cancel), then read `buttons` (standard and custom items, `side`, `style`, `when`, hidden) and run the actions. Classic UI: the standard buttons follow `text`, `hidden` and the order, up to two `goto` buttons are shown, the other custom buttons are omitted with the info INS3142.
 6. Parser and schema: `card`, `buttons` on screens and pages, a `pageButton` definition (the Studio reports unknown keys until the schema has them), new parser codes for the button rules; builder writes the `pages.json` keys above.
 
-| Screen | Required parts | Optional parts | Default layout | `hidden` | Fields and actions |
+| Screen | Required parts | Optional parts | Default layout | `hidden` | Fields and actions (`fields` = fields only) |
 |---|---|---|---|---|---|
-| `welcome` | none | `upgradeNotice` | `upgradeNotice` | yes | yes |
+| `welcome` | none | `logo`, `title`, `subtitle`, `hint`, `upgradeNotice` | `logo`, `title`, `subtitle`, `hint`, `upgradeNotice` | yes | yes |
 | `license` | `licenseText`, `licenseAccept` | none | `licenseText`, `licenseAccept` | no (shown only when a license is set) | yes |
 | `folder` | `folderPicker` | `diskSpace` | `folderPicker` (the built-in folder screen draws no free-space line) | yes (the default folder is used) | yes |
 | `features` | `featureList` | `diskSpace` | `featureList`, `diskSpace` | yes (all features are installed by their defaults) | no |
 | `ready` | none | `summary` | `summary` | yes | yes |
-| `progress` | `progressBar` | `progressStatus` | `progressStatus`, `progressBar` | no | no |
-| `finish` | none | `resultMessage`, `launchApp` | `resultMessage`, `launchApp` | no | no |
-| `maint` | `maintenanceOptions` | none | `maintenanceOptions` | no | no |
-| `fail` | none | `errorDetails`, `logLink` | `errorDetails`, `logLink` | no | no |
-| `cancel` | none | none | (title and description only) | no | no |
+| `progress` | `progressBar` | `progressStatus` | `progressStatus`, `progressBar` | no | neither (display only) |
+| `finish` | none | `resultMessage`, `launchApp` | `resultMessage`, `launchApp` | no | fields |
+| `maint` | `maintenanceOptions` | none | `maintenanceOptions` | no | fields |
+| `fail` | none | `errorDetails`, `logLink` | `errorDetails`, `logLink` | no | fields |
+| `cancel` | none | none | (title and description only) | no | fields |
 
 Rules (checked by the parser):
 
 - A `part` may appear only on its own screen, at most once (INS1065). `diskSpace` belongs to `folder` and to `features`.
 - Every required part must be present, and must not have a `when` (INS1066).
 - `hidden` only on `welcome`, `folder`, `features`, `ready` (INS1067).
-- `field` and `action` blocks only on `welcome`, `license`, `folder`, `ready` and custom pages (INS1068). Their ids follow the same rules as page fields and are unique across all pages and screens (INS1053).
-- `part` blocks are not allowed on custom pages (INS1065).
+- `action` blocks only on `welcome`, `license`, `folder`, `ready` and custom pages, `field` blocks also on `maint`, `finish`, `fail` and `cancel` but not on `progress` and `features` (INS1068). Their ids follow the same rules as page fields and are unique across all pages and screens (INS1053).
+- `part` blocks are not allowed on custom pages (INS1065). The welcome hero parts `logo`, `title`, `subtitle` and `hint` are only on `welcome`.
 - A custom page gives `fields` (and optional `actions`) or `blocks`, not both, and not neither (INS1063).
 - `columns` inside `columns` is not allowed (INS1064). Nesting depth (group in group and so on) is at most 4 (INS1064).
-- `image` must point to an existing `.png` file (INS1069).
+- `image` must point to an existing `.png`, `.ico` (largest frame), `.jpg`, `.jpeg` or `.bmp` file (INS1069). Other types than `.png` are converted to PNG at build time.
 
 Free codes reserved for this feature: parser INS1063 to INS1069, builder INS3070 to INS3079.
 
@@ -237,6 +275,7 @@ The builder writes `"version": 2` only when a page has `blocks` or `ui.screens` 
 - Every block has `kind`. Text-like content is always in `text` (text, link label, group heading). Absent keys mean empty or false.
 - A version 2 page has either `fields`/`actions` (old shape) or `blocks`.
 - `screens` holds only the screens the YAML edits. A screen without `blocks` in the JSON uses its default layout.
+- `launch`: `{ "checked": false, "text": "...", "when": "..." }` from the object form of `ui.launchAfterInstall`, written only when one of the three differs from the default (the path itself is the property `INSTALLO_LAUNCH_PATH`). Absent keys mean ticked, built-in text, no condition.
 - Images: the builder adds each distinct PNG to the MsiEmbeddedUI table as a resource named `img0`, `img1`, ... and writes that name in `image`. The native UI loads it with the same resource loader as the logo.
 - Text keeps `[ProductName]`, `[ProductVersion]` and `[PROPERTY]` unexpanded; the UI expands them (same as action arguments).
 - The editor preview (`installo/preview`, EmbeddedUiPreviewData) uses this same JSON, so whatever the native UI draws is what the Studio shows.

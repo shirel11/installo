@@ -2,6 +2,7 @@ import { RpcFailure } from "../host/client";
 import type { StudioStore } from "./store";
 
 import type { BuildResult } from "./buildTypes";
+import { chosenProfile } from "./profiles";
 
 /** True when the host has a server that can build. Until the first answer the answer is no. */
 export const canBuild = (store: StudioStore): boolean => store.getState().languageServer === true;
@@ -11,10 +12,13 @@ export async function runBuild(store: StudioStore): Promise<void> {
   const s = store.getState();
   if (s.build.status === "running" || !canBuild(store)) return;
   const started = Date.now();
+  // The diagnostics of this build describe the text it starts with and the profile chosen now.
+  const text = s.text;
+  const profile = chosenProfile(s);
   store.setBuild({ status: "running", step: 0, total: 8, message: store.translate("build.starting"), log: [] });
   const steps = () => (store.getState().build.log ?? []).slice().sort((a, b) => a.step - b.step).map((x) => x.message);
   try {
-    const r = await store.client.rpc<BuildResult>("installo/build", s.uri ? { uri: s.uri } : {});
+    const r = await store.client.rpc<BuildResult>("installo/build", { ...(s.uri ? { uri: s.uri } : {}), ...(profile ? { profile } : {}) });
     const diagnostics = Array.isArray(r.diagnostics) ? r.diagnostics : [];
     store.setLastBuild({
       finishedAt: Date.now(),
@@ -26,6 +30,8 @@ export async function runBuild(store: StudioStore): Promise<void> {
       outputs: Array.isArray(r.outputs) ? r.outputs : [],
       diagnostics,
       steps: steps(),
+      text,
+      profile,
     });
     if (r.success) {
       store.setBuild({ status: "done", msiPath: r.msiPath ?? undefined });
@@ -35,7 +41,7 @@ export async function runBuild(store: StudioStore): Promise<void> {
     }
   } catch (e) {
     const message = e instanceof RpcFailure || e instanceof Error ? e.message : String(e);
-    store.setLastBuild({ finishedAt: Date.now(), durationMs: Date.now() - started, success: false, outputs: [], diagnostics: [], steps: steps(), error: message });
+    store.setLastBuild({ finishedAt: Date.now(), durationMs: Date.now() - started, success: false, outputs: [], diagnostics: [], steps: steps(), error: message, text, profile });
     store.setBuild({ status: "failed", diagnostics: 0, message });
     store.setProblemsOpen(true);
   }

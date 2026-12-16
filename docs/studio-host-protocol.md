@@ -26,7 +26,7 @@ A host that owns files and dialogs (the desktop app) announces itself with the n
 | `applyEdits` | `version`, `edits`: `[{ offset, length, text }]` | apply these edits (UTF-16 offsets into the text of `version`) as one undo step; the host answers with `textChanged`. If `version` is stale the host ignores the message and sends `textChanged` with the current text |
 | `rpc` | `id`, `method`, `params` | forward to `installo serve` (any LSP or `installo/*` method from `src/Installo.Server/PROTOCOL.md`); the host injects the document `uri` when `params.uri` is missing |
 | `openFile` | `path` (relative to the YAML folder) | open a file in the IDE |
-| `pickFiles` | `id`, `kind` (`file`, `folder`), `multiple` | show a native picker; answered with `rpcResult` whose `result` is a list of paths relative to the YAML folder |
+| `pickFiles` | `id`, `kind` (`file`, `folder`), `multiple`, `accept?` (file extensions without the dot, for example `["png","ico"]`; a host that cannot filter offers all files) | show a native picker; answered with `rpcResult` whose `result` is a list of paths relative to the YAML folder |
 | `revealText` | `offset` | show the YAML text editor at this offset |
 | `log` | `level`, `message` | write to the host's output channel |
 | `hostCommand` | `action`, optional `path`, `value` | run a command the host owns: `new`, `open`, `save`, `saveAs`, `close`, `undo`, `redo`, `diff`, `preview`, `restartServer`, `exit`, `autoSave` (`value` is the new setting), `openRecent` (`path` must be in the recent list), `clearRecent`. The web UI shows these commands in its command bar only for the ones the host announced |

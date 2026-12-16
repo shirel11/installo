@@ -151,6 +151,39 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     }
 
     [BothNativeDllsFact]
+    public void ModernStyle_AnIcoLogoIsConvertedToPng_AndAnUnsupportedTypeListsTheSupportedOnes()
+    {
+        var png = Convert.FromBase64String(Png);
+        using var ico = new MemoryStream();
+        using (var w = new BinaryWriter(ico, Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write((ushort)0);
+            w.Write((ushort)1);
+            w.Write((ushort)1);
+            w.Write((byte)1);
+            w.Write((byte)1);
+            w.Write((ushort)0);
+            w.Write((ushort)1);
+            w.Write((ushort)32);
+            w.Write(png.Length);
+            w.Write(22);
+            w.Write(png);
+        }
+
+        Directory.CreateDirectory(Path.Combine(Project, "brand"));
+        File.WriteAllBytes(Path.Combine(Project, "brand", "logo.ico"), ico.ToArray());
+        File.WriteAllText(Path.Combine(Project, "brand", "logo.gif"), "gif");
+
+        var msi = BuildOk(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern, @"brand\logo.ico") })).OutputPath!;
+        Assert.StartsWith("\u0089PNG", ReadStream(msi, "MsiEmbeddedUI", "FileName", "logo.png", Encoding.Latin1), StringComparison.Ordinal);
+
+        var gif = Build(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern, @"brand\logo.gif") }), "gif.msi");
+        var error = Assert.Single(Errors(gif), d => d.Code == BuildCodes.InvalidUiResource);
+        Assert.Contains(".ico", error.Message);
+        Assert.Contains(".bmp", error.Message);
+    }
+
+    [BothNativeDllsFact]
     public void Languages_EmbedOneStringsResourcePerLanguageAndAListInOneMsi()
     {
         var project = NewProject(p => p with

@@ -5,12 +5,14 @@ import {
   CheckboxChecked16Regular,
   FolderOpen16Regular,
   Image16Regular,
+  Info16Regular,
   LayoutColumnThree16Regular,
   LayoutColumnTwo16Regular,
   Link16Regular,
   Password16Regular,
   PuzzlePiece16Regular,
   TextBulletList16Regular,
+  TextDescription16Regular,
   TextField16Regular,
   TextFont16Regular,
   TextT16Regular,
@@ -39,7 +41,8 @@ export function iconOfNode(n: BlockNode): ReactElement {
     case "spacer":
       return <ArrowBidirectionalUpDown16Regular />;
     case "part":
-      return <PuzzlePiece16Regular />;
+      // The four lines of the welcome hero have the icons of the built-in parts they were before they became blocks.
+      return n.part === "logo" ? <Image16Regular /> : n.part === "title" ? <TextFont16Regular /> : n.part === "subtitle" ? <TextDescription16Regular /> : n.part === "hint" ? <Info16Regular /> : <PuzzlePiece16Regular />;
   }
 }
 
@@ -64,7 +67,7 @@ export function iconOfItem(p: PaletteItem): ReactElement {
   if (p.kind === "text") return p.textStyle === "heading" ? <TextFont16Regular /> : <TextT16Regular />;
   if (p.kind === "columns") return p.columnCount === 3 ? <LayoutColumnThree16Regular /> : <LayoutColumnTwo16Regular />;
   const k: BlockKind = p.kind;
-  return iconOfNode({ kind: k, raw: {}, columns: [], field: undefined } as unknown as BlockNode);
+  return iconOfNode({ kind: k, raw: {}, columns: [], field: undefined, part: p.part } as unknown as BlockNode);
 }
 
 /** Names of blocks for tooltips, chips and announcements. */

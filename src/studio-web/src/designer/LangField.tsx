@@ -2,6 +2,7 @@
 // - the canvas shows another language than the default: the text typed here is a translation, so it is saved as a text key (default language = the old text);
 // - the canvas shows the default language and the project has more: a plain text is shown in every language, with a one-click way to translate it.
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
+import { Warning12Filled } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { ValueInput } from "../components";
 import { FieldShell, TextField, type CommonProps } from "../components/fields";
@@ -15,21 +16,24 @@ import { useController } from "./useController";
 
 const useStyles = makeStyles({
   note: { display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: "4px", margin: 0, fontSize: "12px", lineHeight: "16px", color: tokens.colorNeutralForeground2 },
+  warn: { color: tokens.colorPaletteMarigoldForeground2, flexShrink: 0 },
 });
 
 type Extra = { placeholder?: string; multiline?: boolean; refType?: RefType | null; /** The built-in text a standard screen shows while the document has none. */ builtIn?: "title" | "description" };
 
-/** The note under a plain text of a project with more than one language, with the button that turns it into a text key. */
+/** The note under a plain text: the button that turns it into a text key, and (with more than one language) a quiet warning that the text is not translated. */
 export function TranslateNote({ path, value, button }: { path: Path; value: string; button?: ButtonItem }) {
   const ctl = useController();
   const t = useT();
   const styles = useStyles();
-  if (ctl.languages.length < 2 || value.trim() === "" || wholeKey(value) !== undefined) return null;
+  if (value.trim() === "" || wholeKey(value) !== undefined) return null;
+  const several = ctl.languages.length >= 2;
   return (
-    <p className={styles.note} data-translate-note="">
-      {t("designer.key.sharedNote")}
+    <p className={styles.note} data-translate-note="" data-literal-warning={several ? "" : undefined}>
+      {several && <Warning12Filled className={styles.warn} aria-hidden="true" />}
+      {several ? t("designer.key.literal") : t("designer.key.oneLanguage")}
       <Button size="small" appearance="transparent" onClick={() => ctl.translateNow({ path, previous: value, button })}>
-        {t("designer.key.translate")}
+        {t("designer.key.toKey")}
       </Button>
     </p>
   );

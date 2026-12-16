@@ -4,13 +4,14 @@ import { pageById, pageOfCode, pageOfPath, type PageId } from "../doc/nav";
 import type { PathSegment, YamlDoc } from "../doc/yamlDoc";
 import type { TFunction } from "../i18n";
 import { validateProject, type SchemaIssue } from "../schema/validate";
+import type { ServerDiagnostic } from "./buildTypes";
 import { checkTokens, localCatalog } from "./references";
 
 export type Severity = "error" | "warning" | "info";
 
 export interface Problem {
   id: string;
-  source: "host" | "schema" | "yaml" | "refs";
+  source: "host" | "schema" | "yaml" | "refs" | "build";
   /** For a YAML syntax error: the parser's error code (DUPLICATE_KEY, BAD_INDENT ...), used to show it in the UI language. */
   yamlCode?: string;
   severity: Severity;
@@ -123,29 +124,72 @@ export function computeProblems(doc: YamlDoc, text: string, hostDiagnostics: Lsp
       });
     });
   }
-  hostDiagnostics.forEach((d, i) => {
-    const offset = d.range ? offsetAt(text, d.range.start.line, d.range.start.character) : undefined;
-    const found = offset !== undefined && doc.errors.length === 0 ? doc.pathAt(offset) : undefined;
-    const code = d.code !== undefined ? String(d.code) : undefined;
-    // The signing area is fixed under Signing wherever the file sits; other areas decide only when the YAML gives no place.
-    const areaPage = pageOfCode(code);
-    const page = areaPage !== undefined && (areaPage === "signing" || !found || found.length === 0) ? areaPage : undefined;
-    const path = page === undefined ? found : found && found.length > 0 && pageOfPath(found) === page ? found : undefined;
-    out.push({
-      id: `host:${i}:${d.code ?? ""}`,
-      source: "host",
-      severity: severityOf(d.severity),
-      code,
-      message: d.message,
-      offset,
-      path: path && path.length > 0 ? path : undefined,
-      topic: path && path.length > 0 ? topicOfPath(path) : page ? pageTopic(page) : "product",
-      page,
-      href: d.codeDescription?.href,
-    });
-  });
+  hostDiagnostics.forEach((d, i) => out.push(hostProblem(d, `host:${i}:${d.code ?? ""}`, "host", doc, text)));
   if (doc.errors.length === 0 && !doc.isEmpty) out.push(...danglingReferences(doc, t));
   return out;
+}
+
+/** One diagnostic of the language server or of a build as a Problem: its field is found from its range, its page from its code. */
+export function hostProblem(d: LspDiagnostic, id: string, source: "host" | "build", doc: YamlDoc, text: string): Problem {
+  const offset = d.range ? offsetAt(text, d.range.start.line, d.range.start.character) : undefined;
+  const found = offset !== undefined && doc.errors.length === 0 ? doc.pathAt(offset) : undefined;
+  const code = d.code !== undefined ? String(d.code) : undefined;
+  // The signing area is fixed under Signing wherever the file sits; other areas decide only when the YAML gives no place.
+  const areaPage = pageOfCode(code);
+  const page = areaPage !== undefined && (areaPage === "signing" || !found || found.length === 0) ? areaPage : undefined;
+  const path = page === undefined ? found : found && found.length > 0 && pageOfPath(found) === page ? found : undefined;
+  return {
+    id,
+    source,
+    severity: severityOf(d.severity),
+    code,
+    message: d.message,
+    offset,
+    path: path && path.length > 0 ? path : undefined,
+    topic: path && path.length > 0 ? topicOfPath(path) : page ? pageTopic(page) : "product",
+    page,
+    href: d.codeDescription?.href,
+  };
+}
+
+/** A diagnostic of a build result in the shape of the language server's. A 1-based line and column (no range) is used only for the YAML file itself. */
+export function buildToLsp(d: ServerDiagnostic, yamlName: string): LspDiagnostic {
+  const sev = d.severity === "warning" ? 2 : d.severity === "info" ? 3 : 1;
+  let range = d.range;
+  if (!range && d.line !== undefined && d.line > 0) {
+    const name = d.file?.replace(/\\/g, "/").split("/").pop();
+    if (!name || name.toLowerCase() === yamlName.toLowerCase()) range = { start: { line: d.line - 1, character: Math.max(0, (d.column ?? 1) - 1) } };
+  }
+  return { range, severity: sev, code: d.code, message: d.message ?? "", codeDescription: d.href ? { href: d.href } : undefined };
+}
+
+const sameText = (p: Problem): string => `${p.code ?? ""}|${p.message.replace(/\s+/g, " ").trim()}`;
+const sameKey = (p: Problem): string => `${p.code ?? ""}|${p.offset ?? (p.path ? p.path.join(".") : p.page ?? "")}|${p.message.replace(/\s+/g, " ").trim()}`;
+
+/**
+ * The problems of the editor plus the diagnostics of the last build, in that order. A build diagnostic that says the same thing as an
+ * editor problem (same code, same place, same message; a build diagnostic without a place matches on code and message) is dropped, so nothing is listed twice. The rest are marked `source: "build"`.
+ */
+export function mergeBuildProblems(editor: Problem[], build: readonly ServerDiagnostic[], doc: YamlDoc, text: string, yamlName: string): Problem[] {
+  if (build.length === 0) return editor;
+  const seen = new Set(editor.map(sameKey));
+  const texts = new Set(editor.map(sameText));
+  const out = [...editor];
+  build.forEach((d, i) => {
+    const p = hostProblem(buildToLsp(d, yamlName), `build:${i}:${d.code ?? ""}`, "build", doc, text);
+    const key = sameKey(p);
+    // A build diagnostic without a place that says what an editor problem says is the same finding.
+    const placeless = p.offset === undefined && !p.path;
+    if (seen.has(key) || (placeless && texts.has(sameText(p)))) return;
+    seen.add(key);
+    out.push(p);
+  });
+  return out;
+}
+
+/** True when the last build reported diagnostics for a text the document no longer has (they are not in the Problems list any more). */
+export function buildProblemsStale(s: { lastBuild: { diagnostics: readonly unknown[]; text: string } | undefined; text: string; build: { status: string } }): boolean {
+  return !!s.lastBuild && s.lastBuild.diagnostics.length > 0 && s.lastBuild.text !== s.text && s.build.status !== "running";
 }
 
 /** Problems whose path is exactly `path` (for field-level messages). */

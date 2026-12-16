@@ -379,7 +379,7 @@
         {
           "type": "object", "additionalProperties": false, "required": ["image"],
           "properties": {
-            "image": { "type": "string", "minLength": 1, "description": "PNG file relative to this file (modern UI only)." },
+            "image": { "type": "string", "minLength": 1, "description": "Image file relative to this file (modern UI only): .png, .ico (largest frame), .jpg, .jpeg or .bmp. Converted to PNG at build time." },
             "height": { "type": "integer", "minimum": 16, "maximum": 400, "description": "Height in pixels at 100% scale; the width keeps the aspect ratio." },
             "align": { "enum": ["start", "center", "end"], "default": "start" },
             "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
@@ -419,7 +419,7 @@
         {
           "type": "object", "additionalProperties": false, "required": ["part"],
           "properties": {
-            "part": { "enum": ["upgradeNotice", "licenseText", "licenseAccept", "folderPicker", "diskSpace", "featureList", "summary", "progressBar", "progressStatus", "resultMessage", "launchApp", "maintenanceOptions", "errorDetails", "logLink"], "description": "A built-in part of a standard screen, allowed only on its own screen. Required parts can be moved but not removed (docs/ui-blocks.md)." },
+            "part": { "enum": ["upgradeNotice", "licenseText", "licenseAccept", "folderPicker", "diskSpace", "featureList", "summary", "progressBar", "progressStatus", "resultMessage", "launchApp", "maintenanceOptions", "errorDetails", "logLink", "logo", "title", "subtitle", "hint"], "description": "A built-in part of a standard screen, allowed only on its own screen. Required parts can be moved but not removed. logo, title, subtitle and hint are the hero of the welcome screen (docs/ui-blocks.md)." },
             "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
           }
         }
@@ -786,11 +786,24 @@
         },
         "logo": {
           "type": "string",
-          "description": "PNG shown by the modern UI, relative to this file. Ignored when style is none."
+          "description": "Image shown by the modern UI, relative to this file: .png, .ico (largest frame), .jpg, .jpeg or .bmp. Converted to PNG at build time. Ignored when style is none."
         },
         "launchAfterInstall": {
-          "type": "string",
-          "description": "Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page."
+          "description": "Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page: a path, or an object with path, checked (default true), text and when.",
+          "oneOf": [
+            { "type": "string" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path"],
+              "properties": {
+                "path": { "type": "string", "description": "Installed file, relative to INSTALLDIR, for example bin\\App.exe." },
+                "checked": { "type": "boolean", "default": true, "description": "Whether the checkbox starts ticked. false: the user has to tick it." },
+                "text": { "type": "string", "description": "Text of the checkbox (may be ${text:key}). Default: Launch <product>." },
+                "when": { "type": "string", "description": "MSI condition: the checkbox is offered only when it holds. It may use the values of input fields on the finish screen." }
+              }
+            }
+          ]
         },
         "accent": {
           "type": "string",

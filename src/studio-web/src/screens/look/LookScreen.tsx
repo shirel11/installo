@@ -1,6 +1,7 @@
 import { Button, Checkbox, Input, Radio, RadioGroup, Select, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { Add16Regular, Delete16Regular, FolderOpen16Regular, Image24Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
+import { IMAGE_EXTENSIONS } from "../../host/client";
 import { EmptyState } from "../../components/EmptyState";
 import { FieldShell, HelpButton, TextField, pathKey, useDraft } from "../../components/fields";
 import { IconButton } from "../../components/IconButton";
@@ -9,6 +10,7 @@ import { composeEdits, type PathSegment } from "../../doc/yamlDoc";
 import type { StringKey } from "../../i18n";
 import { useStore, useStudio, useT } from "../../state/context";
 import { space, typeScale } from "../../theme/tokens";
+import { LaunchProgramField } from "../../designer/LaunchFields";
 import { sessionOf } from "../../designer/session";
 import { AccentPreview, StylePreview } from "./StylePreview";
 import { CellInput, Suggestions, str, useInstalledFiles } from "../system/kit";
@@ -152,7 +154,7 @@ function LogoField() {
           <div className={styles.grow}>
             <TextField path={["ui", "logo"]} label={t("look.logo")} helpKey="help.ui.logo" hint={t("look.logoHint")} ltr placeholder="assets/logo.png" />
           </div>
-          <IconButton appearance="outline" size="medium" label={t("common.browseFor", { name: t("look.logo") })} icon={<FolderOpen16Regular />} onClick={() => void store.client.pickFiles("file", false).then((r) => r[0] && d.setNow(r[0]))} />
+          <IconButton appearance="outline" size="medium" label={t("common.browseFor", { name: t("look.logo") })} icon={<FolderOpen16Regular />} onClick={() => void store.client.pickFiles("file", false, IMAGE_EXTENSIONS).then((r) => r[0] && d.setNow(r[0]))} />
         </div>
         {image.failed && <p className={styles.warn} role="status">{t("look.logoFail")}</p>}
         {named && !image.failed && <p className={styles.note}>{t("look.logoShown")}</p>}
@@ -410,7 +412,7 @@ export function LookScreen() {
       </Section>
       <Section title={t("look.finish.section")}>
         <Suggestions id="look-launch" values={exes} />
-        <TextField path={["ui", "launchAfterInstall"]} label={t("look.launch")} helpKey="help.ui.launchAfterInstall" hint={t("look.launchHint")} ltr list="look-launch" placeholder="MyApp.exe" />
+        <LaunchProgramField label={t("look.launch")} helpKey="help.ui.launchAfterInstall" hint={t("look.launchHint")} ltr list="look-launch" placeholder="MyApp.exe" />
         <p className={styles.note}>{t("look.launch.sync")}</p>
         <div className={styles.row}>
           <Button size="small" appearance="outline" onClick={() => { sessionOf(store).step = "finish"; store.navigatePage("experience"); }}>

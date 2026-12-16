@@ -37,7 +37,7 @@ const LANGUAGES: Option[] = [
 ];
 
 /** A path field with a "Browse" button that asks the host for a file. */
-function PickPathField({ path, label, helpKey, image }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license"; /** Show the picked image as a preview. */ image?: boolean }) {
+function PickPathField({ path, label, helpKey, image, accept }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license"; /** Show the picked image as a preview. */ image?: boolean; /** Extensions the picker offers (without the dot). */ accept?: readonly string[] }) {
   const store = useStore();
   const t = useT();
   const styles = useStyles();
@@ -56,7 +56,7 @@ function PickPathField({ path, label, helpKey, image }: { path: ["product", stri
             appearance="subtle"
             icon={<FolderOpen16Regular />}
             aria-label={t("common.browseFor", { name: label })}
-            onClick={() => store.client.pickFiles("file", false).then((r) => r[0] && d.setNow(r[0]))}
+            onClick={() => store.client.pickFiles("file", false, accept).then((r) => r[0] && d.setNow(r[0]))}
           />
         }
       />
@@ -204,7 +204,7 @@ export function ProductScreen() {
       </Section>
       <Section title={t("product.lookTitle")}>
         <Grid>
-          <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" image />
+          <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" image accept={["ico"]} />
           <PickPathField path={["product", "license"]} label={t("product.license")} helpKey="help.product.license" />
         </Grid>
       </Section>

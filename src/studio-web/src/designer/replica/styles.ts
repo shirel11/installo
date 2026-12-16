@@ -9,15 +9,16 @@ export const useStyles = makeStyles({
   root: {
     position: "absolute",
     top: 0,
-    left: 0,
+    // The physical side (left: 0, the scaling origin) is inline in InstallerReplica: Griffel turns left into right when the Studio is right to left.
     width: "640px",
     height: "512px",
-    transformOrigin: "top left",
     backgroundColor: "var(--ir-bg)",
     color: "var(--ir-text)",
     fontFamily: FONT,
     fontSize: "14px",
     lineHeight: 1.35,
+    // The FluentProvider around the Studio sets text-align left or right for the Studio language and it is inherited: the window reads its own direction.
+    textAlign: "start",
     overflow: "hidden",
     "& *": { boxSizing: "border-box" },
     "& p": { margin: 0 },
@@ -66,6 +67,10 @@ export const useStyles = makeStyles({
   card: { position: "absolute", insetInlineStart: "24px", top: "96px", width: "592px", height: "304px", borderRadius: "8px", backgroundColor: "var(--ir-card)", border: "1px solid var(--ir-card-border)" },
   cardPlain: { border: "none" },
   host: { position: "absolute", insetInlineStart: "26px", top: "98px", width: "588px", height: "300px", overflowY: "auto", overflowX: "hidden", paddingTop: "12px", paddingBottom: "12px", paddingInlineStart: "14px" },
+  // The welcome screen: one column (the hero parts and the blocks, then the manufacturer line) that never overlaps; the flow area takes what is left and scrolls.
+  flowCol: { display: "flex", flexDirection: "column", minHeight: 0 },
+  flowHost: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden" },
+  flowInner: { display: "flex", flexDirection: "column", gap: "8px", width: "100%" },
   hostInner: { width: "540px", display: "flex", flexDirection: "column", gap: "8px" },
   // blocks
   block: { minWidth: 0 },

@@ -104,10 +104,10 @@ describe("Build and distribute guides", () => {
     expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute("href", expect.stringContaining("docs/updates.md"));
   });
 
-  it("explains Profiles and says that the Build button uses the defaults", async () => {
+  it("explains Profiles and the Profile menu next to Build MSI", async () => {
     const h = await desktop(PROJECT("files: [a/]\n"));
     await act(async () => h.store.navigatePage("variables"));
-    expect(screen.getByText(/uses the default values/)).toBeInTheDocument();
+    expect(screen.getByText(/Choose the profile in the Profile menu next to the Build MSI button/)).toBeInTheDocument();
     expect(screen.getByText("installo build --profile prod")).toBeInTheDocument();
   });
 

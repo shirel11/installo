@@ -330,21 +330,32 @@ public partial class MainWindow
             BeginProgress(Loc.T(r.Method == "installo/test" ? "testing" : "building"), r.Method == "installo/test");
         }
 
+        // What the status bar says when the request is over: the result, never the last progress line.
+        string? after = null;
         try
         {
             JsonElement result = await _server.RequestAsync(r.Method, p);
             JsonNode? node = result.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(result.GetRawText());
             PostToWeb(HostMessages.RpcResult(r.Id, node));
+            if (tracked)
+            {
+                after = StatusAfter(r.Method, result);
+            }
         }
         catch (RpcException ex)
         {
             PostToWeb(HostMessages.RpcError(r.Id, ex.Code, ex.Message));
+            if (tracked)
+            {
+                after = ex.Code == -32800 ? Loc.T("ready") : Loc.T("operationFailed", r.Method["installo/".Length..], ex.Message);
+            }
         }
         finally
         {
             if (tracked)
             {
                 EndProgress();
+                SetStatus(after ?? Loc.T("ready"));
             }
         }
     }
@@ -392,6 +403,11 @@ public partial class MainWindow
         else
         {
             var dialog = new Microsoft.Win32.OpenFileDialog { InitialDirectory = d.Folder, Multiselect = p.Multiple };
+            if (FileDialogFilter.FromExtensions(p.Accept) is { } filter)
+            {
+                dialog.Filter = filter;
+            }
+
             picked = dialog.ShowDialog(this) == true ? dialog.FileNames : [];
         }
 

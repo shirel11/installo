@@ -73,7 +73,7 @@ export function Chevron() {
 export function CheckRow({ label, on, dataEdit }: { label: ReactNode; on?: boolean; dataEdit?: string }) {
   const s = useStyles();
   return (
-    <div className={s.checkRow}>
+    <div className={s.checkRow} data-checked={on ? "true" : "false"}>
       <span className={s.box} style={on ? { backgroundColor: "var(--ir-accent)", borderColor: "var(--ir-accent)" } : undefined} aria-hidden="true" />
       <span data-edit={dataEdit}>{label}</span>
     </div>

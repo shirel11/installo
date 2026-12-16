@@ -26,20 +26,25 @@ function Tool({ item }: { item: PaletteItem }) {
   const ctl = useController();
   const names = useNames();
   const styles = useStyles();
-  const { setNodeRef, listeners, isDragging } = useDraggable({ id: PALETTE_ID + item.id, data: { type: "palette", id: item.id } });
+  const t = useT();
+  // A screen that refuses this kind of element (an input on Progress, a test button on Finish): the item stays, disabled, and the tooltip says why.
+  const why = item.disabled ? t(`designer.why.${item.disabled}`) : undefined;
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: PALETTE_ID + item.id, data: { type: "palette", id: item.id }, disabled: why !== undefined });
   const label = names.itemLabel(item);
   return (
     <li>
-      <Tooltip content={names.itemTip(item)} relationship="description" positioning="after">
+      <Tooltip content={why ?? names.itemTip(item)} relationship="description" positioning="after">
         <Button
           ref={setNodeRef}
           className={mergeClasses(styles.item, isDragging && styles.dragging)}
           appearance="subtle"
           size="small"
           icon={iconOfItem(item)}
-          onPointerDown={listeners?.onPointerDown as React.PointerEventHandler<HTMLButtonElement> | undefined}
+          onPointerDown={why ? undefined : (listeners?.onPointerDown as React.PointerEventHandler<HTMLButtonElement> | undefined)}
           onClick={() => ctl.add(item)}
+          disabledFocusable={why !== undefined}
           data-tool={item.id}
+          data-tool-disabled={item.disabled}
         >
           {label}
         </Button>
@@ -70,7 +75,7 @@ function ToolboxRail({ onToggle }: { onToggle(): void }) {
       {ctl.palette
         .filter((p) => p.simple)
         .map((p) => (
-          <IconButton key={p.id} label={names.itemLabel(p)} icon={iconOfItem(p)} onClick={() => ctl.add(p)} />
+          <IconButton key={p.id} label={names.itemLabel(p)} icon={iconOfItem(p)} disabled={p.disabled !== undefined} onClick={() => ctl.add(p)} />
         ))}
       <IconButton label={t("designer.tool.button")} icon={<Button16Regular />} onClick={() => ctl.addButton()} />
     </section>

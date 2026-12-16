@@ -383,7 +383,7 @@ Some screens are part of every installation and cannot be skipped. Others can be
 | **Heading** | Large text. |
 | **Input field** | A box where the user types a value. It is saved as a property you can use in conditions and scripts. |
 | **Checkbox**, **Choice** | A yes or no, or one of a few options. |
-| **Image** | A `.png` of your project, 16 to 400 pixels high. |
+| **Image** | An image of your project (`.png`, `.ico`, `.jpg`, `.jpeg` or `.bmp`), 16 to 400 pixels high. |
 | **Button (action)** | A button that runs a check, such as a database connection test, a port test, a web address check, or a file exists check. |
 | **Group**, **Two columns**, **Space** | Layout: a framed box with a heading, side by side columns, empty space. |
 | **Link** | Opens an `https` address. |
@@ -461,7 +461,7 @@ What it is for: how the installer looks, and which languages it speaks.
 | **Style** | **Modern (recommended)**: rounded, current look with your logo and every language you add; falls back to Classic if it cannot start. **Classic**: the standard Windows dialogs, one language, no logo. **None**: only a progress bar, no questions. |
 | **Logo** | A PNG file, relative to the project. Shown by the modern style. |
 | **Accent color** | `#RRGGBB`. Buttons and the progress bar. Empty follows the Windows accent color. |
-| **Offer to start the program when finished** | An installed program; the last screen shows **Launch now**. |
+| **Offer to start the program when finished** | An installed program; the last screen shows **Launch now**. In YAML write `launchAfterInstall: { path: AcmeAgent.exe, checked: false, text: Open Acme now }` to leave the box unticked, give it your own text, or show it only when a condition holds (`when`). See [Installer screens as blocks](ui-blocks.md#launch-after-install). |
 | **Default language** and **Also offer** | The installer picks the language of the person's Windows by itself, and uses the default if it has no texts for it. Classic uses the default only. |
 | **Change single texts** | Replace a built-in installer text in one language (for example the title of the welcome screen). Search the known texts, then change one. Keep `[ProductName]`, `%PRODUCT%` and similar as they are. |
 

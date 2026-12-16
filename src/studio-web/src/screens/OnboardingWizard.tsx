@@ -331,7 +331,7 @@ export function OnboardingWizard({ template, project, onCancel }: OnboardingWiza
             <Field label={t("start.wiz.icon")} className={styles.grow}>
               <Input value={a.icon ?? ""} dir="ltr" onChange={(_, d) => set({ icon: d.value })} />
             </Field>
-            <Button onClick={() => store.client.pickFiles("file", false).then((r) => r[0] && set({ icon: r[0] }))}>{t("start.wiz.chooseFile")}</Button>
+            <Button onClick={() => store.client.pickFiles("file", false, ["ico"]).then((r) => r[0] && set({ icon: r[0] }))}>{t("start.wiz.chooseFile")}</Button>
           </div>
           <Checkbox label={t("start.wiz.onDesktop")} checked={locations.includes("desktop")} onChange={(_, d) => toggleLocation("desktop", !!d.checked)} />
           <Checkbox label={t("start.wiz.inStartMenu")} checked={locations.includes("startMenu")} onChange={(_, d) => toggleLocation("startMenu", !!d.checked)} />

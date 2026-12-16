@@ -16,7 +16,7 @@ namespace Installo.Core.Build.EmbeddedUi;
 /// <param name="NeedsElevation">True when installing needs administrator rights (the shield on the Install button).</param>
 /// <param name="Hebrew">True when the product language is Hebrew.</param>
 /// <param name="Style">The <c>ui.style</c> of the project.</param>
-/// <param name="LogoPath">Full path of an existing <c>ui.logo</c> .png, or null.</param>
+/// <param name="LogoPath">Full path of an existing <c>ui.logo</c> as a .png (converted when the file is another image type), or null.</param>
 /// <param name="LicenseRtf">The license as RTF bytes, or null when there is no usable license.</param>
 /// <param name="PagesJson">The page definition the build embeds (version 2 when blocks or screen edits are used), or null when the project has neither custom pages nor screen edits.</param>
 /// <param name="PageIds">Ids of the custom pages.</param>
@@ -90,20 +90,24 @@ public sealed record EmbeddedUiPreviewData(
         if (!string.IsNullOrWhiteSpace(spec.Logo))
         {
             var full = Resolve(project.ProjectDirectory, spec.Logo);
-            if (full.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+            if (ImageFiles.IsSupported(full) && File.Exists(full))
             {
-                logo = full;
+                logo = ImageFiles.ToPngPath(full, out var logoError);
+                if (logo is null)
+                {
+                    warnings.Add($"ui.logo {logoError}");
+                }
             }
             else
             {
-                warnings.Add($"ui.logo '{spec.Logo}' is not an existing .png file.");
+                warnings.Add($"ui.logo '{spec.Logo}' is not an existing image of type {ImageFiles.SupportedTypes}.");
             }
         }
 
         var license = LoadLicense(project, warnings);
         var edited = UiBlocks.Used(project.Pages, spec, project.Features);
         var pages = project.Pages.Count == 0 && !edited ? null : PackagePlanner.PagesJson(project.Pages, spec, project.ProjectDirectory, project.Features);
-        var images = edited ? UiBlocks.ImagePaths(project.Pages, spec, project.ProjectDirectory) : [];
+        var images = edited ? UiBlocks.ImagePaths(project.Pages, spec, project.ProjectDirectory).Select(i => ImageFiles.IsSupported(i) && File.Exists(i) ? ImageFiles.ToPngPath(i, out _) ?? i : i).ToList() : [];
         return new EmbeddedUiPreviewData(
             project.Product.Name,
             project.Product.Version.ToString(),

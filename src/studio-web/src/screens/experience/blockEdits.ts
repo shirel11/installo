@@ -1,7 +1,7 @@
 // Document edits of the screen editor. Every function returns a builder for `store.edit`; one user action is one composed edit,
 // so one undo in the host takes it back. Only the touched nodes are rewritten, comments elsewhere stay.
 import { composeEdits, type TextEdit, type YamlDoc } from "../../doc/yamlDoc";
-import { afterRemoval, defaultLayoutValue, legacyBlocks, locate, usedFieldIds, type BlockNode, type Drop, type Path, type ScreenModel } from "./blocks";
+import { HERO_PARTS, afterRemoval, defaultLayoutValue, legacyBlocks, locate, usedFieldIds, type BlockNode, type Drop, type Path, type ScreenModel } from "./blocks";
 
 export type Builder = (doc: YamlDoc) => TextEdit[];
 type Step = (doc: YamlDoc) => TextEdit[];
@@ -10,6 +10,8 @@ const same = (a: Path, b: Path) => a.length === b.length && a.every((s, i) => s 
 
 /** Steps that give the screen a written `blocks:` list: a custom page converts its fields and actions, a standard screen writes its default layout. */
 function materialize(model: ScreenModel): Step[] {
+  // A welcome list that names no hero part: the four parts the native UI draws first are written in front of it.
+  if (model.implicitHead) return HERO_PARTS.map((part, i): Step => (d) => d.insertItem(model.blocksPath, { part }, i));
   if (model.shape === "blocks") return [];
   if (model.shape === "legacy") {
     return [

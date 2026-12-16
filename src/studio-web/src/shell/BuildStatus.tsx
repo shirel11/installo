@@ -24,7 +24,7 @@ export function BuildStatus() {
       {build.status === "failed" && (
         <>
           <span className={styles.error}>{build.message ? t("build.failedMessage", { message: build.message }) : t("build.failed", { count: build.diagnostics ?? 0 })}</span>
-          <Button appearance="transparent" size="small" onClick={() => store.setProblemsOpen(true)}>
+          <Button appearance="transparent" size="small" onClick={() => store.focusProblems()}>
             {t("build.showProblems")}
           </Button>
         </>

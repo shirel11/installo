@@ -78,6 +78,10 @@ export interface InstallerReplicaProps {
   ghostParts?: boolean;
   /** True when the project sets `ui.launchAfterInstall`: only then the finish screen draws the launch option. Default false. */
   launchApp?: boolean;
+  /** The launch check box starts ticked (`ui.launchAfterInstall.checked`, default true). */
+  launchChecked?: boolean;
+  /** Own caption of the launch check box (`ui.launchAfterInstall.text`, may be a text key, expanded like any text). Default: the built-in "Launch <product>". */
+  launchText?: string;
   /** Installed version of an upgrade. When given, the welcome text becomes the upgrade text and the `upgradeNotice` part draws (only if the project wrote its own welcome `description`). Without it the setup is a first install. */
   oldVersion?: string;
   /** Install folder shown by the folder and ready screens. */

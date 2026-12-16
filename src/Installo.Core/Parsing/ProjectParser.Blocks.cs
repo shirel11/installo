@@ -27,6 +27,10 @@ public static partial class ProjectParser
         ["maintenanceOptions"] = "maint",
         ["errorDetails"] = "fail",
         ["logLink"] = "fail",
+        ["logo"] = "welcome",
+        ["title"] = "welcome",
+        ["subtitle"] = "welcome",
+        ["hint"] = "welcome",
     };
 
     private static readonly Dictionary<string, string[]> RequiredParts = new(StringComparer.Ordinal)
@@ -43,7 +47,12 @@ public static partial class ProjectParser
 
     private static readonly string[] HideableScreens = ["welcome", "folder", "features", "ready"];
 
+    // Screens that take action blocks (test buttons, which run before the install) and screens that take input fields. The finish, fail, cancel and
+    // maint screens take fields only: the values are properties (live on the result screens, passed to the execute sequence from maint). The progress
+    // screen takes no input at all because nobody can type while setup runs, and the features screen is a list.
     private static readonly string[] InputScreens = ["welcome", "license", "folder", "ready"];
+
+    private static readonly string[] FieldScreens = ["welcome", "license", "folder", "ready", "maint", "finish", "fail", "cancel"];
 
     private static readonly string[] TextStyles = ["body", "heading", "note"];
 
@@ -227,13 +236,15 @@ public static partial class ProjectParser
 
     private static bool CheckInputsAllowed(ParseContext ctx, BlockScope scope, string kind, YamlNode node)
     {
-        if (scope.Screen is null || InputScreens.Contains(scope.Screen))
+        var allowed = kind == "field" ? FieldScreens : InputScreens;
+        if (scope.Screen is null || allowed.Contains(scope.Screen))
         {
             return true;
         }
 
+        var why = scope.Screen == "progress" ? " (setup is running and nobody can type there; show text, images or links instead)" : "";
         ctx.Error(PageParseCodes.FieldNotAllowedHere,
-            $"A {kind} block is not allowed on the '{scope.Screen}' screen. Fields and actions fit only on {string.Join(", ", InputScreens)} and custom pages.", node);
+            $"A {kind} block is not allowed on the '{scope.Screen}' screen{why}. {(kind == "field" ? "Fields" : "Actions")} fit only on {string.Join(", ", allowed)} and custom pages.", node);
         return false;
     }
 
@@ -259,9 +270,9 @@ public static partial class ProjectParser
             return null;
         }
 
-        if (!path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        if (!Installo.Core.Build.ImageFiles.IsSupported(path))
         {
-            ctx.Error(PageParseCodes.InvalidBlockResource, $"The image '{path}' must be a .png file.", map.Get("image")!);
+            ctx.Error(PageParseCodes.InvalidBlockResource, $"The image '{path}' must be one of these types: {Installo.Core.Build.ImageFiles.SupportedTypes}.", map.Get("image")!);
         }
         else if (ctx.File.Length > 0)
         {

@@ -320,6 +320,53 @@ int main()
         CHECK(m.Empty());
     }
 
+    // ---- IsolateLtr keeps a closing square bracket inside its run
+    {
+        const std::wstring r = IsolateLtr(L"\x05D1\x05D3\x05D9\x05E7\x05D4 [TOOLKIT_PATH] \x05E1\x05D9\x05D5\x05DD");
+        CHECK(r.find(L"\x202ATOOLKIT_PATH]\x202C") != std::wstring::npos || r.find(L"\x202A[TOOLKIT_PATH]\x202C") != std::wstring::npos);
+    }
+
+    // ---- the welcome hero as parts (logo, title, subtitle, hint) and the launch definition
+    {
+        Model m;
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{"checked":false,"text":"Open the app","when":"A = 1"},"screens":{
+            "welcome":{"blocks":[{"kind":"part","part":"logo"},{"kind":"part","part":"title"},{"kind":"field","field":{"id":"F1","type":"checkbox"}},
+                                 {"kind":"part","part":"subtitle"},{"kind":"part","part":"hint"}]},
+            "ready":{"blocks":[{"kind":"part","part":"summary"}]}}})J", m));
+        CHECK(m.launch.present && !m.launch.checked && m.launch.text == L"Open the app" && m.launch.when == L"A = 1" && !m.Empty());
+        const ScreenDef* welcome = m.Screen(ScreenId::Welcome);
+        CHECK(welcome && welcome->blocks.size() == 5 && welcome->blocks[1].part == PartKind::Title && welcome->blocks[4].part == PartKind::Hint);
+        CHECK(ScreenLayoutUsable(ScreenId::Welcome, *welcome) && HasHeroPart(welcome->blocks));
+        CHECK(!HasHeroPart(m.Screen(ScreenId::Ready)->blocks));
+        CHECK(PartBelongsTo(PartKind::Hint, ScreenId::Welcome) && !PartBelongsTo(PartKind::Hint, ScreenId::Ready));
+        // a hero part on another screen makes the layout unusable (the built in screen stays)
+        ScreenDef ready = *m.Screen(ScreenId::Ready);
+        ready.blocks[0].part = PartKind::Title;
+        CHECK(!ScreenLayoutUsable(ScreenId::Ready, ready));
+        // a launch object with only "present": ticked by default, no own text or condition
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{}})J", m) && m.launch.present && m.launch.checked && m.launch.text.empty() && m.launch.when.empty());
+        std::set<std::wstring> ids, atoms;
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{"when":"OPEN_APP = 1","text":"Open [ProductName]"}})J", m));
+        CollectModelReferences(m, ids, atoms);
+        CHECK(ids.count(L"OPEN_APP") == 1 && ids.count(L"ProductName") == 1);
+        // a version 1 file has no launch definition
+        CHECK(ParseModel(u8R"J({"version":1,"pages":[{"id":"p","fields":[{"id":"X","type":"text"}]}],"launch":{"checked":false}})J", m) && !m.launch.present);
+    }
+
+    // ---- block layout of fields: a field with nothing to say under it takes no message line, the others keep theirs (checked by the preview tests)
+    {
+        Block cb;
+        cb.kind = BlockKind::Field;
+        cb.field.type = FieldType::Checkbox;
+        std::vector<Block> list(3, cb);
+        LayoutHooks hooks;
+        hooks.visible = [](const Block&) { return true; };
+        hooks.height = [](const Block&, float) { return 28.0f; };
+        float total = 0;
+        const std::vector<Placed> placed = LayoutBlocks(list, 500.0f, hooks, total);
+        CHECK(placed.size() == 3 && placed[1].y == 28.0f + kBlockGap && placed[2].y == 2 * (28.0f + kBlockGap) && total == 3 * 28.0f + 2 * kBlockGap);
+    }
+
     // ---- standard screens: which block layouts replace the built in screen
     {
         const auto screen = [](std::vector<PartKind> parts)

@@ -17,6 +17,8 @@ export interface Session {
   step: string;
   /** The selected element per screen. */
   selection: Map<string, string | null>;
+  /** The language the canvas shows, kept from one screen to the next. */
+  lang?: "en" | "he";
 }
 
 const sessions = new WeakMap<object, Session>();

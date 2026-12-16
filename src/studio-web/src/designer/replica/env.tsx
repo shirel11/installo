@@ -35,7 +35,13 @@ export function makeEnv(props: InstallerReplicaProps): Env {
   const kind = props.screen.screen;
   const final = kind === "ready" || props.finalPage === true;
   const nextLabel = stripMnemonic(final ? (action === "repair" ? raw.repair : action === "remove" ? raw.remove : raw.install) : kind === "finish" || kind === "fail" || kind === "cancel" ? raw.finish : raw.next);
-  const vars = { next: nextLabel, product: props.product.name, version: props.product.version, old: oldVersion, code: props.errorCode ?? 1603, isolate: lang === "he" && props.plain !== true };
+  // A renamed standard button (`buttons:` with a text) is what %NEXT%, %BACK% and %CANCEL% stand for, as in the native UI.
+  const renamed = (role: "back" | "next" | "cancel"): string | undefined => {
+    const b = props.screen.buttons?.find((x) => !x.virtual && x.std === role);
+    const text = b?.text ? stripMnemonic(props.resolveText ? props.resolveText(b.text) : b.text) : "";
+    return text !== "" ? text : undefined;
+  };
+  const vars = { next: renamed("next") ?? nextLabel, back: renamed("back"), cancel: renamed("cancel"), product: props.product.name, version: props.product.version, old: oldVersion, code: props.errorCode ?? 1603, isolate: lang === "he" && props.plain !== true };
   return {
     screen: props.screen,
     props,

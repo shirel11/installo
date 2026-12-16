@@ -46,6 +46,10 @@ internal sealed partial class PackagePlanner
                 _generatedProperties["INSTALLO_LAUNCH_TARGET"] = $"[#{target.Key}]";
                 _generatedProperties["INSTALLO_LAUNCH_PATH"] = target.Source.RelPath; // plain path below the install folder: the modern UI starts the program from it
                 launchCommand = $"\"[#{target.Key}]\"";
+                if (!spec.LaunchChecked)
+                {
+                    _generatedProperties["INSTALLO_LAUNCH_CHECKED"] = "0"; // the classic dialog's checkbox starts unticked (the modern UI reads pages.json "launch")
+                }
             }
         }
 
@@ -101,13 +105,17 @@ internal sealed partial class PackagePlanner
         if (!string.IsNullOrWhiteSpace(spec.Logo))
         {
             var logo = Path.GetFullPath(Path.IsPathRooted(spec.Logo) ? spec.Logo : Path.Combine(_project.ProjectDirectory, spec.Logo));
-            if (!logo.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !File.Exists(logo))
+            if (!ImageFiles.IsSupported(logo) || !File.Exists(logo))
             {
-                Report(Severity.Error, BuildCodes.InvalidUiResource, $"ui.logo '{spec.Logo}' must be an existing .png file (looked for '{logo}'). Paths are relative to the YAML file.");
+                Report(Severity.Error, BuildCodes.InvalidUiResource, $"ui.logo '{spec.Logo}' must be an existing image of type {ImageFiles.SupportedTypes} (looked for '{logo}'). Paths are relative to the YAML file.");
+            }
+            else if (ImageFiles.ToPngPath(logo, out var logoError) is { } logoPng)
+            {
+                resources.Add((EmbeddedUiRows.LogoResource, logoPng));
             }
             else
             {
-                resources.Add((EmbeddedUiRows.LogoResource, logo));
+                Report(Severity.Error, BuildCodes.InvalidUiResource, $"ui.logo {logoError}");
             }
         }
 
@@ -122,13 +130,17 @@ internal sealed partial class PackagePlanner
             var images = UiBlocks.ImagePaths(_pages, spec, _project.ProjectDirectory);
             for (var i = 0; i < images.Count; i++)
             {
-                if (!images[i].EndsWith(".png", StringComparison.OrdinalIgnoreCase) || !File.Exists(images[i]))
+                if (!ImageFiles.IsSupported(images[i]) || !File.Exists(images[i]))
                 {
-                    Report(Severity.Error, BuildCodes.InvalidUiResource, $"The image block '{images[i]}' must be an existing .png file. Paths are relative to the YAML file.");
+                    Report(Severity.Error, BuildCodes.InvalidUiResource, $"The image block '{images[i]}' must be an existing image of type {ImageFiles.SupportedTypes}. Paths are relative to the YAML file.");
+                }
+                else if (ImageFiles.ToPngPath(images[i], out var imageError) is { } imagePng)
+                {
+                    resources.Add((UiBlocks.ImageName(i), imagePng));
                 }
                 else
                 {
-                    resources.Add((UiBlocks.ImageName(i), images[i]));
+                    Report(Severity.Error, BuildCodes.InvalidUiResource, $"The image block {imageError}");
                 }
             }
         }

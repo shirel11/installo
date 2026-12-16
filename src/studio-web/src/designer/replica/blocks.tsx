@@ -2,7 +2,7 @@
 import { mergeClasses } from "@fluentui/react-components";
 import { Fragment } from "react";
 import { str } from "../../doc/model";
-import type { BlockNode } from "../../screens/experience/blocks";
+import { isHeroPart, type BlockNode } from "../../screens/experience/blocks";
 import type { PageFieldModel } from "../../screens/experience/flow";
 import { Button, CheckRow, Chevron, Ltr } from "./bits";
 import { Wrap, useEnv } from "./env";
@@ -12,6 +12,9 @@ import { useStyles } from "./styles";
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 const SPACER: Record<string, number> = { small: 8, medium: 16, large: 32 };
+
+/** The space each welcome hero part carries under it on top of the 8 between blocks (native PartHeight: logo 72 + 20, title + 4, subtitle + 4, hint + 8). */
+const HERO_SPACE: Record<string, number> = { logo: 20, title: 4, subtitle: 4, hint: 8 };
 
 /** Children of one list, in order. The caller owns the container element (it carries `data-drop-container`). */
 export function BlockList({ nodes, containerKey, depth }: { nodes: BlockNode[]; containerKey: string; depth: number }) {
@@ -26,7 +29,13 @@ export function BlockList({ nodes, containerKey, depth }: { nodes: BlockNode[]; 
   );
 }
 
-function FieldView({ f }: { f: PageFieldModel }) {
+/** True when the native UI reserves a message line (2 + 16) under the field: a hint, required, pattern, min or max, or one of the validated types. */
+export function fieldHasMessageLine(f: PageFieldModel, raw: Record<string, unknown> | undefined): boolean {
+  if (["number", "port", "path", "url", "email"].includes(f.type)) return true;
+  return f.hint !== "" || f.required || str(raw?.pattern) !== "" || raw?.min !== undefined || raw?.max !== undefined;
+}
+
+function FieldView({ f, raw }: { f: PageFieldModel; raw: Record<string, unknown> | undefined }) {
   const { ex, S } = useEnv();
   const s = useStyles();
   const label = ex(f.label || f.id) + (f.required ? " *" : "");
@@ -83,9 +92,11 @@ function FieldView({ f }: { f: PageFieldModel }) {
         </div>
       )}
       {control}
-      <div className={s.hint} data-edit="hint">
-        {f.hint ? ex(f.hint) : ""}
-      </div>
+      {fieldHasMessageLine(f, raw) && (
+        <div className={s.hint} data-edit="hint" data-message-line="">
+          {f.hint ? ex(f.hint) : ""}
+        </div>
+      )}
     </div>
   );
 }
@@ -132,7 +143,7 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
       );
     }
     case "field":
-      return wrap(node.field ? <FieldView f={node.field} /> : null);
+      return wrap(node.field ? <FieldView f={node.field} raw={isObj(o.field) ? o.field : undefined} /> : null);
     case "image":
       return wrap(<ImageView node={node} />);
     case "link":
@@ -183,9 +194,10 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
       // The copy button of the fail screen lives in the footer (the footer draws and wraps it).
     {
       if (node.part === "logLink") return null;
-      if (!partIsEmpty(node.part, env)) return wrap(<PartBody part={node.part} />);
-      if (env.props.ghostParts !== true || (node.part !== "launchApp" && node.part !== "resultMessage")) return null;
-      return wrap(<div className={s.ghostPart} data-part-ghost="">{node.part === "launchApp" ? env.S.launchGhost : env.S.restartGhost}</div>);
+      if (!partIsEmpty(node.part, env)) return wrap(<PartBody part={node.part} />, isHeroPart(node.part) ? { style: { marginBottom: HERO_SPACE[node.part!] } } : undefined);
+      const ghost = node.part === "launchApp" ? env.S.launchGhost : node.part === "resultMessage" ? env.S.restartGhost : node.part === "subtitle" && env.screen.screen === "welcome" ? env.S.subtitleGhost : undefined;
+      if (env.props.ghostParts !== true || ghost === undefined) return null;
+      return wrap(<div className={s.ghostPart} data-part-ghost="">{ghost}</div>);
     }
   }
 }

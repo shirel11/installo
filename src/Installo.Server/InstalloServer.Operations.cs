@@ -143,13 +143,15 @@ public sealed partial class InstalloServer
         try
         {
             var outcome = await Task.Run(() => BuildPipeline.Run(options), ct).ConfigureAwait(false);
+            // A failed build reports no output path at all, so no screen can say "Built <path>" for a file that is not a result.
+            var ok = outcome.Succeeded;
             return new
             {
-                success = outcome.Succeeded,
-                msiPath = outcome.MsiPath,
-                bundlePath = outcome.BundlePath,
-                upgradeReportPath = outcome.UpgradeReportPath,
-                outputs = outcome.OutputFiles.Where(f => f != outcome.BundlePath).ToList(),
+                success = ok,
+                msiPath = ok ? outcome.MsiPath : null,
+                bundlePath = ok ? outcome.BundlePath : null,
+                upgradeReportPath = ok ? outcome.UpgradeReportPath : null,
+                outputs = ok ? outcome.OutputFiles.Where(f => f != outcome.BundlePath).ToList() : [],
                 diagnostics = DiagnosticJson.ToDtos(outcome.Diagnostics, new TextDocument(source.Text), _options.DocsBaseUrl),
             };
         }

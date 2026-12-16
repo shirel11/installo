@@ -7,10 +7,10 @@ internal static class UiBlocks
 {
     /// <summary>
     /// True when the modern UI needs <c>pages.json</c> version 2: a page has blocks, a standard screen is edited, or the
-    /// <c>features</c> screen is shown (<paramref name="features"/> given).
+    /// <c>features</c> screen is shown (<paramref name="features"/> given), or the launch checkbox is customized.
     /// </summary>
     public static bool Used(IReadOnlyList<PageSpec> pages, UiSpec? ui, IReadOnlyList<FeatureSpec>? features = null) =>
-        pages.Any(p => p.Blocks is not null) || ui?.Screens is { Count: > 0 } || FeatureScreen.Needed(features, ui);
+        pages.Any(p => p.Blocks is not null) || ui?.Screens is { Count: > 0 } || ui?.LaunchCustomized == true || FeatureScreen.Needed(features, ui);
 
     /// <summary>True when a page or a standard screen has footer <c>buttons</c>: <c>pages.json</c> is then written as version 3.</summary>
     public static bool ButtonsUsed(IReadOnlyList<PageSpec> pages, UiSpec? ui) =>

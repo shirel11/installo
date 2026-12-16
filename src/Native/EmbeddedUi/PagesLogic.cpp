@@ -579,6 +579,10 @@ const NamedPart kParts[] = {
     {L"maintenanceOptions", PartKind::MaintenanceOptions, ScreenId::Maint},
     {L"errorDetails", PartKind::ErrorDetails, ScreenId::Fail},
     {L"logLink", PartKind::LogLink, ScreenId::Fail},
+    {L"logo", PartKind::Logo, ScreenId::Welcome},
+    {L"title", PartKind::Title, ScreenId::Welcome},
+    {L"subtitle", PartKind::Subtitle, ScreenId::Welcome},
+    {L"hint", PartKind::Hint, ScreenId::Welcome},
 };
 
 const wchar_t* const kScreenNames[kScreenCount] = {L"welcome", L"license", L"folder", L"ready", L"progress", L"finish", L"maint", L"fail", L"cancel", L"features"};
@@ -1078,6 +1082,17 @@ bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
         {
             return false;
         }
+
+        if (const Json* launch = root.Get(L"launch"); launch && launch->kind == Json::Obj)
+        {
+            model.launch.present = true;
+            model.launch.text = StrOf(*launch, L"text");
+            model.launch.when = StrOf(*launch, L"when");
+            if (const Json* checked = launch->Get(L"checked"); checked && checked->kind == Json::Bool)
+            {
+                model.launch.checked = checked->b;
+            }
+        }
     }
 
     out = std::move(model);
@@ -1182,6 +1197,21 @@ void CollectBlockReferences(const std::vector<Block>& blocks, std::set<std::wstr
 
 } // namespace
 
+bool HasHeroPart(const std::vector<Block>& blocks)
+{
+    std::vector<const Block*> parts;
+    CollectParts(blocks, parts);
+    for (const Block* p : parts)
+    {
+        if (p->part == PartKind::Logo || p->part == PartKind::Title || p->part == PartKind::Subtitle || p->part == PartKind::Hint)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool ScreenLayoutUsable(ScreenId id, const ScreenDef& screen)
 {
     if (screen.blocks.empty())
@@ -1285,6 +1315,8 @@ void CollectModelReferences(const Model& model, std::set<std::wstring>& identifi
         CollectButtonReferences(page.buttons, identifiers, atoms);
     }
 
+    CollectCondition(model.launch.when, identifiers, atoms);
+    CollectTextReferences(model.launch.text, identifiers);
     for (const ScreenDef& screen : model.screens)
     {
         CollectTextReferences(screen.title, identifiers);
@@ -2249,16 +2281,20 @@ std::wstring IsolateLtr(const std::wstring& text)
         }
 
         // a trailing backslash, slash or percent sign belongs to the run ("C:\\App\\", "50%"); so does a closing parenthesis of one opened inside it
-        int opened = 0;
+        // (a closing square bracket too: "[TOOLKIT_PATH]" keeps its "]" inside the run; the opening "[" just before the run is pulled in)
+        int opened = 0, openedSquare = i > 0 && text[i - 1] == L'[' ? 1 : 0;
         for (size_t k = i; k < end; k++)
         {
             if (text[k] == L'(') { opened++; }
             else if (text[k] == L')' && opened > 0) { opened--; }
+            else if (text[k] == L'[') { openedSquare++; }
+            else if (text[k] == L']' && openedSquare > 0) { openedSquare--; }
         }
 
-        while (end < text.size() && (text[end] == L'\\' || text[end] == L'/' || text[end] == L'%' || (text[end] == L')' && opened > 0)))
+        while (end < text.size() && (text[end] == L'\\' || text[end] == L'/' || text[end] == L'%' || (text[end] == L')' && opened > 0) || (text[end] == L']' && openedSquare > 0)))
         {
             if (text[end] == L')') { opened--; }
+            if (text[end] == L']') { openedSquare--; }
             end++;
         }
 

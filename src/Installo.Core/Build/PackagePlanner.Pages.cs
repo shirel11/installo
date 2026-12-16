@@ -37,7 +37,7 @@ internal sealed partial class PackagePlanner
         _pages = [];
         _classicPages = [];
         var ui = _project.Ui ?? UiSpec.Default;
-        if (_project.Pages.Count == 0 && ui.Screens is not { Count: > 0 } && !FeatureScreen.Needed(_features, ui))
+        if (_project.Pages.Count == 0 && ui.Screens is not { Count: > 0 } && !FeatureScreen.Needed(_features, ui) && !ui.LaunchCustomized)
         {
             return;
         }
@@ -339,6 +339,20 @@ internal sealed partial class PackagePlanner
             if (version2 && FeatureScreen.Needed(features, ui))
             {
                 WriteFeatures(json, features!, featureSizes);
+            }
+
+            if (version2 && ui?.LaunchCustomized == true)
+            {
+                // ui.launchAfterInstall as an object: not ticked by default, own text, condition (the path itself is the INSTALLO_LAUNCH_PATH property)
+                json.WriteStartObject("launch");
+                if (!ui.LaunchChecked)
+                {
+                    json.WriteBoolean("checked", false);
+                }
+
+                WriteIfSet(json, "text", ui.LaunchText);
+                WriteIfSet(json, "when", ui.LaunchWhen);
+                json.WriteEndObject();
             }
 
             json.WriteEndObject();

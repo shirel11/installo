@@ -1,14 +1,14 @@
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
 import { ChevronDown16Regular, ChevronUp16Regular, ErrorCircle16Filled, Info16Filled, Warning16Filled } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { DiagnosticText, diagnosticLabel } from "../components/DiagnosticText";
+import { DiagnosticFiles, DiagnosticText, diagnosticLabel } from "../components/DiagnosticText";
 import { useStore, useStudio, useT } from "../state/context";
-import { problemSummary, tally, type Severity } from "../state/problems";
+import { buildProblemsStale, problemSummary, tally, type Severity } from "../state/problems";
 import { useQuickFixes } from "../state/serverTools";
 import { ProblemActions, WhyText } from "./ProblemExtras";
 
 const useStyles = makeStyles({
-  panel: { borderTop: `1px solid ${tokens.colorNeutralStroke2}`, maxHeight: "180px", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground1 },
+  panel: { borderTop: `1px solid ${tokens.colorNeutralStroke2}`, maxHeight: "220px", display: "flex", flexDirection: "column", backgroundColor: tokens.colorNeutralBackground1 },
   head: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS, padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalL}` },
   title: { margin: 0, fontSize: tokens.fontSizeBase300, fontWeight: tokens.fontWeightSemibold },
   list: { listStyle: "none", margin: 0, padding: 0, overflowY: "auto" },
@@ -17,6 +17,8 @@ const useStyles = makeStyles({
   code: { fontFamily: "var(--installo-font-mono, Consolas, monospace)", color: tokens.colorNeutralForeground2 },
   empty: { padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalL}`, color: tokens.colorNeutralForeground2 },
   spacer: { flexGrow: 1 },
+  tag: { flexShrink: 0, color: tokens.colorNeutralForeground3, border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusSmall, paddingInline: tokens.spacingHorizontalXS, fontSize: tokens.fontSizeBase100 },
+  note: { margin: 0, padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalL}`, color: tokens.colorNeutralForeground2 },
   error: { color: tokens.colorPaletteRedForeground1 },
   warning: { color: tokens.colorPaletteDarkOrangeForeground1 },
   info: { color: tokens.colorBrandForeground1 },
@@ -35,6 +37,7 @@ export function ProblemsPanel() {
   const [why, setWhy] = useState<string | undefined>(undefined);
   const panel = useRef<HTMLElement>(null);
   const counts = tally(s.problems);
+  const stale = buildProblemsStale(s);
   // "Fix them" in the build question: the panel is shown and the first problem takes the focus.
   useEffect(() => {
     if (s.problemsFocusToken === 0) return;
@@ -55,6 +58,7 @@ export function ProblemsPanel() {
           {s.problemsOpen ? t("problems.hide") : t("problems.show")}
         </Button>
       </div>
+      {s.problemsOpen && stale && <p className={styles.note} role="status">{t("problems.buildStale")}</p>}
       {s.problemsOpen && (
         s.problems.length === 0 ? (
           <p className={styles.empty}>{t("problems.empty")}</p>
@@ -67,9 +71,11 @@ export function ProblemsPanel() {
                     <span className="sr-only">{t(`severity.${p.severity}` as never)}: </span>
                     {p.code && <span className={styles.code}>{p.code}</span>}
                     <DiagnosticText code={p.code} message={p.message} yamlCode={p.yamlCode} />
+                    {p.source === "build" && <span className={styles.tag} title={t("problems.fromBuildTip")}>{t("problems.fromBuild")}</span>}
                   </Button>
                   <ProblemActions problem={p} fixes={fixes} whyOpen={why === p.id} onWhy={() => setWhy(why === p.id ? undefined : p.id)} />
                 </div>
+                <DiagnosticFiles message={p.message} indent />
                 {why === p.id && <WhyText problem={p} />}
               </li>
             ))}

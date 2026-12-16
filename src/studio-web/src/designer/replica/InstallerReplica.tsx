@@ -14,7 +14,7 @@ export function InstallerReplica(props: InstallerReplicaProps) {
   const env = makeEnv(props);
   return (
     <EnvProvider value={env}>
-      <div className={s.outer} style={{ width: 640 * zoom, height: 512 * zoom }} data-replica-outer="">
+      <div className={s.outer} style={{ width: 640 * zoom, height: 512 * zoom, direction: "ltr" }} data-replica-outer="">
         <div
           className={s.root}
           dir={lang === "he" ? "rtl" : "ltr"}
@@ -22,7 +22,8 @@ export function InstallerReplica(props: InstallerReplicaProps) {
           data-replica-root=""
           data-theme={dark ? "dark" : "light"}
           data-screen={props.screen.screen}
-          style={{ ...paletteVars(dark, props.accent), transform: zoom === 1 ? undefined : `scale(${zoom})` }}
+          // Physical and alignment properties are inline: the Studio language (Griffel) flips class rules, and the window follows the canvas language only.
+          style={{ ...paletteVars(dark, props.accent), left: 0, right: "auto", textAlign: "start", transformOrigin: "top left", transform: zoom === 1 ? undefined : `scale(${zoom})` }}
         >
           <div className={s.titleBar} data-replica-titlebar="">
             <span className={s.titleIcon} aria-hidden="true" />

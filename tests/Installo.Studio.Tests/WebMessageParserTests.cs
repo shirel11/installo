@@ -68,6 +68,15 @@ public class WebMessageParserTests
         Assert.False(f.Multiple);
     }
 
+    [Fact]
+    public void PickFiles_KeepsOnlyCleanExtensions()
+    {
+        var m = Assert.IsType<PickFilesMessage>(WebMessageParser.Parse("""{"type":"pickFiles","id":2,"kind":"file","accept":["PNG","ico","*.exe","a|b",3,"toolongextension"]}"""));
+        Assert.Equal(["png", "ico"], m.Accept);
+        var none = Assert.IsType<PickFilesMessage>(WebMessageParser.Parse("""{"type":"pickFiles","id":2,"kind":"file"}"""));
+        Assert.Empty(none.Accept ?? []);
+    }
+
     [Theory]
     [InlineData("""{"type":"pickFiles","id":2,"kind":"drive"}""")]
     [InlineData("""{"type":"pickFiles","kind":"file"}""")]

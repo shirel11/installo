@@ -68,6 +68,15 @@ describe("Look and languages page", () => {
     expect(document.querySelector("#look-launch option")).toHaveAttribute("value", "App.exe");
   });
 
+  it("launch after install in the object form: the field shows and edits the path and keeps the other keys", async () => {
+    const h = await renderWithStub(PROJECT("files:\n  - source: bin/App.exe\nui:\n  launchAfterInstall:\n    path: bin/App.exe\n    checked: false\n"));
+    await open(h);
+    const box = await screen.findByRole("combobox", { name: /^Offer to start the program/ }, { timeout: T });
+    expect(box).toHaveValue("bin/App.exe");
+    await fill(/^Offer to start the program/, "bin/Other.exe", "combobox");
+    await waitFor(() => expect(docOf(h.text()).get(["ui", "launchAfterInstall"])).toEqual({ path: "bin/Other.exe", checked: false }));
+  });
+
   it("languages: one list to tick, a default column, and the automatic pick explained in one sentence", async () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
     await open(h);

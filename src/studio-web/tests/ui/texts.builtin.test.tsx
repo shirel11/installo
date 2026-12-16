@@ -87,6 +87,16 @@ describe("Translations page: built-in screen texts", () => {
     expect(screen.getByRole("textbox", { name: /^Eui\.WelcomeTitle: .*עברית/ })).toHaveValue("ברוכים הבאים להתקנת %PRODUCT%");
   });
 
+  it("a navigation to a built-in text opens its group and focuses that cell", async () => {
+    const h = await renderWithStub(P(), handlers);
+    await act(async () => h.store.navigatePage("texts", ["ui", "strings", "he", "Eui.WelcomeHint"]));
+    const toggle = await screen.findByRole("button", { name: /Built-in screen texts/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("button", { name: /Welcome \(2, 1 modified\)/ })).toHaveAttribute("aria-expanded", "true");
+    const cell = await screen.findByRole("textbox", { name: /^Eui\.WelcomeHint: .*עברית/ });
+    await waitFor(() => expect(cell).toHaveFocus());
+  });
+
   it("an edit becomes an override in ui.strings and search opens the matches", async () => {
     const h = await renderWithStub(P(), handlers);
     await act(async () => h.store.navigatePage("texts"));

@@ -61,7 +61,7 @@ export const heDiagParsing: Record<string, string> = {
   INS1065: "part משמש בעמוד מותאם אישית, במסך סטנדרטי שאינו שייך לו, או פעמיים באותו מסך.",
   INS1066: "במסך סטנדרטי עם blocks חסר חלק חובה (licenseText ו-licenseAccept, folderPicker, progressBar, maintenanceOptions), או שלחלק חובה יש when.",
   INS1067: "hidden על מסך סטנדרטי שאי אפשר להסתיר. אפשר להסתיר רק welcome, folder ו-ready.",
-  INS1068: "בלוק field או action במסך סטנדרטי שאינו מקבל קלט. הם מתאימים רק ל-welcome, license, folder, ready ולעמודים מותאמים אישית.",
+  INS1068: "בלוק field במסך progress (ההתקנה רצה ואף אחד לא יכול להקליד שם), או בלוק action במסך שאינו welcome, license, folder, ready או עמוד מותאם אישית. שדות מתאימים בכל שאר המסכים.",
   INS1069: "בלוק image אינו קובץ .png קיים, או שכתובת url של link או open של כפתור אינה כתובת https://.",
   INS1070: "סיומת קובץ ב-fileAssociations או contextMenu אינה מתחילה בנקודה, או שיש בה רווח או אחד מהתווים \\ / : * ? \" < > | [ ] %.",
   INS1071: "progId אינו 1 עד 39 תווים של אותיות, ספרות, נקודה, _ או - שמתחיל באות, או ששני שיוכי קבצים משתמשים באותו ProgId.",

@@ -1,6 +1,10 @@
 // English strings: localized diagnostics (YAML syntax, the original message line) and the kinds of Overview suggestions.
 export const enProblems = {
   "diag.original": "Original message",
+  "diag.filesShow": "Show all {count|# file|# files}",
+  "diag.filesHide": "Hide the files",
+  "diag.files": "Files ({count})",
+  "diag.filesMore": "and {count} more, not listed",
   "diag.ice": "A Microsoft ICE validation rule was not met. The original message has the details.",
   "yaml.at": "line {line}, column {column}",
   "yaml.ALIAS_PROPS": "An alias cannot have a tag or an anchor.",

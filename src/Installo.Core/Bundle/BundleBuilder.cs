@@ -39,7 +39,7 @@ public static class BundleBuilder
     /// <summary>Default output file name: <c>&lt;ProductName&gt;-&lt;Version&gt;-&lt;platform&gt;-setup.exe</c>.</summary>
     public static string DefaultFileName(InstalloProject project) =>
         project.Bundle.FileName
-        ?? string.Concat($"{project.Product.Name}-{project.Product.Version}-{PlatformName(project.Platform)}-setup.exe"
+        ?? string.Concat($"{project.Product.Name}-{Installo.Core.Build.ProductVersionResolver.Apply(project, _ => { })?.Product.Version.ToString() ?? "unknown-version"}-{PlatformName(project.Platform)}-setup.exe"
             .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
 
     /// <summary>Builds the bundle.</summary>

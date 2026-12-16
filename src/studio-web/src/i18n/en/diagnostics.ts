@@ -53,7 +53,7 @@ export const enDiagnostics: Record<string, string> = {
   INS1065: "A `part` is used on a custom page, on a standard screen it does not belong to, or twice on the same screen.",
   INS1066: "A standard screen with `blocks` lacks a required part (`licenseText` and `licenseAccept`, `folderPicker`, `progressBar`, `maintenanceOptions`), or a required part has a `when`.",
   INS1067: "`hidden` on a standard screen that cannot be hidden. Only `welcome`, `folder` and `ready` can.",
-  INS1068: "A `field` or `action` block on a standard screen that takes no inputs. They fit only on `welcome`, `license`, `folder`, `ready` and custom pages.",
+  INS1068: "A `field` block on the `progress` screen (setup is running and nobody can type there), or an `action` block on a screen other than `welcome`, `license`, `folder`, `ready` and custom pages. Fields fit on every other screen.",
   INS1069: "An `image` block is not an existing `.png` file, a `link` `url` or a button `open` address is not an `https://` address.",
   INS1070: "A file extension in `fileAssociations` or `contextMenu` does not start with a dot, or contains a space or one of `\\ / : * ? \" < > | [ ] %`.",
   INS1071: "A `progId` is not 1 to 39 characters of letters, digits, `.`, `_` or `-` starting with a letter, or two associations use the same ProgId.",

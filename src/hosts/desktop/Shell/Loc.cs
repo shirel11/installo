@@ -56,6 +56,8 @@ internal static class Loc
         ["diffDone"] = ("Upgrade report ready", "דוח השדרוג מוכן"),
         ["previewPage"] = ("Installer page to preview (welcome, license, folder, ready, maint, progress, ok, fail, cancel):", "מסך ההתקנה לתצוגה (welcome, license, folder, ready, maint, progress, ok, fail, cancel):"),
         ["operationFailed"] = ("{0} failed: {1}", "{0} נכשל: {1}"),
+        ["filterAccepted"] = ("Supported files", "קבצים נתמכים"),
+        ["filterAll"] = ("All files", "כל הקבצים"),
         ["cancel"] = ("Cancel", "ביטול"),
         ["ok"] = ("OK", "אישור"),
         ["startTitle"] = ("Installo Studio", "Installo Studio"),

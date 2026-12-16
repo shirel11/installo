@@ -8,7 +8,7 @@ import type { HostState, HostTheme, HostToWeb, Locale } from "../host/protocol";
 import { makeT, type StringKey, type TFunction } from "../i18n";
 import type { LastBuild } from "./buildTypes";
 import { applyView, readView, writeView, type ViewPrefs } from "../theme/view";
-import { computeProblems, countByTopic, type LspDiagnostic, type Problem } from "./problems";
+import { computeProblems, countByTopic, mergeBuildProblems, type LspDiagnostic, type Problem } from "./problems";
 
 export type ViewMode = "visual" | "yaml" | "split";
 
@@ -66,6 +66,8 @@ export interface StudioState {
   build: BuildState;
   /** The last finished build (result, outputs, diagnostics). Kept when the status strip is dismissed. */
   lastBuild: LastBuild | undefined;
+  /** The build profile chosen in the command bar, per project (document URI), for this session. Absent: the default values. */
+  profileChoice: Record<string, string>;
   /** The last Windows Sandbox test of this session. */
   sandbox: SandboxState;
   /** What the host can do with files and its own windows (`installo/hostState`). Empty commands: the host has none, and the command bar shows no file commands. */
@@ -128,6 +130,7 @@ export class StudioStore {
       whole: false,
       build: { status: "idle" },
       lastBuild: undefined,
+      profileChoice: {},
       sandbox: { status: "idle" },
       host: { commands: [], autoSave: false, recent: [] },
       dismissedSuggestions: [],
@@ -221,19 +224,31 @@ export class StudioStore {
     );
   }
 
+  /**
+   * The problems of the editor (YAML, schema, references, language server) plus the diagnostics of the last build.
+   * The build's diagnostics describe the text it was started with: they are listed until the document changes or a new build starts.
+   */
+  private allProblems(doc: YamlDoc, text: string, hostDiagnostics: LspDiagnostic[], t: TFunction, lastBuild: LastBuild | undefined, building: boolean): Problem[] {
+    const editor = computeProblems(doc, text, hostDiagnostics, t);
+    if (!lastBuild || building || lastBuild.text !== text) return editor;
+    const name = decodeURIComponent(this.state.uri.split("/").pop() ?? "") || "installo.yaml";
+    return mergeBuildProblems(editor, lastBuild.diagnostics, doc, text, name);
+  }
+
+  /** Recomputes `problems` after the build state, the build result or the language changed. */
+  private refreshProblems(patch: Partial<StudioState> = {}): void {
+    const s = { ...this.state, ...patch };
+    const problems = this.allProblems(s.doc, s.text, s.hostDiagnostics, makeT(s.locale), s.lastBuild, s.build.status === "running");
+    this.set({ ...patch, problems, problemCounts: countByTopic(problems) });
+  }
+
   private applyText(text: string, version: number, extra: Partial<StudioState> = {}): void {
     const doc = new YamlDoc(text, TOP_LEVEL_ORDER);
-    const locale = extra.locale ?? this.state.locale;
-    const t = makeT(locale);
-    const hostDiagnostics = this.state.hostDiagnostics;
-    const problems = computeProblems(doc, text, hostDiagnostics, t);
-    this.set({ ...extra, text, version, doc, project: readProject(doc.toJS()), problems, problemCounts: countByTopic(problems) });
+    this.refreshProblems({ ...extra, text, version, doc, project: readProject(doc.toJS()) });
   }
 
   private setHostDiagnostics(list: LspDiagnostic[]): void {
-    const { doc, text, locale } = this.state;
-    const problems = computeProblems(doc, text, list, makeT(locale));
-    this.set({ hostDiagnostics: list, problems, problemCounts: countByTopic(problems) });
+    this.refreshProblems({ hostDiagnostics: list });
   }
 
   // ------------------------------------------------------------ editing
@@ -302,11 +317,19 @@ export class StudioStore {
   }
 
   setBuild(build: BuildState): void {
-    this.set({ build });
+    // The build's diagnostics leave the Problems list while a new build runs and come back with its result.
+    if ((build.status === "running") !== (this.state.build.status === "running")) this.refreshProblems({ build });
+    else this.set({ build });
   }
 
   setLastBuild(lastBuild: LastBuild | undefined): void {
-    this.set({ lastBuild });
+    this.refreshProblems({ lastBuild });
+  }
+
+  /** Chooses the build profile for the open project (undefined: the default values). Kept for this session. */
+  setProfile(profile: string | undefined): void {
+    const { [this.state.uri]: _gone, ...rest } = this.state.profileChoice;
+    this.set({ profileChoice: profile === undefined ? rest : { ...rest, [this.state.uri]: profile } });
   }
 
   setSandbox(sandbox: SandboxState): void {
@@ -371,8 +394,7 @@ export class StudioStore {
 
   setLocale(locale: Locale): void {
     this.t = makeT(locale);
-    const problems = computeProblems(this.state.doc, this.state.text, this.state.hostDiagnostics, this.t);
-    this.set({ locale, problems, problemCounts: countByTopic(problems) });
+    this.refreshProblems({ locale });
   }
 
   /** Changes density and/or UI scale, saves them and applies them to the page. */

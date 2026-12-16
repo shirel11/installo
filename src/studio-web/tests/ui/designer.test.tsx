@@ -139,12 +139,30 @@ describe("Designer: toolbox", () => {
     expect(names).toEqual(expect.arrayContaining(["Link", "Path field", "Password field", "Three columns", "Built-in: Upgrade notice"]));
   });
 
-  it("shows no field tools on the progress screen", async () => {
+  it("keeps the field tools on the progress screen, disabled, with the reason as their tooltip", async () => {
     await open(BLOCKS, { step: "Progress" });
     const names = within(toolbox()).getAllByRole("button").map((b) => b.textContent);
-    expect(names).not.toContain("Input field");
-    expect(names).not.toContain("Button (action)");
+    expect(names).toContain("Input field");
+    expect(names).toContain("Button (action)");
     expect(names).toContain("Text");
+    expect(tool("Input field")).toHaveAttribute("aria-disabled", "true");
+    expect(tool("Input field")).toHaveAttribute("data-tool-disabled", "field");
+    expect(tool("Button (action)")).toHaveAttribute("data-tool-disabled", "action");
+    expect(tool("Text")).not.toHaveAttribute("aria-disabled");
+    // The tooltip says why, a press adds nothing.
+    await userEvent.hover(tool("Input field"));
+    await waitFor(() => expect(screen.getAllByRole("tooltip").map((x) => x.textContent).join("|")).toMatch(/nobody can type/), wait);
+    await userEvent.click(tool("Input field"));
+    expect(document.querySelector("[data-block-kind='field']")).toBeNull();
+  });
+
+  it("allows inputs but not test buttons on the finish screen, and every tool on the welcome screen", async () => {
+    await open(BLOCKS, { step: "Finished" });
+    expect(tool("Input field")).not.toHaveAttribute("aria-disabled");
+    expect(tool("Checkbox")).not.toHaveAttribute("aria-disabled");
+    expect(tool("Button (action)")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.hover(tool("Button (action)"));
+    await waitFor(() => expect(screen.getAllByRole("tooltip").map((x) => x.textContent).join("|")).toMatch(/Test buttons fit only on/), wait);
   });
 
   it("writes the default layout first when a standard screen gets its first block, and resets it again", async () => {
@@ -313,7 +331,8 @@ describe("Designer: text in place", () => {
     await userEvent.dblClick(document.querySelector("[data-edit='title']")!);
     box = await screen.findByRole("textbox", { name: "Edit text: Screen title" });
     // It starts with the text the screen shows; leaving it unchanged writes nothing.
-    expect((box as HTMLTextAreaElement).value).toBe("Welcome to Acme Agent Setup");
+    // The built-in title is bound to its key, so the editor starts with the text of the key, placeholders included.
+    expect((box as HTMLTextAreaElement).value).toBe("Welcome to %PRODUCT% Setup");
     await userEvent.keyboard("{Enter}");
     expect(h.text()).not.toContain("welcome:");
   });

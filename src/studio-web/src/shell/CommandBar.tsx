@@ -1,9 +1,10 @@
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuItemCheckbox, MenuList, MenuPopover, MenuTrigger, Spinner, Toolbar, ToolbarButton, ToolbarDivider, Tooltip, makeStyles } from "@fluentui/react-components";
+import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItem, MenuItemCheckbox, MenuItemRadio, MenuList, MenuPopover, MenuTrigger, Spinner, Toolbar, ToolbarButton, ToolbarDivider, Tooltip, makeStyles } from "@fluentui/react-components";
 import {
   ArrowClockwise20Regular,
   ArrowRedo20Regular,
   ArrowSwap20Regular,
   ArrowUndo20Regular,
+  ChevronDown16Regular,
   DocumentAdd20Regular,
   Eye20Regular,
   FolderOpen20Regular,
@@ -23,6 +24,7 @@ import type { HostCommandName } from "../host/protocol";
 import { canBuild, runBuild } from "../state/buildRunner";
 import { useStore, useStudio, useT } from "../state/context";
 import { runSandboxTest } from "../state/sandboxRunner";
+import { chosenProfile, profileNames } from "../state/profiles";
 import { tally } from "../state/problems";
 import { BuildConfirm } from "./BuildConfirm";
 
@@ -44,7 +46,10 @@ export function CommandBar({ narrow }: { narrow: boolean }) {
   const styles = useStyles();
   const [confirmBuild, setConfirmBuild] = useState(false);
   const [confirmTest, setConfirmTest] = useState(false);
-  const counts = tally(s.problems);
+  // Problems of the document itself: a build's own problems must not make the next build ask "build with problems?".
+  const counts = tally(s.problems.filter((p) => p.source !== "build"));
+  const profiles = profileNames(s.doc);
+  const profile = chosenProfile(s);
   const hasProject = s.project.hasProject;
   const server = canBuild(store);
   const building = s.build.status === "running";
@@ -85,6 +90,30 @@ export function CommandBar({ narrow }: { narrow: boolean }) {
       {building ? t("build.runningShort") : t("shell.buildMsi")}
     </ToolbarButton>
   );
+  // Only a project that defines profiles has the menu. "" is the default values.
+  const profileMenu = profiles.length > 0 && (
+    <Menu checkedValues={{ profile: [profile ?? ""] }} onCheckedValueChange={(_, d) => store.setProfile(d.checkedItems[0] || undefined)}>
+      <MenuTrigger disableButtonEnhancement>
+        <Tooltip content={t("bar.profileTip")} relationship="description">
+          <ToolbarButton aria-label={t("bar.profileMenu")} disabledFocusable={building}>
+            {t("bar.profile", { name: "" })}{profile ? <bdi className="ltr">{profile}</bdi> : t("bar.profileDefault")}
+            <ChevronDown16Regular />
+          </ToolbarButton>
+        </Tooltip>
+      </MenuTrigger>
+      <MenuPopover>
+        <MenuList>
+          <MenuGroup>
+            <MenuGroupHeader>{t("bar.profileHeader")}</MenuGroupHeader>
+            <MenuItemRadio name="profile" value="">{t("bar.profileDefault")}</MenuItemRadio>
+            {profiles.map((name) => (
+              <MenuItemRadio key={name} name="profile" value={name}><bdi className="ltr">{name}</bdi></MenuItemRadio>
+            ))}
+          </MenuGroup>
+        </MenuList>
+      </MenuPopover>
+    </Menu>
+  );
   const sandboxLabel = testing ? t("bar.sandboxRunning") : t("bar.sandbox");
   const sandboxButton = (
     <ToolbarButton icon={testing ? <Spinner size="tiny" /> : <ShieldCheckmark20Regular />} disabledFocusable={!server || building || testing} aria-label={sandboxLabel} onClick={() => setConfirmTest(true)}>
@@ -122,6 +151,7 @@ export function CommandBar({ narrow }: { narrow: boolean }) {
             ) : (
               <Tooltip content={t("shell.buildNoServer")} relationship="description">{buildButton}</Tooltip>
             )}
+            {profileMenu}
             <Tooltip content={server ? t("bar.sandboxTip") : t("shell.buildNoServer")} relationship="description">{sandboxButton}</Tooltip>
             <Tooltip content={t("designer.testUi.tip")} relationship="description">{testUiButton}</Tooltip>
           </>

@@ -47,7 +47,7 @@ export type WebToHost =
   | { type: "applyEdits"; version: number; edits: TextEdit[] }
   | { type: "rpc"; id: number | string; method: string; params?: unknown }
   | { type: "openFile"; path: string }
-  | { type: "pickFiles"; id: number | string; kind: "file" | "folder"; multiple: boolean }
+  | { type: "pickFiles"; id: number | string; kind: "file" | "folder"; multiple: boolean; accept?: string[] }
   | { type: "revealText"; offset: number }
   | { type: "hostCommand"; action: HostCommandName; path?: string; value?: boolean }
   | { type: "log"; level: "debug" | "info" | "warn" | "error"; message: string };

@@ -4,6 +4,7 @@ import { act, configure, fireEvent, screen, waitFor, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { YamlDoc } from "../../src/doc/yamlDoc";
+import { stripIsolates } from "../../src/designer/replica";
 import { renderStudio } from "./helpers";
 
 const HEAD = `product:
@@ -101,7 +102,8 @@ describe("Hebrew canvas", () => {
   it("isolates the product name and version", async () => {
     await open(`${HEAD.replace("Acme Agent", "3-Axis Mill Controller")}ui:\n  languages: [he, en]\n`, "Ready to install");
     const text = document.querySelector("[data-part-look='summary']")!.textContent ?? "";
-    expect(text).toContain("\u20683-Axis Mill Controller\u2069 \u20661.0.0\u2069");
+    // One left to right run, as the native UI draws it (IsolateLtr): the name and the version keep their order.
+    expect(text).toContain("\u202A3-Axis Mill Controller 1.0.0\u202C");
   });
 });
 
@@ -124,6 +126,49 @@ describe("launch the program is a check box on the Finished screen", () => {
     await userEvent.type(within(props()).getByRole("textbox", { name: /Check box text/ }), "Start it now{Enter}");
     await waitFor(() => expect(new YamlDoc(h.text()).get(["ui", "strings", "en", "Eui.Launch"])).toBe("Start it now"), wait);
     expect(within(props()).getByText(/ticked by default/)).toBeInTheDocument();
+  });
+
+  const launchDoc = (h: { text: () => string }) => new YamlDoc(h.text()).get(["ui", "launchAfterInstall"]);
+  const launchBox = () => partEl("launchApp").querySelector("[data-checked]") as HTMLElement;
+
+  it("reads the object form: the box is unticked, shows its own text, and the program field shows the path", async () => {
+    await open(`${HEAD}ui:\n  launchAfterInstall:\n    path: bin/App.exe\n    checked: false\n    text: Open it now\n    when: OPEN = "1"\n`, "Finished");
+    expect(launchBox()).toHaveAttribute("data-checked", "false");
+    expect(partEl("launchApp").textContent).toContain("Open it now");
+    await userEvent.click(partEl("launchApp"));
+    expect(within(props()).getByRole("textbox", { name: /Program to start/ })).toHaveValue("bin/App.exe");
+    expect(within(props()).getByRole("checkbox", { name: "Checked by default" })).not.toBeChecked();
+    expect(within(props()).getByRole("textbox", { name: "Caption" })).toHaveValue("Open it now");
+    expect(within(props()).getByRole("textbox", { name: "Offer only when" })).toHaveValue('OPEN = "1"');
+  });
+
+  it("Checked by default writes the object form only when needed and goes back to the short string", async () => {
+    const h = await open(`${HEAD}ui:\n  launchAfterInstall: bin/App.exe\n`, "Finished");
+    expect(launchBox()).toHaveAttribute("data-checked", "true");
+    await userEvent.click(partEl("launchApp"));
+    const box = within(props()).getByRole("checkbox", { name: "Checked by default" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await waitFor(() => expect(launchDoc(h)).toEqual({ path: "bin/App.exe", checked: false }), wait);
+    await waitFor(() => expect(launchBox()).toHaveAttribute("data-checked", "false"), wait);
+    await userEvent.click(within(props()).getByRole("checkbox", { name: "Checked by default" }));
+    await waitFor(() => expect(launchDoc(h)).toBe("bin/App.exe"), wait);
+    await waitFor(() => expect(launchBox()).toHaveAttribute("data-checked", "true"), wait);
+  });
+
+  it("the caption and the condition turn the string into the object; the caption may be a text key that the canvas resolves", async () => {
+    const h = await open(`${HEAD}texts:\n  openNow:\n    en: Open Mill now\n    he: פתח את Mill\nui:\n  launchAfterInstall: bin/App.exe\n`, "Finished");
+    await userEvent.click(partEl("launchApp"));
+    const caption = within(props()).getByRole("textbox", { name: "Caption" });
+    fireEvent.change(caption, { target: { value: "${text:openNow}" } });
+    fireEvent.blur(caption);
+    await waitFor(() => expect(launchDoc(h)).toEqual({ path: "bin/App.exe", text: "${text:openNow}" }), wait);
+    await waitFor(() => expect(partEl("launchApp").textContent).toContain("Open Mill now"), wait);
+    await userEvent.type(within(props()).getByRole("textbox", { name: "Offer only when" }), 'OPEN_NOW = "1"{Enter}');
+    await waitFor(() => expect(launchDoc(h)).toEqual({ path: "bin/App.exe", text: "${text:openNow}", when: 'OPEN_NOW = "1"' }), wait);
+    // The canvas shows the Hebrew text of the key in the Hebrew language.
+    await userEvent.click(screen.getByRole("button", { name: "עברית" }));
+    await waitFor(() => expect(stripIsolates(partEl("launchApp").textContent ?? "")).toContain("פתח את Mill"), wait);
   });
 
   it("offers to add the check box when the screen does not have it", async () => {

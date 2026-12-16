@@ -33,6 +33,8 @@ import { listenForPreview } from "./previewBus";
 import { RealPreview } from "./RealPreview";
 import { SelectionBar } from "./SelectionBar";
 import { BLOCK_ID } from "./types";
+import { builtinOf } from "./builtinParts";
+import { LAUNCH_PATH, readLaunch } from "./launch";
 import { useController } from "./useController";
 
 /** Space around the window on the surface, on every side. The selection bar goes into it or flips inside the window, so a small margin is enough. */
@@ -213,7 +215,8 @@ export function Canvas() {
     const cr = c.getBoundingClientRect();
     const rel = (key: string | null | undefined): R | undefined => {
       if (!key) return undefined;
-      const el = c.querySelector<HTMLElement>(`[data-block-path="${CSS.escape(key)}"], [data-button-path="${CSS.escape(key)}"]`);
+      const part = builtinOf(key);
+      const el = part ? c.querySelector<HTMLElement>(`[data-builtin="${part}"]`) : c.querySelector<HTMLElement>(`[data-block-path="${CSS.escape(key)}"], [data-button-path="${CSS.escape(key)}"]`);
       if (!el) return undefined;
       let r = el.getBoundingClientRect();
       // A block scrolled out of the page host is clipped to it.
@@ -266,14 +269,18 @@ export function Canvas() {
       return;
     }
     const blockKey = el.closest<HTMLElement>("[data-block-path]")?.getAttribute("data-block-path") ?? undefined;
-    let spec = resolveEdit(model, kind, blockKey, stripIsolates(el.textContent ?? ""), (path) => s.doc.get(path), { culture: ctl.culture, builtIn: ctl.builtInString });
+    // The built-in title or subtitle of a standard screen is bound to its translation key: until the screen has a text of its own, the edit is the override of that key.
+    const boundKey = kind === "title" ? ctl.textKeyOf("title") : kind === "description" ? ctl.textKeyOf("subtitle") : undefined;
+    const bound = boundKey !== undefined && model.screen !== "custom" && (kind === "title" ? model.title === "" : !model.descriptionSet);
+    let spec = resolveEdit(model, bound ? "str:" + boundKey : kind, blockKey, stripIsolates(el.textContent ?? ""), (path) => s.doc.get(path), { culture: ctl.culture, builtIn: ctl.builtInString });
     if (!spec) {
       ctl.announce(t("designer.edit.none"));
       return;
     }
     // A built-in text of the window (a summary caption, the license check box...): the edit writes a `ui.strings` override of the canvas language.
     if (spec.override) {
-      setEditing({ el, spec, label: t("designer.edit.label", { name: t("designer.edit.builtin") }) });
+      ctl.announce(t("designer.bound.editing", { lang: t(`designer.key.lang.${lang}`), key: spec.override.key }));
+      setEditing({ el, spec, label: t("designer.edit.label", { name: bound ? t(kind === "title" ? "blocks.screen.title" : "blocks.screen.description") : t("designer.edit.builtin") }) });
       return;
     }
     // A text that is a text key edits the translation of the language on the canvas, not the reference.
@@ -327,9 +334,14 @@ export function Canvas() {
     if (inChrome(e) || editing) return;
     const el = (e.target as Element).closest<HTMLElement>("[data-block-path], [data-button-path]");
     if (!el) {
-      // Built-in pieces of the window (logo, status icon, hint) are not elements of the layout: say why, and select the screen.
-      const fixed = (e.target as Element).closest<HTMLElement>("[data-fixed]")?.getAttribute("data-fixed");
-      if (fixed) ctl.announce(t(`designer.fixed.${fixed}` as never));
+      // A built-in part of the window (logo, title, subtitle, hint, manufacturer, status icon): selectable, with its own properties, but not an element of the layout.
+      const part = (e.target as Element).closest<HTMLElement>("[data-builtin]")?.getAttribute("data-builtin");
+      const own = part === "title" || part === "subtitle" ? model.screen === "custom" : false;
+      if (part && !own) {
+        ctl.announce(t(`designer.fixed.${part}` as never));
+        ctl.select("builtin:" + part, true);
+        return;
+      }
     }
     ctl.select(el ? (el.getAttribute("data-block-path") ?? el.getAttribute("data-button-path")) : null, true);
   };
@@ -340,8 +352,9 @@ export function Canvas() {
   };
   const onPointerMove = (e: PointerEvent) => {
     if (dragging || inChrome(e)) return;
-    const hit = (e.target as Element).closest?.("[data-block-path], [data-button-path]");
-    const key = hit?.getAttribute("data-block-path") ?? hit?.getAttribute("data-button-path") ?? null;
+    const hit = (e.target as Element).closest?.("[data-block-path], [data-button-path], [data-builtin]");
+    const part = hit?.getAttribute("data-builtin");
+    const key = hit?.getAttribute("data-block-path") ?? hit?.getAttribute("data-button-path") ?? (part && !(model.screen === "custom" && (part === "title" || part === "subtitle")) ? "builtin:" + part : null);
     setHover((old) => (old === key ? old : key));
   };
   const onStageKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -379,8 +392,10 @@ export function Canvas() {
   const hoverNode = hover ? findNode(model, hover) : undefined;
   const hoverButton = hover ? model.buttons.find((b) => b.key === hover) : undefined;
   const selButton = ctl.selected ? model.buttons.find((b) => b.key === ctl.selected) : undefined;
+  const hoverPart = builtinOf(hover);
+  const selPart = ctl.selectedBuiltin;
   const bounds = { w: rects.w, h: rects.h };
-  const launchApp = str(s.doc.get(["ui", "launchAfterInstall"])) !== "";
+  const launch = readLaunch(s.doc.get(LAUNCH_PATH));
   // The text key the selected element's text refers to, for the badge.
   const selKey = (() => {
     if (!ctl.selected) return undefined;
@@ -463,7 +478,9 @@ export function Canvas() {
               dark={dark}
               accent={accent}
               zoom={zoom}
-              launchApp={launchApp}
+              launchApp={launch.path !== ""}
+              launchChecked={launch.checked}
+              launchText={launch.text !== "" ? launch.text : undefined}
               ghostParts
               renderBlock={renderBlock}
               resolveText={resolveText}
@@ -476,9 +493,10 @@ export function Canvas() {
               <div className={styles.hover} style={box(rects.hover)}>
                 {hoverNode && <span className={styles.hoverChip} dir="auto">{isolateRuns(names.blockName(hoverNode))}</span>}
                 {hoverButton && <span className={styles.hoverChip}>{ctl.buttonName(hoverButton)}</span>}
+                {hoverPart && <span className={styles.hoverChip}>{t(`designer.builtin.${hoverPart}` as never)}</span>}
               </div>
             )}
-            {rects.sel && (selNode || selButton) && !editing && (
+            {rects.sel && (selNode || selButton || selPart) && !editing && (
               <>
                 <div className={styles.selected} style={box(rects.sel)} data-designer-selection="" />
                 {!dragging && selNode && <SelectionBar node={selNode} sel={rects.sel} bounds={bounds} rtl={rtl} />}

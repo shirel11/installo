@@ -55,10 +55,7 @@ public static partial class PublishFolderScanner
             var rel = Path.GetRelativePath(root, file.FullName).Replace('\\', '/');
             if (file.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase))
             {
-                if (!file.Name.Equals("createdump.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    exes.Add((rel, file.Length));
-                }
+                exes.Add((rel, file.Length));
             }
             else if (file.Extension.Equals(".ico", StringComparison.OrdinalIgnoreCase))
             {
@@ -67,10 +64,7 @@ public static partial class PublishFolderScanner
         }
 
         var projectName = ProjectNameOf(root);
-        var ordered = exes
-            .OrderBy(e => string.Equals(Path.GetFileNameWithoutExtension(e.Rel), projectName, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenByDescending(e => e.Size)
-            .ThenBy(e => e.Rel, StringComparer.OrdinalIgnoreCase)
+        var ordered = MainProgramSelector.Order(exes, e => e.Rel, e => e.Size, projectName)
             .Select(e => Describe(root, e.Rel))
             .ToList();
         icons.Sort(StringComparer.OrdinalIgnoreCase);

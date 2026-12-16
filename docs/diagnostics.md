@@ -93,8 +93,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1065"></a>`INS1065` | Error | A `part` is used on a custom page, on a standard screen it does not belong to, or twice on the same screen. |
 | <a id="ins1066"></a>`INS1066` | Error | A standard screen with `blocks` lacks a required part (`licenseText` and `licenseAccept`, `folderPicker`, `progressBar`, `maintenanceOptions`), or a required part has a `when`. |
 | <a id="ins1067"></a>`INS1067` | Error | `hidden` on a standard screen that cannot be hidden. Only `welcome`, `folder` and `ready` can. |
-| <a id="ins1068"></a>`INS1068` | Error | A `field` or `action` block on a standard screen that takes no inputs. They fit only on `welcome`, `license`, `folder`, `ready` and custom pages. |
-| <a id="ins1069"></a>`INS1069` | Error | An `image` block is not an existing `.png` file, a `link` `url` or a button `open` address is not an `https://` address. |
+| <a id="ins1068"></a>`INS1068` | Error | A `field` block on the `progress` or `features` screen (nobody can type while setup runs, the features screen is a list), or an `action` block on a screen other than `welcome`, `license`, `folder`, `ready` and custom pages. Fields fit on `welcome`, `license`, `folder`, `ready`, `maint`, `finish`, `fail`, `cancel` and custom pages. |
+| <a id="ins1069"></a>`INS1069` | Error | An `image` block is not an existing image file (`.png`, `.ico`, `.jpg`, `.jpeg` or `.bmp`), a `link` `url` or a button `open` address is not an `https://` address. |
 | <a id="ins1070"></a>`INS1070` | Error | A file extension in `fileAssociations` or `contextMenu` does not start with a dot, or contains a space or one of `\ / : * ? " < > | [ ] %`. |
 | <a id="ins1071"></a>`INS1071` | Error | A `progId` is not 1 to 39 characters of letters, digits, `.`, `_` or `-` starting with a letter, or two associations use the same ProgId. |
 | <a id="ins1072"></a>`INS1072` | Error | A protocol `scheme` is not letters, digits, `+`, `-` or `.`, starting with a letter. |
@@ -241,7 +241,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3026"></a>`INS3026` | Error | The Embedded UI handler DLL for the package platform was not found. |
 | <a id="ins3027"></a>`INS3027` | Warning | The modern UI is not available for this platform, so the classic dialogs are used. |
 | <a id="ins3028"></a>`INS3028` | Error | The native custom action DLL for the package platform was not found. |
-| <a id="ins3029"></a>`INS3029` | Error | The logo or license file is missing or not usable. |
+| <a id="ins3029"></a>`INS3029` | Error | The logo, an image of a block or the license file is missing, of an unsupported type (images: .png, .ico, .jpg, .jpeg, .bmp) or not usable. |
 | <a id="ins3030"></a>`INS3030` | Error | A firewall rule, URL reservation, scheduled task or config edit is not valid. |
 | <a id="ins3031"></a>`INS3031` | Error | A permission entry is not valid or refers to something that is not packaged. |
 | <a id="ins3032"></a>`INS3032` | Warning | Everyone is granted full control. |

@@ -6,6 +6,7 @@ import type { PartName } from "../../screens/experience/blocks";
 import { Button, CheckRow, Ltr, Mn } from "./bits";
 import { useEnv, type Env } from "./env";
 import { useStyles } from "./styles";
+import { screenTexts } from "./texts";
 
 /** The box is 236 high; the part is 240 (the accept checkbox sits 12 below the box, as on the built-in screen). */
 export const LICENSE_H = 236;
@@ -137,6 +138,13 @@ export function partIsEmpty(part: PartName | undefined, env: Env): boolean {
       return !(env.props.oldVersion !== undefined && env.screen.screen === "welcome" && env.screen.descriptionSet === true);
     case "launchApp":
       return env.props.launchApp !== true;
+    // The welcome hero: a line without a text takes no room (the native part is 0 high).
+    case "subtitle":
+      return env.screen.screen !== "welcome" || screenTexts(env).sub === "";
+    case "logo":
+    case "title":
+    case "hint":
+      return env.screen.screen !== "welcome";
     default:
       return false;
   }
@@ -190,8 +198,41 @@ export function PartBody({ part }: { part: PartName | undefined }) {
           {S.doneReboot}
         </div>
       );
-    case "launchApp":
-      return <CheckRow label={S.launchApp} on dataEdit="str:Eui.Launch" />;
+    case "launchApp": {
+      // The object form of ui.launchAfterInstall: its own text (edited at that key) and whether the box starts ticked.
+      const own = props.launchText !== undefined && props.launchText !== "";
+      return <CheckRow label={own ? env.ex(props.launchText!) : S.launchApp} on={props.launchChecked !== false} dataEdit={own ? "launchText" : "str:Eui.Launch"} />;
+    }
+    case "logo":
+      return (
+        <div style={{ height: 72, position: "relative" }}>
+          {props.product.logoUrl ? (
+            <img className={s.logo} src={props.product.logoUrl} alt="" style={{ insetInlineStart: 0, top: 0 }} data-fixed="logo" />
+          ) : (
+            <div className={s.logoSquare} style={{ insetInlineStart: 0, top: 0 }} aria-hidden="true" data-fixed="logo">
+              {(props.product.name.trim()[0] ?? "I").toUpperCase()}
+            </div>
+          )}
+        </div>
+      );
+    case "title":
+      return (
+        <div className={s.welcomeTitle} data-edit="title">
+          {screenTexts(env).title}
+        </div>
+      );
+    case "subtitle":
+      return (
+        <div className={s.t15} data-edit="description">
+          {screenTexts(env).sub}
+        </div>
+      );
+    case "hint":
+      return (
+        <div className={s.dim13} data-edit="str:Eui.WelcomeHint">
+          {S.welcomeHint}
+        </div>
+      );
     case "maintenanceOptions":
       return (
         <div style={{ height: MAINT_H, display: "flex", flexDirection: "column", gap: 12 }}>

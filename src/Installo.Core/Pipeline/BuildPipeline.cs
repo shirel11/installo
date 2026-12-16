@@ -124,11 +124,15 @@ public static class BuildPipeline
     /// <param name="project">The project.</param>
     /// <param name="yamlDir">Folder of the YAML file.</param>
     /// <returns>The path.</returns>
-    public static string DefaultMsiPath(InstalloProject project, string yamlDir) =>
-        Path.Combine(
+    public static string DefaultMsiPath(InstalloProject project, string yamlDir)
+    {
+        // A version "from the program" is read from the files; the 0.0.0 placeholder is never used in a name.
+        var version = ProductVersionResolver.Apply(project, _ => { })?.Product.Version.ToString() ?? "unknown-version";
+        return Path.Combine(
             yamlDir,
             "out",
-            SafeFileName($"{project.Product.Name}-{project.Product.Version}-{project.Platform.ToString().ToLowerInvariant()}.msi"));
+            SafeFileName($"{project.Product.Name}-{version}-{project.Platform.ToString().ToLowerInvariant()}.msi"));
+    }
 
     /// <summary>Replaces characters that are not valid in file names with an underscore.</summary>
     /// <param name="name">Proposed file name.</param>
@@ -182,6 +186,13 @@ public static class BuildPipeline
             return Finish(null);
         if (!string.IsNullOrWhiteSpace(options.SourceRoot))
             project = RebaseSources(project, Path.GetFullPath(options.SourceRoot));
+
+        // A version "from the program" is read once here, before anything is named, so the file name, ProductVersion, upgrade
+        // ranges, updater, bundle and outputs all use the same value. It is never 0.0.0.
+        var resolved = ProductVersionResolver.Apply(project, all.Add);
+        if (resolved is null)
+            return Finish(null);
+        project = resolved;
 
         var msi = Path.GetFullPath(options.OutputPath
             ?? (options.OutputDirectory is { Length: > 0 } outDir ? Path.Combine(outDir, Path.GetFileName(DefaultMsiPath(project, yamlDir))) : DefaultMsiPath(project, yamlDir)));

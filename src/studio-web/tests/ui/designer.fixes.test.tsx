@@ -119,14 +119,14 @@ describe("D2: a text edited on another language than the default is a translatio
   it("keeps a plain edit plain on the default language, with a note and a Translate button", async () => {
     const h = await open(BOTH, "Database");
     await userEvent.click(block("Text: Welcome"));
-    expect(within(props()).getByText("Shown in every language.")).toBeInTheDocument();
+    expect(within(props()).getByText("Not translated: this text is the same in every language.")).toBeInTheDocument();
     await userEvent.dblClick(block("Text: Welcome").querySelector("[data-edit='text']") as HTMLElement);
     const box = await screen.findByRole("textbox", { name: "Edit text: Text: Welcome" });
     await userEvent.clear(box);
     await userEvent.type(box, "Hi{Enter}");
     await waitFor(() => expect(h.text()).toContain("- text: Hi"), wait);
     expect(h.text()).not.toContain("texts:");
-    await userEvent.click(within(props()).getByRole("button", { name: "Translate" }));
+    await userEvent.click(within(props()).getByRole("button", { name: "Turn into a translation key" }));
     await waitFor(() => expect(h.text()).toMatch(/text: \$\{text:hi\}/), wait);
     expect(h.text()).toMatch(/texts:\n\s+hi:\n\s+en: Hi/);
   });

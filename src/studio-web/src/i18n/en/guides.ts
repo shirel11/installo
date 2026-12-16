@@ -20,7 +20,7 @@ export const enGuides = {
   "guide.profiles.step1": "On the Variables and assets page, add a variable with a default value, for example server = dev.example.com.",
   "guide.profiles.step2": "Add a profile here, for example prod, and add a replacement: choose the variable and type the value this profile uses.",
   "guide.profiles.step3": "Use the variable anywhere in the project as ${server}.",
-  "guide.profiles.step4": "Build with the profile from the command line or your build server. The Build MSI button in Studio builds with the default values.",
+  "guide.profiles.step4": "Choose the profile in the Profile menu next to the Build MSI button, then build. Your build server or the command line can use it too. Without a choice the build uses the default values.",
   "guide.profiles.skip": "You can skip this. Without profiles every build uses the default values.",
   "guide.log.purpose": "Turns a long Windows Installer log into the failing step, the error and what to try.",
   "guide.log.when": "When an install, repair or uninstall of your MSI fails on a computer and all you have is its log.",
