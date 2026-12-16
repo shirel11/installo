@@ -7,3 +7,4 @@ export { FieldRow, FieldShell, TextField, SelectField, HelpButton } from "./fiel
 export { space, typeScale, layout } from "../theme/tokens";
 export { ValueInput, type ValueInputProps } from "./ValueInput";
 export type { RefType, ReferenceGroup, ReferenceItem } from "../state/references";
+export { Guide, CopyCommand, docUrl, type GuideProps } from "./Guide";

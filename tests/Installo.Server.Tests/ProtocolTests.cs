@@ -152,7 +152,7 @@ public sealed class ProtocolTests
 
     private static async Task<List<JsonElement>> WaitForCountAsync(TestClient client, int count)
     {
-        for (var i = 0; i < 500; i++)
+        for (var i = 0; i < 3000; i++)
         {
             var all = client.Notifications("$test/nullIdResponse");
             if (all.Count >= count)

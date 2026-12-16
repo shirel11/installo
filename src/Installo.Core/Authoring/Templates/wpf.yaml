@@ -25,7 +25,7 @@ shortcuts:
   #   target: {{exe}}
   #   location: desktop
 
-# A framework-dependent app needs the .NET Desktop Runtime. Installo then builds a setup.exe that installs it first.
+# A framework-dependent app needs the .NET Desktop Runtime. Add "bundle: { enabled: true }" to also build a setup.exe that installs it first (by default only the MSI is built).
 # Remove this section if you publish self-contained.
 prerequisites:
   - id: dotnet-desktop-10

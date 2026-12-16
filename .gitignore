@@ -8,3 +8,6 @@ out/
 
 # Built by samples/instrumentation/build-resources.ps1
 samples/instrumentation/app/Provider.dll
+
+# Compiler debug databases written next to the native sources
+src/Native/**/*.pdb

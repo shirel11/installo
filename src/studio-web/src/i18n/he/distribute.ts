@@ -69,7 +69,7 @@ export const heDistribute: Partial<Record<StringKey, string>> = {
   "help.variables.name": "השם שמשמש בצורה ${name}. השמות git.* ו-env:* שמורים.",
   "help.variables.value": "ערך ברירת המחדל, כשאף פרופיל או --var לא מחליף אותו.",
   "prof.section": "פרופילי בנייה",
-  "prof.intro": "פרופיל מחליף כמה משתנים, למשל עבור dev, staging ו-prod. בוחרים אחד בזמן הבנייה.",
+  "prof.intro": "פרופיל מחליף כמה משתנים, למשל עבור dev, staging ו-prod. בונים איתו משורת הפקודה.",
   "prof.empty": "אין עדיין פרופילים. הוסיפו אחד לכל סביבה שצריכה ערכים אחרים.",
   "prof.add": "הוספת פרופיל",
   "prof.name": "שם הפרופיל",

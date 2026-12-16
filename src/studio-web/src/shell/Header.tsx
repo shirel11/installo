@@ -1,28 +1,29 @@
 import { Button, Tab, TabList, ToggleButton, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
-import { CheckmarkCircle16Filled, Info20Regular, Play20Regular, Search20Regular, Warning16Filled } from "@fluentui/react-icons";
-import { useState } from "react";
-import { canBuild, runBuild } from "../state/buildRunner";
+import { CheckmarkCircle16Filled, Info20Regular, Search20Regular, Tag16Regular, Warning16Filled } from "@fluentui/react-icons";
 import { problemSummary, tally } from "../state/problems";
 import { useProductName } from "../state/references";
-import { BuildConfirm } from "./BuildConfirm";
 import { useStore, useStudio, useT } from "../state/context";
 import { space, typeScale } from "../theme/tokens";
-import { requestPreview } from "../designer/previewBus";
 import { BuildStatus } from "./BuildStatus";
+import { CommandBar } from "./CommandBar";
+import { versionBadge } from "./versionLabel";
 
 const useStyles = makeStyles({
   header: { display: "flex", flexDirection: "column", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
-  bar: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: space.s3, paddingBlock: space.s2, paddingInline: space.s4 },
-  title: { margin: 0, ...typeScale.subtitle },
-  version: { color: tokens.colorNeutralForeground2, fontWeight: 400, marginInlineStart: space.s2 },
+  bar: { display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: space.s3, rowGap: space.s1, paddingBlock: space.s1, paddingInline: space.s3 },
+  identity: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0, flexWrap: "wrap" },
+  title: { margin: 0, ...typeScale.subtitle, overflowWrap: "anywhere" },
+  chip: { ...typeScale.caption, minWidth: 0, color: tokens.colorNeutralForeground2 },
   status: { minHeight: "28px", ...typeScale.body },
   ok: { color: tokens.colorStatusSuccessForeground1 },
   warn: { color: tokens.colorStatusWarningForeground1 },
   spacer: { flexGrow: 1 },
-  actions: { display: "flex", alignItems: "center", gap: space.s2 },
 });
 
-/** Project name and status, view switch, search, help toggle, and the two actions: Test UI (secondary) and Build MSI (the one primary button). */
+/**
+ * The top area, in one place: the command bar (see CommandBar), then the project name, its version badge and its state, then the view switch,
+ * search and the help toggle. No command appears twice: the desktop host has no menu or toolbar of its own.
+ */
 export function Header({ narrow, contextOpen, onToggleContext }: { narrow: boolean; contextOpen: boolean; onToggleContext: () => void }) {
   const s = useStudio();
   const store = useStore();
@@ -32,47 +33,30 @@ export function Header({ narrow, contextOpen, onToggleContext }: { narrow: boole
   // The numbers come from one tally, shared with the Problems panel and the Overview.
   const counts = tally(s.problems);
   const problems = counts.toFix;
-  const [confirm, setConfirm] = useState(false);
   const title = useProductName() || t("shell.untitled");
-  const running = s.build.status === "running";
-  const server = canBuild(store);
   const hasProject = s.project.hasProject;
-
-  const build = (
-    <Button
-      appearance="primary"
-      disabled={!server || running || s.readOnly ? undefined : false}
-      disabledFocusable={!server || running}
-      icon={<Play20Regular />}
-      onClick={() => {
-        store.noteAttempt();
-        // Errors in the document: ask before building a package that will probably be wrong.
-        if (counts.errors > 0) setConfirm(true);
-        else void runBuild(store);
-      }}
-    >
-      {running ? t("build.runningShort") : t("shell.buildMsi")}
-    </Button>
-  );
+  const version = versionBadge(p.version, t);
 
   return (
     <header className={styles.header}>
       <div className={styles.bar}>
-        <h1 className={styles.title}>
-          {title}
-          {p.version && (
-            <>
-              {" "}
-              <span className={styles.version}>{p.version}</span>
-            </>
-          )}
-        </h1>
+        <CommandBar narrow={narrow} />
         {hasProject && (
-          <Tooltip content={t("problems.title")} relationship="description">
-            <Button className={styles.status} appearance="transparent" size="small" aria-label={t("shell.statusLabel")} icon={problems === 0 ? <CheckmarkCircle16Filled className={styles.ok} /> : <Warning16Filled className={styles.warn} />} onClick={() => store.setProblemsOpen(true)}>
-              {problems === 0 ? t("shell.statusValid") : problemSummary(t, counts, false)}
-            </Button>
-          </Tooltip>
+          <div className={styles.identity}>
+            <h1 className={styles.title}>{title}</h1>
+            {version && (
+              <Tooltip content={version.tip} relationship="description">
+                <Button className={styles.chip} appearance="outline" shape="circular" size="small" icon={<Tag16Regular />} onClick={() => store.navigate("product", ["product", "version"])}>
+                  {version.label}
+                </Button>
+              </Tooltip>
+            )}
+            <Tooltip content={t("bar.statusTip")} relationship="description">
+              <Button className={styles.status} appearance="transparent" size="small" aria-label={t("shell.statusLabel")} icon={problems === 0 ? <CheckmarkCircle16Filled className={styles.ok} /> : <Warning16Filled className={styles.warn} />} onClick={() => store.setProblemsOpen(true)}>
+                {problems === 0 ? t("shell.statusValid") : problemSummary(t, counts, false)}
+              </Button>
+            </Tooltip>
+          </div>
         )}
         <span className={styles.spacer} />
         <TabList selectedValue={s.viewMode} onTabSelect={(_, d) => store.setViewMode(d.value as "visual" | "yaml" | "split")} size="small" aria-label={t("shell.view")}>
@@ -94,31 +78,8 @@ export function Header({ narrow, contextOpen, onToggleContext }: { narrow: boole
             <ToggleButton appearance="subtle" checked={contextOpen} icon={<Info20Regular />} aria-label={t("shell.help")} onClick={onToggleContext} />
           </Tooltip>
         )}
-        {hasProject && (
-          <div className={styles.actions} role="group" aria-label={t("shell.toolbar")}>
-            <Tooltip content={t("designer.testUi.tip")} relationship="description">
-              <Button
-                appearance="secondary"
-                onClick={() => {
-                  // The preview needs the visual view (the designer is not there in the YAML view).
-                  if (s.viewMode === "yaml") store.setViewMode("visual");
-                  store.navigatePage("experience");
-                  requestPreview();
-                }}
-              >
-                {t("shell.testUi")}
-              </Button>
-            </Tooltip>
-            {server ? build : (
-              <Tooltip content={t("shell.buildNoServer")} relationship="description">
-                {build}
-              </Tooltip>
-            )}
-          </div>
-        )}
       </div>
       <BuildStatus />
-      <BuildConfirm open={confirm} errors={counts.errors} onClose={() => setConfirm(false)} />
     </header>
   );
 }

@@ -426,9 +426,13 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate);
 /// Replaces [NAME] with getValue(NAME); "[\[]" and "[\]]" give literal brackets.
 std::wstring ExpandReferences(const std::wstring& text, const std::function<std::wstring(const std::wstring&)>& getValue);
 
-// Right to left text: wraps the left to right parts (drive paths, UNC paths, URLs, version numbers, and the plain ASCII words that follow
-// such a part) in U+202A ... U+202C (DirectWrite does not honour the newer isolates) so a path or address keeps its own order and its trailing "\\" or "/" stays with it.
+// Right to left text: wraps the left to right parts (every run of Latin letters and digits with the spaces and punctuation between them: product names such as
+// "3-Axis Mill Controller", drive paths, UNC paths, URLs, version numbers, amounts) in U+202A ... U+202C (DirectWrite does not honour the newer isolates) so a path or address keeps its own order and its trailing "\\" or "/" stays with it.
 std::wstring IsolateLtr(const std::wstring& text);
+/// True when the text has a Hebrew, Arabic or other right to left letter.
+bool HasRtl(const std::wstring& text);
+/// True when the text has a left to right letter or digit (Latin, Greek, Cyrillic, ASCII digits).
+bool HasLtr(const std::wstring& text);
 
 /// Runs test-sql, test-port, test-http or test-path with already expanded values. Blocks (at most a few seconds); call from a worker thread.
 /// test-sql validates the server certificate unless trustServerCertificate (the page author's explicit opt in) is set; with a password it never

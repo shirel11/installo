@@ -95,6 +95,7 @@ internal sealed partial class WixSession
             ConfigEdits = _configEdits,
             Permissions = BuildPermissions(),
             Prerequisites = prerequisites,
+            Bundle = new BundleSpec(Enabled: prerequisites.Count > 0),
             Requirements = new RequirementsSpec { Custom = _requirements },
         };
     }

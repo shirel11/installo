@@ -91,7 +91,7 @@ export function useNames() {
     const kind = t(`blocks.kind.${n.kind}`);
     return n.kind === "part" ? kind + ": " + sum : sum ? `${kind}: ${sum}` : kind;
   };
-  const itemLabel = (p: PaletteItem): string => (p.part ? t("blocks.add.part", { name: t(`blocks.part.${p.part}`) }) : t(`designer.tool.${p.id}` as never));
-  const itemTip = (p: PaletteItem): string => (p.part ? t("designer.tool.part.tip", { name: t(`blocks.part.${p.part}`) }) : t(`designer.tool.${p.id}.tip` as never));
+  const itemLabel = (p: PaletteItem): string => (p.part === "launchApp" ? t("designer.launch.add") : p.part ? t("blocks.add.part", { name: t(`blocks.part.${p.part}`) }) : t(`designer.tool.${p.id}` as never));
+  const itemTip = (p: PaletteItem): string => (p.part === "launchApp" ? t("designer.launch.addTip") : p.part ? t("designer.tool.part.tip", { name: t(`blocks.part.${p.part}`) }) : t(`designer.tool.${p.id}.tip` as never));
   return { partLabel, summaryOf, blockName, itemLabel, itemTip };
 }

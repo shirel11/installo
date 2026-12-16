@@ -104,6 +104,10 @@ public sealed partial class InstalloServer
 
     private const int TotalBuildSteps = 8;
 
+    /// <summary>A relative path resolved against the folder of the project file (not the process working folder); null stays null.</summary>
+    internal static string? ProjectRelative(string yamlPath, string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path, Path.GetDirectoryName(Path.GetFullPath(yamlPath))!);
+
     private async Task<object> BuildAsync(JsonElement p, JsonElement id, CancellationToken ct)
     {
         var source = ResolveProject(p);
@@ -111,13 +115,14 @@ public sealed partial class InstalloServer
         var options = new BuildPipelineOptions(source.YamlPath)
         {
             Text = source.Text,
-            OutputPath = p.GetString("output"),
-            IntermediateDirectory = p.GetString("intermediate"),
+            // Relative paths belong to the project, not to the server's working folder.
+            OutputPath = ProjectRelative(source.YamlPath, p.GetString("output")),
+            IntermediateDirectory = ProjectRelative(source.YamlPath, p.GetString("intermediate")),
             Validate = !p.GetBool("noValidate"),
             Sign = !p.GetBool("noSign"),
             WriteOutputs = !p.GetBool("noOutputs"),
             WarningsAsErrors = p.GetBool("warnAsError"),
-            BaselinePath = p.GetString("baseline"),
+            BaselinePath = ProjectRelative(source.YamlPath, p.GetString("baseline")),
             Profile = p.GetString("profile"),
             CancellationToken = ct,
             Progress = line =>

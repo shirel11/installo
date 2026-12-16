@@ -538,8 +538,9 @@ const PALETTE: readonly PaletteItem[] = [
 /** Palette entries for a screen: the short list in simple mode, everything it allows (parts included) in advanced mode. */
 export function paletteFor(model: ScreenModel, advanced: boolean): PaletteItem[] {
   const items = PALETTE.filter((p) => (advanced || p.simple) && !((p.kind === "field" || p.kind === "action") && !allowsFields(model.screen)));
-  if (!advanced) return items;
-  return [...items, ...freeParts(model).map((part): PaletteItem => ({ id: `part-${part}`, kind: "part", simple: false, part }))];
+  // The "launch the program" check box is offered in the simple list too: it is the one built-in element people add on purpose.
+  const parts = freeParts(model).map((part): PaletteItem => ({ id: `part-${part}`, kind: "part", simple: part === "launchApp", part }));
+  return [...items, ...parts.filter((p) => advanced || p.simple)];
 }
 
 /** A new block map for a palette item. `text` is the localized default text. */

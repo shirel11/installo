@@ -320,9 +320,10 @@
     },
     "bundle": {
       "type": "object",
-      "description": "setup.exe (bootstrapper) settings. Only used when prerequisites exist.",
+      "description": "setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent).",
       "additionalProperties": false,
       "properties": {
+        "enabled": { "type": "boolean", "default": false, "description": "Build a setup.exe that installs the prerequisites, next to the MSI. Default: off (MSI only), unless offline, fileName or accent is set." },
         "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
         "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." },
         "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." }

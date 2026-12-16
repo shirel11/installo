@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Installo.Core.Authoring;
 using Installo.Core.Build;
 using Installo.Core.Detect;
 using Installo.Core.Import;
@@ -59,6 +60,45 @@ public sealed partial class InstalloServer
             executables = scan.Executables.Select(e => new { e.Path, e.ProductName, e.CompanyName, e.FileDescription, e.FileVersion, e.HasIcon }),
             icons = scan.Icons,
         }, WithNulls);
+    }
+
+    /// <summary>
+    /// Reads the real version of a program for the Product screen ("from the program"): Win32 FileVersion/ProductVersion,
+    /// then the assembly version (also of the dll next to a managed apphost). <c>version</c> is null when there is none.
+    /// </summary>
+    private object DetectVersion(JsonElement p)
+    {
+        var path = Resolve(BaseFolder(p), RequireText(p, "path"));
+        var found = File.Exists(path) ? ExecutableVersionReader.Read(path) : null;
+        return JsonSerializer.SerializeToElement(new
+        {
+            exists = File.Exists(path),
+            version = found?.Version,
+            source = found?.Source.ToString(),
+            file = found?.File,
+        }, WithNulls);
+    }
+
+    /// <summary>
+    /// <c>installo/builtinTexts</c>: every built-in installer text grouped by screen, with its shipped value per language, for the
+    /// Translations page. Optional <c>languages</c> (culture names) limits the values; without it every shipped language is returned.
+    /// An edit is stored by the Studio as <c>ui.strings.&lt;culture&gt;.&lt;key&gt;</c>.
+    /// </summary>
+    private static object BuiltInTexts(JsonElement p)
+    {
+        List<string>? cultures = null;
+        if (p.ValueKind == JsonValueKind.Object && p.TryGetProperty("languages", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            cultures = list.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
+        }
+
+        var groups = BuiltInTextCatalog.Build(cultures);
+        return new
+        {
+            languages = (cultures is null ? Installo.Core.Build.Ui.UiLanguages.All : cultures.Select(Installo.Core.Build.Ui.UiLanguages.Find).OfType<Installo.Core.Build.Ui.UiLanguage>().DistinctBy(l => l.Culture).ToList())
+                .Select(l => new { culture = l.Culture, name = l.Name, nativeName = l.NativeName, rtl = l.Rtl }).ToList(),
+            groups = groups.Select(g => new { id = g.Id, texts = g.Texts.Select(t => new { key = t.Key, texts = t.Texts }).ToList() }).ToList(),
+        };
     }
 
     private object ResolveFiles(JsonElement p)

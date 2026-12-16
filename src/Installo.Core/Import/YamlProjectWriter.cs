@@ -364,10 +364,11 @@ public static partial class YamlProjectWriter
                 x.Line(2, "requiresAdmin: false");
             }
         });
-        if (p.Prerequisites.Count > 0 && (p.Bundle.Offline || p.Bundle.FileName is not null))
+        if (p.Prerequisites.Count > 0 && (p.Bundle.Enabled || p.Bundle.Offline || p.Bundle.FileName is not null))
         {
             w.Section("bundle");
             w.Line(0, "bundle:");
+            w.Line(1, "enabled: true");
             if (p.Bundle.Offline)
             {
                 w.Line(1, "offline: true");

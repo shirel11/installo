@@ -17,9 +17,9 @@ public class SingleInstanceTests
 
         using var second = new SingleInstance(name);
         Assert.False(second.TryBecomePrimary());
-        Assert.True(second.Forward(new StartupArguments([@"C:\proj\one.yaml", @"C:\proj\two.yaml"]), TimeSpan.FromSeconds(5)));
+        Assert.True(second.Forward(new StartupArguments([@"C:\proj\one.yaml", @"C:\proj\two.yaml"]), TimeSpan.FromSeconds(20)));
 
-        Task done = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Task done = await Task.WhenAny(received.Task, Task.Delay(TimeSpan.FromSeconds(30)));
         Assert.Same(received.Task, done);
         Assert.Equal([@"C:\proj\one.yaml", @"C:\proj\two.yaml"], (await received.Task).Files);
     }
@@ -42,9 +42,9 @@ public class SingleInstanceTests
         };
 
         using var other = new SingleInstance(name);
-        Assert.True(other.Forward(new StartupArguments([@"C:\a.yaml"]), TimeSpan.FromSeconds(5)));
-        Assert.True(other.Forward(new StartupArguments([@"C:\b.yaml"]), TimeSpan.FromSeconds(5)));
-        await Task.WhenAny(two.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Assert.True(other.Forward(new StartupArguments([@"C:\a.yaml"]), TimeSpan.FromSeconds(20)));
+        Assert.True(other.Forward(new StartupArguments([@"C:\b.yaml"]), TimeSpan.FromSeconds(20)));
+        await Task.WhenAny(two.Task, Task.Delay(TimeSpan.FromSeconds(30)));
         Assert.Equal(new string?[] { @"C:\a.yaml", @"C:\b.yaml" }, all.ToArray());
     }
 

@@ -145,7 +145,7 @@ function Hero() {
         <div className={s.t15} style={{ marginTop: 12 }} data-edit="description">
           {sub}
         </div>
-        <div className={s.dim13} style={{ marginTop: 12 }} data-fixed="hint">
+        <div className={s.dim13} style={{ marginTop: 12 }} data-edit="str:Eui.WelcomeHint">
           {S.welcomeHint}
         </div>
       </div>
@@ -254,7 +254,7 @@ export function Footer() {
     <div className={s.footer} data-replica-footer="">
       {copy && logNode && (
         <Wrap node={logNode} containerKey={screen.blocksPath.join(".")} depth={0} style={{ position: "absolute", insetInlineStart: 24, top: 15, width: copyW, height: 32 }}>
-          <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: copyW }} kind="copy" x={24} />
+          <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: copyW }} kind="copy" x={24} extra={{ "data-edit": "str:Eui.CopyDetails" }} />
         </Wrap>
       )}
       {shown.map((i) => {

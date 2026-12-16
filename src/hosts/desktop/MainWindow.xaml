@@ -9,10 +9,7 @@
         <TaskbarItemInfo x:Name="Taskbar" />
     </Window.TaskbarItemInfo>
     <DockPanel>
-        <Menu x:Name="MainMenu" DockPanel.Dock="Top" />
-        <ToolBarTray DockPanel.Dock="Top" IsLocked="True">
-            <ToolBar x:Name="Tools" Band="0" ToolBarTray.IsLocked="True" Loaded="OnToolBarLoaded" />
-        </ToolBarTray>
+        <!-- No menu and no toolbar: every command lives in the command bar of the web UI (one place, no duplicates). -->
         <StatusBar DockPanel.Dock="Bottom" x:Name="Status">
             <StatusBarItem DockPanel.Dock="Right">
                 <TextBlock x:Name="ServerText" Opacity="0.75" />
@@ -25,6 +22,9 @@
             </StatusBarItem>
             <StatusBarItem>
                 <ProgressBar x:Name="StatusProgress" Width="140" Height="10" Visibility="Collapsed" Minimum="0" Maximum="1" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <Button x:Name="CancelButton" Visibility="Collapsed" Padding="8,0" Command="{x:Static shell:StudioCommands.CancelOperation}" />
             </StatusBarItem>
             <StatusBarItem>
                 <Button x:Name="RevealButton" Visibility="Collapsed" Padding="8,0" Click="OnRevealClick" />

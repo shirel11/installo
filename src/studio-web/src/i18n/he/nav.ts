@@ -21,7 +21,7 @@ export const heNav: Partial<Record<StringKey, string>> = {
   "nav.distribute": "בנייה והפצה",
   "nav.signing": "חתימה",
   "nav.outputs": "פורמטי פלט",
-  "nav.variables": "משתנים ופרופילים",
+  "nav.variables": "פרופילים",
   "nav.expect": "ציפיות מהבדיקה",
   "nav.subpages": "דפי {group}",
   "page.filetypes.intro": "איזו תוכנה פותחת אילו קבצים, ואילו קישורים פותחים את היישום.",

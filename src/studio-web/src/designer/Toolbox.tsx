@@ -82,7 +82,7 @@ export function Toolbox({ open = true, onToggle }: { open?: boolean; onToggle?: 
   const ctl = useController();
   const t = useT();
   const styles = useStyles();
-  const basic = ctl.palette.filter((p) => p.simple);
+  const basic = ctl.palette.filter((p) => p.simple && p.kind !== "part");
   const more = ctl.palette.filter((p) => !p.simple && p.kind !== "part");
   const parts = ctl.palette.filter((p) => p.kind === "part");
   if (!open) return <ToolboxRail onToggle={() => onToggle?.()} />;

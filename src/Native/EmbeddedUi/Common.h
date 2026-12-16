@@ -170,6 +170,14 @@ const wchar_t* Tr(Str id);
 std::wstring Expand(const wchar_t* text, const std::wstring& product, const std::wstring& version,
                     const std::wstring& old = L"", const std::wstring& dir = L"", const std::wstring& code = L"");
 
+// ---- Folders (FolderProperties.cpp) ----
+/// Value of a standard folder property (ProgramFilesFolder, ProgramFiles64Folder, CommonFiles64Folder, LocalAppDataFolder, AppDataFolder,
+/// CommonAppDataFolder, PersonalFolder, DesktopFolder, WindowsVolume ...) from the known folder APIs, without a trailing backslash.
+bool FolderPropertyValue(const std::wstring& name, std::wstring& value);
+/// Replaces every [Folder] reference of a path template with its full path. With a session handle the value Windows Installer resolved wins and the known
+/// folder is the fallback; with 0 (the preview) only the known folders are used. The result is what every place that shows a path must show.
+std::wstring ResolveFolderTemplate(const std::wstring& text, MSIHANDLE session);
+
 // ---- UI (Ui.cpp) ----
 enum class ModalKind { MessageBox, FilesInUse, RmFilesInUse };
 

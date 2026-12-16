@@ -4,7 +4,7 @@ import { TOP_LEVEL_ORDER } from "../schema";
 import { EditError, YamlDoc, type PathSegment, type TextEdit } from "../doc/yamlDoc";
 import type { HostClient } from "../host/client";
 import { RpcFailure } from "../host/client";
-import type { HostTheme, HostToWeb, Locale } from "../host/protocol";
+import type { HostState, HostTheme, HostToWeb, Locale } from "../host/protocol";
 import { makeT, type StringKey, type TFunction } from "../i18n";
 import type { LastBuild } from "./buildTypes";
 import { applyView, readView, writeView, type ViewPrefs } from "../theme/view";
@@ -31,6 +31,18 @@ export interface BuildState {
   log?: Array<{ step: number; message: string }>;
 }
 
+/** The sandbox test (Windows Sandbox install, repair, uninstall). It lives in the store so the command bar and the results page share one run. */
+export interface SandboxResult {
+  started?: boolean;
+  success?: boolean;
+  logsFolder?: string;
+  steps?: Array<{ name: string; exitCode?: number; succeeded?: boolean; log?: string }>;
+  leftovers?: string[];
+  error?: string;
+  diagnostics?: import("./buildTypes").ServerDiagnostic[];
+}
+export type SandboxState = { status: "idle" } | { status: "running"; message?: string } | { status: "done"; result: SandboxResult } | { status: "error"; message: string };
+
 export interface StudioState {
   ready: boolean;
   text: string;
@@ -54,6 +66,10 @@ export interface StudioState {
   build: BuildState;
   /** The last finished build (result, outputs, diagnostics). Kept when the status strip is dismissed. */
   lastBuild: LastBuild | undefined;
+  /** The last Windows Sandbox test of this session. */
+  sandbox: SandboxState;
+  /** What the host can do with files and its own windows (`installo/hostState`). Empty commands: the host has none, and the command bar shows no file commands. */
+  host: HostState;
   /** Suggestions the user dismissed in this session (kind and title). */
   dismissedSuggestions: string[];
   /** Path to focus on the current screen (set by Problems, search and the palette). */
@@ -112,6 +128,8 @@ export class StudioStore {
       whole: false,
       build: { status: "idle" },
       lastBuild: undefined,
+      sandbox: { status: "idle" },
+      host: { commands: [], autoSave: false, recent: [] },
       dismissedSuggestions: [],
       focusPath: undefined,
       focusToken: 0,
@@ -182,6 +200,10 @@ export class StudioStore {
         if (m.method === "installo/progress") {
           const p = m.params as { operation?: string; step?: number; total?: number; message?: string };
           if (p.operation === "build" && this.state.build.status === "running") this.setBuild({ ...this.state.build, step: p.step, total: p.total, message: p.message, log: p.step === undefined ? this.state.build.log : [...(this.state.build.log ?? []).filter((x) => x.step !== p.step), { step: p.step, message: p.message ?? "" }] });
+          else if (p.operation === "test" && this.state.sandbox.status === "running") this.set({ sandbox: { status: "running", message: p.message } });
+        } else if (m.method === "installo/hostState") {
+          const p = m.params as Partial<HostState> | null;
+          if (p && Array.isArray(p.commands)) this.set({ host: { commands: p.commands, autoSave: p.autoSave === true, recent: Array.isArray(p.recent) ? p.recent : [] } });
         } else if (m.method === "textDocument/publishDiagnostics") {
           const p = m.params as { uri?: string; diagnostics?: LspDiagnostic[] };
           this.setHostDiagnostics(p.diagnostics ?? []);
@@ -285,6 +307,10 @@ export class StudioStore {
 
   setLastBuild(lastBuild: LastBuild | undefined): void {
     this.set({ lastBuild });
+  }
+
+  setSandbox(sandbox: SandboxState): void {
+    this.set({ sandbox });
   }
 
   /** Hides a suggestion for the rest of the session. */

@@ -19,7 +19,9 @@ import { InstallerReplica, type BlockRenderInfo, type ButtonRenderInfo, type Rep
 import { IconButton } from "../components";
 import { str } from "../doc/model";
 import { useStudio, useT } from "../state/context";
-import { findNode, locate, type BlockNode } from "../screens/experience/blocks";
+import { findNode, flatten, locate, type BlockNode } from "../screens/experience/blocks";
+import { isolateRuns, stripIsolates } from "./replica";
+import { useImages } from "./useImages";
 import { useDrag } from "./dragContext";
 import { resolveTextKeys, textIn, translationPath, wholeKey } from "./textKeys";
 import { ButtonBar, ButtonShell } from "./ButtonShell";
@@ -176,6 +178,11 @@ export function Canvas() {
   const screenName = target_name(ctl, t);
   const textsValue = s.doc.get(["texts"]);
   const resolveText = useMemo(() => resolveTextKeys(textsValue, lang), [textsValue, lang]);
+  // The logo of the welcome screen and the pictures of image blocks, read through the server.
+  const logoPath = str(s.doc.get(["ui", "logo"]));
+  const imagePaths = flatten(model).filter((n) => n.kind === "image").map((n) => str(n.raw.image));
+  const images = useImages([logoPath, ...imagePaths]);
+  const resolveImage = useCallback((path: string) => images[path.trim()], [images]);
 
   // Zoom to fit: the window is 640 wide and 512 high, the surface leaves PAD on every side.
   useEffect(() => {
@@ -259,9 +266,14 @@ export function Canvas() {
       return;
     }
     const blockKey = el.closest<HTMLElement>("[data-block-path]")?.getAttribute("data-block-path") ?? undefined;
-    let spec = resolveEdit(model, kind, blockKey, el.textContent ?? "", (path) => s.doc.get(path));
+    let spec = resolveEdit(model, kind, blockKey, stripIsolates(el.textContent ?? ""), (path) => s.doc.get(path), { culture: ctl.culture, builtIn: ctl.builtInString });
     if (!spec) {
       ctl.announce(t("designer.edit.none"));
+      return;
+    }
+    // A built-in text of the window (a summary caption, the license check box...): the edit writes a `ui.strings` override of the canvas language.
+    if (spec.override) {
+      setEditing({ el, spec, label: t("designer.edit.label", { name: t("designer.edit.builtin") }) });
       return;
     }
     // A text that is a text key edits the translation of the language on the canvas, not the reference.
@@ -298,6 +310,8 @@ export function Canvas() {
           if (e.spec.keyed) ctl.setText(e.spec.path, v, false);
           else ctl.saveText({ path: e.spec.path, previous, value: v, optional: true, button: e.spec.button });
         }
+      } else if (e.spec.override) {
+        ctl.setOverride(e.spec.override.key, v);
       } else if (v !== e.spec.value && (v !== "" || e.spec.optional)) {
         // An emptied subtitle of a built-in screen is written as empty (no text), not removed (which would bring the built-in text back).
         if (e.spec.keyed) ctl.setText(e.spec.path, v, e.spec.optional);
@@ -442,12 +456,15 @@ export function Canvas() {
           <div className={styles.replica}>
             <InstallerReplica
               screen={model}
-              product={{ name: p.name || t("designer.sampleProduct"), version: sampleVersion(p.version), manufacturer: p.manufacturer || undefined }}
+              product={{ name: p.name || t("designer.sampleProduct"), version: sampleVersion(p.version), manufacturer: p.manufacturer || undefined, logoUrl: images[logoPath.trim()] }}
+              strings={ctl.overrides}
+              resolveImage={resolveImage}
               lang={lang}
               dark={dark}
               accent={accent}
               zoom={zoom}
               launchApp={launchApp}
+              ghostParts
               renderBlock={renderBlock}
               resolveText={resolveText}
               renderButton={renderButton}
@@ -457,7 +474,7 @@ export function Canvas() {
           <div className={styles.overlay} data-designer-overlay="">
             {rects.hover && !dragging && !editing && (
               <div className={styles.hover} style={box(rects.hover)}>
-                {hoverNode && <span className={styles.hoverChip}>{names.blockName(hoverNode)}</span>}
+                {hoverNode && <span className={styles.hoverChip} dir="auto">{isolateRuns(names.blockName(hoverNode))}</span>}
                 {hoverButton && <span className={styles.hoverChip}>{ctl.buttonName(hoverButton)}</span>}
               </div>
             )}

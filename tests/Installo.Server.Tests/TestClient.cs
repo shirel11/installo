@@ -27,7 +27,8 @@ internal sealed class TestClient : IAsyncDisposable
     {
         _serverInput = new AnonymousPipeClientStream(PipeDirection.In, _toServer.ClientSafePipeHandle);
         _serverOutput = new AnonymousPipeClientStream(PipeDirection.Out, _fromServer.ClientSafePipeHandle);
-        options ??= new ServerOptions { DiagnosticsDebounce = TimeSpan.FromMilliseconds(40), PreviewDebounce = TimeSpan.FromMilliseconds(5) };
+        // rundll32 cold start can take many seconds on a loaded runner, so the preview timeout is only a hang detector here.
+        options ??= new ServerOptions { DiagnosticsDebounce = TimeSpan.FromMilliseconds(40), PreviewDebounce = TimeSpan.FromMilliseconds(5), PreviewTimeout = TimeSpan.FromSeconds(90) };
         var server = new InstalloServer(_serverInput, _serverOutput, options);
         _server = Task.Run(() => server.RunAsync(_cts.Token));
         _reader = Task.Run(ReadLoopAsync);

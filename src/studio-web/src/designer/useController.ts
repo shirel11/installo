@@ -28,7 +28,7 @@ import {
   type ScreenModel,
 } from "../screens/experience/blocks";
 import { useNames } from "./names";
-import { builtInTexts, type ReplicaLang } from "./replica";
+import { builtInByKey, builtInTexts, type ReplicaLang } from "./replica";
 import { seedTexts, projectLanguages, type SeedTexts } from "./seed";
 import { sessionOf } from "./session";
 import { addTextEntryEdits, baseCulture, keyRef, wholeKey } from "./textKeys";
@@ -61,6 +61,14 @@ export interface Controller {
   builtIn(kind: "title" | "description" | "back" | "next" | "cancel", lang?: string): string;
   /** Saves a text typed on the canvas language: a plain text stays plain, or becomes a text key with a translation when `translating`. */
   saveText(a: { path: Path; previous: string; value: string; optional: boolean; emptyValue?: string; button?: ButtonItem }): void;
+  /** The culture under which the canvas language writes `ui.strings` (the project's culture for that language, else the language itself). */
+  culture: string;
+  /** The `ui.strings` of that culture, by key: they replace built-in texts of the window. */
+  overrides: Record<string, string>;
+  /** The built-in text of a window string (`Eui.ReadyProduct`) in the canvas language, placeholders left in. */
+  builtInString(key: string): string;
+  /** Writes (or, for an empty text, removes) the override of a built-in window text. */
+  setOverride(key: string, value: string): void;
   /** Moves a plain text into a text key (default language value = the text). */
   translateNow(a: { path: Path; previous: string; button?: ButtonItem }): void;
   select(key: string | null, focus?: boolean): void;
@@ -353,6 +361,25 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     } else if (a.value === "" && a.emptyValue !== undefined) setText(a.path, a.emptyValue, false);
     else setText(a.path, a.value, a.optional);
   };
+  const culture = canvasCulture ?? lang;
+  const overridesRaw = s.doc.get(["ui", "strings", culture]);
+  const overrides: Record<string, string> = {};
+  if (overridesRaw !== null && typeof overridesRaw === "object" && !Array.isArray(overridesRaw)) for (const [k, v] of Object.entries(overridesRaw as Record<string, unknown>)) if (typeof v === "string") overrides[k] = v;
+  const builtInString = (key: string) => builtInByKey(lang)[key] ?? "";
+  const setOverride = (key: string, value: string) => {
+    const base: Path = ["ui", "strings"];
+    const at: Path = [...base, culture, key];
+    const had = s.doc.has(at);
+    if (value === "" || value === builtInString(key)) {
+      if (!had) return;
+      history.boundary();
+      store.edit((d) => d.remove(at));
+      return;
+    }
+    if (had && overrides[key] === value) return;
+    history.boundary();
+    store.edit((d) => (d.has(at) ? d.set(at, value) : d.has([...base, culture]) ? d.insertKey([...base, culture], key, value) : d.has(base) ? d.insertKey(base, culture, { [key]: value }) : d.set(base, { [culture]: { [key]: value } })));
+  };
   const translateNow: Controller["translateNow"] = (a) => {
     if (a.previous === "") return;
     const key = writeKey(a, { [defaultCulture]: a.previous });
@@ -469,6 +496,10 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     builtIn,
     saveText,
     translateNow,
+    culture,
+    overrides,
+    builtInString,
+    setOverride,
     select,
     add,
     move,

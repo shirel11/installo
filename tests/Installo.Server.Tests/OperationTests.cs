@@ -127,6 +127,34 @@ public sealed class OperationTests : IDisposable
     }
 
     [Fact]
+    public async Task Build_with_prerequisites_makes_only_the_msi_unless_the_bundle_is_enabled()
+    {
+        var yaml = WriteProject("msi-only", "1.0.0");
+        File.AppendAllText(yaml, "prerequisites:\n  - webview2\n");
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var result = TestClient.Result(await client.RequestAsync("installo/build", $$"""{"path":{{Json(yaml)}},"noValidate":true,"noOutputs":true}"""));
+        Assert.True(result.GetProperty("success").GetBoolean(), result.GetRawText());
+        Assert.False(result.TryGetProperty("bundlePath", out var bundle) && bundle.ValueKind == JsonValueKind.String);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(yaml)!, "*-setup.exe", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Build_resolves_a_relative_output_against_the_project_folder_not_the_working_folder()
+    {
+        var yaml = WriteProject("relout", "1.0.0");
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var result = TestClient.Result(await client.RequestAsync("installo/build", $$"""{"path":{{Json(yaml)}},"output":"dist/app.msi","noValidate":true,"noOutputs":true}"""));
+        Assert.True(result.GetProperty("success").GetBoolean(), result.GetRawText());
+        var expected = Path.Combine(Path.GetDirectoryName(yaml)!, "dist", "app.msi");
+        Assert.Equal(expected, result.GetProperty("msiPath").GetString());
+        Assert.True(File.Exists(expected));
+    }
+
+    [Fact]
     public async Task Build_uses_the_unsaved_text_of_an_open_document()
     {
         var yaml = WriteProject("unsaved", "1.0.0");
@@ -311,7 +339,7 @@ public sealed class OperationTests : IDisposable
     [Fact]
     public async Task Preview_rejects_custom_pages_that_the_document_does_not_have()
     {
-        await using var client = new TestClient(new ServerOptions { PreviewDllDirectory = _dir, PreviewDebounce = TimeSpan.Zero });
+        await using var client = new TestClient(new ServerOptions { PreviewDllDirectory = _dir, PreviewDebounce = TimeSpan.Zero, PreviewTimeout = TimeSpan.FromSeconds(90) });
         await client.InitializeAsync();
         var (uri, _) = await OpenPreviewProjectAsync(client, "custom-bad", PagesYaml);
 

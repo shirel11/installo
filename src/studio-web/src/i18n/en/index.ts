@@ -1,7 +1,9 @@
 // English UI strings, one file per area, merged into one dictionary.
 // To add strings: put them in the file of your area (or add a new file and list it here). Keys must be unique across files.
+import { enCmdbar } from "./cmdbar";
 import { enDesigner } from "./designer";
 import { enDistribute } from "./distribute";
+import { enGuides } from "./guides";
 import { enFiles } from "./files";
 import { enLook } from "./look";
 import { enNav } from "./nav";
@@ -23,8 +25,8 @@ import { enVariables } from "./variables";
 import { enProblems } from "./problems";
 
 /** Every part, so a test can check that no key is defined twice. */
-export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enValues, enVariables, enTexts, enPickers, enView, enRefs, enProblems] as const;
+export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enValues, enVariables, enTexts, enPickers, enView, enRefs, enProblems, enCmdbar, enGuides] as const;
 
-export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enValues, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs, ...enProblems } as const;
+export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enValues, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs, ...enProblems, ...enCmdbar, ...enGuides } as const;
 
 export type StringKey = keyof typeof en;

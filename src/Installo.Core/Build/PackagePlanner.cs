@@ -1,3 +1,4 @@
+using Installo.Core.Detect;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -302,17 +303,8 @@ internal sealed partial class PackagePlanner
             return;
         }
 
-        string? text;
-        try
-        {
-            text = FileInfoReader.GetFileVersion(source.SourcePath).Version;
-        }
-        catch (MsiException ex)
-        {
-            Report(Severity.Error, BuildCodes.VersionFromAssembly, $"Could not read the version of '{source.RelPath}': {ex.Message}");
-            return;
-        }
-
+        // Win32 FileVersion / ProductVersion, then the assembly version (also of the dll next to a managed apphost). 0.0.0.0 is not a version.
+        var text = ExecutableVersionReader.Read(source.SourcePath)?.Version;
         if (text is null)
         {
             Report(Severity.Error, BuildCodes.VersionFromAssembly, $"'{source.RelPath}' has no version resource, so product.version cannot be taken from it. Set an explicit version.");

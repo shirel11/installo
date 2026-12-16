@@ -64,5 +64,13 @@ export const enProduct = {
   "product.fromExe": "Take the version from the main program",
   "product.fromExeNote": "The version is read from the program file when you build.",
   "product.fromExeValue": "From the program",
+  "product.detecting": "Reading the version from the program...",
+  "product.detected": "Version found in {file}:",
+  "product.detectSourceFile": "file version",
+  "product.detectSourceProduct": "product version",
+  "product.detectSourceAssembly": "assembly version",
+  "product.detectNone": "{file} has no version information. Type a version or pick another file.",
+  "product.detectMissing": "The program file {file} does not exist yet. Build your program first, or check the files page.",
+  "product.detectRefresh": "Read the version again",
   "product.upgradeCodeAuto": "Created automatically. Keep it for the life of the product.",
 } as const;

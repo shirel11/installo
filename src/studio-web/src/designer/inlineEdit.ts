@@ -16,6 +16,8 @@ export interface EditSpec {
   keyed?: string;
   /** The text before the edit: the project text, or the built-in text of the default language. */
   previous?: string;
+  /** Set for a built-in text of the window (`ui.strings.<culture>.<key>`): written as an override, an empty text takes it away. */
+  override?: { culture: string; key: string };
   /** What an emptied text is written as, instead of removing the key (the subtitle of a built-in screen: empty means no subtitle). */
   emptyValue?: string;
 }
@@ -24,7 +26,14 @@ export interface EditSpec {
  * `kind` is the value of data-edit, `blockKey` the data-block-path of the block the element sits in (undefined for the header),
  * `shown` the text on the replica. `null` when this element has nothing to write to (a part of the built-in layout).
  */
-export function resolveEdit(model: ScreenModel, kind: string, blockKey: string | undefined, shown: string, get: (p: Path) => unknown): EditSpec | null {
+export function resolveEdit(model: ScreenModel, kind: string, blockKey: string | undefined, shown: string, get: (p: Path) => unknown, strings?: { culture: string; builtIn: (key: string) => string }): EditSpec | null {
+  if (kind.startsWith("str:")) {
+    if (!strings) return null;
+    const key = kind.slice(4);
+    const path: Path = ["ui", "strings", strings.culture, key];
+    const previous = strings.builtIn(key);
+    return { path, value: str(get(path)) || previous, multiline: false, optional: true, previous, override: { culture: strings.culture, key } };
+  }
   if (kind === "title" || kind === "description") {
     const path = [...model.base, kind];
     const standardDescription = kind === "description" && model.screen !== "custom";

@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { InstallerReplica, replicaStrings } from "../../src/designer/replica";
+import { InstallerReplica, expandText, replicaStrings, stripIsolates } from "../../src/designer/replica";
 import { containers, flatten, readPageModel, readScreenModel, type ScreenModel } from "../../src/screens/experience/blocks";
 import { readPages, type BuiltIn } from "../../src/screens/experience/flow";
 
@@ -227,14 +227,14 @@ describe("InstallerReplica look", () => {
     const { container } = render(<InstallerReplica screen={standard("license")} product={product} lang="he" />);
     const root = container.querySelector("[data-replica-root]")!;
     expect(root.getAttribute("dir")).toBe("rtl");
-    expect(container.querySelector("[data-replica-titlebar]")?.textContent).toContain("Acme Agent התקנה");
+    expect(stripIsolates(container.querySelector("[data-replica-titlebar]")?.textContent ?? "")).toContain("Acme Agent התקנה");
     expect(footer(container)).toEqual(["back:חזור", "next:הבא", "cancel:ביטול"]);
   });
 
   it("is left to right in English and shows the window title", () => {
     const { container } = render(<InstallerReplica screen={standard("welcome")} product={product} />);
     expect(container.querySelector("[data-replica-root]")?.getAttribute("dir")).toBe("ltr");
-    expect(container.querySelector("[data-replica-titlebar]")?.textContent).toContain("Acme Agent Setup");
+    expect(stripIsolates(container.querySelector("[data-replica-titlebar]")?.textContent ?? "")).toContain("Acme Agent Setup");
     expect(container.querySelector('[data-edit="title"]')?.textContent).toBe("Welcome to Acme Agent Setup");
   });
 
@@ -395,5 +395,59 @@ describe("InstallerReplica in Hebrew", () => {
       expect(container.querySelector('[data-edit="title"]')?.textContent).toMatch(/[\u0590-\u05FF]/);
       unmount();
     }
+  });
+});
+
+describe("InstallerReplica right to left: isolated runs", () => {
+  const odd = { name: "3-Axis Mill Controller", version: "1.0.0-12", manufacturer: "Acme" };
+  const LRI = "\u2066";
+  const FSI = "\u2068";
+  const PDI = "\u2069";
+
+  it("wraps product name, version, properties and ${...} in isolates in Hebrew only", () => {
+    expect(expandText("%PRODUCT% [ProductVersion] [TOOLKIT_PATH] ${text:x}", { product: "A", version: "1", isolate: true })).toBe(`${FSI}A${PDI} ${LRI}1${PDI} ${LRI}[TOOLKIT_PATH]${PDI} ${LRI}\${text:x}${PDI}`);
+    expect(expandText("%PRODUCT% [TOOLKIT_PATH]", { product: "A", version: "1" })).toBe("A [TOOLKIT_PATH]");
+  });
+
+  it("isolates the name and the version on the summary, the title bar and the screen texts", () => {
+    const { container } = render(<InstallerReplica screen={standard("ready")} product={odd} lang="he" />);
+    const summary = container.querySelector("[data-part-look='summary']")!;
+    expect(summary.textContent).toContain(`${FSI}3-Axis Mill Controller${PDI} ${LRI}1.0.0-12${PDI}`);
+    expect(container.querySelector("[data-replica-titlebar]")!.textContent).toContain(`${FSI}3-Axis Mill Controller${PDI}`);
+    expect(container.querySelector("[data-replica-root]")!.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("leaves English text without isolate marks", () => {
+    const { container } = render(<InstallerReplica screen={standard("ready")} product={odd} lang="en" />);
+    expect(container.querySelector("[data-replica-root]")!.textContent).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it("isolates a [PROPERTY] inside a custom text block", () => {
+    const screen = readPageModel(readPages({ pages: [{ id: "p", title: "T", blocks: [{ text: "Toolkit:[TOOLKIT_PATH] \u05E0\u05EA\u05D9\u05D1" }] }] })[0]!);
+    const { container } = render(<InstallerReplica screen={screen} product={product} lang="he" />);
+    expect(container.querySelector("[data-block-kind='text']")!.textContent).toContain(`Toolkit:${LRI}[TOOLKIT_PATH]${PDI}`);
+    expect(stripIsolates(container.querySelector("[data-block-kind='text']")!.textContent ?? "")).toBe("Toolkit:[TOOLKIT_PATH] \u05E0\u05EA\u05D9\u05D1");
+  });
+});
+
+describe("InstallerReplica built-in texts of the parts", () => {
+  it("marks the texts of a part as editable strings and shows an override", () => {
+    const { container, rerender } = render(<InstallerReplica screen={standard("ready")} product={product} />);
+    const caption = container.querySelector("[data-edit='str:Eui.ReadyProduct']")!;
+    expect(caption.textContent).toBe("Product");
+    rerender(<InstallerReplica screen={standard("ready")} product={product} strings={{ "Eui.ReadyProduct": "Program" }} />);
+    expect(container.querySelector("[data-edit='str:Eui.ReadyProduct']")!.textContent).toBe("Program");
+    for (const k of ["ReadyFolder", "ReadyAdmin"]) expect(container.querySelector(`[data-edit='str:Eui.${k}']`)).not.toBeNull();
+  });
+
+  it("draws the launch check box as a placeholder in the designer when no program is set, and as a check box when one is", () => {
+    const finish = standard("finish");
+    const { container, rerender } = render(<InstallerReplica screen={finish} product={product} ghostParts />);
+    expect(container.querySelector("[data-block-part='launchApp'] [data-part-ghost]")).not.toBeNull();
+    rerender(<InstallerReplica screen={finish} product={product} ghostParts launchApp />);
+    expect(container.querySelector("[data-block-part='launchApp'] [data-part-ghost]")).toBeNull();
+    expect(container.querySelector("[data-edit='str:Eui.Launch']")!.textContent).toBe("Launch Acme Agent");
+    rerender(<InstallerReplica screen={finish} product={product} />);
+    expect(container.querySelector("[data-block-part='launchApp']")).toBeNull();
   });
 });

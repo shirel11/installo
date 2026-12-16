@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Installo.Studio.Theming;
@@ -29,13 +29,14 @@ internal static partial class StudioPage
           wv.addEventListener('message', function (e) {
             window.dispatchEvent(new MessageEvent('message', { data: e.data }));
           });
-          // Undo, redo, save, open and new belong to the host (the document and its history live there).
+          // Undo, redo, save, save as, close, open and new belong to the host (the document and its history live there).
           window.addEventListener('keydown', function (e) {
             if (!e.ctrlKey || e.altKey || e.defaultPrevented) { return; }
             var k = e.key.toLowerCase(), a = null;
             if (k === 'z') { a = e.shiftKey ? 'redo' : 'undo'; }
             else if (k === 'y' && !e.shiftKey) { a = 'redo'; }
-            else if (k === 's' && !e.shiftKey) { a = 'save'; }
+            else if (k === 's') { a = e.shiftKey ? 'saveAs' : 'save'; }
+            else if (k === 'w' && !e.shiftKey) { a = 'close'; }
             else if (k === 'o' && !e.shiftKey) { a = 'open'; }
             else if (k === 'n' && !e.shiftKey) { a = 'new'; }
             if (a) { e.preventDefault(); wv.postMessage({ type: 'hostKey', action: a }); }

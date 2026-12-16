@@ -100,6 +100,9 @@ describe("Required software page", () => {
 
   it("shows the bundle options once something is required", async () => {
     const h = await open("files: [a/]\nprerequisites:\n  - webview2\n");
+    expect(screen.queryByRole("textbox", { name: "File name" })).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Also build a setup.exe that installs the required software first" }));
+    await waitFor(() => expect(docOf(h.text()).get(["bundle", "enabled"])).toBe(true));
     await userEvent.click(screen.getByRole("checkbox", { name: /works without internet/ }));
     await waitFor(() => expect(docOf(h.text()).get(["bundle", "offline"])).toBe(true));
     const name = screen.getByRole("textbox", { name: "File name" });

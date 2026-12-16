@@ -72,6 +72,8 @@ const T = {
   // not in the native tables (design time only): the native UI has no launch text because the package carries no program to start
   chooseImage: ["Choose an image", "בחרו תמונה"],
   launchApp: ["Launch %PRODUCT%", "הפעל את %PRODUCT%"],
+  launchGhost: ["Launch check box: choose a program to show it", "תיבת הפעלה: בחרו תוכנה כדי להציג אותה"],
+  restartGhost: ["Restart note: shown only when a restart is needed", "הערת הפעלה מחדש: מוצגת רק כשנדרשת הפעלה מחדש"],
 } as const satisfies Record<string, Pair>;
 
 export type ReplicaStringKey = keyof typeof T;
@@ -86,33 +88,72 @@ export interface ReplicaVars {
   code?: string | number;
   /** First argument of the page texts (%1). */
   arg?: string;
+  /** Text of the Next button (no mnemonic), for `%NEXT%`. */
+  next?: string;
+  /** Right to left canvas: wrap the substituted values and every `[PROPERTY]` / `${...}` in a bidi isolate, so digits and punctuation keep their order. */
+  isolate?: boolean;
 }
+
+const LRI = "\u2066";
+const FSI = "\u2068";
+const PDI = "\u2069";
+/** Removes the isolate marks again (the text a person edits must not carry them). */
+export const stripIsolates = (s: string): string => s.replace(/[\u2066-\u2069]/g, "");
+
+/** A value that must keep its own order in a right to left line: left to right (versions, properties, paths). */
+export const ltrRun = (s: string): string => `${LRI}${s}${PDI}`;
+/** A value whose direction is its own (a product name: Latin or Hebrew). */
+export const autoRun = (s: string): string => `${FSI}${s}${PDI}`;
 
 /** Replaces %PRODUCT%, %VERSION%, %OLD%, %CODE%, %DIR%, %1 and the block placeholders [ProductName] and [ProductVersion]. */
 export function expandText(text: string, v: ReplicaVars): string {
+  const iso = v.isolate === true;
+  const name = (x: string) => (iso ? autoRun(x) : x);
+  const run = (x: string) => (iso ? ltrRun(x) : x);
   let out = text;
-  if (v.product !== undefined) out = out.split("%PRODUCT%").join(v.product).split("[ProductName]").join(v.product);
-  if (v.version !== undefined) out = out.split("%VERSION%").join(v.version).split("[ProductVersion]").join(v.version);
-  if (v.old !== undefined) out = out.split("%OLD%").join(v.old);
-  if (v.code !== undefined) out = out.split("%CODE%").join(String(v.code));
-  if (v.arg !== undefined) out = out.split("%1").join(v.arg);
+  if (v.product !== undefined) out = out.split("%PRODUCT%").join(name(v.product)).split("[ProductName]").join(name(v.product));
+  if (v.version !== undefined) out = out.split("%VERSION%").join(run(v.version)).split("[ProductVersion]").join(run(v.version));
+  if (v.old !== undefined) out = out.split("%OLD%").join(run(v.old));
+  if (v.code !== undefined) out = out.split("%CODE%").join(run(String(v.code)));
+  if (v.arg !== undefined) out = out.split("%1").join(run(v.arg));
+  if (v.next !== undefined) out = out.split("%NEXT%").join(v.next);
+  // Any other [PROPERTY] or ${...} left in the text is a value that is only known when the installer runs.
+  if (iso) out = out.replace(/\[[A-Za-z_][A-Za-z0-9_.]*\]|\$\{[^}]*\}|%[A-Z]+%/g, (m) => ltrRun(m));
   return out;
 }
 
+/** Wraps every `[PROPERTY]` and `${...}` of a text in a left to right isolate, so a name next to Hebrew keeps its order (labels and previews of the Studio). */
+export const isolateRuns = (text: string): string => expandText(text, { isolate: true });
+
 /** Window title text: "<Product> Setup", "<Product> התקנה" in Hebrew. */
 export function windowTitle(lang: ReplicaLang, product: string): string {
-  return `${product} ${T.setupSuffix[lang === "he" ? 1 : 0]}`;
+  return `${lang === "he" ? autoRun(product) : product} ${T.setupSuffix[lang === "he" ? 1 : 0]}`;
 }
 
-/** The native strings of one language. Without `vars` the %PLACEHOLDERS% stay in; with `vars` they are substituted. */
-export function replicaStrings(lang: ReplicaLang, vars?: ReplicaVars): ReplicaStrings {
+/** The Eui key of a replica string (`readyProduct` is `Eui.ReadyProduct`); `launchApp` is `Eui.Launch`. */
+export const euiKey = (k: ReplicaStringKey): string => "Eui." + (k === "launchApp" ? "Launch" : k[0]!.toUpperCase() + k.slice(1));
+
+/** The native strings of one language. Without `vars` the %PLACEHOLDERS% stay in; with `vars` they are substituted. `overrides` are the project's `ui.strings` of the language, by Eui key. */
+export function replicaStrings(lang: ReplicaLang, vars?: ReplicaVars, overrides?: Readonly<Record<string, string>>): ReplicaStrings {
   const i = lang === "he" ? 1 : 0;
   const out = {} as Record<string, string>;
-  for (const [k, pair] of Object.entries(T)) out[k] = vars ? expandText(pair[i], vars) : pair[i];
+  for (const [k, pair] of Object.entries(T)) {
+    const own = overrides?.[euiKey(k as ReplicaStringKey)];
+    const text = own !== undefined && own !== "" ? own : pair[i];
+    out[k] = vars ? expandText(text, { ...vars, next: vars.next ?? stripMnemonic(T.next[i]) }) : text;
+  }
   return out as ReplicaStrings;
 }
 
 /** Text without the "&" mnemonic marker. */
 export function stripMnemonic(s: string): string {
   return s.replace(/&(.)/g, "$1");
+}
+
+/** The built-in text of every window string of one language by its Eui key (`Eui.ReadyProduct`), placeholders left in. */
+export function builtInByKey(lang: ReplicaLang): Record<string, string> {
+  const raw = replicaStrings(lang);
+  const out: Record<string, string> = {};
+  for (const k of Object.keys(T) as ReplicaStringKey[]) out[euiKey(k)] = raw[k];
+  return out;
 }

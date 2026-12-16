@@ -9,6 +9,8 @@ import { composeEdits, type PathSegment } from "../../doc/yamlDoc";
 import type { StringKey } from "../../i18n";
 import { useStore, useStudio, useT } from "../../state/context";
 import { space, typeScale } from "../../theme/tokens";
+import { sessionOf } from "../../designer/session";
+import { AccentPreview, StylePreview } from "./StylePreview";
 import { CellInput, Suggestions, str, useInstalledFiles } from "../system/kit";
 import { useCommitDraft } from "../system/parts";
 import { KNOWN_KEYS, KNOWN_TEXTS, LANGUAGES, languageLabel, languageOf, placeholdersDiffer, searchTexts } from "./languages";
@@ -18,7 +20,7 @@ const useStyles = makeStyles({
   optionNote: { ...typeScale.caption, color: tokens.colorNeutralForeground2 },
   fieldset: { border: "none", margin: 0, padding: 0, minWidth: 0 },
   legend: { padding: 0, fontWeight: 600, marginBlockEnd: space.s1 },
-  logoRow: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px", gap: space.s4, alignItems: "end", "@media (max-width: 700px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
+  logoRow: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 128px", gap: space.s4, alignItems: "end", "@media (max-width: 700px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
   pathRow: { display: "flex", gap: space.s2, alignItems: "flex-end" },
   grow: { flexGrow: 1, minWidth: 0 },
   preview: { width: "96px", height: "96px", display: "grid", placeItems: "center", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, color: tokens.colorNeutralForeground3, overflow: "hidden" },
@@ -40,6 +42,18 @@ const useStyles = makeStyles({
   hitText: { color: tokens.colorNeutralForeground2, marginInlineStart: space.s2 },
   row: { display: "flex", gap: space.s2, alignItems: "center", flexWrap: "wrap" },
   mono: { fontFamily: "var(--installo-font-mono, Consolas, monospace)" },
+  styleGrid: { display: "grid", gridTemplateColumns: "minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr)", gap: space.s3, "@media (max-width: 900px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
+  styleCard: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: space.s2, padding: space.s3, border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground1, minWidth: 0 },
+  styleCardOn: { border: `2px solid ${tokens.colorBrandStroke1}`, padding: `calc(${space.s3} - 1px)`, backgroundColor: tokens.colorBrandBackground2 },
+  thumbLabel: { ...typeScale.caption, color: tokens.colorNeutralForeground3 },
+  logoThumb: { width: "128px", height: "96px", display: "grid", placeItems: "center", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, color: tokens.colorNeutralForeground3, overflow: "hidden", backgroundColor: tokens.colorNeutralBackground3 },
+  logoSide: { display: "flex", flexDirection: "column", gap: space.s2, alignItems: "flex-start" },
+  langList: { display: "flex", flexDirection: "column", alignItems: "stretch", gap: "0", width: "100%", border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, maxWidth: "460px", overflow: "hidden" },
+  langHead: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px", alignItems: "center", paddingInline: space.s3, paddingBlock: space.s1, backgroundColor: tokens.colorNeutralBackground3, ...typeScale.caption, color: tokens.colorNeutralForeground2 },
+  langRow: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px", alignItems: "center", paddingInline: space.s3, borderTop: `1px solid ${tokens.colorNeutralStroke3}` },
+  langRowOn: { backgroundColor: tokens.colorBrandBackground2 },
+  langCenter: { display: "flex", justifyContent: "center" },
+  count: { ...typeScale.caption, color: tokens.colorNeutralForeground2, fontWeight: 400, marginInlineStart: space.s2 },
 });
 
 type Style = "modern" | "classic" | "none";
@@ -50,24 +64,24 @@ const STYLES: ReadonlyArray<{ value: Style; title: StringKey; note: StringKey }>
 ];
 
 /** The image file as a data URL, read by the server (the web UI cannot read project files). Undefined while loading or when it cannot be shown. */
-function useImage(path: string | undefined): string | undefined {
+function useImage(path: string | undefined): { url: string | undefined; failed: boolean } {
   const store = useStore();
-  const [url, setUrl] = useState<string | undefined>(undefined);
+  const [state, setState] = useState<{ url: string | undefined; failed: boolean }>({ url: undefined, failed: false });
   useEffect(() => {
-    setUrl(undefined);
+    setState({ url: undefined, failed: false });
     const file = path?.trim();
     if (!file) return;
     let live = true;
     const uri = store.getState().uri;
     store.client.rpc<{ mimeType: string; data: string } | null>("installo/readImage", { ...(uri ? { uri } : {}), path: file }).then(
-      (r) => live && r && setUrl(`data:${r.mimeType};base64,${r.data}`),
-      () => undefined,
+      (r) => live && setState(r ? { url: `data:${r.mimeType};base64,${r.data}`, failed: false } : { url: undefined, failed: true }),
+      () => live && setState({ url: undefined, failed: true }),
     );
     return () => {
       live = false;
     };
   }, [path, store]);
-  return url;
+  return state;
 }
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
@@ -88,28 +102,35 @@ function StyleField() {
   const store = useStore();
   const t = useT();
   const styles = useStyles();
-  const { doc } = useStudio();
+  const { doc, project } = useStudio();
   const path: PathSegment[] = ["ui", "style"];
   const v = str(doc.get(path));
   const current: Style = v === "classic" || v === "none" ? v : "modern";
+  const accentRaw = str(doc.get(["ui", "accent"]));
+  const accent = HEX.test(accentRaw) ? accentRaw : undefined;
+  const product = { name: project.product.name || "Acme", version: /^\d+(\.\d+){1,3}$/.test(project.product.version) ? project.product.version : "1.0.0" };
   return (
     <fieldset className={styles.fieldset} data-path={pathKey(path)} onFocus={() => store.setActivePath(path)}>
+      <p className={styles.note}>{t("look.style.explain")}</p>
       <RadioGroup
+        className={styles.styleGrid}
         value={current}
         aria-label={t("look.style")}
         onChange={(_, d) => store.edit((x) => (d.value === "modern" ? (x.has(path) ? x.remove(path) : []) : x.set(path, d.value)))}
       >
         {STYLES.map((s) => (
-          <Radio
-            key={s.value}
-            value={s.value}
-            label={
-              <span className={styles.option}>
-                <span>{t(s.title)}</span>
-                <span className={styles.optionNote}>{t(s.note)}</span>
-              </span>
-            }
-          />
+          <div key={s.value} className={mergeClasses(styles.styleCard, current === s.value && styles.styleCardOn)} data-style-card={s.value} data-selected={current === s.value ? "true" : undefined}>
+            <StylePreview style={s.value} product={product} accent={accent} />
+            <Radio
+              value={s.value}
+              label={
+                <span className={styles.option}>
+                  <span>{t(s.title)}</span>
+                  <span className={styles.optionNote}>{t(s.note)}</span>
+                </span>
+              }
+            />
+          </div>
         ))}
       </RadioGroup>
     </fieldset>
@@ -122,16 +143,27 @@ function LogoField() {
   const styles = useStyles();
   const d = useDraft(["ui", "logo"], true);
   const image = useImage(d.draft);
+  const named = d.draft.trim() !== "";
+  const label = image.url ? t("look.logoPreview") : image.failed ? t("look.logoFail") : t("look.logoNone");
   return (
     <div className={styles.logoRow}>
-      <div className={styles.pathRow}>
-        <div className={styles.grow}>
-          <TextField path={["ui", "logo"]} label={t("look.logo")} helpKey="help.ui.logo" hint={t("look.logoHint")} ltr placeholder="assets/logo.png" />
+      <div className={styles.logoSide}>
+        <div className={styles.pathRow} style={{ width: "100%" }}>
+          <div className={styles.grow}>
+            <TextField path={["ui", "logo"]} label={t("look.logo")} helpKey="help.ui.logo" hint={t("look.logoHint")} ltr placeholder="assets/logo.png" />
+          </div>
+          <IconButton appearance="outline" size="medium" label={t("common.browseFor", { name: t("look.logo") })} icon={<FolderOpen16Regular />} onClick={() => void store.client.pickFiles("file", false).then((r) => r[0] && d.setNow(r[0]))} />
         </div>
-        <IconButton appearance="outline" size="medium" label={t("common.browseFor", { name: t("look.logo") })} icon={<FolderOpen16Regular />} onClick={() => void store.client.pickFiles("file", false).then((r) => r[0] && d.setNow(r[0]))} />
+        {image.failed && <p className={styles.warn} role="status">{t("look.logoFail")}</p>}
+        {named && !image.failed && <p className={styles.note}>{t("look.logoShown")}</p>}
+        {named && (
+          <Button size="small" appearance="subtle" onClick={() => { sessionOf(store).step = "welcome"; store.navigatePage("experience"); }}>
+            {t("look.logoOpen")}
+          </Button>
+        )}
       </div>
-      <div className={styles.preview} role="img" aria-label={image ? t("look.logoPreview") : t("look.logoNone")}>
-        {image ? <img className={styles.previewImg} src={image} alt="" /> : <Image24Regular />}
+      <div className={styles.logoThumb} role="img" aria-label={label} data-logo-preview={image.url ? "ok" : image.failed ? "failed" : "none"}>
+        {image.url ? <img className={styles.previewImg} src={image.url} alt="" /> : <Image24Regular />}
       </div>
     </div>
   );
@@ -143,7 +175,10 @@ function AccentField() {
   const store = useStore();
   const d = useDraft(["ui", "accent"], true);
   const valid = HEX.test(d.draft.trim());
+  const { project } = useStudio();
+  const product = { name: project.product.name || "Acme", version: /^\d+(\.\d+){1,3}$/.test(project.product.version) ? project.product.version : "1.0.0" };
   return (
+    <>
     <div className={styles.accentRow}>
       <TextField path={["ui", "accent"]} label={t("look.accent")} helpKey="help.ui.accent" hint={t("look.accentHint")} ltr placeholder="#0F6CBD" />
       <Swatch color={d.draft.trim()} label={valid ? t("look.accentSwatch", { color: d.draft.trim() }) : t("look.accentDefault")} />
@@ -155,12 +190,16 @@ function AccentField() {
         onChange={(e) => store.setField(["ui", "accent"], e.target.value.toUpperCase())}
       />
     </div>
+    <div className={styles.logoSide} role="img" aria-label={t("look.accentSample")}>
+      <AccentPreview product={product} accent={valid ? d.draft.trim() : undefined} />
+    </div>
+    </>
   );
 }
 
 const readList = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter((x) => x !== "") : []);
 
-/** Default language and additional languages. The first entry of `ui.languages` is the default. */
+/** The languages of the installer: a list to tick, and which one is the default. The first entry of `ui.languages` is the default. */
 function LanguagesField() {
   const store = useStore();
   const t = useT();
@@ -172,7 +211,9 @@ function LanguagesField() {
   const known = new Set(LANGUAGES.map((l) => l.culture));
   const def = listed[0] ?? product?.culture ?? "en";
   const extras = listed.slice(1);
+  const selected = new Set([def, ...extras]);
   const hasProductLanguage = doc.has(["product", "language"]);
+  const unknownListed = [def, ...extras].filter((c) => !known.has(c));
 
   const write = (next: string[]) => {
     const path: PathSegment[] = ["ui", "languages"];
@@ -182,33 +223,34 @@ function LanguagesField() {
       return d.has(path) ? d.replace(path, next) : d.set(path, next);
     });
   };
-  const setDefault = (culture: string) => write([culture, ...extras.filter((x) => x !== culture)]);
+  // A new default keeps the old one in the list (untick it to drop it).
+  const setDefault = (culture: string) => write([culture, ...(selected.has(def) && def !== culture ? [def] : []), ...extras.filter((x) => x !== culture)]);
   const toggle = (culture: string, on: boolean) => write([def, ...(on ? [...extras.filter((x) => x !== culture), culture] : extras.filter((x) => x !== culture))]);
 
   return (
     <>
-      <FieldShell path={["ui", "languages"]} label={t("look.lang.default")} helpKey="help.ui.languages">
-        <Select value={def} onChange={(_, d) => setDefault(d.value)}>
-          {LANGUAGES.map((l) => (
-            <option key={l.culture} value={l.culture}>
-              {languageLabel(l, locale)}
-            </option>
-          ))}
-          {!known.has(def) && <option value={def}>{def}</option>}
-        </Select>
-      </FieldShell>
+      <p className={styles.note} data-lang-explain="">{t("look.lang.auto")}</p>
       {product && listed[0] !== undefined && product.culture !== listed[0] && <p className={styles.warn} role="status">{t("look.lang.productWins", { language: languageLabel(product, locale) })}</p>}
-      <fieldset className={styles.fieldset} data-path="ui.languages.more">
+      <fieldset className={styles.fieldset} data-path="ui.languages">
         <legend className={styles.legend}>
-          {t("look.lang.extra")} <HelpButton path={["ui", "languages"]} helpKey="help.ui.languages" label={t("look.lang.extra")} />
+          {t("look.lang.list")} <span className={styles.count}>{t("look.lang.count", { n: selected.size })}</span> <HelpButton path={["ui", "languages"]} helpKey="help.ui.languages" label={t("look.lang.list")} />
         </legend>
-        <div className={styles.langGrid}>
-          {LANGUAGES.filter((l) => l.culture !== def).map((l) => (
-            <Checkbox key={l.culture} label={languageLabel(l, locale)} checked={extras.includes(l.culture)} onChange={(_, d) => toggle(l.culture, d.checked === true)} />
+        <RadioGroup className={styles.langList} value={def} aria-label={t("look.lang.defaultCol")} onChange={(_, d) => setDefault(d.value)}>
+          <div className={styles.langHead} aria-hidden="true">
+            <span>{t("look.lang.list")}</span>
+            <span className={styles.langCenter}>{t("look.lang.defaultCol")}</span>
+          </div>
+          {[...LANGUAGES.map((l) => ({ culture: l.culture, label: languageLabel(l, locale) })), ...unknownListed.map((c) => ({ culture: c, label: c }))].map((l) => (
+            <div key={l.culture} className={mergeClasses(styles.langRow, selected.has(l.culture) && styles.langRowOn)} data-lang={l.culture}>
+              <Checkbox label={l.label} checked={selected.has(l.culture)} disabled={l.culture === def} onChange={(_, d) => toggle(l.culture, d.checked === true)} />
+              <span className={styles.langCenter}>
+                <Radio value={l.culture} aria-label={t("look.lang.defaultOf", { name: l.label })} />
+              </span>
+            </div>
           ))}
-        </div>
+        </RadioGroup>
       </fieldset>
-      <p className={styles.note}>{t("look.lang.auto")}</p>
+      <p className={styles.note}>{t("look.lang.defaultKeep")}</p>
       {style === "classic" && extras.length > 0 && <p className={styles.warn} role="status">{t("look.lang.classic")}</p>}
     </>
   );
@@ -354,6 +396,8 @@ function StringsEditor() {
 /** Style, logo, accent and the languages of the installer. */
 export function LookScreen() {
   const t = useT();
+  const store = useStore();
+  const styles = useStyles();
   const exes = useInstalledFiles(/\.exe$/i);
   return (
     <Screen title={t("nav.look")} intro={t("page.look.intro")}>
@@ -367,6 +411,12 @@ export function LookScreen() {
       <Section title={t("look.finish.section")}>
         <Suggestions id="look-launch" values={exes} />
         <TextField path={["ui", "launchAfterInstall"]} label={t("look.launch")} helpKey="help.ui.launchAfterInstall" hint={t("look.launchHint")} ltr list="look-launch" placeholder="MyApp.exe" />
+        <p className={styles.note}>{t("look.launch.sync")}</p>
+        <div className={styles.row}>
+          <Button size="small" appearance="outline" onClick={() => { sessionOf(store).step = "finish"; store.navigatePage("experience"); }}>
+            {t("look.launch.openFinish")}
+          </Button>
+        </div>
       </Section>
       <Section title={t("look.lang.section")}>
         <LanguagesField />

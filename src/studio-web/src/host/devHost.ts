@@ -1,4 +1,4 @@
-import { METHOD_NOT_FOUND, type HostTheme, type HostToWeb, type HostTransport, type Locale, type TextEdit, type ThemeKind, type WebToHost } from "./protocol";
+import { METHOD_NOT_FOUND, type HostCommandName, type HostState, type HostTheme, type HostToWeb, type HostTransport, type Locale, type TextEdit, type ThemeKind, type WebToHost } from "./protocol";
 import type { InspectProjectResult, ResolveFilesResult, ScanFolderResult } from "./rpcTypes";
 import { parse } from "yaml";
 import { localCatalog } from "../state/references";
@@ -71,6 +71,23 @@ function excluded(path: string, exclude: readonly string[]): boolean {
   return exclude.some((g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i").test(name));
 }
 
+/** A fake `installo/detectVersion` answer: a file named like "noversion" has no version, "missing" does not exist. */
+function fakeDetectVersion(path: string): { exists: boolean; version: string | null; source: string | null; file: string | null } {
+  if (/missing/i.test(path)) return { exists: false, version: null, source: null, file: null };
+  if (/noversion/i.test(path)) return { exists: true, version: null, source: null, file: path };
+  return { exists: true, version: "2.4.1.0", source: "FileVersion", file: path };
+}
+
+/** A short visible banner at the bottom of the page (DevHost only). */
+function showDevNotice(text: string): void {
+  const el = document.createElement("div");
+  el.setAttribute("role", "status");
+  el.textContent = text;
+  el.style.cssText = "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#323130;color:#fff;padding:8px 16px;border-radius:4px;z-index:100000;font:14px sans-serif";
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
 /**
  * Fake answer of `installo/resolveFiles` for one source: the folder `publish/` holds the demo files, a single file source is one file,
  * any other folder is empty. Anything in `exclude` is left out, like the real server does.
@@ -94,6 +111,10 @@ export class DevHost implements HostTransport {
   private readonly listeners = new Set<(m: HostToWeb) => void>();
   private text: string;
   private version = 1;
+  private autoSave = true;
+  private recent = ["C:\\Projects\\Acme\\installo.yaml", "C:\\Projects\\Notes\\installo.yaml"];
+  /** The host commands the web UI sent (the dev host has no files to open or save, so it only records them). */
+  readonly commands: Array<{ action: string; path?: string; value?: boolean }> = [];
 
   constructor(private readonly options: DevHostOptions = {}) {
     this.text = options.text ?? sampleYaml;
@@ -108,7 +129,10 @@ export class DevHost implements HostTransport {
     switch (m.type) {
       case "ready":
         this.emit({ type: "init", text: this.text, version: this.version, uri: "file:///dev/installo.yaml", theme: devTheme(this.options.theme ?? "light"), locale: this.options.locale ?? "en", readOnly: false });
-        if (this.options.demo) this.emitDemoDiagnostics();
+        if (this.options.demo) {
+          this.emitDemoDiagnostics();
+          this.emitHostState();
+        }
         break;
       case "applyEdits":
         if (m.version === this.version) {
@@ -132,7 +156,17 @@ export class DevHost implements HostTransport {
       case "log":
         console.debug(`[studio:${m.level}]`, m.message);
         break;
+      case "hostCommand":
+        this.commands.push({ action: m.action, path: m.path, value: m.value });
+        if (m.action === "autoSave") this.autoSave = m.value === true;
+        if (m.action === "clearRecent") this.recent = [];
+        if (this.options.demo) this.emitHostState();
+        break;
       case "openFile":
+        // A plain browser cannot open files: say so, instead of doing nothing.
+        console.debug("[studio] host action", m);
+        if (typeof document !== "undefined") showDevNotice(`Dev host: would open or show ${m.path}`);
+        break;
       case "revealText":
         console.debug("[studio] host action", m);
         break;
@@ -159,6 +193,7 @@ export class DevHost implements HostTransport {
         }
         return { type: "rpcResult", id, result: localCatalog(raw) };
       }
+      if (method === "installo/detectVersion") return { type: "rpcResult", id, result: fakeDetectVersion(p.path ?? "") };
       if (method === "installo/readImage") return { type: "rpcResult", id, result: { mimeType: "image/png", data: FAKE_PNG } };
       if (method === "installo/suggest") return { type: "rpcResult", id, result: { suggestions: [{ kind: "prerequisite", title: ".NET 8 Desktop Runtime", reason: "AcmeAgent.runtimeconfig.json targets Microsoft.WindowsDesktop.App 8.0.", yaml: "prerequisites:\n  - dotnet-desktop-8\n", confidence: "high", section: "prerequisites" }] } };
     }
@@ -189,6 +224,9 @@ export class DevHost implements HostTransport {
       }
       case "installo/explain":
         reply({ kind: "code", found: true, code: p.code, severity: "warning", meaning: "A program file in the package has no digital signature, so Windows may show an unknown publisher warning. Add a signing section or sign the file before the build.", area: "Signing", href: "https://example.invalid/docs/diagnostics" });
+        return true;
+      case "installo/detectVersion":
+        reply(fakeDetectVersion(String(p.path ?? "")));
         return true;
       case "installo/hashFile":
         reply({ sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", size: 1024 });
@@ -235,6 +273,12 @@ export class DevHost implements HostTransport {
       default:
         return false;
     }
+  }
+
+  /** Pretends to be the desktop host: every file command, a recent list and the auto save setting. For `?demo=1`. */
+  private emitHostState(): void {
+    const commands: HostCommandName[] = ["new", "open", "save", "saveAs", "close", "undo", "redo", "diff", "preview", "restartServer", "exit", "autoSave", "openRecent", "clearRecent"];
+    this.emit({ type: "notification", method: "installo/hostState", params: { commands, autoSave: this.autoSave, recent: this.recent } satisfies HostState });
   }
 
   private emit(message: HostToWeb): void {

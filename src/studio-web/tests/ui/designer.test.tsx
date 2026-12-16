@@ -255,7 +255,7 @@ describe("Designer: delete, duplicate and locked parts", () => {
     const part = block(/^Built-in part: License text, required on this screen/);
     await userEvent.click(part);
     expect(within(props()).getByText(/License text is required on this screen/)).toBeInTheDocument();
-    const del = within(selectionBar()).getByRole("button", { name: "Required on this screen, so it cannot be deleted" });
+    const del = within(selectionBar()).getByRole("button", { name: /^Required by the installer on this screen, so it cannot be deleted/ });
     expect(del).toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Delete}");
     expect(live()).toMatch(/License text is required on this screen, so it cannot be deleted/);
@@ -347,7 +347,7 @@ describe("Designer: properties", () => {
 
   it("explains why an essential screen cannot be skipped", async () => {
     await open(HEAD, { step: "Progress" });
-    expect(within(props()).getByText(/part of every installation/)).toBeInTheDocument();
+    expect(within(props()).getByText(/always part of the installer/)).toBeInTheDocument();
   });
 });
 

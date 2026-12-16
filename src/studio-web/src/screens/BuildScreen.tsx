@@ -1,5 +1,6 @@
 import { makeStyles, tokens } from "@fluentui/react-components";
 import { Delete16Regular } from "@fluentui/react-icons";
+import { Guide, CopyCommand } from "../components/Guide";
 import { ItemCard, ItemList } from "../components/ItemCard";
 import { Grid, Only, Screen, Section } from "../components/layout";
 import { useStore, useStudio, useT } from "../state/context";
@@ -26,7 +27,6 @@ function ProfilesSection() {
   const store = useStore();
   const { doc } = useStudio();
   const styles = useStyles();
-  const sys = useSystemStyles();
   const raw = doc.get(["profiles"]);
   const profiles = isObj(raw) ? Object.keys(raw) : [];
   const variables = isObj(doc.get(["variables"])) ? Object.keys(doc.get(["variables"]) as object) : [];
@@ -42,7 +42,9 @@ function ProfilesSection() {
     });
   return (
     <Section title={t("prof.section")}>
-      <p className={sys.note}>{t("prof.intro")}</p>
+      <Guide id="profiles" open={profiles.length === 0} purpose={t("guide.profiles.purpose")} when={t("guide.profiles.when")} steps={[t("guide.profiles.step1"), t("guide.profiles.step2"), t("guide.profiles.step3"), t("guide.profiles.step4")]} skip={t("guide.profiles.skip")} learnMore="profiles.md">
+        <CopyCommand command={"installo build --profile prod"} />
+      </Guide>
       <datalist id="profile-variables">{variables.map((v) => <option key={v} value={v} />)}</datalist>
       <ItemList label={t("prof.section")} addLabel={t("prof.add")} empty={t("prof.empty")} onAdd={add}>
         {profiles.map((name, i) => (

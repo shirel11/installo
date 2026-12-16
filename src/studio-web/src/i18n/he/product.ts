@@ -66,5 +66,13 @@ export const heProduct: Partial<Record<StringKey, string>> = {
   "product.fromExe": "לקחת את הגרסה מהתוכנית הראשית",
   "product.fromExeNote": "הגרסה נקראת מקובץ התוכנית בזמן הבנייה.",
   "product.fromExeValue": "מהתוכנית",
+  "product.detecting": "קורא את הגרסה מהתוכנית...",
+  "product.detected": "הגרסה שנמצאה ב-{file}:",
+  "product.detectSourceFile": "גרסת קובץ",
+  "product.detectSourceProduct": "גרסת מוצר",
+  "product.detectSourceAssembly": "גרסת assembly",
+  "product.detectNone": "אין מידע על גרסה ב-{file}. הקלד גרסה או בחר קובץ אחר.",
+  "product.detectMissing": "קובץ התוכנית {file} עדיין לא קיים. בנה קודם את התוכנית, או בדוק את עמוד הקבצים.",
+  "product.detectRefresh": "קרא את הגרסה שוב",
   "product.upgradeCodeAuto": "נוצר אוטומטית. שמרו עליו לכל חיי המוצר.",
 };

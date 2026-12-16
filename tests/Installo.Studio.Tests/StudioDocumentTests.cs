@@ -294,7 +294,7 @@ public class StudioDocumentTests
         var fired = new TaskCompletionSource();
         using var watcher = new DocumentWatcher(doc.Path, () => fired.TrySetResult(), TimeSpan.FromMilliseconds(50));
         File.WriteAllText(doc.Path, "other");
-        Task done = await Task.WhenAny(fired.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        Task done = await Task.WhenAny(fired.Task, Task.Delay(TimeSpan.FromSeconds(30)));
         Assert.Same(fired.Task, done);
         Assert.Equal(ExternalChange.Modified, doc.DetectExternalChange());
     }

@@ -8,6 +8,7 @@ import { FieldShell, SelectField, TextField, useDraft } from "../components/fiel
 import type { Option } from "../components/fields";
 import { useStore, useStudio, useT } from "../state/context";
 import { newGuid } from "./guid";
+import { ProgramVersion } from "./product/ProgramVersion";
 
 const useStyles = makeStyles({
   cards: { display: "flex", flexDirection: "column", gap: space.s3, width: "100%" },
@@ -138,6 +139,7 @@ function VersionField() {
           <Input value={d.draft} dir="ltr" onChange={(_, v) => d.onChange(v.value)} onBlur={d.onBlur} />
         </FieldShell>
       )}
+      {fromExe ? <ProgramVersion /> : null}
       <Switch label={t("product.fromExe")} checked={fromExe} onChange={(_, v) => d.setNow(v.checked ? FROM_EXE : "1.0.0")} />
     </div>
   );

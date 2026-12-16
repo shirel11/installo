@@ -71,8 +71,26 @@ namespace Installo.VisualStudio
                 return false;
             }
 
+            if (IsBinaryOutput(fullPath))
+            {
+                // An installer or program cannot be shown as text: open its folder with the file selected. Explorer needs
+                // /select,"path" as ONE raw argument string; a path with a space must not be quoted as a whole.
+                Process.Start(new ProcessStartInfo("explorer.exe", SelectArguments(fullPath)) { UseShellExecute = false });
+                return true;
+            }
+
             VsShellUtilities.OpenDocument(ServiceProvider.GlobalProvider, fullPath);
             return true;
+        }
+
+        /// <summary>The Explorer command line that selects <paramref name="path"/> (quotes around the path only).</summary>
+        internal static string SelectArguments(string path) => "/select,\"" + path + "\"";
+
+        /// <summary>True for files that are not text: installers, programs, cabinets.</summary>
+        internal static bool IsBinaryOutput(string path)
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            return ext == ".msi" || ext == ".msp" || ext == ".mst" || ext == ".exe" || ext == ".cab" || ext == ".dll" || ext == ".msix" || ext == ".appx";
         }
 
         public async Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder)

@@ -91,6 +91,7 @@ export const useStyles = makeStyles({
     color: "var(--ir-text-dim)",
     fontSize: "12px",
   },
+  ghostPart: { display: "flex", alignItems: "center", minHeight: "28px", paddingInline: "10px", borderRadius: "6px", border: "1px dashed var(--ir-ctrl-border)", color: "var(--ir-text-dim)", fontSize: "12px" },
   img: { display: "block", maxWidth: "100%", objectFit: "contain" },
   // fields
   label: { height: "20px", lineHeight: "20px", fontSize: "13px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },

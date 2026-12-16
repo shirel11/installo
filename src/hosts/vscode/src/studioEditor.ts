@@ -215,6 +215,9 @@ class Session implements vscode.Disposable {
       const stat = await vscode.workspace.fs.stat(uri);
       if (stat.type & vscode.FileType.Directory) {
         await vscode.commands.executeCommand("revealInExplorer", uri);
+      } else if (isBinaryOutput(target)) {
+        // An .msi, .exe or .cab cannot be shown in an editor: show it in the OS file manager instead.
+        await vscode.commands.executeCommand("revealFileInOS", uri);
       } else {
         await vscode.commands.executeCommand("vscode.open", uri);
       }
@@ -246,4 +249,9 @@ class Session implements vscode.Disposable {
   dispose(): void {
     this.subs.forEach((s) => s.dispose());
   }
+}
+
+/** True for files that vscode.open cannot show as text (installers, programs, cabinets). */
+export function isBinaryOutput(file: string): boolean {
+  return /\.(msi|msp|mst|exe|cab|dll|msix|appx)$/i.test(file);
 }

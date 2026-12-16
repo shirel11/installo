@@ -59,6 +59,10 @@ export interface InstallerReplicaProps {
   showHiddenButtons?: boolean;
   /** Turns a text of the document into the text shown, before the placeholders are expanded (for `${text:key}` references). */
   resolveText?: (text: string) => string;
+  /** True for text that is written into the project (built-in defaults): no bidi isolates are added. */
+  plain?: boolean;
+  /** The project's `ui.strings` of the canvas language, by key (`Eui.ReadyProduct`): they replace the built-in texts of the window. */
+  strings?: Readonly<Record<string, string>>;
   /** Maps the path of an `image` block to a URL the browser can load. Without it (or when it returns nothing) a placeholder is drawn. */
   resolveImage?: (path: string) => string | undefined;
 
@@ -70,6 +74,8 @@ export interface InstallerReplicaProps {
   finalPage?: boolean;
   /** False hides Cancel on the progress screen. Default true. */
   cancelVisible?: boolean;
+  /** The designer: parts that draw nothing right now (the launch check box without a program, the restart note) are drawn as a faint placeholder, so they can be selected and set up. */
+  ghostParts?: boolean;
   /** True when the project sets `ui.launchAfterInstall`: only then the finish screen draws the launch option. Default false. */
   launchApp?: boolean;
   /** Installed version of an upgrade. When given, the welcome text becomes the upgrade text and the `upgradeNotice` part draws (only if the project wrote its own welcome `description`). Without it the setup is a first install. */

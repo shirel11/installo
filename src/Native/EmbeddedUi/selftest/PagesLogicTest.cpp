@@ -698,6 +698,17 @@ int main()
         CHECK(amount.find(L"\x202A" L"54 MB\x202C") != std::wstring::npos);
         const std::wstring addr = IsolateLtr(L"\x05D0 https://example.com/a?b=1 \x05D1");
         CHECK(addr.find(L"\x202A" L"https://example.com/a?b=1\x202C") != std::wstring::npos);
+
+        // a product name that starts with a digit and has a hyphen is one run, also next to a version number and a Hebrew prefix
+        const std::wstring product = L"3-Axis Mill Controller";
+        const std::wstring titled = IsolateLtr(L"\x05D4\x05EA\x05E7\x05E0\x05EA " + product + L" 1.0.0-12.");
+        CHECK(titled.find(L"\x202A" + product + L" 1.0.0-12\x202C.") != std::wstring::npos);
+        const std::wstring label = IsolateLtr(L"\x05E0\x05EA\x05D9\x05D1 \x05D4-Toolkit: C:\\Program Files\\Toolkit 12\\");
+        CHECK(label.find(L"\x05D4-\x202A" L"Toolkit: C:\\Program Files\\Toolkit 12\\\x202C") != std::wstring::npos);
+        CHECK(IsolateLtr(L"\x05D0 (Windows Installer) \x05D1").find(L"\x202A" L"Windows Installer\x202C") != std::wstring::npos);
+        CHECK(IsolateLtr(L"\x05D0\r\nabc 1\r\n\x05D1") == L"\x05D0\r\n\x202A" L"abc 1\x202C\r\n\x05D1"); // a line break ends a run
+        CHECK(IsolateLtr(product) == product); // no right to left letter: nothing to protect
+        CHECK(HasRtl(L"a\x05D0") && !HasRtl(product) && HasLtr(L"\x05D0 7") && !HasLtr(L"\x05D0 ."));
     }
 
     std::printf(failures == 0 ? "OK\n" : "%d failure(s)\n", failures);

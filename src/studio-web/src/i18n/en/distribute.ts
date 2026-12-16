@@ -67,7 +67,7 @@ export const enDistribute = {
   "help.variables.name": "The name used as ${name}. The names git.* and env:* are reserved.",
   "help.variables.value": "The default value, used when no profile or --var replaces it.",
   "prof.section": "Build profiles",
-  "prof.intro": "A profile replaces some variables, for example for dev, staging and prod. Choose one when you build.",
+  "prof.intro": "A profile replaces some variables, for example for dev, staging and prod. Build with one from the command line.",
   "prof.empty": "No profiles yet. Add one for each environment that needs different values.",
   "prof.add": "Add a profile",
   "prof.name": "Profile name",

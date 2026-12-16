@@ -1,10 +1,12 @@
 import { Button, Field, Input, Select, Spinner, Textarea, Tooltip, makeStyles, tokens } from "@fluentui/react-components";
-import { Open16Regular } from "@fluentui/react-icons";
+import { DocumentText16Regular, Open16Regular } from "@fluentui/react-icons";
 import { useState, type ReactNode } from "react";
 import { DiagnosticText } from "../../components/DiagnosticText";
+import { CopyCommand, Guide } from "../../components/Guide";
 import { Advanced, Screen, Section } from "../../components/layout";
 import { useStore, useStudio, useT } from "../../state/context";
 import type { ServerDiagnostic } from "../../state/buildTypes";
+import { lastTestLog } from "../../state/sandboxRunner";
 import { rpcMessage } from "../../state/serverTools";
 import { space, typeScale } from "../../theme/tokens";
 import { PathField, useSeverityIcon, useServer, useShared } from "./shared";
@@ -16,7 +18,15 @@ const useStyles = makeStyles({
   fact: { display: "contents" },
   dt: { margin: 0, color: tokens.colorNeutralForeground2 },
   dd: { margin: 0, overflowWrap: "anywhere" },
+  group: { display: "flex", flexDirection: "column", gap: space.s5 },
+  groupHead: { display: "flex", flexDirection: "column", gap: space.s1, paddingBlockEnd: space.s2, borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+  groupTitle: { margin: 0, ...typeScale.subtitle },
+  groupText: { margin: 0, ...typeScale.body, color: tokens.colorNeutralForeground2 },
+  lastLog: { display: "flex", alignItems: "center", gap: space.s2, flexWrap: "wrap" },
 });
+
+/** The command that makes a verbose install log (the same in every language). */
+const LOG_COMMAND = 'msiexec /i "Acme.msi" /l*v "install.log"';
 
 type Run<T> = { status: "idle" } | { status: "running" } | { status: "ok"; result: T } | { status: "error"; message: string };
 
@@ -35,7 +45,7 @@ function useRun<T>(method: string): [Run<T>, (params: Record<string, unknown>) =
 }
 
 /** A tool: what it is for, its fields, one run button, and the result area. */
-function Tool({ title, text, run, disabled, running, children, result }: { title: string; text: string; run: () => void; disabled: boolean; running: boolean; children: ReactNode; result: ReactNode }) {
+function Tool({ title, text, guide, run, disabled, running, children, result }: { title: string; text: string; guide?: ReactNode; run: () => void; disabled: boolean; running: boolean; children: ReactNode; result: ReactNode }) {
   const t = useT();
   const styles = useStyles();
   const sh = useShared();
@@ -48,6 +58,7 @@ function Tool({ title, text, run, disabled, running, children, result }: { title
   return (
     <Section title={title} description={text}>
       <div className={styles.tool}>
+        {guide}
         <div className={sh.form}>{children}</div>
         <div>{server ? button : <Tooltip content={t("res.needServer")} relationship="description">{button}</Tooltip>}</div>
         <div role="status" aria-live="polite" className={sh.result}>{result}</div>
@@ -129,6 +140,7 @@ function PatchTool() {
     <Tool
       title={t("tool.patch")}
       text={t("tool.patchText")}
+      guide={<Guide id="tool.patch" purpose={t("guide.patch.purpose")} when={t("guide.patch.when")} steps={[t("guide.patch.step1"), t("guide.patch.step2"), t("guide.patch.step3")]} skip={t("guide.patch.skip")} learnMore="it-admins.md#patches-installo-patch"><CopyCommand command={"msiexec /p Acme-1.0.1.msp /qn"} /></Guide>}
       disabled={!baseline.trim() || !target.trim() || !output.trim()}
       running={state.status === "running"}
       run={() => run({ baseline: baseline.trim(), target: target.trim(), output: output.trim(), ...(name.trim() ? { displayName: name.trim() } : {}) })}
@@ -165,6 +177,7 @@ function TransformTool() {
     <Tool
       title={t("tool.transform")}
       text={t("tool.transformText")}
+      guide={<Guide id="tool.transform" purpose={t("guide.transform.purpose")} when={t("guide.transform.when")} steps={[t("guide.transform.step1"), t("guide.transform.step2"), t("guide.transform.step3"), t("guide.transform.step4")]} skip={t("guide.transform.skip")} learnMore="it-admins.md#transforms-installo-transform"><CopyCommand command={"msiexec /i Acme.msi TRANSFORMS=Acme-silent.mst"} /></Guide>}
       disabled={!msi.trim() || !output.trim()}
       running={state.status === "running"}
       run={() => run({ msi: msi.trim(), output: output.trim(), ...(Object.keys(set).length > 0 ? { set } : {}) })}
@@ -207,6 +220,7 @@ function FeedTool() {
     <Tool
       title={t("tool.feed")}
       text={t("tool.feedText")}
+      guide={<Guide id="tool.feed" purpose={t("guide.feed.purpose")} when={t("guide.feed.when")} steps={[t("guide.feed.step1"), t("guide.feed.step2"), t("guide.feed.step3"), t("guide.feed.step4")]} skip={t("guide.feed.skip")} learnMore="updates.md#writing-and-signing-the-feed" />}
       disabled={!msi.trim() || !url.trim() || !key.trim()}
       running={state.status === "running"}
       run={() => run({ msi: msi.trim(), url: url.trim(), [keySource]: key.trim(), ...(channel.trim() ? { channel: channel.trim() } : {}), ...(notes.trim() ? { notes: notes.trim() } : {}) })}
@@ -291,8 +305,11 @@ function LogTool() {
   const t = useT();
   const styles = useStyles();
   const sh = useShared();
+  const store = useStore();
   const [path, setPath] = useState("");
   const [state, run] = useRun<LogAnalysis>("installo/analyzeLog");
+  useStudio();
+  const last = lastTestLog(store);
   const r = state.status === "ok" ? state.result : undefined;
   const outcomes: Record<string, string> = { succeeded: t("tool.logOk"), succeededRebootRequired: t("tool.logOkReboot"), failed: t("tool.logFailed"), unknown: t("tool.logUnknown") };
   const why = r?.explanation ?? r?.exitCodeExplanation;
@@ -300,6 +317,7 @@ function LogTool() {
     <Tool
       title={t("tool.log")}
       text={t("tool.logText")}
+      guide={<Guide id="tool.log" purpose={t("guide.log.purpose")} when={t("guide.log.when")} steps={[<>{t("guide.log.step1")}<CopyCommand command={LOG_COMMAND} /></>, t("guide.log.step2"), t("guide.log.step3")]} learnMore="cli.md#installo-log" />}
       disabled={!path.trim()}
       running={state.status === "running"}
       run={() => run({ path: path.trim() })}
@@ -345,7 +363,13 @@ function LogTool() {
         ) : null
       }
     >
-      <PathField label={t("tool.logFile")} value={path} onChange={setPath} required />
+      <PathField label={t("tool.logFile")} value={path} onChange={setPath} placeholder={"C:\\Temp\\install.log"} required />
+      <div className={styles.lastLog}>
+        <Button size="small" appearance="subtle" icon={<DocumentText16Regular />} disabledFocusable={!last} onClick={() => last && setPath(last)}>
+          {t("guide.log.useLast")}
+        </Button>
+        {!last && <span className={sh.muted}>{t("guide.log.noLast")}</span>}
+      </div>
     </Tool>
   );
 }
@@ -366,6 +390,7 @@ function DoctorTool() {
     <Tool
       title={t("tool.doctor")}
       text={t("tool.doctorText")}
+      guide={<Guide id="tool.doctor" purpose={t("guide.doctor.purpose")} when={t("guide.doctor.when")} steps={[t("guide.doctor.step1"), t("guide.doctor.step2"), t("guide.doctor.step3")]} skip={t("guide.doctor.skip")} learnMore="cli.md#installo-doctor" />}
       disabled={false}
       running={state.status === "running"}
       run={() => run({})}
@@ -397,22 +422,41 @@ function DoctorTool() {
   );
 }
 
-/** Tools that are not part of the project file: patches, transforms, update feeds, log analysis and the environment check. */
+function ToolGroup({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <section className={styles.group} aria-label={title}>
+      <div className={styles.groupHead}>
+        <h3 className={styles.groupTitle}>{title}</h3>
+        <p className={styles.groupText}>{text}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Optional helpers that are not part of the project file, in three groups: when something goes wrong, for IT admins, and updates. */
 export function ToolsPage() {
   const t = useT();
   return (
     <Screen title={t("tools.title")} intro={t("tools.intro")}>
-      <LogTool />
-      <DoctorTool />
-      <Advanced title={t("tool.patch")}>
-        <PatchTool />
-      </Advanced>
-      <Advanced title={t("tool.transform")}>
-        <TransformTool />
-      </Advanced>
-      <Advanced title={t("tool.feed")}>
-        <FeedTool />
-      </Advanced>
+      <ToolGroup title={t("tools.group.trouble")} text={t("tools.group.troubleText")}>
+        <LogTool />
+        <DoctorTool />
+      </ToolGroup>
+      <ToolGroup title={t("tools.group.admins")} text={t("tools.group.adminsText")}>
+        <Advanced title={t("tool.patch")}>
+          <PatchTool />
+        </Advanced>
+        <Advanced title={t("tool.transform")}>
+          <TransformTool />
+        </Advanced>
+      </ToolGroup>
+      <ToolGroup title={t("tools.group.updates")} text={t("tools.group.updatesText")}>
+        <Advanced title={t("tool.feed")}>
+          <FeedTool />
+        </Advanced>
+      </ToolGroup>
     </Screen>
   );
 }

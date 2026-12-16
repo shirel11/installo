@@ -181,6 +181,11 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
       return wrap(null, { style: { height: SPACER[str(o.spacer)] ?? 16 } });
     case "part":
       // The copy button of the fail screen lives in the footer (the footer draws and wraps it).
-      return node.part === "logLink" || partIsEmpty(node.part, env) ? null : wrap(<PartBody part={node.part} />);
+    {
+      if (node.part === "logLink") return null;
+      if (!partIsEmpty(node.part, env)) return wrap(<PartBody part={node.part} />);
+      if (env.props.ghostParts !== true || (node.part !== "launchApp" && node.part !== "resultMessage")) return null;
+      return wrap(<div className={s.ghostPart} data-part-ghost="">{node.part === "launchApp" ? env.S.launchGhost : env.S.restartGhost}</div>);
+    }
   }
 }

@@ -1,6 +1,7 @@
 import { Button, Switch, makeStyles } from "@fluentui/react-components";
 import { Folder16Regular } from "@fluentui/react-icons";
 import { EmptyState } from "../../components/EmptyState";
+import { Guide } from "../../components/Guide";
 import { Grid, Section } from "../../components/layout";
 import { HelpButton, TextField } from "../../components/fields";
 import { ArrowSync20Regular } from "@fluentui/react-icons";
@@ -26,6 +27,7 @@ export function UpdatesSection() {
   const browse = () => store.client.pickFiles("file", false).then((r) => r[0] && store.setField(["updates", "publicKey"], r[0]));
   return (
     <Section title={t("upd.section")} description={t("upd.sectionText")}>
+      <Guide id="updates" open={!on} purpose={t("guide.updates.purpose")} when={t("guide.updates.when")} steps={[t("guide.updates.step1"), t("guide.updates.step2"), t("guide.updates.step3"), t("guide.updates.step4")]} skip={t("guide.updates.skip")} learnMore="updates.md" />
       {!on && <EmptyState icon={<ArrowSync20Regular />} text={t("upd.empty")} />}
       <Grid>
         <TextField path={["updates", "feed"]} label={t("upd.feed")} helpKey="help.updates.feed" hint={t("upd.feedHint")} ltr type="url" placeholder="https://example.com/acme/feed.json" />

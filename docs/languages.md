@@ -81,6 +81,8 @@ Key groups:
 | `Eui.` | Modern UI texts | modern UI |
 | `EuiPage.` | Field validation and check messages of custom pages | modern UI |
 
+In the Studio, the Translations page lists every built-in text in the group "Built-in screen texts", by screen, with the shipped text of each language of the project. Editing a cell writes exactly the `ui.strings.<culture>.<Key>` entry shown above (for example `ui.strings.he.Eui.WelcomeTitle`); a changed cell is marked "Modified" and its undo button removes the entry again. The CSV export of that page includes the built-in texts with the key `builtin:<Key>` and the text in use; the import turns a value that differs from the shipped text into an override. A language of the project that is not the product language or in `ui.languages` is ignored by the build (the Studio only shows the project's languages).
+
 Placeholders stay as they are: `[ProductName]`, `[ProductVersion]`, `[INSTALLDIR]`, `[1]` in classic text, and `%PRODUCT%`, `%VERSION%`, `%OLD%`, `%DIR%`, `%CODE%`, `%1`, `%2` in modern text. A `&` marks the keyboard accelerator.
 
 ## Your own texts: `texts`

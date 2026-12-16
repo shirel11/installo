@@ -136,7 +136,7 @@ The files appear next to `installo.yaml`:
 | `out\Acme Agent-1.0.0-x64.msi` | The installer. Use `-o` to choose another path |
 | `out\outputs\...-deployment-guide.md` | A Markdown guide for the IT team (silent install commands, properties) |
 | `out\outputs\` (more files) | The Intune package (`.intunewin`) and winget manifests, unless turned off |
-| `...-setup.exe` | Only when the project lists `prerequisites`: a small program that installs them first, then runs the MSI |
+| `...-setup.exe` | Only when the project lists `prerequisites` and sets `bundle.enabled: true` (a build makes just the MSI by default): a small program that installs them first, then runs the MSI |
 
 Warnings do not fail the build. Add `--warnaserror` in CI if you want them to. Every message has a code such as `INS3016`; look it up in [Diagnostics](diagnostics.md).
 

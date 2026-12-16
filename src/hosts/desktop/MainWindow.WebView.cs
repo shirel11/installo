@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -222,6 +222,7 @@ public partial class MainWindow
         _webReceivedReady = false;
         _pageInitialized = true;
         PostToWeb(HostMessages.Init(d.Text, d.Version, d.Uri, _theme, Loc.Locale, _readOnly));
+        PostHostState();
         foreach ((string uri, JsonElement p) in _diagnostics)
         {
             if (SameUri(uri, d.Uri))
@@ -274,6 +275,9 @@ public partial class MainWindow
                     break;
                 case HostKeyMessage k:
                     HandleHostKey(k.Action);
+                    break;
+                case HostCommandMessage c:
+                    HandleHostCommand(c);
                     break;
                 case HostDropMessage:
                     HandleDrop(e);
@@ -355,7 +359,7 @@ public partial class MainWindow
         string target = Path.GetFullPath(relative, d.Folder);
         if (Directory.Exists(target))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { target }, UseShellExecute = false });
+            ExplorerLauncher.OpenFolder(target);
         }
         else if (File.Exists(target))
         {
@@ -366,7 +370,7 @@ public partial class MainWindow
             }
             else
             {
-                Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + target }, UseShellExecute = false });
+                ExplorerLauncher.Select(target);
             }
         }
     }
@@ -411,7 +415,19 @@ public partial class MainWindow
         SetStatus(Loc.T("revealText", line, column));
     }
 
-    private void HandleHostKey(string action)
+    /// <summary>The commands the command bar of the web UI may ask for. The same names are accepted by the parser.</summary>
+    private static readonly string[] AnnouncedCommands =
+        ["new", "open", "save", "saveAs", "close", "undo", "redo", "diff", "preview", "restartServer", "exit", "autoSave", "openRecent", "clearRecent"];
+
+    /// <summary>Tells the web UI which commands it can use, whether auto save is on, and the recent projects.</summary>
+    private void PostHostState() =>
+        PostToWeb(HostMessages.HostState(AnnouncedCommands, _settings.AutoSave, _recent.Items));
+
+    private void HandleHostKey(string action) => RunHostCommand(action, null, null);
+
+    private void HandleHostCommand(HostCommandMessage c) => RunHostCommand(c.Action, c.Path, c.Value);
+
+    private void RunHostCommand(string action, string? path, bool? value)
     {
         switch (action)
         {
@@ -424,11 +440,52 @@ public partial class MainWindow
             case "save":
                 SaveCurrent();
                 break;
+            case "saveAs":
+                SaveAsCurrent();
+                PostHostState();
+                break;
+            case "close":
+                CloseDocument();
+                break;
             case "open":
                 _ = OpenDialogAsync();
                 break;
             case "new":
                 _ = NewProjectAsync();
+                break;
+            case "diff":
+                if (_operation is null)
+                {
+                    _ = DiffAsync();
+                }
+
+                break;
+            case "preview":
+                if (_operation is null)
+                {
+                    _ = PreviewAsync();
+                }
+
+                break;
+            case "restartServer":
+                _ = _server.RestartAsync();
+                break;
+            case "exit":
+                Close();
+                break;
+            case "autoSave" when value is { } on:
+                _settings.SetAutoSave(on);
+                _autoSaver.Enabled = on;
+                _autoSaver.Flush();
+                PostHostState();
+                break;
+            case "openRecent" when path is not null && _recent.Items.Contains(path, StringComparer.OrdinalIgnoreCase):
+                _ = OpenPathAsync(path);
+                break;
+            case "clearRecent":
+                _recent.Clear();
+                Start.SetRecent(_recent.Items);
+                PostHostState();
                 break;
         }
     }

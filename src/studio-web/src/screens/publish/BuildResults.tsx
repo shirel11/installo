@@ -1,15 +1,16 @@
 import { Button, ProgressBar, Spinner, Tooltip, makeStyles } from "@fluentui/react-components";
 import { CheckmarkCircle16Filled, CheckmarkCircle20Filled, DismissCircle20Filled, DocumentCheckmark20Regular, Open16Regular, ShieldCheckmark20Regular } from "@fluentui/react-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { Screen, Section } from "../../components/layout";
 import { DiagnosticText } from "../../components/DiagnosticText";
 import { ProblemActions, WhyText } from "../../shell/ProblemExtras";
 import { canBuild, runValidate } from "../../state/buildRunner";
+import { runSandboxTest } from "../../state/sandboxRunner";
 import type { ServerDiagnostic } from "../../state/buildTypes";
 import { useStore, useStudio, useT } from "../../state/context";
 import type { Problem, Severity } from "../../state/problems";
-import { diagnosticToProblem, rpcMessage, useQuickFixes, type QuickFix } from "../../state/serverTools";
+import { diagnosticToProblem, useQuickFixes, type QuickFix } from "../../state/serverTools";
 import { space, typeScale } from "../../theme/tokens";
 import { formatDuration, formatTime, useSeverityIcon, useShared } from "./shared";
 
@@ -24,18 +25,6 @@ const useStyles = makeStyles({
 });
 
 const baseName = (p: string): string => p.replace(/\\/g, "/").split("/").pop() ?? p;
-
-interface SandboxResult {
-  started?: boolean;
-  success?: boolean;
-  logsFolder?: string;
-  steps?: Array<{ name: string; exitCode?: number; succeeded?: boolean; log?: string }>;
-  leftovers?: string[];
-  error?: string;
-  diagnostics?: ServerDiagnostic[];
-}
-
-type TestState = { status: "idle" } | { status: "running"; message?: string } | { status: "done"; result: SandboxResult } | { status: "error"; message: string };
 
 /** One diagnostic: severity, code, message, and the three things you can do about it. */
 function DiagnosticRow({ problem, fixes, goTo }: { problem: Problem; fixes: readonly QuickFix[]; goTo: boolean }) {
@@ -132,28 +121,10 @@ function SandboxTest() {
   const sh = useShared();
   const styles = useStyles();
   const icons = useSeverityIcon();
-  const [state, setState] = useState<TestState>({ status: "idle" });
+  const state = s.sandbox;
   const server = canBuild(store);
   const busy = s.build.status === "running" || state.status === "running";
-
-  useEffect(
-    () =>
-      store.client.onMessage((m) => {
-        if (m.type === "notification" && m.method === "installo/progress") {
-          const p = m.params as { operation?: string; message?: string };
-          if (p.operation === "test") setState((x) => (x.status === "running" ? { status: "running", message: p.message } : x));
-        }
-      }),
-    [store],
-  );
-
-  const run = () => {
-    setState({ status: "running" });
-    store.client.rpc<SandboxResult>("installo/test", s.uri ? { uri: s.uri } : {}).then(
-      (result) => setState({ status: "done", result }),
-      (e: unknown) => setState({ status: "error", message: rpcMessage(e) }),
-    );
-  };
+  const run = () => void runSandboxTest(store);
 
   const button = (
     <Button appearance="secondary" disabledFocusable={!server || busy} icon={state.status === "running" ? <Spinner size="tiny" /> : <ShieldCheckmark20Regular />} onClick={run}>

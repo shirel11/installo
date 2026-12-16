@@ -38,7 +38,7 @@ import { stripMnemonic } from "./strings";
 import type { InstallerReplicaProps, ReplicaScreen } from "./types";
 import type { ReplicaLang } from "./strings";
 export { InstallerReplica } from "./InstallerReplica";
-export { replicaStrings, expandText, windowTitle, stripMnemonic } from "./strings";
+export { replicaStrings, expandText, windowTitle, stripMnemonic, stripIsolates, isolateRuns, euiKey, builtInByKey } from "./strings";
 export type { ReplicaLang, ReplicaStrings, ReplicaStringKey, ReplicaVars } from "./strings";
 export { paletteVars, resolveAccent, LIGHT, DARK, DEFAULT_ACCENT, DEFAULT_ACCENT_DARK } from "./palette";
 export type { BlockRenderInfo, ButtonRenderInfo, InstallerReplicaProps, ReplicaAction, ReplicaProduct, ReplicaScreen } from "./types";
@@ -48,7 +48,7 @@ export type { BlockRenderInfo, ButtonRenderInfo, InstallerReplicaProps, ReplicaA
  * taken out of the button texts. For writing the default-language value of a text key when the project had no text of its own.
  */
 export function builtInTexts(screen: ReplicaScreen, lang: ReplicaLang, extra: Partial<InstallerReplicaProps> = {}): { title: string; description: string; buttons: { back: string; next: string; cancel: string } } {
-  const props: InstallerReplicaProps = { ...extra, screen: { ...screen, title: "", description: "", descriptionSet: false }, product: { name: "%PRODUCT%", version: "%VERSION%" }, lang };
+  const props: InstallerReplicaProps = { ...extra, screen: { ...screen, title: "", description: "", descriptionSet: false }, product: { name: "%PRODUCT%", version: "%VERSION%" }, lang, plain: true };
   const env = makeEnv(props);
   const { title, sub } = screenTexts(env);
   const labels = standardLabels(env);

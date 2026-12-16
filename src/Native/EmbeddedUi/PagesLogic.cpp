@@ -2183,108 +2183,87 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate)
     return out;
 }
 
+namespace
+{
+bool IsRtlChar(wchar_t c)
+{
+    return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFF) || c == 0x200F || c == 0x061C;
+}
+
+// A letter or digit that reads left to right: ASCII, Latin, Greek and Cyrillic.
+bool IsLtrStrong(wchar_t c)
+{
+    return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= 0x00C0 && c <= 0x024F && c != 0x00D7 && c != 0x00F7)
+        || (c >= 0x0370 && c <= 0x03FF) || (c >= 0x0400 && c <= 0x04FF);
+}
+
+// Characters that may sit between two left to right letters or digits without ending the run: "3-Axis Mill", "C:\\Program Files", "a.b/c?d=1".
+bool IsRunConnector(wchar_t c)
+{
+    return c == L' ' || c == L'-' || c == L'.' || c == L',' || c == L':' || c == L';' || c == L'/' || c == L'\\' || c == L'_' || c == L'@' || c == L'#' || c == L'%'
+        || c == L'+' || c == L'&' || c == L'\'' || c == L'(' || c == L')' || c == L'=' || c == L'?' || c == L'!' || c == L'~' || c == L'$' || c == L'*' || c == L'['
+        || c == L']' || c == L'"' || c == 0x2013 || c == 0x00A0;
+}
+} // namespace
+
+bool HasRtl(const std::wstring& text)
+{
+    return std::any_of(text.begin(), text.end(), IsRtlChar);
+}
+
+bool HasLtr(const std::wstring& text)
+{
+    return std::any_of(text.begin(), text.end(), IsLtrStrong);
+}
+
 std::wstring IsolateLtr(const std::wstring& text)
 {
-    const auto isRtl = [](wchar_t c) { return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFF) || c == 0x200F || c == 0x061C; };
-    const auto isSep = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n'; };
-    const auto isDigitsDots = [](const std::wstring& t)
+    if (!HasRtl(text))
     {
-        bool dot = false, digit = false;
-        for (wchar_t c : t)
-        {
-            if (c == L'.') { dot = true; }
-            else if (c >= L'0' && c <= L'9') { digit = true; }
-            else { return false; }
-        }
-
-        return dot && digit;
-    };
-    // an amount: digits with an optional decimal part or percent sign ("54", "215.1", "50%"), the unit after it joins the run
-    const auto isAmount = [](const std::wstring& t)
-    {
-        bool digit = false;
-        for (wchar_t c : t)
-        {
-            if (c >= L'0' && c <= L'9') { digit = true; }
-            else if (c != L'.' && c != L',' && c != L'%') { return false; }
-        }
-
-        return digit;
-    };
-    const auto technical = [&](const std::wstring& t)
-    {
-        std::wstring core = t;
-        while (!core.empty() && (core.back() == L'.' || core.back() == L',' || core.back() == L';' || core.back() == L')' || core.back() == L'"'))
-        {
-            core.pop_back();
-        }
-
-        if (core.empty() || std::any_of(core.begin(), core.end(), isRtl))
-        {
-            return false;
-        }
-
-        return core.find(L":\\") != std::wstring::npos || core.find(L"://") != std::wstring::npos || core.rfind(L"\\\\", 0) == 0 || isDigitsDots(core) || isAmount(core);
-    };
-
-    // split into tokens and separators
-    std::vector<std::wstring> parts;
-    for (size_t i = 0; i < text.size();)
-    {
-        const bool sep = isSep(text[i]);
-        size_t j = i;
-        while (j < text.size() && isSep(text[j]) == sep)
-        {
-            j++;
-        }
-
-        parts.push_back(text.substr(i, j - i));
-        i = j;
+        return text; // nothing to protect: plain left to right text
     }
 
     std::wstring out;
-    for (size_t i = 0; i < parts.size();)
+    size_t i = 0;
+    while (i < text.size())
     {
-        if (isSep(parts[i][0]) || !technical(parts[i]))
+        if (!IsLtrStrong(text[i]))
         {
-            out += parts[i++];
+            out.push_back(text[i++]);
             continue;
         }
 
-        // a run: the technical token and the ASCII only tokens after it ("C:\\Program Files\\App")
-        size_t last = i;
-        for (size_t k = i + 1; k + 1 < parts.size() + 1 && k < parts.size();)
+        // The run starts at a left to right letter or digit and goes on through letters, digits and connectors as long as another
+        // letter or digit follows (a Hebrew letter, a line break or the end of the text stops it).
+        size_t end = i + 1; // one past the last letter or digit of the run
+        for (size_t k = i + 1; k < text.size(); k++)
         {
-            if (isSep(parts[k][0]))
+            if (IsLtrStrong(text[k]))
             {
-                if (k + 1 < parts.size() && !std::any_of(parts[k + 1].begin(), parts[k + 1].end(), isRtl) && parts[k].find_first_of(L"\r\n") == std::wstring::npos)
-                {
-                    last = k + 1;
-                    k += 2;
-                    continue;
-                }
-
+                end = k + 1;
+            }
+            else if (!IsRunConnector(text[k]))
+            {
                 break;
             }
-
-            break;
         }
 
-        std::wstring run;
-        for (size_t k = i; k <= last; k++)
+        // a trailing backslash, slash or percent sign belongs to the run ("C:\\App\\", "50%"); so does a closing parenthesis of one opened inside it
+        int opened = 0;
+        for (size_t k = i; k < end; k++)
         {
-            run += parts[k];
+            if (text[k] == L'(') { opened++; }
+            else if (text[k] == L')' && opened > 0) { opened--; }
         }
 
-        std::wstring tail;
-        while (!run.empty() && (run.back() == L'.' || run.back() == L',' || run.back() == L';' || run.back() == L')' || run.back() == L'"'))
+        while (end < text.size() && (text[end] == L'\\' || text[end] == L'/' || text[end] == L'%' || (text[end] == L')' && opened > 0)))
         {
-            tail.insert(tail.begin(), run.back());
-            run.pop_back();
+            if (text[end] == L')') { opened--; }
+            end++;
         }
 
-        out += L"\x202A" + run + L"\x202C" + tail;
-        i = last + 1;
+        out += L"\x202A" + text.substr(i, end - i) + L"\x202C";
+        i = end;
     }
 
     return out;

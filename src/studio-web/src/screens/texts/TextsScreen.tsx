@@ -1,6 +1,6 @@
 import { Button, Input, Switch, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { Add16Regular, ArrowDownload16Regular, ArrowUpload16Regular, Search16Regular } from "@fluentui/react-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Add16Regular, ArrowDownload16Regular, ArrowUndo16Regular, ArrowUpload16Regular, ChevronDown16Regular, ChevronRight16Regular, Search16Regular } from "@fluentui/react-icons";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { DeleteNamed } from "../../components/DeleteNamed";
 import { Screen } from "../../components/layout";
@@ -11,7 +11,27 @@ import { space, typeScale } from "../../theme/tokens";
 import { languageLabel, languageOf } from "../look/languages";
 import { useCommitDraft } from "../system/parts";
 import { NameBox } from "../values/NameBox";
-import { addKeyEdits, isRtlCulture, numberedKey, readCsv, readTexts, rowMatches, setCellEdits, toCsv, type TextRow } from "./textsModel";
+import {
+  addKeyEdits,
+  builtInMatches,
+  defaultText,
+  effectiveText,
+  isModified,
+  isRtlCulture,
+  numberedKey,
+  readBuiltIn,
+  readCsv,
+  readTexts,
+  resetBuiltInEdits,
+  rowMatches,
+  setBuiltInEdits,
+  setCellEdits,
+  splitBuiltInCells,
+  toCsv,
+  type BuiltInCatalog,
+  type BuiltInRow,
+  type TextRow,
+} from "./textsModel";
 
 const useStyles = makeStyles({
   toolbar: { display: "flex", gap: space.s3, alignItems: "center", flexWrap: "wrap" },
@@ -30,7 +50,53 @@ const useStyles = makeStyles({
   hidden: { display: "none" },
   lang: { display: "flex", flexDirection: "column", gap: "1px" },
   code2: { color: tokens.colorNeutralForeground3, fontWeight: 400 },
+  section: { display: "flex", flexDirection: "column", gap: space.s2, marginBlockStart: space.s4 },
+  sectionHead: { justifyContent: "flex-start", fontWeight: 600 },
+  groupRow: { backgroundColor: tokens.colorNeutralBackground2 },
+  groupBtn: { justifyContent: "flex-start", fontWeight: 600, width: "100%" },
+  modified: { boxShadow: `inset 0 0 0 1px ${tokens.colorBrandStroke1}`, borderRadius: tokens.borderRadiusMedium },
+  cellRow: { display: "flex", alignItems: "center", gap: space.s1 },
+  mark: { color: tokens.colorBrandForeground1, ...typeScale.caption },
 });
+
+/** One editable built-in text: shows the shipped text until the project overrides it; a modified cell can go back to the shipped text. */
+function BuiltInCell({ row, culture, languages }: { row: BuiltInRow; culture: string; languages: string[] }) {
+  const store = useStore();
+  const t = useT();
+  const { locale } = useStudio();
+  const styles = useStyles();
+  const external = effectiveText(row, culture);
+  const modified = isModified(row, culture);
+  const d = useCommitDraft(external, (v) => store.edit((doc) => setBuiltInEdits(doc, row, culture, v)));
+  const lang = languageOf(culture);
+  const name = `${row.key}: ${lang ? languageLabel(lang, locale) : culture}`;
+  return (
+    <div className={styles.cellRow}>
+      <Input
+        className={mergeClasses(styles.cellInput, modified && styles.modified)}
+        dir={isRtlCulture(culture) ? "rtl" : "ltr"}
+        lang={culture}
+        value={d.draft}
+        aria-label={name}
+        aria-description={modified ? t("texts.builtIn.modifiedCell") : undefined}
+        onChange={(_, data) => d.onChange(data.value)}
+        onBlur={d.onBlur}
+        onKeyDown={(e) => e.key === "Enter" && d.onBlur()}
+      />
+      {modified && (
+        <Tooltip content={t("texts.builtIn.reset", { text: defaultText(row, culture) })} relationship="label">
+          <Button
+            size="small"
+            appearance="subtle"
+            icon={<ArrowUndo16Regular />}
+            aria-label={`${t("texts.builtIn.resetCell")}: ${name}`}
+            onClick={() => store.edit((doc) => resetBuiltInEdits(doc, row.key, culture))}
+          />
+        </Tooltip>
+      )}
+    </div>
+  );
+}
 
 /** One editable cell: the text of one key in one language, written in the direction of that language. */
 function Cell({ row, culture, languages, placeholder }: { row: TextRow; culture: string; languages: string[]; placeholder?: string }) {
@@ -68,6 +134,9 @@ export function TextsScreen() {
   const { doc } = s;
   const [query, setQuery] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [catalog, setCatalog] = useState<BuiltInCatalog | undefined>(undefined);
+  const [builtInOpen, setBuiltInOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
   const fileInput = useRef<HTMLInputElement>(null);
 
   const listed = useMemo(() => {
@@ -77,6 +146,24 @@ export function TextsScreen() {
   const product = languageOf(doc.get(["product", "language"]));
   const languages = listed.length > 0 ? listed : [product?.culture ?? "en"];
   const rows = useMemo(() => readTexts(doc.get(["texts"]), languages), [doc, languages.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The shipped texts of the built-in screens, per language of the project. Without a language server there are none to show.
+  const languagesKey = languages.join("|");
+  useEffect(() => {
+    let live = true;
+    store.client.rpc<BuiltInCatalog>("installo/builtinTexts", { languages }).then(
+      (r) => live && setCatalog(r),
+      () => live && setCatalog(undefined),
+    );
+    return () => {
+      live = false;
+    };
+  }, [store, languagesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const builtIn = useMemo(() => readBuiltIn(catalog, doc.get(["ui", "strings"]), languages), [catalog, doc, languagesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const searching = query.trim() !== "";
+  const builtInShown = onlyMissing ? [] : builtIn.map((g) => ({ ...g, rows: g.rows.filter((r) => builtInMatches(r, query, languages)) })).filter((g) => g.rows.length > 0);
+  const builtInTotal = builtIn.reduce((n, g) => n + g.rows.length, 0);
+  const builtInModified = builtIn.reduce((n, g) => n + g.rows.filter((r) => languages.some((l) => isModified(r, l))).length, 0);
+  const toggleGroup = (id: string) => setOpenGroups((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const shown = rows.filter((r) => rowMatches(r, query) && (!onlyMissing || r.missing.length > 0));
   const missingTotal = rows.filter((r) => r.missing.length > 0).length;
   const def = languages[0]!;
@@ -101,7 +188,7 @@ export function TextsScreen() {
   }, [fresh, rows, t]);
 
   const exportCsv = () => {
-    const csv = toCsv(rows, languages);
+    const csv = toCsv(rows, languages, builtIn);
     try {
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a");
@@ -112,21 +199,24 @@ export function TextsScreen() {
     } catch {
       void navigator.clipboard?.writeText(csv);
     }
-    store.notify("info", t("texts.exported", { count: rows.length }));
+    store.notify("info", t("texts.exported", { count: rows.length }) + (builtInTotal > 0 ? " " + t("texts.exportedBuiltIn", { count: builtInTotal }) : ""));
   };
 
   const importCsv = async (file: File) => {
     const content = typeof file.text === "function" ? await file.text() : await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsText(file); });
     const parsed = readCsv(content, languages);
-    const valid = parsed.cells.filter((c) => KEY_PATTERN.test(c.key));
+    const split = splitBuiltInCells(parsed.cells, builtIn);
+    const valid = split.texts.filter((c) => KEY_PATTERN.test(c.key));
     const keys = new Set(valid.map((c) => c.key));
     store.edit((d) =>
       composeEdits(d.text, [
         ...[...keys].map((k) => (x: typeof d) => (x.has(["texts", k]) ? [] : addKeyEdits(x, k))),
         ...valid.map((c) => (x: typeof d) => setCellEdits(x, c.key, c.culture, c.value, languages)),
+        ...split.builtIn.map((c) => (x: typeof d) => setBuiltInEdits(x, c.row, c.culture, c.value)),
       ]),
     );
-    store.notify("info", t("texts.imported", { count: keys.size }) + (parsed.ignored.length > 0 ? " " + t("texts.importIgnored", { columns: parsed.ignored.join(", ") }) : ""));
+    const changed = new Set(split.builtIn.filter((c) => effectiveText(c.row, c.culture) !== c.value).map((c) => c.row.key)).size;
+    store.notify("info", t("texts.imported", { count: keys.size }) + (changed > 0 ? " " + t("texts.importedBuiltIn", { count: changed }) : "") + (parsed.ignored.length > 0 ? " " + t("texts.importIgnored", { columns: parsed.ignored.join(", ") }) : ""));
   };
 
   return (
@@ -160,7 +250,7 @@ export function TextsScreen() {
         <Tooltip content={t("texts.onlyMissingRule")} relationship="description">
           <Switch checked={onlyMissing} label={t("texts.onlyMissing", { count: missingTotal })} onChange={(_, d) => setOnlyMissing(d.checked)} />
         </Tooltip>
-        <Button size="small" icon={<ArrowDownload16Regular />} disabled={rows.length === 0} onClick={exportCsv}>
+        <Button size="small" icon={<ArrowDownload16Regular />} disabled={rows.length === 0 && builtInTotal === 0} onClick={exportCsv}>
           {t("texts.export")}
         </Button>
         <Button size="small" icon={<ArrowUpload16Regular />} onClick={() => fileInput.current?.click()}>
@@ -182,9 +272,9 @@ export function TextsScreen() {
       </div>
       {rows.length === 0 ? (
         <EmptyState text={t("texts.empty")} />
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && builtInShown.length === 0 ? (
         <p className={styles.note}>{t("texts.noMatch")}</p>
-      ) : (
+      ) : shown.length === 0 ? null : (
         <div className={styles.scroll}>
           <table className={styles.table} aria-label={t("nav.texts")}>
             <thead>
@@ -234,6 +324,89 @@ export function TextsScreen() {
             </tbody>
           </table>
         </div>
+      )}
+      {builtIn.length > 0 && !onlyMissing && (searching ? builtInShown.length > 0 : true) && (
+        <section className={styles.section} aria-label={t("texts.builtIn.title")}>
+          <Button
+            appearance="subtle"
+            className={styles.sectionHead}
+            icon={builtInOpen || searching ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+            aria-expanded={builtInOpen || searching}
+            onClick={() => setBuiltInOpen(!builtInOpen)}
+          >
+            {t("texts.builtIn.title")} ({builtInTotal}
+            {builtInModified > 0 ? `, ${t("texts.builtIn.modifiedCount", { count: builtInModified })}` : ""})
+          </Button>
+          {(builtInOpen || searching) && (
+            <>
+              <p className={styles.note}>{t("texts.builtIn.intro")}</p>
+              {builtInShown.length === 0 ? (
+                <p className={styles.note}>{t("texts.noMatch")}</p>
+              ) : (
+                <div className={styles.scroll}>
+                  <table className={styles.table} aria-label={t("texts.builtIn.title")}>
+                    <thead>
+                      <tr>
+                        <th scope="col" className={mergeClasses(styles.th, styles.keyCol)}>
+                          {t("texts.key")}
+                        </th>
+                        {languages.map((l) => {
+                          const lang = languageOf(l);
+                          return (
+                            <th key={l} scope="col" className={styles.th} lang={l}>
+                              {lang ? languageLabel(lang, s.locale) : l}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {builtInShown.map((g) => {
+                        const open = searching || openGroups.has(g.id);
+                        const modifiedHere = g.rows.filter((r) => languages.some((l) => isModified(r, l))).length;
+                        return (
+                          <Fragment key={g.id}>
+                            <tr className={styles.groupRow}>
+                              <td className={styles.td} colSpan={languages.length + 1}>
+                                <Button
+                                  appearance="transparent"
+                                  size="small"
+                                  className={styles.groupBtn}
+                                  icon={open ? <ChevronDown16Regular /> : <ChevronRight16Regular />}
+                                  aria-expanded={open}
+                                  onClick={() => toggleGroup(g.id)}
+                                >
+                                  {t(`texts.group.${g.id}` as never)} ({g.rows.length}
+                                  {modifiedHere > 0 ? `, ${t("texts.builtIn.modifiedCount", { count: modifiedHere })}` : ""})
+                                </Button>
+                              </td>
+                            </tr>
+                            {open &&
+                              g.rows.map((row) => (
+                                <tr key={row.key}>
+                                  <td className={mergeClasses(styles.td, styles.keyCol)}>
+                                    <span className={styles.code}>
+                                      <bdi>{row.key}</bdi>
+                                    </span>
+                                    {languages.some((l) => isModified(row, l)) && <p className={styles.mark}>{t("texts.builtIn.modified")}</p>}
+                                  </td>
+                                  {languages.map((l) => (
+                                    <td key={l} className={styles.td}>
+                                      <BuiltInCell row={row} culture={l} languages={languages} />
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
       )}
     </Screen>
   );

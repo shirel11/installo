@@ -353,6 +353,14 @@ std::wstring DefaultInstallDir(MSIHANDLE h, const Config& cfg, bool perMachine)
         }
     }
 
+    // The page must always show a full path. GetProp returns INSTALLO_DEFAULT_DIR as the template it was written as
+    // ("[ProgramFiles64Folder]Acme\\Agent\\"), so expand its references: the value of this session first, the known folder otherwise.
+    dir = ResolveFolderTemplate(dir, h);
+    if (!dir.empty() && dir.back() != L'\\')
+    {
+        dir.push_back(L'\\');
+    }
+
     return dir;
 }
 

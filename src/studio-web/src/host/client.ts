@@ -1,4 +1,4 @@
-import { METHOD_NOT_FOUND, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
+import { METHOD_NOT_FOUND, type HostCommandName, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
 
 /** Error thrown when the host answers an rpc with an error. */
 export class RpcFailure extends Error {
@@ -58,6 +58,11 @@ export class HostClient {
 
   openFile(path: string): void {
     this.send({ type: "openFile", path });
+  }
+
+  /** Asks the host to run one of its own commands (save as, open recent, diff...). It answers by changing the document or its own windows. */
+  hostCommand(action: HostCommandName, extra: { path?: string; value?: boolean } = {}): void {
+    this.send({ type: "hostCommand", action, ...extra });
   }
 
   revealText(offset: number): void {

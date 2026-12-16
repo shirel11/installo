@@ -95,13 +95,14 @@ public static partial class PublishFolderScanner
             product = Clean(info.ProductName);
             company = Clean(info.CompanyName);
             description = Clean(info.FileDescription);
-            version = Clean(info.FileVersion);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Unreadable version info is reported as absent.
         }
 
+        // The real version: a managed apphost reports 0.0.0.0, so this also looks at the dll next to it.
+        version = ExecutableVersionReader.Read(full)?.Version;
         return new ScannedExecutable(rel, product, company, description, version, HasIcon(full));
     }
 

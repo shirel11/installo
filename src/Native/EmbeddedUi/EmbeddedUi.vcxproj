@@ -78,6 +78,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Exports.cpp" />
+    <ClCompile Include="FolderProperties.cpp" />
     <ClCompile Include="PageChecks.cpp" />
     <ClCompile Include="PagesLogic.cpp" />
     <ClCompile Include="Strings.cpp" />
@@ -85,6 +86,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Common.h" />
+    <ClInclude Include="FolderTemplate.h" />
     <ClInclude Include="PagesModel.h" />
     <ClInclude Include="ProgressTracker.h" />
   </ItemGroup>

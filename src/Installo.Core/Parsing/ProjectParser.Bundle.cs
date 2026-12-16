@@ -99,7 +99,7 @@ public static partial class ProjectParser
             return new BundleSpec();
         }
 
-        var map = new MapReader(ctx, node, "bundle", "offline", "fileName", "accent");
+        var map = new MapReader(ctx, node, "bundle", "enabled", "offline", "fileName", "accent");
         var offline = map.Bool("offline", false);
         var fileName = map.String("fileName");
         if (fileName is not null
@@ -122,9 +122,11 @@ public static partial class ProjectParser
         if (prerequisiteCount == 0)
         {
             ctx.Warning(ParseCodes.BundleWithoutPrerequisites,
-                "The 'bundle' section has no effect because there are no 'prerequisites'. A setup.exe is only built when prerequisites exist.", node);
+                "The 'bundle' section has no effect because there are no 'prerequisites'. A setup.exe is only built when prerequisites exist and bundle.enabled is true.", node);
         }
 
-        return new BundleSpec(offline, fileName, accent);
+        // Explicit enabled wins; a bundle section that tunes the setup.exe (offline, fileName, accent) also asks for it.
+        var enabled = map.Get("enabled") is not null ? map.Bool("enabled", false) : offline || fileName is not null || accent is not null;
+        return new BundleSpec(offline, fileName, accent, enabled);
     }
 }

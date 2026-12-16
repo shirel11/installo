@@ -6,12 +6,14 @@ import { FieldShell, HelpButton, SelectField, TextField } from "../components/fi
 import { str } from "../doc/model";
 import { useStore, useStudio, useT } from "../state/context";
 import type { StringKey } from "../i18n";
-import { ACTION_RUNS, HIDEABLE, SCREEN_CARD, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
+import { ACTION_RUNS, HIDEABLE, SCREEN_CARD, freeParts, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
 import { FIELD_TYPES, type PageFieldModel } from "../screens/experience/flow";
 import { resetButtons } from "../screens/experience/buttonEdits";
 import { ButtonProperties } from "./ButtonProperties";
 import { LangField } from "./LangField";
 import { MoveMenu } from "./MoveMenu";
+import { isolateRuns } from "./replica";
+import { PartProperties } from "./PartProperties";
 import { PropertyNameField } from "./PropertyNameField";
 import { CollapseButton } from "./Toolbox";
 import { iconOfNode } from "./names";
@@ -149,7 +151,12 @@ function BlockProperties({ node }: { node: BlockNode }) {
   const more = when ? <AdvancedSection>{when}</AdvancedSection> : null;
   let body: ReactNode = null;
   if (node.virtual || !dp) {
-    body = <p className={styles.note}>{node.kind === "part" ? t("designer.props.partVirtual") : t("blocks.props.virtual")}</p>;
+    body = (
+      <>
+        <p className={styles.note}>{node.kind === "part" ? t("designer.props.partVirtual") : t("blocks.props.virtual")}</p>
+        {node.kind === "part" && <PartProperties part={node.part} />}
+      </>
+    );
   } else {
     switch (node.kind) {
       case "text":
@@ -257,6 +264,7 @@ function BlockProperties({ node }: { node: BlockNode }) {
         body = (
           <>
             <p className={styles.note}>{t("blocks.props.part")}</p>
+            <PartProperties part={node.part} />
             {node.part === "logLink" && <p className={styles.note}>{t("designer.props.partFooter")}</p>}
             {more}
           </>
@@ -267,9 +275,9 @@ function BlockProperties({ node }: { node: BlockNode }) {
   return (
     <>
       <div className={styles.head}>
-        <h3 className={styles.title}>
+        <h3 className={styles.title} dir="auto">
           {iconOfNode(node)}
-          {ctl.blockName(node)}
+          {isolateRuns(ctl.blockName(node))}
         </h3>
         <p className={styles.sub}>{t("designer.props.element")}</p>
       </div>
@@ -321,6 +329,11 @@ function ScreenProperties() {
         <LangField path={[...base, "description"]} label={t("blocks.screen.description")} helpKey="designer.help.screenDescription" builtIn={std ? "description" : undefined} />
         {std === "license" && <TextField path={["product", "license"]} label={t("designer.props.licenseFile")} helpKey="designer.help.licenseFile" ltr refType="file" placeholder="LICENSE.md" />}
         {std === "finish" && <TextField path={["ui", "launchAfterInstall"]} label={t("experience.finish.launch")} helpKey="designer.help.launch" ltr refType="file" />}
+        {std === "finish" && freeParts(model).includes("launchApp") && (
+          <Button size="small" appearance="outline" icon={<Add16Regular />} onClick={() => ctl.add({ id: "part-launchApp", kind: "part", simple: true, part: "launchApp" })}>
+            {t("designer.launch.add")}
+          </Button>
+        )}
       </Group>
       <Group title={t("designer.props.layout")}>
         <Toggle path={[...base, "card"]} label={t("designer.props.card")} checked={model.card} helpKey="designer.props.cardHelp" onChange={(v) => store.setField([...base, "card"], v === (std ? SCREEN_CARD[std] : true) ? "" : v, { removeWhenEmpty: true })} />

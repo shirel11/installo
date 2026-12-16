@@ -197,7 +197,7 @@ public partial class MainWindow
     {
         if (_lastMsi is { } msi && File.Exists(msi))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + msi }, UseShellExecute = false });
+            ExplorerLauncher.Select(msi);
         }
     }
 }

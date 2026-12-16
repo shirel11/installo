@@ -57,6 +57,33 @@ namespace eui
 {
 namespace
 {
+/// Text for a standard Win32 control (check box, radio button, combo box, window title) of a right to left window, where the system reads the
+/// whole text right to left: the left to right parts get their own order. Text that is only Latin becomes one left to right run.
+std::wstring BidiText(bool rtl, const std::wstring& text)
+{
+    if (!rtl)
+    {
+        return text;
+    }
+
+    if (!pages::HasRtl(text) && pages::HasLtr(text))
+    {
+        return L"\x202A" + text + L"\x202C";
+    }
+
+    return pages::IsolateLtr(text);
+}
+
+/// Reading direction and alignment of a text in a right to left window. Text with a Hebrew or Arabic letter (or no letters at all) reads right to
+/// left and starts at the right edge. Text that is only Latin (an English label, a path, a product name such as "3-Axis Mill Controller")
+/// reads left to right, so its digits, hyphens and full stops stay where they are, and is aligned to the right edge like the rest of the page.
+void SetTextDirection(IDWriteTextFormat* fmt, bool rtl, const std::wstring& text, bool center)
+{
+    const bool latinOnly = rtl && !pages::HasRtl(text) && pages::HasLtr(text);
+    fmt->SetReadingDirection(rtl && !latinOnly ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
+    fmt->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER : latinOnly ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
+}
+
 
 constexpr float kW = 640.0f;      // client size in DIPs
 constexpr float kH = 480.0f;
@@ -73,6 +100,7 @@ constexpr UINT_PTR kAnimTimer = 1;
 constexpr UINT_PTR kCopiedTimer = 2;
 constexpr UINT_PTR kShotTimer = 3;
 constexpr UINT_PTR kSpinTimer = 4;
+constexpr UINT_PTR kShotCaptureTimer = 5;
 constexpr UINT WM_EUI_TEST = WM_APP + 5;
 constexpr UINT WM_EUI_FOOTERDONE = WM_APP + 6;
 constexpr int kFieldIdBase = 10000;  // custom page controls: 16 ids per field (main, browse, reveal, radios)
@@ -168,6 +196,7 @@ D2D1_COLOR_F SystemAccent()
     return Rgb(0x0067C0);
 }
 
+bool g_pictureMode = false; // preview only: the window exists to be captured as a PNG, so nothing may depend on activation, focus or the desktop behind it
 int g_forceDark = -1; // preview only: -1 follow the system, 0 light, 1 dark
 
 Palette MakePalette(int accentOverride)
@@ -356,7 +385,11 @@ HWND g_hoverButton = nullptr;
 class Wnd
 {
 public:
-    explicit Wnd(const Config& cfg) : cfg_(cfg) {}
+    explicit Wnd(const Config& cfg) : cfg_(cfg)
+    {
+        // every place that shows the folder (the folder page, the summary) must show a full path, never "[ProgramFiles64Folder]Name"
+        cfg_.installDir = ResolveFolderTemplate(cfg_.installDir, 0);
+    }
 
     bool Create();
     void Destroy();
@@ -930,7 +963,7 @@ void Wnd::Destroy()
 
 std::wstring Wnd::ProductTitle() const
 {
-    return cfg_.productName + L" " + Tr(Str::SetupSuffix);
+    return BidiText(rtl_, cfg_.productName + L" " + Tr(Str::SetupSuffix));
 }
 
 void Wnd::MoveCtl(int id, float x, float y, float w, float h)
@@ -976,17 +1009,18 @@ void Wnd::CreateControls()
     richEdit_ = LoadLibraryW(L"Msftedit.dll");
     HWND rich = CreateWindowExW(0, richEdit_ ? L"RICHEDIT50W" : L"EDIT", L"", WS_CHILD | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_NOHIDESEL,
                                 0, 0, 10, 10, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LICENSE)), inst, nullptr);
-    HWND accept = CreateWindowExW(rtlEx, L"BUTTON", Tr(Str::LicenseAccept), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
+    HWND accept = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, Tr(Str::LicenseAccept)).c_str(), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_ACCEPT)), inst, nullptr);
     // "Launch the program" on the success screen (ui.launchAfterInstall); checked by default
-    HWND launch = CreateWindowExW(rtlEx, L"BUTTON", Expand(Tr(Str::Launch), cfg_.productName, cfg_.productVersion).c_str(), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
+    HWND launch = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, Expand(Tr(Str::Launch), cfg_.productName, cfg_.productVersion)).c_str(), WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX | BS_MULTILINE, 0, 0, 10, 10, hwnd_,
                                   reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LAUNCH)), inst, nullptr);
     if (launch)
     {
         SendMessageW(launch, BM_SETCHECK, BST_CHECKED, 0);
     }
 
-    HWND path = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 10, 10, hwnd_,
+    // the folder stays a left to right path; in a right to left window it starts at the right edge like the custom page fields
+    HWND path = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL | (rtl_ ? ES_RIGHT : 0), 0, 0, 10, 10, hwnd_,
                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_PATH)), inst, nullptr);
     CreateFeatureTree();
     CreateCustom();
@@ -1795,8 +1829,7 @@ float Wnd::Text(const std::wstring& t, float x, float y, float w, float h, float
         return 0.0f;
     }
 
-    fmt->SetReadingDirection(rtl_ ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-    fmt->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING);
+    SetTextDirection(fmt.Get(), rtl_, clean, center);
     fmt->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     fmt->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
 
@@ -2081,7 +2114,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     const bool big = id == ID_REPAIR || id == ID_REMOVE;
     const bool disabled = (dis.itemState & ODS_DISABLED) != 0;
     const bool pressed = (dis.itemState & ODS_SELECTED) != 0;
-    const bool focus = (dis.itemState & ODS_FOCUS) != 0;
+    const bool focus = (dis.itemState & ODS_FOCUS) != 0 && !g_pictureMode;
     const bool hover = g_hoverButton == dis.hwndItem;
 
     RECT rc = dis.rcItem;
@@ -2165,6 +2198,11 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
             clean.push_back(s[i]);
         }
 
+        if (rtl_ && mn < 0)
+        {
+            clean = pages::IsolateLtr(clean); // "3-Axis" in a Hebrew caption keeps its order
+        }
+
         ComPtr<IDWriteTextFormat> fmt;
         ComPtr<IDWriteTextLayout> layout;
         if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(sizeDip), L"", &fmt)))
@@ -2172,8 +2210,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
             return layout;
         }
 
-        fmt->SetReadingDirection(rtl_ ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-        fmt->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER : DWRITE_TEXT_ALIGNMENT_LEADING);
+        SetTextDirection(fmt.Get(), rtl_, clean, center);
         fmt->SetParagraphAlignment(vcenter ? DWRITE_PARAGRAPH_ALIGNMENT_CENTER : DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
@@ -3038,7 +3075,17 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         else if (wp == kShotTimer)
         {
+            // A picture must not depend on whether Windows happened to activate the off screen window in the meantime (active title bar and
+            // backdrop tint, focus rectangle on the default button): draw it as an inactive window without focus cues, then capture.
             KillTimer(hwnd, kShotTimer);
+            DefWindowProcW(hwnd, WM_NCACTIVATE, FALSE, 0);
+            SendMessageW(hwnd, WM_UPDATEUISTATE, MAKEWPARAM(UIS_SET, UISF_HIDEFOCUS), 0);
+            RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+            SetTimer(hwnd, kShotCaptureTimer, 150, nullptr);
+        }
+        else if (wp == kShotCaptureTimer)
+        {
+            KillTimer(hwnd, kShotCaptureTimer);
             Capture(shotPath_.c_str());
             DestroyWindow(hwnd);
         }
@@ -3062,6 +3109,13 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             SetWindowTextW(Ctl(ID_COPY), Tr(Str::CopyDetails));
         }
         return 0;
+    case WM_NCACTIVATE:
+        if (g_pictureMode && wp != FALSE)
+        {
+            return DefWindowProcW(hwnd, msg, FALSE, lp); // picture mode: always drawn inactive (see kShotTimer)
+        }
+
+        break;
     case WM_EUI_UPDATE:
         State().updatePending = false;
         OnProgressUpdate();
@@ -3497,7 +3551,7 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
     switch (field.type)
     {
     case pages::FieldType::Checkbox:
-        fv.main = CreateWindowExW(rtlEx, L"BUTTON", field.label.c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
+        fv.main = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, field.label).c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
                                   0, 0, 10, 10, host_, idOf(0), inst, nullptr);
         SendMessageW(fv.main, BM_SETCHECK, fv.value == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
         break;
@@ -3512,7 +3566,7 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
                     style |= WS_GROUP | WS_TABSTOP;
                 }
 
-                HWND r = CreateWindowExW(rtlEx, L"BUTTON", field.options[i].c_str(), style, 0, 0, 10, 10, host_, idOf(3 + static_cast<int>(i)), inst, nullptr);
+                HWND r = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, field.options[i]).c_str(), style, 0, 0, 10, 10, host_, idOf(3 + static_cast<int>(i)), inst, nullptr);
                 SendMessageW(r, BM_SETCHECK, field.options[i] == fv.value ? BST_CHECKED : BST_UNCHECKED, 0);
                 fv.radios.push_back(r);
             }
@@ -3523,12 +3577,15 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
         {
             fv.main = CreateWindowExW(rtl_ ? WS_EX_RIGHT : 0, L"COMBOBOX", L"", WS_CHILD | WS_TABSTOP | WS_GROUP | WS_VSCROLL | CBS_DROPDOWNLIST | CBS_HASSTRINGS,
                                       0, 0, 10, 10, host_, idOf(0), inst, nullptr);
-            for (const auto& o : field.options)
+            for (size_t i = 0; i < field.options.size(); i++)
             {
-                SendMessageW(fv.main, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(o.c_str()));
+                const std::wstring shown = BidiText(rtl_, field.options[i]);
+                SendMessageW(fv.main, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(shown.c_str()));
+                if (field.options[i] == fv.value)
+                {
+                    SendMessageW(fv.main, CB_SETCURSEL, i, 0);
+                }
             }
-
-            SendMessageW(fv.main, CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(fv.value.c_str()));
         }
 
         break;
@@ -4900,7 +4957,18 @@ std::wstring Wnd::ExpandText(const std::wstring& text) const
             return cfg_.productVersion;
         }
 
-        return LiveProp(name);
+        if (name == L"INSTALLDIR" && !dir_.empty())
+        {
+            return dir_; // the folder as it is on the folder page (a resolved path), also after the user changed it
+        }
+
+        std::wstring value = LiveProp(name);
+        if (value.empty() && FolderPropertyValue(name, value))
+        {
+            value.push_back(L'\\'); // a standard folder the session has not costed yet: the path, never the bracket text
+        }
+
+        return value;
     });
 }
 
@@ -5604,8 +5672,7 @@ void Wnd::DrawBlockText(const DRAWITEMSTRUCT& dis)
         return;
     }
 
-    fmt->SetReadingDirection(rtl_ ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT);
-    fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    SetTextDirection(fmt.Get(), rtl_, text, false);
     fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), static_cast<float>(w), static_cast<float>(h), &layout)))
     {
@@ -5628,7 +5695,7 @@ void Wnd::DrawBlockText(const DRAWITEMSTRUCT& dis)
     rt_->Clear(HostBg());
     brush_->SetColor(color);
     rt_->DrawTextLayout(D2D1::Point2F(0.0f, 0.0f), layout.Get(), brush_.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    if (info.link && (dis.itemState & ODS_FOCUS) != 0)
+    if (info.link && (dis.itemState & ODS_FOCUS) != 0 && !g_pictureMode)
     {
         brush_->SetColor(pal_.highContrast ? pal_.text : pal_.accent);
         rt_->DrawRectangle(D2D1::RectF(1.0f, 1.0f, static_cast<float>(w) - 1.0f, static_cast<float>(h) - 1.0f), brush_.Get(), 1.5f * scale_);
@@ -5656,7 +5723,15 @@ void Wnd::DrawWelcomeHero()
     else
     {
         FillR(kMargin, y, 72.0f, 72.0f, pal_.accent, 16.0f);
-        const std::wstring letter = product.empty() ? L"I" : std::wstring(1, product[0]);
+        const auto isMark = [](wchar_t c) { return c == 0x200E || c == 0x200F || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069); };
+        const size_t first = product.find_first_not_of(L" \t");
+        size_t at = first;
+        while (at != std::wstring::npos && at < product.size() && isMark(product[at]))
+        {
+            at++; // a direction mark is not a letter
+        }
+
+        const std::wstring letter = at == std::wstring::npos || at >= product.size() ? std::wstring(L"I") : std::wstring(1, product[at]);
         Text(letter, kMargin, y, 72.0f, 72.0f, 36.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.accentText, true, false, true, false, true);
     }
 
@@ -6889,24 +6964,43 @@ const char kSamplePages[] = u8R"JSON({"version":1,"pages":[
 
 std::string ReadWholeFile(const std::wstring& path)
 {
-    std::string data;
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE)
+    // A file the caller has just written can be held for a moment by a virus scanner or the indexer: share with everybody and try again
+    // for a short while instead of drawing the sample project because one open failed (the picture of a preview must not depend on timing).
+    for (int attempt = 0; attempt < 40; attempt++)
     {
-        return data;
+        HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE)
+        {
+            const DWORD error = GetLastError();
+            if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION)
+            {
+                return std::string(); // missing file: nothing to wait for
+            }
+
+            Sleep(50);
+            continue;
+        }
+
+        std::string data;
+        LARGE_INTEGER size{};
+        if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 4 * 1024 * 1024)
+        {
+            data.resize(static_cast<size_t>(size.QuadPart));
+            DWORD read = 0;
+            ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr);
+            data.resize(read);
+        }
+
+        CloseHandle(f);
+        if (!data.empty() || (size.QuadPart == 0 && attempt >= 2))
+        {
+            return data;
+        }
+
+        Sleep(50);
     }
 
-    LARGE_INTEGER size{};
-    if (GetFileSizeEx(f, &size) && size.QuadPart > 0 && size.QuadPart < 4 * 1024 * 1024)
-    {
-        data.resize(static_cast<size_t>(size.QuadPart));
-        DWORD read = 0;
-        ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &read, nullptr);
-        data.resize(read);
-    }
-
-    CloseHandle(f);
-    return data;
+    return std::string();
 }
 
 std::wstring Utf8ToWide(const std::string& text)
@@ -7079,6 +7173,7 @@ void UiPreviewRun(const wchar_t* commandLine)
     }
 
     const std::wstring dark = get(L"dark");
+    g_pictureMode = !get(L"shot").empty();
     g_forceDark = dark.empty() ? -1 : (dark == L"1" ? 1 : 0);
     const std::wstring page = get(L"page");
     Page p = Page::Welcome;
@@ -7141,6 +7236,11 @@ void UiPreviewRun(const wchar_t* commandLine)
             // Studio asks for a picture only: keep the window off screen, out of the taskbar and never active.
             SetWindowLongPtrW(wnd.Hwnd(), GWL_EXSTYLE, (GetWindowLongPtrW(wnd.Hwnd(), GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
             SetWindowPos(wnd.Hwnd(), nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+
+        if (shotOnly)
+        {
+            EnableWindow(wnd.Hwnd(), FALSE); // the picture window takes no keys or clicks: a key typed in another program must not change the page
         }
 
         ShowWindow(wnd.Hwnd(), shotOnly ? SW_SHOWNOACTIVATE : SW_SHOW);
