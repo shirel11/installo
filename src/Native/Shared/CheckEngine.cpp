@@ -735,6 +735,31 @@ bool IsRefusedRoot(const std::wstring& rawPath)
         }
     }
 
+    // A 32-bit process is told that "Program Files" is "Program Files (x86)" and gets no answer for the 64-bit folder ids,
+    // so the 64-bit folders are also read from the 64-bit view of the registry, which every process can open.
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS)
+    {
+        bool hit = false;
+        for (const wchar_t* name : {L"ProgramFilesDir", L"CommonFilesDir", L"ProgramFilesDir (x86)", L"CommonFilesDir (x86)", L"ProgramW6432Dir", L"CommonW6432Dir"})
+        {
+            wchar_t value[MAX_PATH]{};
+            DWORD size = sizeof(value) - sizeof(wchar_t), type = 0;
+            if (!hit && RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(value), &size) == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ))
+            {
+                wchar_t expanded[MAX_PATH]{};
+                const DWORD e = ExpandEnvironmentStringsW(value, expanded, MAX_PATH);
+                hit = same(e > 0 && e <= MAX_PATH ? expanded : value);
+            }
+        }
+
+        RegCloseKey(key);
+        if (hit)
+        {
+            return true;
+        }
+    }
+
     // any "<drive>:\Users\<name>" profile root, and the Windows folder tree itself
     const size_t afterDrive = path.size() > 3 ? 3 : 0;
     if (afterDrive > 0 && path[1] == L':' && _wcsnicmp(path.c_str() + 3, L"Users\\", 6) == 0)
