@@ -19,6 +19,8 @@ export interface Session {
   selection: Map<string, string | null>;
   /** The language the canvas shows, kept from one screen to the next. */
   lang?: "en" | "he";
+  /** The flow the strip and the canvas preview: a new install or an upgrade. */
+  flowView?: "install" | "upgrade";
 }
 
 const sessions = new WeakMap<object, Session>();

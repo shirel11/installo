@@ -1268,4 +1268,14 @@ UINT Commit(MSIHANDLE h) {
     return ERROR_SUCCESS;
 }
 
+namespace internal {
+std::wstring NewToken() { return installo::NewToken(); }
+std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs) { return installo::BuildTemplate(h, raw, refs); }
+std::wstring FetchString(MSIHANDLE record, unsigned field) { return installo::FetchString(record, field); }
+std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) { return installo::AuthoredDefault(database, name); }
+void AppendCommitRecord(MSIHANDLE h, const Record& record) { installo::AppendCommitRecord(h, record); }
+std::wstring JournalDirectory() { return journal::JournalDirectory(); }
+void ProtectedDirectory(const std::wstring& path) { journal::CreateProtectedDirectory(path); }
+}  // namespace internal
+
 }  // namespace installo

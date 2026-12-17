@@ -108,6 +108,13 @@ public static partial class MsiExplainer
             ServicesControlled = ServiceControls(db, installedNames),
             Registry = registry,
             Environment = Environment(db),
+            Checks = db.TableExists("InstalloCheck")
+                ? [.. db.ReadRows("InstalloCheck", "Position", "Kind", "Severity", "Message").OrderBy(r => int.TryParse(r[0], out var n) ? n : 0).Select(r => $"{r[1]}{(r[2] == "Warning" ? " (warning)" : "")}: {r[3]}")]
+                : [],
+            Steps = db.TableExists("InstalloStep")
+                ? [.. db.ReadRows("InstalloStep", "Stage", "Position", "Name", "Kind", "On", "Source", "Target").OrderBy(r => int.TryParse(r[0], out var st) ? st : 0).ThenBy(r => int.TryParse(r[1], out var n) ? n : 0)
+                    .Select(r => $"{r[2]} ({(r[0] == "0" ? "before the files" : r[0] == "2" ? "at the end" : "after the files")}, on {r[4]}): {r[3]} {r[5]}{(string.IsNullOrEmpty(r[6]) ? "" : " -> " + r[6])}")]
+                : [],
             CustomActions = actions,
             EmbeddedBinaries = binaries,
             LaunchConditions = db.ReadRows("LaunchCondition", "Condition", "Description").Select(r => new ExplainedLaunchCondition(r[0] ?? "", r[1])).ToList(),

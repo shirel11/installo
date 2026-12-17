@@ -20,11 +20,23 @@ internal sealed class ParseContext(string file)
     /// <summary>The <c>goto</c> targets of footer buttons, checked once all pages are read (see <c>ProjectParser.CheckButtonTargets</c>).</summary>
     public List<(string Target, YamlNode Node)> ButtonGotos { get; } = [];
 
+    /// <summary>The properties that screen action rules write with <c>set</c>: they count as defined for the conditions that read them.</summary>
+    public HashSet<string> SetProperties { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The <c>open</c> values that were written as exactly one <c>${asset:Name}</c> reference (filled while the variables are expanded, by node identity).
+    /// Such a value means "open this file, carried inside the installer"; see <c>docs/ui-blocks.md</c>, "Open a bundled file".
+    /// </summary>
+    public HashSet<YamlNode> BundledOpens { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>Where the model objects were written, handed to the project so the builder can report exact locations.</summary>
     public SourceMap Locations { get; } = new();
 
     /// <summary>The conditions found while reading (text and the YAML value), checked for undefined properties once the whole project is read.</summary>
     public List<(string Text, YamlNode Node)> Conditions { get; } = [];
+
+    /// <summary>Ids of the checks read so far (they must be unique across the whole file).</summary>
+    public HashSet<string> CheckIds { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Remembers where <paramref name="model"/> was written and returns it.</summary>
     public T At<T>(T model, YamlNode node) where T : class

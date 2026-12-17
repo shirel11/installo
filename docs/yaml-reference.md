@@ -50,6 +50,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| [`checks`](#top-level-keys) | list of object ([check](#check)) | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
+| [`steps`](#top-level-keys) | list of object ([step](#step)) | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | [`requirements`](#top-level-keys) | object ([requirements](#requirements)) | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
 | [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
@@ -102,6 +104,8 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| `checks` | list of object ([check](#check)) | no | - | - | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
+| `steps` | list of object ([step](#step)) | no | - | - | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | `requirements` | object ([requirements](#requirements)) | no | - | - | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
 | `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
@@ -314,6 +318,7 @@ Upgrade behaviour.
 | `allowDowngrade` | boolean | no | `false` | - | Allow installing an older version over a newer one. |
 | `allowSameVersionUpgrade` | boolean | no | `false` | - | Allow reinstalling the same version as an upgrade. |
 | `baseline` | string | no | - | - | Previous released MSI (relative to this file) that the Upgrade Guard compares against. |
+| `replace` | enum | no | `"all"` | `all`, `changed` | Which files an upgrade replaces. all: the old version is removed first and every file of the new version is installed (default). changed: the new version is installed over the old one and the old product is removed afterwards, so Windows Installer replaces only the files that differ and keeps the others untouched. Needs the same component GUIDs in both versions, which Installo guarantees. Not combinable with allowDowngrade or with a fixed productCode; uninstall scripts and instrumentation with duringUpgrade are not allowed. See docs/upgrades.md. |
 
 No other keys are allowed.
 
@@ -376,9 +381,11 @@ Edits of one standard screen of the modern UI.
 | `title` | string | no | - | min length 1 | Replaces the screen title. |
 | `description` | string | no | - | - | Replaces the text under the title. |
 | `hidden` | boolean | no | `false` | - | Skips the screen (welcome, folder and ready only). |
+| `flow` | enum | no | `"both"` | `both`, `install`, `upgrade` | welcome, license, folder, features and ready only: shown in a new install only, in an upgrade only, or in both. An error on progress, finish, fail, cancel and maint. See docs/ui-blocks.md, Flows. |
 | `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Replaces the layout of the screen. Must keep the required parts of the screen. |
 | `card` | boolean | no | - | - | Put the blocks on the bordered card. Default: true for license and features, false for the other screens. |
 | `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
+| `actions` | list of object ([screenAction](#screenaction)) | no | - | - | Rules that run on a trigger (modern UI only). Not on the progress and features screens. See docs/ui-blocks.md, Actions. |
 
 No other keys are allowed.
 
@@ -386,7 +393,44 @@ No other keys are allowed.
 
 Used by: `ui.screens.welcome.blocks`, `ui.screens.welcome.blocks.blocks`, `ui.screens.welcome.blocks.columns`, `pages.blocks`.
 
-One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer or part says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.
+One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer, part, button, divider, callout or list says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.
+
+## blockId
+
+Used by: `ui.screens.welcome.blocks.id`.
+
+Id of a block: lower case letters, digits, _ and -, at most 32 characters, unique on its screen. The target of an actions rule with on: click. Required on a button.
+
+## appearance
+
+Used by: `ui.screens.welcome.blocks.appearance`, `ui.screens.welcome.blocks.field.appearance`.
+
+Look of one block (docs/ui-blocks.md, Appearance). Every key is optional. Which keys apply to which kind of block is checked when the file is read: a key that does not apply is an error that names the key and the block.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `size` | number | no | - | - | Text size in points. |
+| `weight` | enum | no | - | `normal`, `semibold`, `bold` |  |
+| `italic` | boolean | no | - | - |  |
+| `underline` | boolean | no | - | - |  |
+| `color` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | Text color (the line color of a divider). |
+| `background` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | #RRGGBB (fixed) or a theme color name that follows the light and the dark theme. |
+| `border` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | #RRGGBB (fixed) or a theme color name that follows the light and the dark theme. |
+| `borderWidth` | integer | no | - | - |  |
+| `radius` | integer | no | - | - |  |
+| `padding` | integer | no | - | - |  |
+| `align` | enum | no | - | `start`, `center`, `end` | start and end follow the reading direction. |
+| `width` | integer | no | - | - | Percent of the column. |
+| `spaceBefore` | integer | no | - | - | DIPs added to the standard 8 gap above. |
+| `spaceAfter` | integer | no | - | - | DIPs added to the standard 8 gap below. |
+
+No other keys are allowed.
+
+## color
+
+Used by: `ui.screens.welcome.blocks.appearance.color`, `ui.screens.welcome.blocks.appearance.background`, `ui.screens.welcome.blocks.appearance.border`.
+
+#RRGGBB (fixed) or a theme color name that follows the light and the dark theme.
 
 ## pageField
 
@@ -398,7 +442,7 @@ One input. Its value is stored in the public property named by id.
 |---|---|---|---|---|---|
 | `id` | string | yes | - | pattern `^[A-Z_][A-Z0-9_]{0,71}$` | Public property name (upper case), unique across all pages. |
 | `label` | string | no | - | - | Label next to the input. Defaults to the id. |
-| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email` |  |
+| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email`, `multiline` |  |
 | `default` | string or number or boolean | no | - | - | Initial value. Ignored for password. For a checkbox use true or false. |
 | `required` | boolean | no | `false` | - | The page cannot continue while the field is empty. |
 | `when` | string | no | - | min length 1 | MSI condition. The field is shown only when it holds, for example DB_AUTH = "SQL". |
@@ -407,12 +451,46 @@ One input. Its value is stored in the public property named by id.
 | `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
 | `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
 | `hint` | string | no | - | - | Help text under the input. |
+| `rows` | integer | no | `3` | - | Visible lines of a multiline field. |
+| `checks` | list of object ([check](#check)) | no | - | - | Validations of the value of this field, run when the user presses Next and again when the install starts. The value tested is the field (no value key). |
+| `appearance` | object ([appearance](#appearance)) | no | - | - | Look of the label (blocks only, not on a page written with fields). |
+
+No other keys are allowed.
+
+## check
+
+Used by: `ui.screens.welcome.blocks.field.checks`, `checks`.
+
+A validation. Give exactly one kind: folderExists, fileExists, contains, notContains, empty, writable, freeSpaceMb, matches, equals, notEquals, portFree, reachable or script.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | no | - | pattern `^[a-z0-9_-]{1,32}$` | Optional name, unique among the checks. |
+| `message` | string | yes | - | - | Shown when the check fails. May be a ${text:key} reference and may use [PROPERTY]. |
+| `when` | string | no | - | - | MSI condition; the check is skipped when it does not hold. |
+| `severity` | enum | no | `"error"` | `error`, `warning` | A warning shows the message with Continue anyway and never fails a silent install. |
+| `value` | string | no | - | - | Top-level checks only: the text that is tested, for example [INSTALLDIR]. |
+| `on` | string | no | - | - | Top-level checks only: the screen (welcome, license, folder, features, ready) or the page id whose Next runs the check. Default ready. |
+| `folderExists` | boolean | no | - | - | The value is (true) or is not (false) an existing folder. |
+| `fileExists` | boolean | no | - | - | The value is (true) or is not (false) an existing file. |
+| `contains` | string or array | no | - | - | Every listed relative path (wildcards allowed) exists inside the folder. |
+| `notContains` | string or array | no | - | - | None of the listed relative paths exists inside the folder. |
+| `empty` | boolean | no | - | - | The folder is (true) or is not (false) empty. |
+| `writable` | constant | no | - | `true` | A file can be created in the folder. |
+| `freeSpaceMb` | integer | no | - | - | The drive of the path has at least this many megabytes free. |
+| `matches` | string | no | - | - | The value matches this regular expression. |
+| `equals` | string | no | - | - | The value equals this text (case-insensitive, [PROPERTY] allowed). |
+| `notEquals` | string | no | - | - | The value differs from this text (case-insensitive, [PROPERTY] allowed). |
+| `portFree` | constant | no | - | `true` | The TCP port number in the value is free on this machine. |
+| `reachable` | constant | no | - | `true` | An http(s) GET of the value answers below 400 within 5 seconds. |
+| `script` | string | no | - | - | A PowerShell file (write ${asset:Name}); the check passes when it exits with 0. Its last output line replaces message when not empty. |
+| `arguments` | string | no | - | - | Script only: arguments with [PROPERTY]; every space separated token becomes one quoted argument. Default: the value. |
 
 No other keys are allowed.
 
 ## pageAction
 
-Used by: `ui.screens.welcome.blocks.action`, `pages.actions`.
+Used by: `ui.screens.welcome.blocks.action`.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -427,6 +505,31 @@ No other keys are allowed.
 Used by: `ui.screens.welcome.buttons`, `pages.buttons`.
 
 A footer button: a standard one (button: back, next or cancel) or a custom one (id, text, action).
+
+## screenAction
+
+Used by: `ui.screens.welcome.actions`.
+
+One rule of an actions list: when the trigger happens (and when holds) the one action it names runs. Rules run in list order.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `on` | enum | yes | - | `enter`, `next`, `change`, `click` | enter: the screen is shown (also coming back with Back). next: the user leaves forward (Next, Install, or Finish), after validation. change: the value of the field in target changed (edit boxes: when they lose focus or Enter is pressed). click: the link in target was clicked. |
+| `target` | string | no | - | min length 1 | change: the id of a field on this screen. click: the id of a link on this screen. Not allowed with enter and next. |
+| `when` | string | no | - | min length 1 | MSI condition. The rule runs only when it holds (read right before the rule runs). |
+| `open` | string | no | - | min length 1 | An https address, or (finish screen only, after a successful install) the path of an installed file relative to the install folder, for example docs/ReleaseNotes.html (the build checks that the package installs it). Or ${asset:Name}: a single file that the installer carries and opens from a temporary copy, on any screen and any trigger (documents only, not programs or scripts; over 5 MB is a warning). [PROPERTY] references are replaced. |
+| `run` | string | no | - | min length 1 | A command started without a shell in the installer UI's user context (never elevated by Installo). Modern UI only. |
+| `args` | string | no | - | - | Arguments of run; [PROPERTY] references are replaced. |
+| `wait` | boolean | no | `false` | - | Wait for the command to end (the screen is busy meanwhile; a closing result screen closes after it). |
+| `goto` | string | no | - | min length 1 | A custom page id or a standard screen (welcome, license, folder, features, ready). Ends the rules of that trigger; on next it replaces the normal next screen. Not on finish, fail, cancel and maint. |
+| `copy` | string | no | - | min length 1 | Text put on the clipboard; [PROPERTY] references are replaced. |
+| `set` | string | no | - | pattern `^[A-Z_][A-Z0-9_]{0,39}$` | A public property to write on the UI side. Every when and [PROPERTY] text sees it, the screen is laid out again, and it is passed to the install with the field values. |
+| `value` | string | no | - | - | The value set writes (empty clears the property). [PROPERTY] references are replaced. |
+| `message` | string | no | - | min length 1 | A message box owned by the installer window with one OK button. [PROPERTY] references are replaced. |
+| `title` | string | no | - | - | Title of the message box (default: the product name). |
+| `kind` | enum | no | `"info"` | `info`, `warning`, `error` | Icon of the message box. |
+
+No other keys are allowed.
 
 ## signing
 
@@ -802,6 +905,48 @@ Allowed values:
 
 `install`, `upgrade`, `uninstall`, `repair`
 
+## step
+
+Used by: `steps`.
+
+An operation during the install. Give exactly one kind: copy, createFolder, delete, writeFile, run or closeApp.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[a-z0-9_-]{1,32}$` | Unique name; the manifest of what the step created is keyed by it. |
+| `at` | enum | no | `"afterFiles"` | `beforeFiles`, `afterFiles`, `end` | Where the step runs. |
+| `on` | [stepPhase](#stepphase) or list of [stepPhase](#stepphase) | no | - | see [stepPhase](#stepphase); at least 1 item(s); items: see [stepPhase](#stepphase) | The kinds of setup the step runs in: install (first install only), upgrade (an older version is replaced), repair, uninstall. One value or a list. Default install. |
+| `when` | string | no | - | - | MSI condition. |
+| `status` | string | no | - | - | Text on the progress screen. May be a ${text:key} reference. |
+| `onError` | enum | no | `"fail"` | `fail`, `continue` | fail rolls the install back; continue logs the failure. |
+| `copy` | string | no | - | - | A file or folder to copy (text with [PROPERTY]); needs to. |
+| `createFolder` | string | no | - | - | A folder to create, with its parents. |
+| `delete` | string | no | - | - | A file or the content of a folder to delete. Cannot be undone. |
+| `writeFile` | string | no | - | - | A text file to write; needs content. |
+| `run` | string | no | - | - | An installed file (.ps1, .exe, .cmd, .bat) or ${asset:Name} for a bundled .ps1. |
+| `closeApp` | string | no | - | - | The file name of a running program to close, for example Mill.exe. |
+| `to` | string | no | - | - | copy: the destination folder. A relative path is inside the install folder. |
+| `include` | string or array | no | - | - | copy, delete: only entries that match one of these patterns. |
+| `exclude` | string or array | no | - | - | copy, delete: skip entries that match one of these patterns. |
+| `overwrite` | enum | no | `"always"` | `always`, `never`, `newer` | copy, writeFile: what to do with an existing file. |
+| `onUninstall` | enum | no | `"remove"` | `remove`, `keep` | copy, createFolder, writeFile: remove what the step created when the product is removed, or keep it. |
+| `content` | string | no | - | - | writeFile: the text, with [PROPERTY]. |
+| `encoding` | enum | no | `"utf8"` | `utf8`, `utf8Bom`, `utf16`, `ansi` | writeFile: the encoding. |
+| `arguments` | string | no | - | - | run: arguments; every space separated token becomes one quoted argument. |
+| `rollback` | string | no | - | - | run: a file that undoes the step on rollback and uninstall. |
+| `rollbackArguments` | string | no | - | - | run: arguments of the rollback file. |
+| `asUser` | boolean | no | `false` | - | run: run as the installing user instead of LocalSystem. |
+
+No other keys are allowed.
+
+## stepPhase
+
+Used by: `steps.on`.
+
+Allowed values:
+
+`install`, `upgrade`, `repair`, `uninstall`
+
 ## requirements
 
 Used by: `requirements`.
@@ -892,9 +1037,10 @@ A custom wizard page built from fields, or from blocks for a free layout. Give f
 | `description` | string | no | - | - | Text under the title. |
 | `when` | string | no | - | min length 1 | MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = "SQL". |
 | `card` | boolean | no | `true` | - | Put the content on the bordered card. |
+| `flow` | enum | no | `"both"` | `both`, `install`, `upgrade` | Shown in a new install only, in an upgrade only (an older version was found), or in both. The page is skipped in the other setup in both directions. The values of the fields of an install-only page are remembered for the upgrade (never passwords). See docs/ui-blocks.md, Flows. |
 | `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
 | `fields` | list of object ([pageField](#pagefield)) | no | - | at least 1 item(s) |  |
-| `actions` | list of object ([pageAction](#pageaction)) | no | - | - | Buttons that run a built-in check (modern UI only). |
+| `actions` | list of any | no | - | - | On a page written with fields: buttons that run a built-in check (modern UI only). On a page written with blocks: the rules that run on a trigger (see docs/ui-blocks.md, Actions); the test buttons are then action blocks. |
 | `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Layout of the page, top to bottom. Replaces fields and actions (use field and action blocks). See docs/ui-blocks.md. |
 
 No other keys are allowed.

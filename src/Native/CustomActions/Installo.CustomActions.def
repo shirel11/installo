@@ -33,4 +33,11 @@ EXPORTS
     Installo_SqlRemoveSchedule
     Installo_SqlRemoveExecute
     Installo_SqlRemoveRollback
+    Installo_InheritInstallDir
     Installo_Commit
+    Installo_Checks
+    Installo_StepBeforeSchedule
+    Installo_StepAfterSchedule
+    Installo_StepEndSchedule
+    Installo_StepExecute
+    Installo_StepRollback

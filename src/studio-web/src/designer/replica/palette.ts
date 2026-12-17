@@ -14,6 +14,7 @@ interface Palette {
   disabled: string;
   error: string;
   success: string;
+  warning: string;
   field: string;
 }
 
@@ -30,6 +31,7 @@ export const LIGHT: Palette = {
   disabled: "#A0A0A0",
   error: "#C42B1C",
   success: "#107C10",
+  warning: "#9D5D00",
   field: "#FFFFFF",
 };
 
@@ -46,6 +48,7 @@ export const DARK: Palette = {
   disabled: "#7C7C7C",
   error: "#FF99A4",
   success: "#6CCB5F",
+  warning: "#FCE100",
   field: "#333333",
 };
 
@@ -104,6 +107,7 @@ export function paletteVars(dark: boolean, accent?: string): CSSProperties {
     "--ir-disabled": p.disabled,
     "--ir-error": p.error,
     "--ir-success": p.success,
+    "--ir-warning": p.warning,
     "--ir-field": p.field,
     "--ir-accent": a.accent,
     "--ir-accent-text": a.accentText,

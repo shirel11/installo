@@ -80,6 +80,24 @@ public static partial class NativeCustomActions
     /// <summary>Sequence number of the commit action (just before <c>InstallFinalize</c> at 6600).</summary>
     public const int CommitSequence = 6590;
 
+    /// <summary>Name of the immediate action that proposes the folder of the installed older version (see <see cref="NativeCustomActionSpecs.InheritInstallLocation"/>).</summary>
+    public const string InheritInstallDirAction = "InstalloInheritInstallDir";
+
+    /// <summary>Export of <see cref="InheritInstallDirAction"/>.</summary>
+    public const string InheritInstallDirExport = "Installo_InheritInstallDir";
+
+    /// <summary>
+    /// Sequence number of <see cref="InheritInstallDirAction"/> in the UI and execute sequences: after FindRelatedProducts (25), before AppSearch (50),
+    /// LaunchConditions (100) and CostInitialize (800), which is where INSTALLDIR is resolved.
+    /// </summary>
+    public const int InheritInstallDirSequence = 30;
+
+    /// <summary>
+    /// Condition of <see cref="InheritInstallDirAction"/>: an older version was found, the caller did not give INSTALLDIR and this is a first install of this
+    /// package. An INSTALLDIR on the command line (or set by the UI before the sequence) therefore always wins.
+    /// </summary>
+    public const string InheritInstallDirCondition = "INSTALLO_OLDER_FOUND AND NOT INSTALLDIR AND NOT Installed";
+
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_.]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The features: name, table, first sequence number (scheduler, rollback and execute use base, base+1, base+2).</summary>
@@ -131,7 +149,8 @@ public static partial class NativeCustomActions
     /// <summary>Names of every function the DLL must export (what <c>CustomAction.Target</c> refers to).</summary>
     public static IReadOnlyList<string> ExportedFunctionNames { get; } =
         [.. Features.SelectMany(f => new[] { $"Installo_{f.Name}Schedule", $"Installo_{f.Name}Execute", $"Installo_{f.Name}Rollback" }),
-            .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport];
+            .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport, InheritInstallDirExport,
+            ChecksExport, StepExecuteExport, StepRollbackExport, .. StepScheduleExports];
 
     /// <summary>
     /// Finds the built DLL for a package platform. Search order: <c>%INSTALLO_NATIVE_CA_DIR%\&lt;platform&gt;</c>,
@@ -203,7 +222,7 @@ public static partial class NativeCustomActions
         }
 
         rowsByFeature.RemoveAll(f => f.Rows.Count == 0);
-        if (rowsByFeature.Count == 0)
+        if (rowsByFeature.Count == 0 && !specs.InheritInstallLocation && specs.Checks.Count == 0 && specs.Steps.Count == 0)
         {
             return new NativeCustomActionPlan([]);
         }
@@ -236,16 +255,38 @@ public static partial class NativeCustomActions
             }
         }
 
-        customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
-        sequence.Add([CommitAction, $"{CommitAction}<>\"\"", CommitSequence]);
+        if (rowsByFeature.Count > 0)
+        {
+            customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
+            sequence.Add([CommitAction, $"{CommitAction}<>\"\"", CommitSequence]);
+        }
+
+        List<object?[]> uiSequence = [];
+        if (specs.InheritInstallLocation)
+        {
+            // Immediate, in both sequences: the UI sequence for dialogs, the execute sequence for silent installs.
+            customActions.Add(ActionRow(InheritInstallDirAction, TypeImmediate, InheritInstallDirExport));
+            sequence.Add([InheritInstallDirAction, InheritInstallDirCondition, InheritInstallDirSequence]);
+            uiSequence.Add([InheritInstallDirAction, InheritInstallDirCondition, InheritInstallDirSequence]);
+        }
+
+        var extraBinary = new List<object?[]>();
+        var extraTables = new List<TableRows>();
+        AddChecksAndSteps(specs, customActions, sequence, extraBinary, extraTables);
 
         var tables = new List<TableRows>
         {
-            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile })], false),
+            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile }), .. extraBinary], false),
             new(MsiTables.CustomAction, customActions, false),
             new(MsiTables.InstallExecuteSequence, sequence, false),
         };
+        if (uiSequence.Count > 0)
+        {
+            tables.Add(new TableRows(MsiTables.InstallUISequence, uiSequence, false));
+        }
+
         tables.AddRange(rowsByFeature.DistinctBy(f => f.Feature.Table.Name).Select(f => new TableRows(f.Feature.Table, f.Rows, true)));
+        tables.AddRange(extraTables);
         return new NativeCustomActionPlan(tables);
     }
 
@@ -329,6 +370,7 @@ public static partial class NativeCustomActions
             Literal("certificate", s.Id, "PasswordProperty", s.PasswordProperty);
         }
 
+        ValidateChecksAndSteps(specs, problems);
         ValidateIis(specs, problems);
         foreach (var s in specs.SqlScripts)
         {

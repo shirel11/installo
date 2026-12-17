@@ -5,10 +5,10 @@ import { readField, type BuiltIn, type CustomPage, type PageFieldModel } from ".
 
 export type Path = (string | number)[];
 
-export type BlockKind = "text" | "field" | "image" | "link" | "action" | "group" | "columns" | "spacer" | "part";
+export type BlockKind = "text" | "field" | "image" | "link" | "action" | "group" | "columns" | "spacer" | "part" | "button" | "divider" | "callout" | "list";
 
 /** Kind keys in the order the reader tests them. A block map has exactly one. */
-export const BLOCK_KINDS: readonly BlockKind[] = ["text", "field", "image", "link", "action", "group", "columns", "spacer", "part"];
+export const BLOCK_KINDS: readonly BlockKind[] = ["text", "field", "image", "link", "action", "group", "columns", "spacer", "part", "button", "divider", "callout", "list"];
 
 export type PartName =
   | "logo"
@@ -86,9 +86,15 @@ export function allowsActions(screen: BuiltIn | "custom"): boolean {
   return screen === "custom" || screen === "welcome" || screen === "license" || screen === "folder" || screen === "ready";
 }
 
+/** Where `button` blocks (they run click rules) are allowed: every screen but `progress`, as for fields. */
+export function allowsButtons(screen: BuiltIn | "custom"): boolean {
+  return screen !== "progress";
+}
+
 /** Why a block kind may not go onto a screen at all, or `undefined`. */
-export function whyKindNot(screen: BuiltIn | "custom", kind: BlockKind): "field" | "action" | undefined {
+export function whyKindNot(screen: BuiltIn | "custom", kind: BlockKind): "field" | "action" | "button" | undefined {
   if (kind === "field" && !allowsFields(screen)) return "field";
+  if (kind === "button" && !allowsButtons(screen)) return "button";
   if (kind === "action" && !allowsActions(screen)) return "action";
   return undefined;
 }
@@ -99,6 +105,9 @@ export const MAX_DEPTH = 4;
 export const SPACER_SIZES = ["small", "medium", "large"] as const;
 export const TEXT_STYLES = ["body", "heading", "note"] as const;
 export const IMAGE_ALIGNS = ["start", "center", "end"] as const;
+export const BUTTON_STYLES = ["default", "primary", "link"] as const;
+export const CALLOUT_KINDS = ["info", "success", "warning", "error"] as const;
+export const LIST_MARKERS = ["bullet", "number", "check"] as const;
 export const ACTION_RUNS = ["test-sql", "test-port", "test-http", "test-path"] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -225,6 +234,14 @@ function summaryOf(kind: BlockKind, o: Record<string, unknown>, field: PageField
       return str(o.spacer);
     case "part":
       return str(o.part);
+    case "button":
+      return short(str(o.button));
+    case "divider":
+      return "";
+    case "callout":
+      return short(str(o.callout));
+    case "list":
+      return short(Array.isArray(o.list) && o.list.length > 0 ? str(o.list[0]) : "");
   }
 }
 
@@ -444,7 +461,7 @@ export interface Placement {
 }
 
 /** Why `placement` may not go into `target`, or `undefined` when it may. Used for the drop indicator and for the palette. */
-export function whyNot(model: ScreenModel, placement: Placement, target: Container): "field" | "action" | "part" | "depth" | "columns" | "self" | "lastChild" | undefined {
+export function whyNot(model: ScreenModel, placement: Placement, target: Container): "field" | "action" | "button" | "part" | "depth" | "columns" | "self" | "lastChild" | undefined {
   const { kind, node } = placement;
   const kindWhy = whyKindNot(model.screen, kind);
   if (kindWhy) return kindWhy;
@@ -564,14 +581,14 @@ export interface PaletteItem {
   kind: BlockKind;
   simple: boolean;
   /** For a field: its type. */
-  fieldType?: "text" | "checkbox" | "choice" | "password" | "path";
+  fieldType?: "text" | "checkbox" | "choice" | "password" | "path" | "multiline";
   /** For a text block: the style it starts with. */
   textStyle?: "heading";
   /** For a columns block: how many columns it starts with (default 2). */
   columnCount?: 2 | 3;
   part?: PartName;
   /** Set when the screen does not take this kind of element: the item shows disabled, with the reason as its tooltip. */
-  disabled?: "field" | "action";
+  disabled?: "field" | "action" | "button";
 }
 
 const PALETTE: readonly PaletteItem[] = [
@@ -582,12 +599,17 @@ const PALETTE: readonly PaletteItem[] = [
   { id: "field-choice", kind: "field", simple: true, fieldType: "choice" },
   { id: "image", kind: "image", simple: true },
   { id: "action", kind: "action", simple: true },
+  { id: "block-button", kind: "button", simple: true },
+  { id: "callout", kind: "callout", simple: true },
+  { id: "list", kind: "list", simple: true },
+  { id: "divider", kind: "divider", simple: true },
   { id: "group", kind: "group", simple: true },
   { id: "columns", kind: "columns", simple: true, columnCount: 2 },
   { id: "spacer", kind: "spacer", simple: true },
   { id: "link", kind: "link", simple: false },
   { id: "field-path", kind: "field", simple: false, fieldType: "path" },
   { id: "field-password", kind: "field", simple: false, fieldType: "password" },
+  { id: "field-multiline", kind: "field", simple: false, fieldType: "multiline" },
   { id: "columns-3", kind: "columns", simple: false, columnCount: 3 },
 ];
 
@@ -604,7 +626,12 @@ export function paletteFor(model: ScreenModel, advanced: boolean): PaletteItem[]
 }
 
 /** A new block map for a palette item. `text` is the localized default text. */
-export function newBlockValue(item: PaletteItem, text: { text: string; field: string; heading: string; link: string; action: string; /** Text of a new heading (defaults to `heading`). */ headingText?: string }, fieldId: string): Record<string, unknown> {
+export function newBlockValue(
+  item: PaletteItem,
+  text: { text: string; field: string; heading: string; link: string; action: string; /** Text of a new heading (defaults to `heading`). */ headingText?: string; button?: string; callout?: string; item?: string },
+  fieldId: string,
+  blockId = "button-1",
+): Record<string, unknown> {
   switch (item.kind) {
     case "text":
       return item.textStyle === "heading" ? { text: text.headingText ?? text.heading, style: "heading" } : { text: text.text };
@@ -626,5 +653,15 @@ export function newBlockValue(item: PaletteItem, text: { text: string; field: st
       return { spacer: "medium" };
     case "part":
       return { part: item.part };
+    case "button":
+      return { button: text.button ?? text.action, id: blockId };
+    case "divider":
+      return { divider: true };
+    case "callout":
+      return { callout: text.callout ?? text.text };
+    case "list": {
+      const one = text.item ?? text.text;
+      return { list: [one, one] };
+    }
   }
 }

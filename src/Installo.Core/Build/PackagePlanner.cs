@@ -124,6 +124,7 @@ internal sealed partial class PackagePlanner
             BuildUpgrade();
             RegisterProductIcon();
             CheckFixedProductCode();
+            CheckReplaceChanged();
             ReportSequenceSummary();
             if (HasErrors)
             {

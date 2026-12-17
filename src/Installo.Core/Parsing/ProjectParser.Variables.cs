@@ -208,8 +208,14 @@ public static partial class ProjectParser
             switch (node)
             {
                 case YamlScalarNode scalar when scalar.Value is { } text && text.Contains("${", StringComparison.Ordinal):
-                    _keepText = key is not null && RuntimeTextKeys.Contains(key) && IsRuntimeTextPath(path);
+                    _keepText = key is not null && ((RuntimeTextKeys.Contains(key) && IsRuntimeTextPath(path)) || IsCheckOrStepText(key, path));
+                    var bundled = key is "open" or "run" or "rollback" && NamedReferences.IsSingleAssetReference(text);
                     scalar.Value = ExpandText(text, scalar);
+                    if (bundled)
+                    {
+                        ctx.BundledOpens.Add(scalar);
+                    }
+
                     _keepText = false;
                     break;
                 case YamlMappingNode map:
@@ -229,6 +235,12 @@ public static partial class ProjectParser
                     break;
             }
         }
+
+        // The message of a check and the status of a step keep their ${text:key}: the installer UI resolves them in the chosen language
+        // (the install-start action and the MSI tables use the default language, written by the builder).
+        private static bool IsCheckOrStepText(string key, string path) =>
+            (key == "message" && (path == "checks/message" || path.EndsWith("/checks/message", StringComparison.Ordinal)))
+            || (key == "status" && path == "steps/status");
 
         private static bool IsRuntimeTextPath(string path) =>
             path == "pages" || path.StartsWith("pages/", StringComparison.Ordinal)

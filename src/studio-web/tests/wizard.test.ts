@@ -28,7 +28,11 @@ describe("wizard answers from an inspected project", () => {
     expect(js.files[0]).not.toHaveProperty("target");
     expect(js.shortcuts.map((s: { location: string }) => s.location)).toEqual(["desktop", "startMenu"]);
     expect(js.shortcuts[0]).toMatchObject({ name: "Acme Notes", target: "AcmeNotes.exe", icon: "AcmeNotes/app.ico" });
-    expect(js.ui).toEqual({ launchAfterInstall: "AcmeNotes.exe" });
+    // "Launch after install" is written as an ordinary element: a text key, a check box and a finish rule, never the special `launchAfterInstall` key.
+    expect(js.ui).not.toHaveProperty("launchAfterInstall");
+    expect(js.texts.launch_app).toEqual({ en: "Launch [ProductName]" });
+    expect(js.ui.screens.finish.blocks).toEqual([{ part: "resultMessage" }, { field: { id: "LAUNCH_APP", type: "checkbox", label: "${text:launch_app}", default: true } }]);
+    expect(js.ui.screens.finish.actions).toEqual([{ on: "next", when: 'LAUNCH_APP = "1"', run: "AcmeNotes.exe" }]);
     expect(js.product).toMatchObject({ name: "Acme Notes", manufacturer: "Acme", version: "1.2.0", icon: "AcmeNotes/app.ico" });
   });
 

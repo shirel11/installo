@@ -4,7 +4,7 @@ import type { StringKey } from "../i18n";
 
 export type PageId =
   | "start" | "overview" | "product" | "values"
-  | "files" | "parts" | "shortcuts" | "filetypes"
+  | "files" | "parts" | "shortcuts" | "filetypes" | "steps"
   | "prerequisites" | "experience" | "texts"
   | "services" | "registry" | "firewall" | "tasks" | "permissions" | "scripts" | "drivers" | "upgrades" | "look"
   | "iis" | "sql" | "com" | "misc" | "instances"
@@ -47,6 +47,7 @@ export const NAV: readonly NavGroup[] = [
       P("parts", "files", "nav.parts", { keys: ["features"], intro: "page.parts.intro" }),
       P("shortcuts", "shortcuts", "nav.shortcuts", { keys: ["shortcuts"] }),
       P("filetypes", "shortcuts", "nav.filetypes", { keys: ["fileAssociations", "protocols", "contextMenu"], intro: "page.filetypes.intro" }),
+      P("steps", "behavior", "nav.steps", { keys: ["steps", "checks"], intro: "page.steps.intro" }),
     ],
   },
   { id: "prerequisites", title: "nav.prerequisites", pages: [], page: P("prerequisites", "prerequisites", "nav.prerequisites", { keys: ["prerequisites", "bundle", "requirements"] }) },

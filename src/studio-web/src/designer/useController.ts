@@ -7,6 +7,8 @@ import { makeTextKey, textKeysOf } from "../state/references";
 import { useStore, useStudio, useT } from "../state/context";
 import { addButton as addButtonEdit, buttonKey, moveButton as moveButtonEdit, moveButtonToSide, removeButton as removeButtonEdit, setButtonHidden, setButtonSide, setButtonText } from "../screens/experience/buttonEdits";
 import { MAX_BUTTONS, canDeleteButton, nextButtonId, whyNotHide, type ButtonItem } from "../screens/experience/buttons";
+import { removeBlockWithRules } from "../screens/experience/actionEdits";
+import { nextBlockId, readRules, targetIdsOf, type Rule } from "../screens/experience/actions";
 import { duplicateValue, insertBlock, insertedPath, moveBlock, movedPath, removeBlock, resetScreen } from "../screens/experience/blockEdits";
 import {
   containers as allContainers,
@@ -30,18 +32,22 @@ import {
   type ScreenModel,
 } from "../screens/experience/blocks";
 import { useNames } from "./names";
+import { addOrdinaryLaunch } from "./ordinary";
 import { builtInByKey, builtInKeys, builtInTexts, type ReplicaLang } from "./replica";
 import { builtinOf, type BuiltinId } from "./builtinParts";
-import { seedTexts, projectLanguages, type SeedTexts } from "./seed";
+import { seedLanguage, seedTexts, projectLanguages, type SeedTexts } from "./seed";
 import { sessionOf } from "./session";
 import { addTextEntryEdits, baseCulture, keyRef, wholeKey } from "./textKeys";
 import type { EditorTarget } from "./types";
 import type { TextHistory } from "./useTextHistory";
+import type { FlowView } from "./whenEval";
 
 export interface Controller {
   target: EditorTarget;
   model: ScreenModel;
   containers: Container[];
+  /** The action rules of the screen, in order (none for a page that still has the old `fields:` and `actions:` lists). */
+  rules: Rule[];
   advanced: boolean;
   palette: PaletteItem[];
   /** Key of the selected block; `null` selects the screen itself. */
@@ -56,6 +62,8 @@ export interface Controller {
   /** Opens the Translations page on a built-in text of the canvas language (`ui.strings.<culture>.<key>`). */
   openTranslations(key: string): void;
   history: TextHistory;
+  /** The flow the canvas previews: a new install or an upgrade. */
+  flowView: FlowView;
   stageRef: RefObject<HTMLDivElement | null>;
   /** The language the canvas shows (the replica has the native texts of `en` and `he`). */
   lang: ReplicaLang;
@@ -132,7 +140,7 @@ export function useController(): Controller {
 
 const keyOf = (p: readonly (string | number)[]) => p.join(".");
 
-export function useControllerState(target: EditorTarget, history: TextHistory, stageRef: RefObject<HTMLDivElement | null>, notify?: (message: string, onUndo?: () => void) => void): Controller {
+export function useControllerState(target: EditorTarget, history: TextHistory, stageRef: RefObject<HTMLDivElement | null>, notify?: (message: string, onUndo?: () => void) => void, flowView: FlowView = "install"): Controller {
   const s = useStudio();
   const store = useStore();
   const t = useT();
@@ -140,6 +148,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const advanced = s.showAdvanced;
   const model: ScreenModel = target.kind === "page" ? readPageModel(target.page) : readScreenModel(s.project.raw, target.name);
   const all = allContainers(model);
+  const rules = readRules(model, s.project.raw);
   const session = sessionOf(store);
   const targetKey = target.kind === "page" ? `page:${target.page.id}:${target.page.index}` : `std:${target.name}`;
   const [selected, setSelectedState] = useState<string | null>(() => session.selection.get(targetKey) ?? null);
@@ -163,7 +172,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   );
   const canvasCulture = languages.find((l) => baseCulture(l) === lang);
   const translating = languages.length > 1 && canvasCulture !== undefined && baseCulture(defaultCulture) !== lang;
-  const seed = seedTexts(defaultCulture);
+  const seed = seedTexts(seedLanguage((p) => s.doc.get(p), s.locale));
   const [announcement, setAnnouncement] = useState("");
   const flip = useRef(false);
   // The block that should get the keyboard focus; `base` is the document text when it was asked for, when the focus waits for an edit to land.
@@ -253,8 +262,12 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
       return;
     }
     history.boundary();
-    const value = newBlockValue(item, { text: seed.text, field: seed.field, heading: seed.group, headingText: seed.heading, link: seed.link, action: seed.action }, nextFieldId(s.project.raw));
-    store.edit(insertBlock(model, value, at));
+    const value = newBlockValue(item, { text: seed.text, field: seed.field, heading: seed.group, headingText: seed.heading, link: seed.link, action: seed.action, button: seed.button, callout: seed.callout, item: seed.item }, nextFieldId(s.project.raw), nextBlockId(model, "button"));
+    // "Launch the program" is added as the ordinary form (a check box, a text key and a finish rule), not as the special part.
+    if (item.part === "launchApp" && model.screen === "finish") {
+      const shortcut = (Array.isArray(s.project.raw.shortcuts) ? s.project.raw.shortcuts : []).map((x: unknown) => str((x as Record<string, unknown> | null)?.target)).find((x) => x !== "");
+      store.edit(addOrdinaryLaunch(model, at, languages, shortcut ?? ""));
+    } else store.edit(insertBlock(model, value, at));
     const key = keyOf(insertedPath(at));
     setSelected(key);
     focusBlock(key, true);
@@ -317,14 +330,16 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     }
     history.boundary();
     const at = locate(model, n);
-    store.edit(removeBlock(model, n));
+    // The rules that name the block (or a block inside it) as their target go with it, in the same edit.
+    const gone = removeBlockWithRules(model, rules, targetIdsOf(n), removeBlock(model, n));
+    store.edit(gone.builder);
     // The next sibling takes the place of the deleted block, else the previous one, else the screen is selected.
     let key: string | null = null;
     if (at && at.container.nodes.length > 1) key = keyOf([...at.container.path, at.index + 1 < at.container.nodes.length ? at.index : at.index - 1]);
     else if (at?.container.owner) key = at.container.owner.key;
     setSelected(key);
     focusBlock(key, true);
-    announce(t("blocks.announce.deleted", { name }));
+    announce(gone.removed > 0 ? t("designer.actions.announce.deletedWithRules", { name, n: gone.removed }) : t("blocks.announce.deleted", { name }));
   };
 
   const duplicate = (n: BlockNode) => {
@@ -503,6 +518,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     target,
     model,
     containers: all,
+    rules,
     advanced,
     palette: paletteFor(model, advanced),
     selected,
@@ -518,6 +534,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     languages,
     translating,
     seed,
+    flowView,
     builtIn,
     saveText,
     translateNow,

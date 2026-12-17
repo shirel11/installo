@@ -1,7 +1,8 @@
 import { Button, Checkbox, Input, makeStyles, tokens } from "@fluentui/react-components";
-import { AppGeneric20Regular, Add16Regular, Delete16Regular, Wand16Regular } from "@fluentui/react-icons";
+import { AppGeneric20Regular, Add16Regular, Delete16Regular, Folder16Regular, Wand16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
 import { FieldRow } from "../components/fields";
+import { InstalledFilePicker } from "../components/InstalledFilePicker";
 import { ItemCard, ItemList } from "../components/ItemCard";
 import { Advanced, Grid, Only, Screen, Section } from "../components/layout";
 import { space, typeScale } from "../theme/tokens";
@@ -96,7 +97,7 @@ function LocationChecks({ checked, onChange, minOne }: { checked: Loc[]; onChang
 }
 
 /** A text field that edits one key on every entry of a group. */
-function GroupText({ group, field, label, ltr, required, list }: { group: Group; field: keyof ShortcutItem & string; label: string; ltr?: boolean; required?: boolean; list?: string }) {
+function GroupText({ group, field, label, ltr, required, list, installedFile }: { group: Group; field: keyof ShortcutItem & string; label: string; ltr?: boolean; required?: boolean; list?: string; /** Offer the picker of the installed files. */ installedFile?: boolean }) {
   const store = useStore();
   const t = useT();
   const styles = useStyles();
@@ -109,8 +110,8 @@ function GroupText({ group, field, label, ltr, required, list }: { group: Group;
       dirty.current = false;
     }
   }, [external, draft]);
-  const commit = () => {
-    const v = draft.trim();
+  const commit = (picked?: string) => {
+    const v = (picked ?? draft).trim();
     if (v === external || (required && v === "")) return;
     const idx = group.items.map((i) => i.index);
     store.edit((d) =>
@@ -129,8 +130,20 @@ function GroupText({ group, field, label, ltr, required, list }: { group: Group;
           dirty.current = true;
           setDraft(d.value);
         }}
-        onBlur={commit}
+        onBlur={() => commit()}
         onKeyDown={(e) => e.key === "Enter" && commit()}
+        contentAfter={
+          installedFile ? (
+            <InstalledFilePicker
+              onPick={(p) => {
+                dirty.current = true;
+                setDraft(p);
+                commit(p);
+              }}
+              trigger={<Button appearance="transparent" size="small" icon={<Folder16Regular />} aria-label={t("inputs.file.open")} />}
+            />
+          ) : undefined
+        }
       />
     </FieldRow>
   );
@@ -245,7 +258,7 @@ export function ShortcutsScreen() {
                 >
                   <Grid>
                     <GroupText group={g} field="name" label={t("shortcuts.name")} required />
-                    <GroupText group={g} field="target" label={t("shortcuts.target")} ltr required list="shortcut-targets" />
+                    <GroupText group={g} field="target" label={t("shortcuts.target")} ltr required list="shortcut-targets" installedFile />
                   </Grid>
                   <LocationChecks checked={locs} minOne onChange={(l, on) => toggle(g, l, on)} />
                   <ShortcutPreview name={first.name} locs={locs} icon={first.icon} />

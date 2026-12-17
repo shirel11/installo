@@ -140,14 +140,14 @@ describe("screen rules", () => {
 
   it("offers the short palette in simple mode and everything the screen allows in advanced mode", () => {
     const m = screen(BASE, "welcome");
-    expect(paletteFor(m, false).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "group", "columns", "spacer"]);
-    expect(paletteFor(m, true).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "group", "columns", "spacer", "link", "field-path", "field-password", "columns-3"]);
+    expect(paletteFor(m, false).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "block-button", "callout", "list", "divider", "group", "columns", "spacer"]);
+    expect(paletteFor(m, true).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "block-button", "callout", "list", "divider", "group", "columns", "spacer", "link", "field-path", "field-password", "field-multiline", "columns-3"]);
     // A part appears once it is free: after the layout drops it.
     const noNotice = screen(`${BASE}ui:\n  screens:\n    welcome:\n      blocks:\n        - text: Hi\n`, "welcome");
     expect(paletteFor(noNotice, true).at(-1)?.id).toBe("part-upgradeNotice");
     // The tools stay on a screen that refuses them, disabled with the reason: no inputs and no test buttons on progress, inputs but no test buttons on finish.
     const disabled = (name: "progress" | "finish") => Object.fromEntries(paletteFor(screen(BASE, name), true).filter((p) => p.disabled).map((p) => [p.id, p.disabled]));
-    expect(disabled("progress")).toEqual({ "field-text": "field", "field-checkbox": "field", "field-choice": "field", action: "action", "field-path": "field", "field-password": "field" });
+    expect(disabled("progress")).toEqual({ "field-text": "field", "field-checkbox": "field", "field-choice": "field", action: "action", "block-button": "button", "field-path": "field", "field-password": "field", "field-multiline": "field" });
     expect(disabled("finish")).toEqual({ action: "action" });
     expect(paletteFor(screen(BASE, "welcome"), true).some((p) => p.disabled)).toBe(false);
   });

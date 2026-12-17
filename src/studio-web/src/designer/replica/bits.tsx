@@ -70,12 +70,14 @@ export function Chevron() {
 }
 
 /** Check box drawn as the installer draws it: a square, ticked when `on`. */
-export function CheckRow({ label, on, dataEdit }: { label: ReactNode; on?: boolean; dataEdit?: string }) {
+export function CheckRow({ label, on, dataEdit, labelStyle }: { label: ReactNode; on?: boolean; dataEdit?: string; /** The text keys of the field's `appearance`. */ labelStyle?: CSSProperties }) {
   const s = useStyles();
   return (
     <div className={s.checkRow} data-checked={on ? "true" : "false"}>
       <span className={s.box} style={on ? { backgroundColor: "var(--ir-accent)", borderColor: "var(--ir-accent)" } : undefined} aria-hidden="true" />
-      <span data-edit={dataEdit}>{label}</span>
+      <span data-edit={dataEdit} style={labelStyle}>
+        {label}
+      </span>
     </div>
   );
 }

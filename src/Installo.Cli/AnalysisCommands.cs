@@ -295,6 +295,10 @@ internal static partial class Commands
         Section(o, "Services installed", e.ServicesInstalled.Select(s => $"{s.Name}: {s.StartType}, runs as {s.Account}{(s.Dependencies.Count > 0 ? ", needs " + string.Join(", ", s.Dependencies) : "")}"));
         Section(o, "Services controlled", e.ServicesControlled.Select(s => $"{s.Name}: {string.Join(", ", s.Actions)}"));
         Section(o, "Registry", e.Registry.Total == 0 ? [] : [$"{e.Registry.Total} value(s): {string.Join(", ", e.Registry.ByRoot.Select(kv => $"{kv.Key} {kv.Value}"))}"]);
+        if (e.Checks.Count > 0)
+            Section(o, "Checks", e.Checks);
+        if (e.Steps.Count > 0)
+            Section(o, "Steps", e.Steps);
         Section(o, "Environment", e.Environment.Select(v => $"{v.Name} {v.Action}{(v.Value is null ? "" : $": {v.Value}")}"));
 
         if (e.CustomActions.Count > 0)

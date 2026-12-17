@@ -1,6 +1,8 @@
 import { Button, Input, makeStyles, tokens } from "@fluentui/react-components";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FieldShell } from "../components/fields";
+import { renameTargets } from "../screens/experience/actionEdits";
+import { composeEdits } from "../doc/yamlDoc";
 import { useReferences } from "../state/references";
 import { usedFieldIds } from "../screens/experience/blocks";
 import { useStore, useStudio, useT } from "../state/context";
@@ -52,7 +54,12 @@ export function PropertyNameField({ path, label, helpKey, fieldLabel }: { path: 
     dirty.current = false;
     const v = value.toUpperCase();
     setDraft(v);
-    if (v !== "" && v !== external) store.setField([...path], v);
+    if (v !== "" && v !== external) {
+      // The `target` of the action rules that name the field follows the new name (conditions are not rewritten).
+      const old = external;
+      if (old === "") store.setField([...path], v);
+      else store.edit((d) => composeEdits(d.text, [(x) => x.set([...path], v), renameTargets(project.raw, old, v)]));
+    }
   };
   // A suggestion: from the label when the name is still the generated one or wrong, or the cleaned-up text when it is wrong.
   const fromLabel = suggestPropertyName(fieldLabel, check.max);

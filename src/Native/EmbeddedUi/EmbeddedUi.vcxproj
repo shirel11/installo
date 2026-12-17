@@ -77,6 +77,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\Shared\CheckEngine.cpp" />
     <ClCompile Include="Exports.cpp" />
     <ClCompile Include="FolderProperties.cpp" />
     <ClCompile Include="PageChecks.cpp" />
@@ -85,6 +86,7 @@
     <ClCompile Include="Ui.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Shared\CheckEngine.h" />
     <ClInclude Include="Common.h" />
     <ClInclude Include="FolderTemplate.h" />
     <ClInclude Include="PagesModel.h" />
@@ -92,6 +94,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="EmbeddedUi.def" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="EmbeddedUi.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

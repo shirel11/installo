@@ -8,6 +8,7 @@ import { validateField, type SchemaIssue } from "../schema/validate";
 import { issueMessage, problemsAt } from "../state/problems";
 import { useStore, useStudio, useT } from "../state/context";
 import type { ReferenceGroup, RefType } from "../state/references";
+import { InstallDirNote } from "./InstallDirNote";
 import { ValueInput } from "./ValueInput";
 
 const useStyles = makeStyles({
@@ -207,6 +208,7 @@ export function inferRefType(path: readonly PathSegment[]): RefType | undefined 
   if (last === "account" || last === "identity") return "account";
   if (last === "condition" || last === "when") return "condition";
   if (last === "path" && first !== "iis" && first !== "files") return undefined;
+  if (last === "installDir") return "installDir";
   if (FILE_KEYS.has(last)) return "file";
   if (PATH_KEYS.has(last)) return "path";
   if (last === "name" && first === "product") return "text";
@@ -224,7 +226,7 @@ export function TextField(props: CommonProps & { placeholder?: string; multiline
   if (refType) {
     return (
       <FieldShell {...props} message={d.message}>
-        <ValueInput value={d.draft} onChange={d.onChange} onBlur={d.onBlur} label={props.label} type={refType} placeholder={placeholder} ltr={ltr} multiline={multiline} contentAfter={contentAfter} choices={props.choices} choicesOnly={props.choicesOnly} />
+        <ValueInput value={d.draft} onChange={d.onChange} onBlur={d.onBlur} label={props.label} type={refType} placeholder={placeholder} ltr={ltr} multiline={multiline} contentAfter={contentAfter} choices={props.choices} choicesOnly={props.choicesOnly} below={refType === "installDir" ? <InstallDirNote value={d.draft} /> : undefined} />
       </FieldShell>
     );
   }

@@ -249,7 +249,11 @@ public static class BuildPipeline
         else
         {
             Progress("[5/8] Validating (ICE)");
-            all.AddRange(IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser));
+            var ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            // upgrade.replace: changed sets REINSTALLMODE on purpose (see PackagePlanner.Upgrade), so ICE40 about it is noise.
+            all.AddRange(project.Upgrade.Replace == UpgradeReplace.Changed
+                ? ice.Where(d => !(d.Code == "ICE40" && d.Message.Contains("REINSTALLMODE", StringComparison.Ordinal)))
+                : ice);
             if (HasErrors(all, false))
                 return Finish(null);
         }

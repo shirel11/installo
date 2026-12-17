@@ -96,6 +96,12 @@ public sealed record InstalloProject(
     /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
     public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
 
+    /// <summary>Top-level validations of any value (YAML <c>checks</c>), run when the user presses Next on a screen and when the install starts.</summary>
+    public IReadOnlyList<CheckSpec> Checks { get; init; } = [];
+
+    /// <summary>Operations during the install (YAML <c>steps</c>): copy a folder, create a folder, write a file, run a script, close a program.</summary>
+    public IReadOnlyList<StepSpec> Steps { get; init; } = [];
+
     /// <summary>What the computer must have before the install starts (launch conditions and searches).</summary>
     public RequirementsSpec Requirements { get; init; } = new();
 

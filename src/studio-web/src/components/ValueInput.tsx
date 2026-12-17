@@ -1,8 +1,11 @@
 import { Badge, Button, Input, Popover, PopoverSurface, PopoverTrigger, Text, Textarea, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { Braces16Regular, Search16Regular, Warning16Regular } from "@fluentui/react-icons";
+import { Braces16Regular, Folder16Regular, Search16Regular, Translate16Regular, Warning16Regular } from "@fluentui/react-icons";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { makeTextKey, checkTokens, filterGroups, insertAt, localizedDescription, replacesValue, textKeysOf, useReferences, type ReferenceGroup, type ReferenceItem, type RefType } from "../state/references";
-import { useStore, useStudio, useT } from "../state/context";
+import { checkTokens, filterGroups, insertAt, localizedDescription, replacesValue, useReferences, type ReferenceGroup, type ReferenceItem, type RefType } from "../state/references";
+import { BASE_FOLDERS, readyInstallDirs, resolveInstallDirPreview, setBaseFolder } from "../state/installDir";
+import { InstalledFilePanel } from "./InstalledFilePicker";
+import { NewTranslationPanel } from "./NewTranslationPanel";
+import { useStudio, useT } from "../state/context";
 import type { StringKey } from "../i18n";
 
 const useStyles = makeStyles({
@@ -11,7 +14,7 @@ const useStyles = makeStyles({
   area: { width: "100%", "& textarea": { paddingInlineEnd: "32px" } },
   areaButton: { position: "absolute", insetBlockStart: "2px", insetInlineEnd: "2px" },
   mono: { fontFamily: "var(--installo-font-mono, Consolas, monospace)" },
-  surface: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXS, padding: tokens.spacingHorizontalS, width: "340px", maxWidth: "90vw" },
+  surface: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalXS, padding: tokens.spacingHorizontalS, width: "360px", maxWidth: "90vw" },
   inner: { margin: 0, padding: 0, listStyleType: "none" },
   list: { display: "flex", flexDirection: "column", maxHeight: "260px", overflowY: "auto", margin: 0, padding: 0, listStyleType: "none" },
   group: { padding: `${tokens.spacingVerticalXS} ${tokens.spacingHorizontalS}`, color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold },
@@ -21,11 +24,11 @@ const useStyles = makeStyles({
     ":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
   },
   active: { backgroundColor: tokens.colorNeutralBackground1Selected },
-  optionLine: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "baseline", minWidth: 0 },
+  optionLine: { display: "flex", flexWrap: "wrap", columnGap: tokens.spacingHorizontalS, alignItems: "baseline", minWidth: 0 },
   insertText: { fontFamily: "var(--installo-font-mono, Consolas, monospace)", fontSize: tokens.fontSizeBase200, direction: "ltr", unicodeBidi: "isolate", overflowWrap: "anywhere" },
   desc: { color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, overflowWrap: "anywhere" },
   note: { padding: tokens.spacingHorizontalS, color: tokens.colorNeutralForeground3 },
-  footer: { borderTop: `1px solid ${tokens.colorNeutralStroke2}`, paddingTop: tokens.spacingVerticalXS },
+  footer: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalXS, borderTop: `1px solid ${tokens.colorNeutralStroke2}`, paddingTop: tokens.spacingVerticalXS },
   chips: { display: "flex", flexWrap: "wrap", gap: tokens.spacingHorizontalXS, alignItems: "center" },
   warn: { display: "flex", gap: tokens.spacingHorizontalXS, alignItems: "center", flexWrap: "wrap", color: tokens.colorPaletteDarkOrangeForeground1, fontSize: tokens.fontSizeBase200 },
 });
@@ -62,6 +65,15 @@ export interface ValueInputProps {
   replace?: boolean;
   /** Hide the insert button and the checks (the value is plain text). */
   plain?: boolean;
+  /**
+   * Offer "Installed file..." (a picker of the files the installer puts in the install folder). Default: for the types `file`,
+   * `path` and `any`. The chosen path is inserted (for `file` and `path` it replaces the value).
+   */
+  installedFiles?: boolean;
+  /** Offer "New translation..." and "Make this text translatable...". Default: for the type `text`. */
+  translatable?: boolean;
+  /** Content shown under the input (for example the live preview of an install folder). */
+  below?: ReactNode;
   /** Passed by `Field`. */
   id?: string;
   "aria-labelledby"?: string;
@@ -87,12 +99,15 @@ const TITLE_KEYS: Record<string, StringKey> = {
  * Free typing is never blocked. `${...}` references in the value are shown as chips and an unknown one gets a warning with a suggestion.
  */
 export function ValueInput(props: ValueInputProps) {
-  const { value, onChange, onBlur, type = "any", placeholder, label, ltr, multiline, disabled, contentAfter, className, plain, choices, choicesOnly, replace, ...fieldProps } = props;
+  const { value, onChange, onBlur, type = "any", placeholder, label, ltr, multiline, disabled, contentAfter, className, plain, choices, choicesOnly, replace, installedFiles, translatable, below, ...fieldProps } = props;
   const t = useT();
   const styles = useStyles();
-  const store = useStore();
-  const { doc, locale } = useStudio();
+  const { locale, project } = useStudio();
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"list" | "files" | "translate">("list");
+  const [make, setMake] = useState(false);
+  const offerFiles = !plain && (installedFiles ?? (type === "file" || type === "path" || type === "any"));
+  const offerTranslate = !plain && (translatable ?? type === "text");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const caret = useRef<{ start: number; end: number } | undefined>(undefined);
@@ -101,11 +116,31 @@ export function ValueInput(props: ValueInputProps) {
   const hasToken = !plain && value.includes("${");
   const catalog = useReferences(open || hasToken);
 
+  const installGroups = useMemo(() => {
+    if (type !== "installDir") return [];
+    const { manufacturer, name } = project.product;
+    const ready: ReferenceGroup = {
+      id: "installdir-ready",
+      title: t("inputs.dir.group.ready"),
+      items: readyInstallDirs().map((v, n) => ({
+        name: v, insert: v, kind: "choice", type: "path", mode: "replace" as const,
+        description: t(`inputs.dir.ready.${n}` as StringKey),
+        value: resolveInstallDirPreview(v, manufacturer || "Company", name || "Product", { x86: project.platform === "x86", perUser: project.scope === "perUser" }),
+      })),
+    };
+    const bases: ReferenceGroup = {
+      id: "installdir-bases",
+      title: t("inputs.dir.group.bases"),
+      items: BASE_FOLDERS.map((b) => ({ name: b.name, insert: `[${b.name}]`, kind: "choice", type: "path", mode: "root" as const, description: t(`inputs.dir.base.${b.key}` as StringKey), value: b.path })),
+    };
+    return [ready, bases];
+  }, [type, project.product, project.platform, project.scope, t]);
   const groups = useMemo(() => {
     const own = choices ? filterGroups(choices, "any", query) : [];
     if (choicesOnly) return own;
-    return catalog ? [...own, ...filterGroups(catalog.groups, type, query)] : own;
-  }, [catalog, type, query, choices, choicesOnly]);
+    const fixed = filterGroups(installGroups, "any", query);
+    return catalog ? [...own, ...fixed, ...filterGroups(catalog.groups, type, query)] : [...own, ...fixed];
+  }, [catalog, type, query, choices, choicesOnly, installGroups]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   useEffect(() => setActive(0), [query, open]);
 
@@ -143,6 +178,7 @@ export function ValueInput(props: ValueInputProps) {
 
   const close = useCallback(() => {
     setOpen(false);
+    setView("list");
     setQuery("");
     refocus(caret.current?.end);
   }, [refocus]);
@@ -150,7 +186,10 @@ export function ValueInput(props: ValueInputProps) {
   const choose = (item: ReferenceItem) => {
     let next: string;
     let pos: number;
-    if (replace ?? replacesValue(type)) {
+    if (item.mode === "root") {
+      next = setBaseFolder(value, item.name);
+      pos = next.length;
+    } else if (item.mode === "replace" || (replace ?? replacesValue(type))) {
       next = item.insert;
       pos = next.length;
     } else {
@@ -160,8 +199,14 @@ export function ValueInput(props: ValueInputProps) {
     onChange(next);
     caret.current = { start: pos, end: pos };
     setOpen(false);
+    setView("list");
     setQuery("");
     refocus(pos);
+  };
+
+  /** Puts a path or a reference from a panel in the field: instead of the value, or at the caret. */
+  const place = (text: string, instead: boolean) => {
+    choose({ name: text, insert: text, kind: "choice", type: "path", description: "", mode: instead ? "replace" : undefined });
   };
 
   const onSearchKey = (e: KeyboardEvent) => {
@@ -196,13 +241,6 @@ export function ValueInput(props: ValueInputProps) {
   }, [active, listId, open]);
 
   const plainText = value.trim() !== "" && !value.includes("${");
-  const createKey = () => {
-    const key = makeTextKey(value, textKeysOf(doc));
-    store.edit((d) => d.set(["texts", key], value));
-    onChange("${text:" + key + "}");
-    store.notify("info", t("value.createKeyDone", { key }));
-    close();
-  };
 
   const checks = hasToken && catalog ? checkTokens(value, catalog) : [];
   const unknown = checks.filter((c) => !c.known);
@@ -215,6 +253,17 @@ export function ValueInput(props: ValueInputProps) {
         </Tooltip>
       </PopoverTrigger>
       <PopoverSurface aria-label={t("value.insert")}>
+        {view === "files" ? (
+          <InstalledFilePanel onBack={() => setView("list")} onClose={close} onPick={(p) => place(p, type !== "any")} />
+        ) : view === "translate" ? (
+          <NewTranslationPanel
+            make={make}
+            initialText={make ? value : ""}
+            onBack={() => setView("list")}
+            onCancel={close}
+            onSaved={(_, ref) => place(ref, make || value.trim() === "")}
+          />
+        ) : (
         <div className={styles.surface}>
           <Input
             autoFocus
@@ -267,16 +316,31 @@ export function ValueInput(props: ValueInputProps) {
               ));
             })()}
           </ul>
-          {type === "text" && plainText && (
+          {(offerFiles || offerTranslate) && (
             <div className={styles.footer}>
-              <Tooltip content={t("value.createKeyHint")} relationship="description">
-                <Button appearance="subtle" size="small" onClick={createKey}>
-                  {t("value.createKey")}
+              {offerFiles && (
+                <Tooltip content={t("inputs.file.hint")} relationship="description">
+                  <Button appearance="subtle" size="small" icon={<Folder16Regular />} onClick={() => setView("files")}>
+                    {t("inputs.file.open")}
+                  </Button>
+                </Tooltip>
+              )}
+              {offerTranslate && plainText && (
+                <Tooltip content={t("value.createKeyHint")} relationship="description">
+                  <Button appearance="subtle" size="small" icon={<Translate16Regular />} onClick={() => { setMake(true); setView("translate"); }}>
+                    {t("inputs.tr.make")}
+                  </Button>
+                </Tooltip>
+              )}
+              {offerTranslate && (
+                <Button appearance="subtle" size="small" icon={<Translate16Regular />} onClick={() => { setMake(false); setView("translate"); }}>
+                  {t("inputs.tr.new")}
                 </Button>
-              </Tooltip>
+              )}
             </div>
           )}
         </div>
+        )}
       </PopoverSurface>
     </Popover>
   );
@@ -315,6 +379,7 @@ export function ValueInput(props: ValueInputProps) {
       ) : (
         <Input {...shared} className={ltr ? styles.mono : undefined} onChange={(_, d) => onChange(d.value)} contentAfter={after as never} />
       )}
+      {below}
       {checks.length > 0 && (
         <div className={styles.chips} role="group" aria-label={t("value.tokens")}>
           {checks.map((c) => (

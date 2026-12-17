@@ -51,7 +51,7 @@ If you have never built an MSI before, read in this order: [Getting started](get
 
 ## Feature guides
 
-[Scripts](scripts.md), [COM registration](com.md), [IIS hosting](iis.md), [SQL scripts](sql.md), [Instrumentation](instrumentation.md), [Merge modules](merge-modules.md), [Multiple instances](instances.md), [MSIX](msix.md), [Explain an MSI](explain.md).
+[Scripts](scripts.md), [Checks and steps](steps.md), [COM registration](com.md), [IIS hosting](iis.md), [SQL scripts](sql.md), [Instrumentation](instrumentation.md), [Merge modules](merge-modules.md), [Multiple instances](instances.md), [MSIX](msix.md), [Explain an MSI](explain.md).
 
 ## Contributing and internals
 

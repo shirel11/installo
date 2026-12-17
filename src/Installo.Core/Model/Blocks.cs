@@ -21,6 +21,14 @@ public enum BlockKind
     Spacer,
     /// <summary>A built-in part of a standard screen.</summary>
     Part,
+    /// <summary>A push button; what it does comes from <c>actions</c> rules with <c>on: click</c>.</summary>
+    Button,
+    /// <summary>A thin horizontal line.</summary>
+    Divider,
+    /// <summary>A tinted box with an icon, an optional title and a text.</summary>
+    Callout,
+    /// <summary>A list of short items with a marker.</summary>
+    List,
 }
 
 /// <summary>
@@ -32,7 +40,7 @@ public sealed record BlockSpec(BlockKind Kind)
     /// <summary>Text of a text block, label of a link, heading of a group.</summary>
     public string? Text { get; init; }
 
-    /// <summary>Text style: <c>body</c>, <c>heading</c> or <c>note</c>.</summary>
+    /// <summary>Text style: <c>body</c>, <c>heading</c> or <c>note</c>; for a button <c>default</c>, <c>primary</c> or <c>link</c>.</summary>
     public string? Style { get; init; }
 
     /// <summary>Optional MSI condition under which the block is shown (not used by field and action blocks, which have their own).</summary>
@@ -67,6 +75,24 @@ public sealed record BlockSpec(BlockKind Kind)
 
     /// <summary>Name of a built-in part, for example <c>licenseText</c>.</summary>
     public string? Part { get; init; }
+
+    /// <summary>Optional id (lower case letters, digits, <c>_</c>, <c>-</c>, at most 32), unique on its screen. A click rule names it as its target.</summary>
+    public string? Id { get; init; }
+
+    /// <summary>Title of a callout.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Kind of a callout: <c>info</c>, <c>success</c>, <c>warning</c> or <c>error</c>.</summary>
+    public string? CalloutKind { get; init; }
+
+    /// <summary>The items of a list block.</summary>
+    public IReadOnlyList<string> Items { get; init; } = [];
+
+    /// <summary>Marker of a list block: <c>bullet</c>, <c>number</c> or <c>check</c>.</summary>
+    public string? Marker { get; init; }
+
+    /// <summary>The <c>appearance</c> map, or null (see <see cref="AppearanceRules"/>).</summary>
+    public BlockAppearance? Appearance { get; init; }
 }
 
 /// <summary>Edits of one standard screen of the modern UI (YAML <c>ui.screens.&lt;name&gt;</c>).</summary>
@@ -81,6 +107,12 @@ public sealed record ScreenSpec(string Name, string? Title = null, string? Descr
 {
     /// <summary>YAML <c>card</c>: put the blocks on the bordered card (true) or not (false); null: the default of the screen (true for license, features and custom pages, false for the others).</summary>
     public bool? Card { get; init; }
+
+    /// <summary>YAML <c>actions</c>: the rules that run on a trigger (see <c>docs/ui-blocks.md</c>, "Actions"), or null.</summary>
+    public IReadOnlyList<ScreenActionSpec>? Rules { get; init; }
+
+    /// <summary>YAML <c>flow</c> (welcome, license, folder, features and ready only): shown in a new install only, in an upgrade only, or in both (the default).</summary>
+    public ScreenFlow Flow { get; init; }
 }
 
 /// <summary>Block helpers shared by the parser, the builder and the preview.</summary>

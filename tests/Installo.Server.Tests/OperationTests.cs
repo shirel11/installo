@@ -292,6 +292,22 @@ public sealed class OperationTests : IDisposable
         Assert.Equal(-32602, lang.GetProperty("error").GetProperty("code").GetInt32());
     }
 
+    [Fact]
+    public async Task TryUi_rejects_bad_parameters_and_reports_a_missing_project_without_opening_a_window()
+    {
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var mode = await client.RequestAsync("installo/tryUi", """{"mode":"sometimes"}""");
+        Assert.Equal(-32602, mode.GetProperty("error").GetProperty("code").GetInt32());
+        var theme = await client.RequestAsync("installo/tryUi", """{"theme":"blue"}""");
+        Assert.Equal(-32602, theme.GetProperty("error").GetProperty("code").GetInt32());
+
+        var none = TestClient.Result(await client.RequestAsync("installo/tryUi", """{"mode":"upgrade","language":"he","theme":"dark"}"""));
+        Assert.False(none.GetProperty("started").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(none.GetProperty("error").GetString()));
+    }
+
     private static bool PreviewDllBuilt()
     {
         var dll = Installo.Core.Build.EmbeddedUi.EmbeddedUiLocator.FindDll("x64", preview: true);

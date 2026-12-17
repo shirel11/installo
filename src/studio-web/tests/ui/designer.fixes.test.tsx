@@ -46,8 +46,9 @@ const props = () => document.querySelector("[data-designer-props]") as HTMLEleme
 const footerButtons = () => Array.from(document.querySelectorAll("[data-replica-footer] [data-button-path]")) as HTMLElement[];
 
 describe("D1: new content is written in the language of the project, not of the Studio", () => {
-  it("writes an English page, text and button while the Studio is in Hebrew", async () => {
-    const h = await open(`${HEAD}${PAGE}`, undefined, { locale: "he" });
+  it("writes an English page, text and button while the Studio is in Hebrew, when the project says its language is English", async () => {
+    // Without an explicit project language the Studio language is used (round 2); an explicit one wins.
+    const h = await open(`${HEAD}ui:\n  languages: [en]\n${PAGE}`, undefined, { locale: "he" });
     await userEvent.click(document.querySelector("[data-flow-add]") ?? within(strip()).getAllByRole("button").find((b) => b.getAttribute("aria-label")?.length === undefined && /^(מסך|Screen)$/.test(b.textContent ?? ""))!);
     await waitFor(() => expect(h.text()).toMatch(/title: New page\n\s+blocks:\n\s+- text: New text/), wait);
     expect(h.text()).not.toContain("מסך חדש");
@@ -58,7 +59,7 @@ describe("D1: new content is written in the language of the project, not of the 
     await userEvent.click(tool("Image"));
     await waitFor(() => expect(h.text()).toMatch(/- image: ""/), wait);
     expect(h.text()).not.toContain("assets/image.png");
-    await userEvent.click(tool("Button (action)"));
+    await userEvent.click(tool("Test button"));
     await waitFor(() => expect(h.text()).toMatch(/label: הפעלה/), wait);
     expect(h.text()).not.toContain("test-port");
     await userEvent.click(tool("Two columns"));
@@ -298,7 +299,7 @@ describe("D9: the designer gets the room", () => {
     expect(h.store.getState().problemsOpen).toBe(true);
     await act(async () => h.store.navigate("experience"));
     await waitFor(() => expect(h.store.getState().problemsOpen).toBe(false));
-    expect(screen.getByRole("button", { name: /Show/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show" })).toBeInTheDocument();
   });
 
   it("puts the toast over the content: it is not in the flow of the strip", async () => {

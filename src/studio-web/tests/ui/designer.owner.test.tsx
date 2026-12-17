@@ -139,7 +139,9 @@ describe("launch the program is a check box on the Finished screen", () => {
     expect(within(props()).getByRole("textbox", { name: /Program to start/ })).toHaveValue("bin/App.exe");
     expect(within(props()).getByRole("checkbox", { name: "Checked by default" })).not.toBeChecked();
     expect(within(props()).getByRole("textbox", { name: "Caption" })).toHaveValue("Open it now");
-    expect(within(props()).getByRole("textbox", { name: "Offer only when" })).toHaveValue('OPEN = "1"');
+    // A simple condition opens as a row of the builder: the property is not a field of the project, so it is typed by name.
+    expect(within(props()).getByRole("textbox", { name: "Other property name" })).toHaveValue("OPEN");
+    expect(within(props()).getByRole("textbox", { name: "Value" })).toHaveValue("1");
   });
 
   it("Checked by default writes the object form only when needed and goes back to the short string", async () => {
@@ -164,7 +166,10 @@ describe("launch the program is a check box on the Finished screen", () => {
     fireEvent.blur(caption);
     await waitFor(() => expect(launchDoc(h)).toEqual({ path: "bin/App.exe", text: "${text:openNow}" }), wait);
     await waitFor(() => expect(partEl("launchApp").textContent).toContain("Open Mill now"), wait);
-    await userEvent.type(within(props()).getByRole("textbox", { name: "Offer only when" }), 'OPEN_NOW = "1"{Enter}');
+    await userEvent.click(within(props()).getByRole("button", { name: "Add a condition" }));
+    await userEvent.selectOptions(within(props()).getByRole("combobox", { name: "Field" }), "Other property...");
+    await userEvent.type(within(props()).getByRole("textbox", { name: "Other property name" }), "OPEN_NOW");
+    await userEvent.type(within(props()).getByRole("textbox", { name: "Value" }), "1");
     await waitFor(() => expect(launchDoc(h)).toEqual({ path: "bin/App.exe", text: "${text:openNow}", when: 'OPEN_NOW = "1"' }), wait);
     // The canvas shows the Hebrew text of the key in the Hebrew language.
     await userEvent.click(screen.getByRole("button", { name: "עברית" }));
@@ -175,8 +180,10 @@ describe("launch the program is a check box on the Finished screen", () => {
     const h = await open(`${HEAD}ui:\n  screens:\n    finish:\n      blocks:\n        - text: Thanks\n`, "Finished");
     expect(partEl("launchApp")).toBeNull();
     await userEvent.click(within(screen.getByRole("region", { name: "Toolbox" })).getByRole("button", { name: "Add \"launch the program\" check box" }));
-    await waitFor(() => expect(h.text()).toMatch(/- part: launchApp/), wait);
-    fireEvent.click(partEl("launchApp"));
-    expect(within(props()).getByRole("textbox", { name: /Program to start/ })).toBeInTheDocument();
+    // The check box is added as an ordinary element: a check box field, a translatable caption and a rule that starts the program.
+    await waitFor(() => expect(h.text()).toMatch(/id: LAUNCH_APP/), wait);
+    expect(h.text()).not.toMatch(/part: launchApp/);
+    expect(h.text()).toMatch(/run:/);
+    expect(h.text()).toMatch(/launch_app:/);
   });
 });

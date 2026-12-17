@@ -6,6 +6,8 @@
 //      /link msi.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib
 #include "../certificate.h"
 #include "../common.h"
+#include "../../Shared/CheckEngine.h"
+#include "../steps.cpp"  // the step logic lives in an unnamed namespace: the test is compiled together with it
 
 #include <sddl.h>
 #include <shellapi.h>
@@ -725,8 +727,260 @@ static void SqlTests() {
            "sql: the rollback data has no password and no script text");
 }
 
+// ---------------------------------------------------------------- Folder of the installed older version
+
+static void InstallDirTests() {
+    const auto codes = installdir::ProductCodes(L"{01234567-89AB-CDEF-0123-456789ABCDEF};;1.2.3; {11111111-2222-3333-4444-555555555555} ;{bad}");
+    Report(codes.size() == 2 && codes[0] == L"{01234567-89AB-CDEF-0123-456789ABCDEF}" && codes[1] == L"{11111111-2222-3333-4444-555555555555}",
+           "product codes are taken from INSTALLO_OLDER_FOUND in order, other tokens are skipped");
+    Report(installdir::ProductCodes(L"").empty(), "no product codes in an empty list");
+
+    Report(installdir::NormalizeLocation(L"C:\\Custom\\Mill") == L"C:\\Custom\\Mill\\", "a missing trailing backslash is added");
+    Report(installdir::NormalizeLocation(L"  D:\\Apps\\Mill\\ ") == L"D:\\Apps\\Mill\\", "blanks around the folder are removed");
+    Report(installdir::NormalizeLocation(L"\\\\server\\share\\Mill") == L"\\\\server\\share\\Mill\\", "a UNC folder is accepted");
+    Report(installdir::NormalizeLocation(L"").empty(), "an empty location is not used");
+    Report(installdir::NormalizeLocation(L"Mill\\Bin").empty(), "a relative location is not used");
+    Report(installdir::NormalizeLocation(L"\\Mill").empty(), "a rooted but driveless location is not used");
+    Report(installdir::NormalizeLocation(L"C:\\Mill*").empty() && installdir::NormalizeLocation(L"C:\\Mi|ll").empty(), "wildcard and pipe characters are refused");
+}
+
+
+// ---------------------------------------------------------------- checks and steps
+
+static std::wstring TempRoot() {
+    wchar_t temp[MAX_PATH + 2] = {};
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring dir = std::wstring(temp) + L"installo-steps-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+static void Put(const std::wstring& path, const std::string& text) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD n = 0;
+    WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &n, nullptr);
+    CloseHandle(f);
+}
+
+static bool Exists(const std::wstring& path) {
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+static void RemoveTree(const std::wstring& dir) {
+    // Never follows a link: a junction is removed itself (RemoveDirectory), its target is not entered.
+    WIN32_FIND_DATAW d{};
+    HANDLE find = FindFirstFileW((dir + L"\\*").c_str(), &d);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = d.cFileName;
+            if (name == L"." || name == L"..") {
+                continue;
+            }
+
+            const std::wstring path = dir + L"\\" + name;
+            if ((d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                RemoveDirectoryW(path.c_str());
+            } else if ((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                RemoveTree(path);
+            } else {
+                SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(path.c_str());
+            }
+        } while (FindNextFileW(find, &d) != FALSE);
+        FindClose(find);
+    }
+
+    RemoveDirectoryW(dir.c_str());
+}
+
+static bool MakeJunction(const std::wstring& link, const std::wstring& target) {
+    std::wstring cmd = L"cmd.exe /c mklink /J \"" + link + L"\" \"" + target + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi) == FALSE) {
+        return false;
+    }
+
+    WaitForSingleObject(pi.hProcess, 30000);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return code == 0;
+}
+
+static installo_checks::Outcome Eval(installo_checks::Kind kind, const std::wstring& value, bool expect = true, std::vector<std::wstring> paths = {}, const std::wstring& text = L"", long long number = 0) {
+    installo_checks::Check c;
+    c.kind = kind;
+    c.value = value;
+    c.expect = expect;
+    c.paths = std::move(paths);
+    c.text = text;
+    c.number = number;
+    return installo_checks::Evaluate(c);
+}
+
+static void CheckEngineTests() {
+    using namespace installo_checks;
+    // the roots a step refuses
+    Report(IsRefusedRoot(L"C:\\"), "refused: drive root");
+    Report(IsRefusedRoot(L"C:"), "refused: drive without slash");
+    Report(IsRefusedRoot(L"\\\\server\\share"), "refused: UNC share root");
+    Report(IsRefusedRoot(L"C:\\Windows"), "refused: Windows folder");
+    Report(IsRefusedRoot(L"C:\\Windows\\System32\\drivers"), "refused: below Windows");
+    Report(IsRefusedRoot(L"C:\\Program Files"), "refused: Program Files root");
+    Report(IsRefusedRoot(L"C:\\Program Files (x86)\\"), "refused: Program Files (x86) root, trailing slash");
+    Report(IsRefusedRoot(L"C:\\Users"), "refused: Users folder");
+    Report(IsRefusedRoot(L"C:\\Users\\someone"), "refused: a profile root");
+    Report(IsRefusedRoot(L"C:\\Program Files\\Contoso\\..\\.."), "refused: dot dot to the drive root");
+    Report(IsRefusedRoot(L""), "refused: empty");
+    Report(!IsRefusedRoot(L"C:\\Program Files\\Contoso\\MillPM"), "allowed: a product folder below Program Files");
+    Report(!IsRefusedRoot(L"D:\\Contoso\\Toolkit"), "allowed: a folder on another drive");
+    Report(IsAbsolutePath(L"C:\\a\\b") && IsAbsolutePath(L"\\\\srv\\share\\a") && !IsAbsolutePath(L"a\\b") && !IsAbsolutePath(L"C:\\a\\*") && !IsAbsolutePath(L"..\\a"), "absolute path rules");
+
+    Report(WildcardMatch(L"*.json", L"Config.JSON") && !WildcardMatch(L"*.json", L"a.jsonx") && WildcardMatch(L"b?n", L"bin") && WildcardMatch(L"*", L""), "wildcards");
+    Report(QuoteArgument(L"a") == L"a" && QuoteArgument(L"a b") == L"\"a b\"" && QuoteArgument(L"a\"b") == L"\"a\\\"b\"" && QuoteArgument(L"C:\\x y\\") == L"\"C:\\x y\\\\\"" && QuoteArgument(L"") == L"\"\"", "argument quoting");
+
+    const std::wstring root = TempRoot();
+    CreateDirectoryW((root + L"\\bin").c_str(), nullptr);
+    CreateDirectoryW((root + L"\\config").c_str(), nullptr);
+    Put(root + L"\\bin\\Toolkit.exe", "x");
+    Put(root + L"\\config\\app.json", "{}");
+    Report(Eval(Kind::FolderExists, root).passed && !Eval(Kind::FolderExists, root + L"\\nope").passed && Eval(Kind::FolderExists, root + L"\\nope", false).passed, "folderExists");
+    Report(Eval(Kind::FileExists, root + L"\\bin\\Toolkit.exe").passed && !Eval(Kind::FileExists, root).passed, "fileExists");
+    Report(!Eval(Kind::FolderExists, L"relative\\path").passed && !Eval(Kind::FolderExists, L"").passed, "a relative or empty path fails");
+    Report(Eval(Kind::Contains, root, true, {L"bin\\Toolkit.exe", L"config\\*.json"}).passed, "contains with a wildcard");
+    Report(!Eval(Kind::Contains, root, true, {L"bin\\Toolkit.exe", L"config\\*.xml"}).passed, "contains fails for a missing path");
+    Report(!Eval(Kind::Contains, root, true, {L"..\\x"}).passed, "contains refuses dot dot");
+    Report(Eval(Kind::NotContains, root, true, {L"lib\\*"}).passed && !Eval(Kind::NotContains, root, true, {L"bin"}).passed, "notContains");
+    Report(!Eval(Kind::Empty, root).passed && Eval(Kind::Empty, root + L"\\missing").passed && Eval(Kind::Empty, root, false).passed, "empty");
+    Report(Eval(Kind::Writable, root).passed && !Eval(Kind::Writable, root + L"\\missing").passed, "writable");
+    Report(Eval(Kind::FreeSpaceMb, root, true, {}, L"", 1).passed && !Eval(Kind::FreeSpaceMb, root, true, {}, L"", 1000000000LL).passed, "freeSpaceMb");
+    Report(Eval(Kind::Matches, L"MP-1234", true, {}, L"^MP-[0-9]+$").passed && !Eval(Kind::Matches, L"MP-x", true, {}, L"^MP-[0-9]+$").passed, "matches");
+    Report(Eval(Kind::EqualTo, L"Yes", true, {}, L"yes").passed && Eval(Kind::NotEqualTo, L"a", true, {}, L"b").passed, "equals, notEquals");
+    Report(!Eval(Kind::PortFree, L"abc").passed && !Eval(Kind::PortFree, L"70000").passed, "portFree: not a port");
+
+    // a script check: exit code decides, the last output line is the detail
+    Put(root + L"\\ok.ps1", "param($v); exit 0");
+    Put(root + L"\\bad.ps1", "param($v); Write-Output 'first'; Write-Output \"Not good: $v\"; exit 3");
+    Check script;
+    script.kind = Kind::Script;
+    script.script = root + L"\\ok.ps1";
+    script.value = L"x y";
+    Report(Evaluate(script).passed, "script: exit 0 passes");
+    script.script = root + L"\\bad.ps1";
+    const Outcome bad = Evaluate(script);
+    Report(!bad.passed && bad.detail == L"Not good: x y", "script: exit 3 fails, last line, argument with a space stays one argument");
+    script.script = root + L"\\missing.ps1";
+    Report(!Evaluate(script).passed, "script: a missing file fails");
+    RemoveTree(root);
+}
+
+static void StepTests() {
+    using namespace installo::steps;
+    const std::wstring root = TempRoot();
+    UserToken user;
+    const std::wstring src = root + L"\\src";
+    const std::wstring dst = root + L"\\dst";
+    const std::wstring outside = root + L"\\outside";
+    CreateDirectoryW(src.c_str(), nullptr);
+    CreateDirectoryW((src + L"\\bin").c_str(), nullptr);
+    CreateDirectoryW(outside.c_str(), nullptr);
+    Put(src + L"\\bin\\Toolkit.exe", "tool");
+    Put(src + L"\\notes.txt", "notes");
+    Put(src + L"\\skip.tmp", "tmp");
+    Put(outside + L"\\secret.txt", "secret");
+    const bool junction = MakeJunction(src + L"\\link", outside);
+    Report(junction, "test setup: junction created");
+
+    Record r;
+    r.Set(L"Source", src);
+    r.Set(L"Target", dst);
+    r.Set(L"Exclude", L"*.tmp");
+    r.Set(L"Overwrite", L"Always");
+    Created created;
+    created.log = root + L"\\copy.log";
+    DoCopy(0, r, user, created);
+    Report(Exists(dst + L"\\bin\\Toolkit.exe") && Exists(dst + L"\\notes.txt"), "copy: files copied");
+    Report(!Exists(dst + L"\\skip.tmp"), "copy: exclude honoured");
+    Report(!Exists(dst + L"\\link") && !Exists(dst + L"\\secret.txt"), "copy: a junction in the source is not followed");
+    bool owned = false;
+    for (const Entry& e : created.entries) owned = owned || (e.type == L'F' && Lower(e.path) == Lower(dst + L"\\notes.txt"));
+    Report(owned && created.entries.size() >= 4, "copy: created files and folders are recorded");
+
+    // a file the user adds afterwards, and a second copy with overwrite never
+    Put(dst + L"\\user-added.txt", "mine");
+    Put(dst + L"\\notes.txt", "changed");
+    r.Set(L"Overwrite", L"Never");
+    Created second;
+    second.log = root + L"\\copy2.log";
+    DoCopy(0, r, user, second);
+    Report(second.entries.empty() && ReadAllBytes(dst + L"\\notes.txt") == "changed", "copy: overwrite never leaves the file and records nothing new");
+
+    // what the manifest says is removed, what the user added is not
+    std::vector<Entry> entries = created.entries;
+    for (Entry& e : entries) e.step = L"toolkit";
+    std::vector<Entry> kept;
+    RemoveOwned(0, entries, [](const Entry&) { return true; }, kept);
+    Report(!Exists(dst + L"\\notes.txt") && !Exists(dst + L"\\bin\\Toolkit.exe") && !Exists(dst + L"\\bin"), "uninstall: owned files and the empty folder are removed");
+    Report(Exists(dst + L"\\user-added.txt") && Exists(dst), "uninstall: a file the user added and its folder stay");
+
+    // refusals
+    Record bad;
+    bad.Set(L"Source", src);
+    bad.Set(L"Target", L"C:\\");
+    Created none;
+    none.log = root + L"\\none.log";
+    Report(Throws([&] { DoCopy(0, bad, user, none); }), "copy: destination is a drive root");
+    bad.Set(L"Target", src + L"\\bin");
+    Report(Throws([&] { DoCopy(0, bad, user, none); }), "copy: the source contains the destination");
+    bad.Set(L"Target", src);
+    Report(Throws([&] { DoCopy(0, bad, user, none); }), "copy: the source is the destination");
+    Record del;
+    del.Set(L"Source", L"C:\\Program Files");
+    Report(Throws([&] { DoDelete(0, del); }), "delete: refuses the Program Files root");
+    del.Set(L"Source", L"C:\\");
+    Report(Throws([&] { DoDelete(0, del); }), "delete: refuses a drive root");
+    Record folder;
+    folder.Set(L"Source", L"C:\\Users");
+    Report(Throws([&] { DoCreateFolder(0, folder, none); }), "createFolder: refuses the Users folder");
+
+    // a destination reached through a junction is refused, and delete does not follow a junction
+    if (junction) {
+        Record through;
+        through.Set(L"Source", src + L"\\bin");
+        through.Set(L"Target", src + L"\\link\\x");
+        Report(Throws([&] { DoCopy(0, through, user, none); }), "copy: destination below a junction is refused");
+        Report(Throws([&] { RequireNoLink(src + L"\\link\\deeper"); }), "RequireNoLink: a junction in the path is refused");
+        Record delLink;
+        delLink.Set(L"Source", src);
+        DoDelete(0, delLink);
+        Report(Exists(outside + L"\\secret.txt"), "delete: the content behind a junction survives");
+    }
+
+    // writeFile: the encodings
+    Record w;
+    w.Set(L"Source", root + L"\\out\\a.txt");
+    w.Set(L"Content", L"h\x00e9llo");
+    w.Set(L"Encoding", L"Utf8Bom");
+    w.Set(L"Overwrite", L"Always");
+    Created wc;
+    wc.log = root + L"\\w.log";
+    DoWriteFile(0, w, wc);
+    const std::string bytes = ReadAllBytes(root + L"\\out\\a.txt");
+    Report(bytes.size() >= 3 && bytes.compare(0, 3, "\xEF\xBB\xBF") == 0 && bytes.substr(3) == "h\xC3\xA9llo", "writeFile: utf8 with a BOM");
+    Report(wc.entries.size() == 2, "writeFile: the new folder and the file are recorded");
+    w.Set(L"Overwrite", L"Never");
+    w.Set(L"Content", L"other");
+    DoWriteFile(0, w, wc);
+    Report(ReadAllBytes(root + L"\\out\\a.txt").size() == 9, "writeFile: overwrite never keeps the file");
+    RemoveTree(root);
+}
+
 int main() {
     ComScope com;
+    InstallDirTests();
     JsonTests();
     DataTests();
     IdentityTests();
@@ -757,6 +1011,8 @@ int main() {
     CertificateTests(cer, pfx, password);
     IisTests();
     SqlTests();
+    CheckEngineTests();
+    StepTests();
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

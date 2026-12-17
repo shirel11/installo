@@ -70,6 +70,14 @@ internal sealed partial record InstallLayout(string Root, IReadOnlyList<string> 
             return null;
         }
 
+        // A 64-bit package cannot install into the 32-bit folders: ICE80 would report every component. Say it once, clearly.
+        if (project.Platform != Platform.X86 && root is "ProgramFilesFolder" or "CommonFilesFolder")
+        {
+            var fix = root == "ProgramFilesFolder" ? "[ProgramFiles] (follows the platform) or [ProgramFiles64Folder]" : "[CommonFiles64Folder]";
+            report(Error($"The install directory '{project.InstallDir}' starts with [{root}], the 32-bit folder (for example 'Program Files (x86)'), but the package is 64-bit. Use {fix}."));
+            return null;
+        }
+
         var segments = new List<string>();
         if (userPrograms)
         {

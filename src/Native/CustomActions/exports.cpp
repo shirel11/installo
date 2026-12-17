@@ -47,4 +47,12 @@ INSTALLO_EXPORT(Installo_SqlRemoveSchedule, installo::sqlremove::Schedule)
 INSTALLO_EXPORT(Installo_SqlRemoveExecute, installo::sqlremove::Execute)
 INSTALLO_EXPORT(Installo_SqlRemoveRollback, installo::sqlremove::Rollback)
 
+INSTALLO_EXPORT(Installo_InheritInstallDir, installo::installdir::Inherit)
+
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)
+INSTALLO_EXPORT(Installo_Checks, installo::RunChecks)
+INSTALLO_EXPORT(Installo_StepBeforeSchedule, installo::steps::ScheduleBefore)
+INSTALLO_EXPORT(Installo_StepAfterSchedule, installo::steps::ScheduleAfter)
+INSTALLO_EXPORT(Installo_StepEndSchedule, installo::steps::ScheduleEnd)
+INSTALLO_EXPORT(Installo_StepExecute, installo::steps::Execute)
+INSTALLO_EXPORT(Installo_StepRollback, installo::steps::Rollback)

@@ -174,8 +174,10 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         File.WriteAllBytes(Path.Combine(Project, "brand", "logo.ico"), ico.ToArray());
         File.WriteAllText(Path.Combine(Project, "brand", "logo.gif"), "gif");
 
-        var msi = BuildOk(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern, @"brand\logo.ico") })).OutputPath!;
+        var msi = BuildOk(NewProject(p => p with { Product = p.Product with { Icon = @"brand\logo.ico" }, Ui = new UiSpec(UiStyle.Modern, @"brand\logo.ico") })).OutputPath!;
         Assert.StartsWith("\u0089PNG", ReadStream(msi, "MsiEmbeddedUI", "FileName", "logo.png", Encoding.Latin1), StringComparison.Ordinal);
+        // the product icon travels as it is, for the window and the taskbar of the installer
+        Assert.Equal(ico.Length, ReadStream(msi, "MsiEmbeddedUI", "FileName", "icon.ico", Encoding.Latin1).Length);
 
         var gif = Build(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern, @"brand\logo.gif") }), "gif.msi");
         var error = Assert.Single(Errors(gif), d => d.Code == BuildCodes.InvalidUiResource);
@@ -283,10 +285,13 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     // ---------------------------------------------------------------- native custom actions
 
     [Fact]
-    public void NoNativeFeature_AddsNoBinaryOrCustomTables()
+    public void NoNativeFeature_AddsNoCustomTablesAndOnlyTheInheritInstallDirAction()
     {
+        // A major upgrade package embeds the DLL for the action that proposes the folder of the installed version (when the DLL is built),
+        // but no feature table and no scheduler, rollback, execute or commit action.
         var msi = BuildOk(NewProject()).OutputPath!;
-        Assert.DoesNotContain(Query(msi, "SELECT `Name` FROM `Binary`", 1), b => b[0] == NativeCustomActions.BinaryName);
+        var actions = Query(msi, "SELECT `Action` FROM `CustomAction` WHERE `Source` = '" + NativeCustomActions.BinaryName + "'", 1);
+        Assert.All(actions, a => Assert.Equal(NativeCustomActions.InheritInstallDirAction, a[0]));
         Assert.False(MsiHasTable(msi, "InstalloFirewall"));
         Assert.False(MsiHasTable(msi, "MsiLockPermissionsEx"));
     }

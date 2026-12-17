@@ -3,15 +3,20 @@ import {
   Box16Regular,
   Button16Regular,
   CheckboxChecked16Regular,
+  CursorHover16Regular,
   FolderOpen16Regular,
   Image16Regular,
   Info16Regular,
   LayoutColumnThree16Regular,
   LayoutColumnTwo16Regular,
+  LineHorizontal116Regular,
+  Note16Regular,
   Link16Regular,
   Password16Regular,
   PuzzlePiece16Regular,
   TextBulletList16Regular,
+  TextBulletListLtr16Regular,
+  TextAlignLeft16Regular,
   TextDescription16Regular,
   TextField16Regular,
   TextFont16Regular,
@@ -40,6 +45,14 @@ export function iconOfNode(n: BlockNode): ReactElement {
       return n.columns.length >= 3 ? <LayoutColumnThree16Regular /> : <LayoutColumnTwo16Regular />;
     case "spacer":
       return <ArrowBidirectionalUpDown16Regular />;
+    case "button":
+      return <CursorHover16Regular />;
+    case "divider":
+      return <LineHorizontal116Regular />;
+    case "callout":
+      return <Note16Regular />;
+    case "list":
+      return <TextBulletListLtr16Regular />;
     case "part":
       // The four lines of the welcome hero have the icons of the built-in parts they were before they became blocks.
       return n.part === "logo" ? <Image16Regular /> : n.part === "title" ? <TextFont16Regular /> : n.part === "subtitle" ? <TextDescription16Regular /> : n.part === "hint" ? <Info16Regular /> : <PuzzlePiece16Regular />;
@@ -54,6 +67,8 @@ function iconOfField(type: string | undefined): ReactElement {
       return <TextBulletList16Regular />;
     case "password":
       return <Password16Regular />;
+    case "multiline":
+      return <TextAlignLeft16Regular />;
     case "path":
       return <FolderOpen16Regular />;
     default:

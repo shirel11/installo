@@ -21,6 +21,12 @@ public sealed record PageSpec(
 {
     /// <summary>YAML <c>card</c>: the page content sits on the bordered card; null means true.</summary>
     public bool? Card { get; init; }
+
+    /// <summary>YAML <c>flow</c>: shown in a new install only, in an upgrade only, or in both (the default).</summary>
+    public ScreenFlow Flow { get; init; }
+
+    /// <summary>YAML <c>actions</c> of a page with blocks: the rules that run on a trigger (see <c>docs/ui-blocks.md</c>, "Actions"), or null.</summary>
+    public IReadOnlyList<ScreenActionSpec>? Rules { get; init; }
 }
 
 /// <summary>Input type of a <see cref="FieldSpec"/>.</summary>
@@ -44,6 +50,8 @@ public enum FieldType
     Url,
     /// <summary>E-mail address.</summary>
     Email,
+    /// <summary>Multi line text; the value keeps its line breaks.</summary>
+    Multiline,
 }
 
 /// <summary>One input on a custom page. Its value is stored in the public property <see cref="Id"/>.</summary>
@@ -69,7 +77,14 @@ public sealed record FieldSpec(
     string? Pattern = null,
     int? Min = null,
     int? Max = null,
-    string? Hint = null);
+    string? Hint = null)
+{
+    /// <summary>Number of visible lines of a <see cref="FieldType.Multiline"/> field (2 to 8), or null for the default (3).</summary>
+    public int? Rows { get; init; }
+
+    /// <summary>YAML <c>checks</c>: validations of the value of this field, run when the user presses Next and again when the install starts (see <c>docs/steps.md</c>).</summary>
+    public IReadOnlyList<CheckSpec> Checks { get; init; } = [];
+}
 
 /// <summary>A button on a custom page that runs a built-in check against the entered values.</summary>
 /// <param name="Label">Button text.</param>

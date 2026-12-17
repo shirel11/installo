@@ -86,6 +86,9 @@ public static class EmbeddedUiRows
     /// <summary>Resource name the handler reads for the product logo (PNG).</summary>
     public const string LogoResource = "logo.png";
 
+    /// <summary>Resource name the handler reads for the window and taskbar icon (ICO); without it the handler shows its own.</summary>
+    public const string IconResource = "icon.ico";
+
     /// <summary>Resource name the handler reads for the license text (RTF).</summary>
     public const string LicenseResource = "license.rtf";
 

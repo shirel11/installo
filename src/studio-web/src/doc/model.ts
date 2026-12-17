@@ -148,6 +148,8 @@ export const TOPIC_OF_KEY: Record<string, Topic> = {
   iniFiles: "behavior",
   eventLogs: "behavior",
   scripts: "behavior",
+  steps: "behavior",
+  checks: "behavior",
   signing: "build",
   updates: "build",
   outputs: "build",

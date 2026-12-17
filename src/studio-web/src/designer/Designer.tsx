@@ -19,17 +19,19 @@ import { Canvas } from "./Canvas";
 import { DragContext, type DragState } from "./dragContext";
 import { findDrop, listGaps, measure, type DropTarget, type Gap } from "./geometry";
 import { iconOfItem, iconOfNode, useNames } from "./names";
+import { PaneResizer } from "./PaneResizer";
 import { PageActionsContext, Properties, type PageActions } from "./Properties";
 import { Toolbox } from "./Toolbox";
 import { BLOCK_ID, PALETTE_ID, type DragSource, type EditorTarget } from "./types";
 import { ControllerContext, useControllerState } from "./useController";
 import type { TextHistory } from "./useTextHistory";
+import type { FlowView } from "./whenEval";
 
 const useStyles = makeStyles({
   // The side panes fold into a rail, so the canvas keeps its room on a small screen (1280 wide and up works without sideways scrolling).
   root: {
     display: "grid",
-    gap: "16px",
+    // no gap: the two resize handles between the panes are the gap
     alignItems: "stretch",
     minWidth: 0,
     // The workspace fills the height it is given: the three panes scroll inside, the page does not.
@@ -63,6 +65,19 @@ const sameTarget = (a: DropTarget | null, b: DropTarget | null) =>
 const placementOf = (src: DragSource): Placement => (src.type === "palette" ? { kind: src.item.kind, part: src.item.part } : { kind: src.node.kind, part: src.node.part, node: src.node });
 
 const PANES_KEY = "installo.designer.panes";
+const SIZES_KEY = "installo.designer.paneSizes";
+const TOOLS = { initial: 200, min: 160, max: 360 };
+const PROPS = { initial: 300, min: 260, max: 720 };
+function loadSizes(): { tools: number; props: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(SIZES_KEY) ?? "null") as { tools?: unknown; props?: unknown } | null;
+    const ok = (n: unknown, r: typeof TOOLS) => (typeof n === "number" && n >= r.min && n <= r.max ? n : r.initial);
+    if (v) return { tools: ok(v.tools, TOOLS), props: ok(v.props, PROPS) };
+  } catch {
+    /* no saved state */
+  }
+  return { tools: TOOLS.initial, props: PROPS.initial };
+}
 const RAIL = 40;
 function loadPanes(): { tools: boolean; props: boolean } {
   try {
@@ -77,14 +92,25 @@ function loadPanes(): { tools: boolean; props: boolean } {
 }
 
 /** The WYSIWYG designer of one screen: toolbox, canvas with the installer replica, properties. */
-export function Designer({ target, history, pageActions, notify }: { target: EditorTarget; history: TextHistory; pageActions?: PageActions; /** Shows a message with a way back (the screen strip keeps it). */ notify?: (message: string, onUndo?: () => void) => void }) {
+export function Designer({ target, history, pageActions, notify, flowView = "install" }: { target: EditorTarget; history: TextHistory; pageActions?: PageActions; /** Shows a message with a way back (the screen strip keeps it). */ notify?: (message: string, onUndo?: () => void) => void; /** The flow the canvas previews. */ flowView?: FlowView }) {
   const t = useT();
   const styles = useStyles();
   const names = useNames();
   const stageRef = useRef<HTMLDivElement>(null);
-  const ctl = useControllerState(target, history, stageRef, notify);
+  const ctl = useControllerState(target, history, stageRef, notify, flowView);
   const instructionsId = useId();
   const [panes, setPanes] = useState(loadPanes);
+  const [sizes, setSizes] = useState(loadSizes);
+  const setSize = (key: "tools" | "props", value: number) =>
+    setSizes((s) => {
+      const next = { ...s, [key]: value };
+      try {
+        localStorage.setItem(SIZES_KEY, JSON.stringify(next));
+      } catch {
+        /* storage can be blocked in a webview */
+      }
+      return next;
+    });
   const setPane = (key: "tools" | "props", value: boolean) =>
     setPanes((p) => {
       const next = { ...p, [key]: value };
@@ -286,12 +312,14 @@ export function Designer({ target, history, pageActions, notify }: { target: Edi
         <DragContext.Provider value={{ drag, listeners, instructionsId }}>
           <div
             className={styles.root}
-            style={{ gridTemplateColumns: `${panes.tools ? 200 : RAIL}px minmax(0, 1fr) ${panes.props ? 300 : RAIL}px` }}
+            style={{ gridTemplateColumns: `${panes.tools ? sizes.tools : RAIL}px 16px minmax(0, 1fr) 16px ${panes.props ? sizes.props : RAIL}px` }}
             onKeyDown={onKeyDown}
             data-designer=""
           >
             <Toolbox open={panes.tools} onToggle={() => setPane("tools", !panes.tools)} />
+            <PaneResizer side="start" label={t("designer.resize.toolbox")} width={sizes.tools} {...TOOLS} enabled={panes.tools} onChange={(w) => setSize("tools", w)} />
             <Canvas />
+            <PaneResizer side="end" label={t("designer.resize.props")} width={sizes.props} {...PROPS} enabled={panes.props} onChange={(w) => setSize("props", w)} />
             <Properties open={panes.props} onToggle={() => setPane("props", !panes.props)} />
             <div className={styles.live} role="status" aria-live="polite" aria-atomic="true" data-designer-live="">
               {ctl.announcement}

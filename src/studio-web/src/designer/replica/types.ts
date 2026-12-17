@@ -13,6 +13,8 @@ export interface ReplicaProduct {
   manufacturer?: string;
   /** Logo of the welcome screen. Without it the replica draws the accent square with the first letter. */
   logoUrl?: string;
+  /** Icon of the window (`product.icon`). Without it the title bar shows the default installer icon. */
+  iconUrl?: string;
   /** Text of the license box. Without it the box shows grey lines. */
   license?: string;
 }

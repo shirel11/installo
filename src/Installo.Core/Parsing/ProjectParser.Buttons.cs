@@ -16,6 +16,11 @@ public static partial class ProjectParser
 
     private static readonly string[] ButtonStyles = ["default", "primary", "link"];
 
+    private static readonly string[] MessageKinds = ["info", "warning", "error"];
+
+    /// <summary>Where a screen action rule sits: the standard screen name, or null on a custom page.</summary>
+    private sealed record RuleSite(string? Screen);
+
     /// <summary>Reads <c>buttons</c> of a page (<paramref name="screen"/> null) or of a standard screen.</summary>
     private static IReadOnlyList<ButtonSpec>? ReadButtons(ParseContext ctx, YamlSequenceNode? seq, string? screen)
     {
@@ -174,29 +179,44 @@ public static partial class ProjectParser
         }
 
         var reader = new MapReader(ctx, actionMap, "buttons[].action", ButtonActionKeys);
-        var kind = kinds[0];
-        var value = reader.String(kind, required: true);
+        return ReadActionKind(ctx, reader, kinds[0], null);
+    }
+
+    /// <summary>
+    /// Reads the one action that <paramref name="kind"/> (the key that is present: open, run, goto, copy, set or message) names, with the keys that
+    /// go with it. Shared by the footer buttons (<paramref name="rule"/> null) and the screen action rules, which also have set and message, may open
+    /// an installed file and are limited by the screen they are on.
+    /// </summary>
+    private static ButtonActionSpec? ReadActionKind(ParseContext ctx, MapReader reader, string kind, RuleSite? rule)
+    {
+        var value = reader.String(kind, required: true, allowEmpty: false);
         if (value is null)
         {
             return null;
         }
 
-        if (kind != "run" && (reader.Get("args") is not null || reader.Get("wait") is not null))
+        var code = rule is null ? ButtonParseCodes.UnknownButtonAction : ActionParseCodes.InvalidRuleAction;
+        var stray = new (string Key, string Kind)[] { ("args", "run"), ("wait", "run"), ("value", "set"), ("title", "message"), ("kind", "message") };
+        foreach (var (key, owner) in stray.Where(s => s.Kind != kind))
         {
-            ctx.Error(ButtonParseCodes.UnknownButtonAction, "'args' and 'wait' belong to the 'run' action only.", reader.Get("args") ?? reader.Get("wait")!);
-            return null;
+            if (reader.Get(key) is { } strayNode)
+            {
+                var all = owner == "run" ? "'args' and 'wait' belong to the 'run' action only." : owner == "set" ? "'value' belongs to the 'set' action only."
+                    : "'title' and 'kind' belong to the 'message' action only.";
+                ctx.Error(code, all, strayNode);
+                return null;
+            }
         }
 
         switch (kind)
         {
             case "open":
-                if (!(value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0))
+                if (reader.Get("open") is { } openNode && ctx.BundledOpens.Contains(openNode))
                 {
-                    ctx.Error(PageParseCodes.InvalidBlockResource, $"The address '{value}' must be a valid https:// address.", reader.Get("open")!);
-                    return null;
+                    return ReadBundledOpen(ctx, reader, value);
                 }
 
-                return new ButtonActionSpec(ButtonActionKind.Open, value);
+                return rule is null ? ReadButtonOpen(ctx, reader, value) : ReadRuleOpen(ctx, reader, value, rule);
             case "run":
                 if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
                 {
@@ -213,11 +233,85 @@ public static partial class ProjectParser
 
                 return new ButtonActionSpec(ButtonActionKind.Run, value) { Args = args, Wait = reader.Bool("wait", false) };
             case "goto":
+                if (rule is not null && ScreenActionRules.NoGotoScreens.Contains(rule.Screen ?? "", StringComparer.Ordinal))
+                {
+                    ctx.Error(ActionParseCodes.ActionNotAllowedHere,
+                        $"'goto' is not allowed on the '{rule.Screen}' screen: the flow is over there or it has no Next. Use goto on {string.Join(", ", ButtonRules.GotoScreens)} and custom pages.", reader.Get("goto")!);
+                    return null;
+                }
+
                 ctx.ButtonGotos.Add((value, reader.Get("goto")!));
                 return new ButtonActionSpec(ButtonActionKind.Goto, value);
+            case "set":
+                if (!PropertyNameRules.IsValid(value))
+                {
+                    ctx.Error(ActionParseCodes.InvalidSetProperty,
+                        $"'{value}' is not a property name that 'set' can write: use upper case letters, digits and '_' (for example {SuggestPropertyName(value)}), at most {PropertyNameRules.MaxLength} characters, and not a name Windows Installer or Installo owns.",
+                        reader.Get("set")!);
+                    return null;
+                }
+
+                ctx.SetProperties.Add(value);
+                return new ButtonActionSpec(ButtonActionKind.Set, value) { NewValue = reader.String("value", allowEmpty: true) ?? "" };
+            case "message":
+                var messageKind = ReadChoice(ctx, reader, "kind", MessageKinds, "info");
+                return new ButtonActionSpec(ButtonActionKind.Message, value) { Title = reader.String("title"), MessageKind = messageKind };
             default:
                 return new ButtonActionSpec(ButtonActionKind.Copy, value);
         }
+    }
+
+    // open: ${asset:Name}: the installer carries the file, so it can be opened on any screen. The kind of file is checked here, its existence and size by the builder.
+    private static ButtonActionSpec? ReadBundledOpen(ParseContext ctx, MapReader reader, string value)
+    {
+        var extension = Path.GetExtension(value);
+        if (!ScreenActionRules.IsOpenableExtension(extension))
+        {
+            ctx.Error(ActionParseCodes.BundledFileNotOpenable,
+                extension.Length == 0
+                    ? $"The file '{value}' that 'open' carries has no file extension, so Windows cannot tell which program opens it. Rename it, for example to UserGuide.html or UserGuide.pdf."
+                    : $"The file '{value}' that 'open' carries is a '{extension}' file. Programs, scripts, installers and shortcuts are never opened from the installer window; open a document (html, pdf, txt, ...).",
+                reader.Get("open")!);
+            return null;
+        }
+
+        return new ButtonActionSpec(ButtonActionKind.Open, value) { Bundled = true };
+    }
+
+    private static ButtonActionSpec? ReadButtonOpen(ParseContext ctx, MapReader reader, string value)
+    {
+        if (!(value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0))
+        {
+            ctx.Error(PageParseCodes.InvalidBlockResource, $"The address '{value}' must be a valid https:// address.", reader.Get("open")!);
+            return null;
+        }
+
+        return new ButtonActionSpec(ButtonActionKind.Open, value);
+    }
+
+    // A rule's open is an https address, or (on the finish screen only) the path of an installed file relative to the install folder.
+    private static ButtonActionSpec? ReadRuleOpen(ParseContext ctx, MapReader reader, string value, RuleSite site)
+    {
+        if (value.Contains("://", StringComparison.Ordinal))
+        {
+            return ReadButtonOpen(ctx, reader, value);
+        }
+
+        if (!ScreenActionRules.IsInstalledFilePath(value))
+        {
+            ctx.Error(ActionParseCodes.InvalidOpenTarget,
+                $"'{value}' is neither an https:// address nor the path of an installed file. A file path is relative to the install folder: no drive, no leading slash, no '..', no scheme (for example docs/ReleaseNotes.html).", reader.Get("open")!);
+            return null;
+        }
+
+        if (!ScreenActionRules.FileOpenScreens.Contains(site.Screen ?? "", StringComparer.Ordinal))
+        {
+            ctx.Error(ActionParseCodes.ActionNotAllowedHere,
+                $"An installed file can be opened only on the finish screen (after a successful install), not on {(site.Screen is null ? "a custom page" : $"the '{site.Screen}' screen")}.", reader.Get("open")!);
+            return null;
+        }
+
+        return new ButtonActionSpec(ButtonActionKind.Open, value);
     }
 
     /// <summary>Checks every <c>goto</c> target once pages and screens are known: a page id, or a standard screen before the install.</summary>

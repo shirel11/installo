@@ -563,7 +563,7 @@ properties:
 
 ### שדרוגים ומאפיינים (Upgrades and properties)
 
-האפשרויות של **Upgrades** (מוצגות גם ב-Product): **Allow installing an older version over a newer one** (כבויה כברירת מחדל; רק ל-rollbacks שאתם שולטים בהם), **Allow reinstalling the same version as an upgrade** (כבויה כברירת מחדל), ו-**Previous release (MSI file)**, ה-baseline שאיתו ה-Upgrade Guard משווה. **Properties** הם הגדרות בעלות שם שהמתקין, או מי שמתקין, יכולים לשנות. מאפיינים ציבוריים הם UPPER_CASE ואפשר לקבוע אותם בשורת הפקודה של `msiexec`. מאפיינים נשמרים ב-MSI כטקסט רגיל, ולכן לעולם אל תשמרו שם סיסמאות או tokens.
+האפשרויות של **Upgrades** (מוצגות גם ב-Product): **Allow installing an older version over a newer one** (כבויה כברירת מחדל; רק ל-rollbacks שאתם שולטים בהם), **Allow reinstalling the same version as an upgrade** (כבויה כברירת מחדל), ו-**Previous release (MSI file)**, ה-baseline שאיתו ה-Upgrade Guard משווה. **When upgrading, replace** בוחר בין **All files (remove the old version first)**, ברירת המחדל, שמסירה את הגרסה הישנה לגמרי ומתקינה את החדשה מאפס, לבין **Only files that changed**, שמתקינה את הגרסה החדשה מעל הישנה ו-Windows Installer מחליף רק את הקבצים השונים. השתמשו באפשרות השנייה כשמשתמשים עורכים קבצים אחרי ההתקנה, למשל קובצי הגדרות ללא גרסה: העריכות שלהם נשמרות, וקובץ נחשב ששונה לפי מספר הגרסה שלו, או לפי התוכן אם אין לו גרסה. אי אפשר לשלב אותה עם התקנת גרסה ישנה מעל חדשה. בשדרוג, המתקין מציע את התיקייה של ההתקנה הקודמת. **Properties** הם הגדרות בעלות שם שהמתקין, או מי שמתקין, יכולים לשנות. מאפיינים ציבוריים הם UPPER_CASE ואפשר לקבוע אותם בשורת הפקודה של `msiexec`. מאפיינים נשמרים ב-MSI כטקסט רגיל, ולכן לעולם אל תשמרו שם סיסמאות או tokens.
 
 מלכודות ב-System changes:
 

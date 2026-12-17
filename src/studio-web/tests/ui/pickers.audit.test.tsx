@@ -15,7 +15,7 @@ describe("field types are inferred from the key", () => {
     expect(inferRefType(["ui", "logo"])).toBe("icon");
     expect(inferRefType(["scripts", 0, "condition"])).toBe("condition");
     expect(inferRefType(["services", 0, "executable"])).toBe("file");
-    expect(inferRefType(["installDir"])).toBe("path");
+    expect(inferRefType(["installDir"])).toBe("installDir");
     expect(inferRefType(["product", "name"])).toBe("text");
     expect(inferRefType(["firewall", 0, "port"])).toBeUndefined();
     expect(inferRefType(["configEdits", 0, "path"])).toBeUndefined();

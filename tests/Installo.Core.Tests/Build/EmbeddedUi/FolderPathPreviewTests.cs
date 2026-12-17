@@ -29,6 +29,7 @@ public sealed class FolderPathPreviewTests : IDisposable
               version: 1.0.0
               upgradeCode: 8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93
               language: he
+            platform: {(installDir.StartsWith("[ProgramFilesFolder]", StringComparison.Ordinal) || installDir.StartsWith("[CommonFilesFolder]", StringComparison.Ordinal) ? "x86" : "x64")}
             installDir: '{installDir}'
             files:
               - source: app

@@ -4,9 +4,11 @@ import { Checkbox, Input, makeStyles } from "@fluentui/react-components";
 import { useEffect, useState, type ComponentProps } from "react";
 import { FieldShell, TextField } from "../components/fields";
 import { useStore, useStudio, useT } from "../state/context";
+import { ConditionBuilder } from "./ConditionBuilder";
 import { LangField } from "./LangField";
 import { LAUNCH_PATH, launchPathOf, readLaunch, setLaunch, type LaunchState } from "./launch";
 import { useController } from "./useController";
+import { useConditionFields, useCurrentScreen } from "./WhenField";
 
 const useStyles = makeStyles({
   group: { display: "flex", flexDirection: "column", gap: "12px", minWidth: 0 },
@@ -25,7 +27,7 @@ export function LaunchProgramField(props: Omit<ComponentProps<typeof TextField>,
  * A text of the object form, written through `setLaunch`: typing one while the document holds the short string turns the setting into the object,
  * and clearing the last one turns it back into the string.
  */
-function LaunchTextField({ prop, label, hint, ltr, disabled }: { prop: "text" | "when"; label: string; hint?: string; ltr?: boolean; disabled?: boolean }) {
+function LaunchTextField({ prop, label, hint, ltr, disabled }: { prop: "text"; label: string; hint?: string; ltr?: boolean; disabled?: boolean }) {
   const store = useStore();
   const ctl = useController();
   const { doc } = useStudio();
@@ -43,6 +45,31 @@ function LaunchTextField({ prop, label, hint, ltr, disabled }: { prop: "text" | 
     <FieldShell path={[...LAUNCH_PATH, prop]} label={label} hint={hint} ltr={ltr}>
       <Input value={draft} disabled={disabled} dir={ltr ? "ltr" : undefined} onChange={(_, d) => setDraft(d.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
     </FieldShell>
+  );
+}
+
+/** The condition of the launch check box, written through `setLaunch` (an empty condition goes back to the short string when nothing else is set). */
+function LaunchWhen({ launch, disabled }: { launch: LaunchState; disabled: boolean }) {
+  const t = useT();
+  const store = useStore();
+  const ctl = useController();
+  const fields = useConditionFields();
+  const screen = useCurrentScreen();
+  return (
+    <div data-path={[...LAUNCH_PATH, "when"].join(".")} onFocus={() => store.setActivePath([...LAUNCH_PATH, "when"])}>
+      <ConditionBuilder
+        value={launch.when === "" ? undefined : launch.when}
+        onChange={(next) => {
+          ctl.history.boundary();
+          store.edit(setLaunch(launch, { when: next ?? "" }));
+        }}
+        fields={fields}
+        currentScreen={screen}
+        label={t("designer.launch.when")}
+        hint={t("designer.launch.whenHint")}
+        disabled={disabled}
+      />
+    </div>
   );
 }
 
@@ -72,7 +99,7 @@ export function LaunchSettings() {
         // A plain caption typed while the canvas shows another language would become the default text; the translation comes after the default.
         <LaunchTextField prop="text" label={t("designer.launch.text")} hint={ctl.translating ? t("designer.launch.textDefaultFirst") : t("designer.launch.textHint")} disabled={none || ctl.translating} />
       )}
-      <LaunchTextField prop="when" label={t("designer.launch.when")} hint={t("designer.launch.whenHint")} ltr disabled={none} />
+      <LaunchWhen launch={launch} disabled={none} />
       <p className={styles.note}>{t("designer.launch.objectNote")}</p>
     </div>
   );

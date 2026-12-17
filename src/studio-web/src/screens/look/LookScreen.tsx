@@ -1,3 +1,4 @@
+import { imagePath } from "../../designer/useImages";
 import { Button, Checkbox, Input, Radio, RadioGroup, Select, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { Add16Regular, Delete16Regular, FolderOpen16Regular, Image24Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
@@ -71,7 +72,7 @@ function useImage(path: string | undefined): { url: string | undefined; failed: 
   const [state, setState] = useState<{ url: string | undefined; failed: boolean }>({ url: undefined, failed: false });
   useEffect(() => {
     setState({ url: undefined, failed: false });
-    const file = path?.trim();
+    const file = path ? imagePath(path, store.getState().doc.get(["assets"])) : undefined;
     if (!file) return;
     let live = true;
     const uri = store.getState().uri;

@@ -9,7 +9,7 @@ type Step = (doc: YamlDoc) => TextEdit[];
 const same = (a: Path, b: Path) => a.length === b.length && a.every((s, i) => s === b[i]);
 
 /** Steps that give the screen a written `blocks:` list: a custom page converts its fields and actions, a standard screen writes its default layout. */
-function materialize(model: ScreenModel): Step[] {
+export function materialize(model: ScreenModel): Step[] {
   // A welcome list that names no hero part: the four parts the native UI draws first are written in front of it.
   if (model.implicitHead) return HERO_PARTS.map((part, i): Step => (d) => d.insertItem(model.blocksPath, { part }, i));
   if (model.shape === "blocks") return [];
@@ -143,6 +143,8 @@ export function duplicateValue(raw: Record<string, unknown>, project: Record<str
     const o = item as Record<string, unknown>;
     const f = o.field;
     if (f !== null && typeof f === "object" && !Array.isArray(f)) (f as Record<string, unknown>).id = fresh();
+    // A block id (the target of click rules) is unique within its screen: the copy has none until it gets rules of its own.
+    else if ("id" in o) delete o.id;
     if (Array.isArray(o.blocks)) o.blocks.forEach(walk);
     if (Array.isArray(o.columns)) o.columns.forEach((c) => Array.isArray(c) && c.forEach(walk));
   };

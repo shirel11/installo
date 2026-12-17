@@ -377,6 +377,38 @@ public sealed partial class InstalloServer
     }
 
     /// <summary>
+    /// <c>installo/tryUi</c>: opens the interactive trial of the installer UI (the real native window with the project's pages, navigation, validation and
+    /// rules; nothing is installed and nothing on the machine changes). Parameters: the document (<c>uri</c>, <c>path</c> or <c>text</c>), <c>mode</c>
+    /// (<c>install</c> or <c>upgrade</c>), <c>language</c> (a culture of the installer languages) and <c>theme</c> (<c>light</c> or <c>dark</c>); all optional.
+    /// Returns <c>{ started: true }</c> when the window is on screen, or <c>{ started: false, error }</c>. A new trial closes the previous trial window.
+    /// </summary>
+    private async Task<object> TryUiAsync(JsonElement p, CancellationToken ct)
+    {
+        var mode = p.GetString("mode") ?? "install";
+        if (mode is not ("install" or "upgrade"))
+        {
+            throw new RpcException(RpcErrors.InvalidParams, "mode must be install or upgrade.");
+        }
+
+        var theme = p.GetString("theme");
+        if (theme is not (null or "light" or "dark"))
+        {
+            throw new RpcException(RpcErrors.InvalidParams, "theme must be light or dark.");
+        }
+
+        var (project, reason) = LoadPreviewProject(p);
+        if (project is null)
+        {
+            return new { started = false, error = reason is null or "noDocument" ? "There is no project to try." : reason };
+        }
+
+        // the start waits for the window to open (up to a few seconds): off the request loop
+        var result = await Task.Run(() => TrialLauncher.Start(project, mode == "upgrade" ? TrialMode.Upgrade : TrialMode.Install, p.GetString("language"), theme is null ? null : theme == "dark"), ct).ConfigureAwait(false);
+        result.Process?.Dispose(); // the window keeps running; this only releases the handle
+        return new { started = result.Started, error = result.Error };
+    }
+
+    /// <summary>
     /// The project to draw in the preview: the open document (or file) parsed like the build does. Returns null with a short reason
     /// when there is no document or it does not parse, so the preview falls back to sample text.
     /// </summary>

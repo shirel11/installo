@@ -380,7 +380,7 @@ public static partial class YamlProjectWriter
 
     private static void WriteUpgrade(Writer w, InstalloProject p)
     {
-        if (!p.Upgrade.AllowDowngrade && !p.Upgrade.AllowSameVersionUpgrade)
+        if (!p.Upgrade.AllowDowngrade && !p.Upgrade.AllowSameVersionUpgrade && p.Upgrade.Replace == UpgradeReplace.All)
         {
             return;
         }
@@ -396,6 +396,11 @@ public static partial class YamlProjectWriter
         if (p.Upgrade.AllowSameVersionUpgrade)
         {
             w.Line(1, "allowSameVersionUpgrade: true");
+        }
+
+        if (p.Upgrade.Replace == UpgradeReplace.Changed)
+        {
+            w.Line(1, "replace: changed");
         }
     }
 

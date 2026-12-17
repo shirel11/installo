@@ -155,4 +155,7 @@ public sealed record UpgradeSpec(bool AllowDowngrade = false, bool AllowSameVers
 {
     /// <summary>Previous released MSI (relative to the YAML file) that the Upgrade Guard compares against.</summary>
     public string? Baseline { get; init; }
+
+    /// <summary>Which files an upgrade replaces (YAML <c>upgrade.replace</c>). Default: every file, by removing the old product first.</summary>
+    public UpgradeReplace Replace { get; init; } = UpgradeReplace.All;
 }

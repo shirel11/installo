@@ -21,6 +21,8 @@ public static class Program
           installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
                          [--modify] [--rollback] [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
+          installo try [<installo.yaml or folder>] [--mode install|upgrade] [--language <culture>] [--theme light|dark]
+                       [--profile <name>] [--var name=value]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo import wix|msi|inno|vdproj <input> [-o <installo.yaml>]
@@ -131,6 +133,7 @@ public static class Program
             "outputs" => Commands.Outputs(ctx),
             "sign" => Commands.Sign(ctx),
             "test" => Commands.Test(ctx),
+            "try" => Commands.Try(ctx),
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
             "suggest" => Commands.Suggest(ctx),
@@ -214,6 +217,12 @@ public static class Program
                 flags["--keep-open"] = "keep-open";
                 flags["--modify"] = "modify";
                 flags["--rollback"] = "rollback";
+                break;
+            case "try":
+                AddProfileOptions(values);
+                values["--mode"] = "mode";
+                values["--language"] = "language";
+                values["--theme"] = "theme";
                 break;
             case "validate":
                 values["--cub"] = "cub";

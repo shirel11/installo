@@ -51,6 +51,21 @@ public sealed record EmbeddedUiPreviewData(
     /// <summary>Path of <c>ui.launchAfterInstall</c> below the install folder (the success screen offers to start it), or null when none is set.</summary>
     public string? LaunchPath { get; init; }
 
+    /// <summary>Full source paths of the files that <c>open: ${asset:...}</c> carries in the installer, in resource order (the file at index i is <c>doc{i}</c> plus its extension).</summary>
+    public IReadOnlyList<string> BundledPaths { get; init; } = [];
+
+    /// <summary>Full paths of the PowerShell files of <c>script</c> checks, in resource order (the file at index i is <c>chk{i}.ps1</c>).</summary>
+    public IReadOnlyList<string> CheckScriptPaths { get; init; } = [];
+
+    /// <summary>
+    /// The steps in the order they run for a first install, for the simulated progress screen of the trial: the stage (0, 1, 2), the phases they run in, and the
+    /// text the progress screen shows (the <c>status</c> with <c>${text:key}</c> references kept, or a default description with <c>[PROPERTY]</c> references).
+    /// </summary>
+    public IReadOnlyList<TrialStep> Steps { get; init; } = [];
+
+    /// <summary>The files the project installs: path below the install folder (backslashes, as the build writes it) to the full source path. Used by the interactive trial to open an installed file from the build machine.</summary>
+    public IReadOnlyDictionary<string, string> InstalledFiles { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The project's <c>ui.accent</c> as <c>#RRGGBB</c>, or null to use the Windows accent color.</summary>
     public string? Accent { get; init; }
 
@@ -106,7 +121,9 @@ public sealed record EmbeddedUiPreviewData(
 
         var license = LoadLicense(project, warnings);
         var edited = UiBlocks.Used(project.Pages, spec, project.Features);
-        var pages = project.Pages.Count == 0 && !edited ? null : PackagePlanner.PagesJson(project.Pages, spec, project.ProjectDirectory, project.Features);
+        var pages = project.Pages.Count == 0 && !edited && project.Checks.Count == 0
+            ? null
+            : PackagePlanner.PagesJson(project.Pages, spec, project.ProjectDirectory, project.Features, null, null, project.Checks);
         var images = edited ? UiBlocks.ImagePaths(project.Pages, spec, project.ProjectDirectory).Select(i => ImageFiles.IsSupported(i) && File.Exists(i) ? ImageFiles.ToPngPath(i, out _) ?? i : i).ToList() : [];
         return new EmbeddedUiPreviewData(
             project.Product.Name,
@@ -131,7 +148,31 @@ public sealed record EmbeddedUiPreviewData(
             LaunchPath = string.IsNullOrWhiteSpace(project.Ui.LaunchAfterInstall) ? null : Names.NormalizeRelative(project.Ui.LaunchAfterInstall),
             StringsText = StringsFor(UiLanguages.Find(project.Product.Language)?.Culture ?? "en", project.Ui.Strings, project.Texts, UiLanguages.Find(project.Product.Language)?.Culture ?? "en"),
             Languages = project.Ui.Languages is { Count: > 0 } l ? l : [UiLanguages.Find(project.Product.Language)?.Culture ?? "en"],
+            BundledPaths = edited ? UiBlocks.BundledPaths(project.Pages, spec, project.ProjectDirectory) : [],
+            CheckScriptPaths = PackagePlanner.CheckScriptPaths(project.Pages, spec, project.Checks, project.ProjectDirectory),
+            Steps = [.. project.Steps.OrderBy(s => (int)s.At).Select(TrialStep.From)],
+            InstalledFiles = InstalledFilesOf(project),
         };
+    }
+
+    // The files of the project as the build lays them out; problems are not reported here (the build reports them).
+    private static Dictionary<string, string> InstalledFilesOf(InstalloProject project)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var features = project.Features.Count == 0 ? [FeatureSpec.ImplicitId] : project.Features.Select(f => f.Id).ToList();
+            foreach (var file in Harvester.Harvest(project, features[0], features.ToHashSet(StringComparer.Ordinal), _ => { }))
+            {
+                result[file.RelPath] = file.SourcePath;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // an unreadable source folder: the trial then cannot open installed files, nothing else changes
+        }
+
+        return result;
     }
 
     private static string Resolve(string projectDirectory, string path) =>
@@ -192,4 +233,25 @@ public sealed record EmbeddedUiPreviewData(
         };
         return Path.Combine([root, .. layout.Segments]).TrimEnd('\\') + "\\";
     }
+}
+
+/// <summary>One step as the simulated progress screen of the trial shows it (nothing is done).</summary>
+/// <param name="Stage">0 before the files, 1 after the files, 2 end.</param>
+/// <param name="Phases">The phases the step runs in (install, upgrade, repair, uninstall).</param>
+/// <param name="Text">The progress text.</param>
+public sealed record TrialStep(int Stage, IReadOnlyList<string> Phases, string Text)
+{
+    internal static TrialStep From(StepSpec step) =>
+        new((int)step.At, [.. step.On.Select(p => p.ToString().ToLowerInvariant())], string.IsNullOrWhiteSpace(step.Status) ? Describe(step) : step.Status);
+
+    /// <summary>The default one line description of a step, with <c>[PROPERTY]</c> references.</summary>
+    public static string Describe(StepSpec step) => step.Kind switch
+    {
+        StepKind.Copy => $"Copying {step.Target} to {step.To}",
+        StepKind.CreateFolder => $"Creating the folder {step.Target}",
+        StepKind.Delete => $"Deleting {step.Target}",
+        StepKind.WriteFile => $"Writing {step.Target}",
+        StepKind.Run => $"Running {step.Target}",
+        _ => $"Closing {step.Target}",
+    };
 }

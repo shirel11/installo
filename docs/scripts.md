@@ -73,3 +73,5 @@ Each script and phase is one deferred custom action (type 34, plus 1024 deferred
 ## Sample
 
 `samples/scripts` has a script that writes a file under ProgramData and one that deletes it, with an `expect:` block for `installo test`.
+
+To copy a folder the user chose, validate a value, or remove only what setup created, see [checks and steps](steps.md).

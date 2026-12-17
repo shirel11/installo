@@ -37,11 +37,15 @@ internal sealed partial class PackagePlanner
         var certificates = BuildCertificates();
         var iis = BuildIis();
         var sqlScripts = BuildSql();
+        var checks = BuildChecks();
+        var steps = BuildSteps();
         if (HasErrors)
         {
             return;
         }
 
+        var featureCount = firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count + sqlScripts.Count + checks.Count + steps.Count;
+        var inherit = !FixedProductCode;
         var specs = new NativeCustomActionSpecs
         {
             FirewallRules = firewall,
@@ -53,9 +57,14 @@ internal sealed partial class PackagePlanner
             Certificates = certificates,
             IisItems = iis,
             SqlScripts = sqlScripts,
+            Checks = checks,
+            Steps = steps,
+            InheritInstallLocation = inherit,
         };
 
-        if (firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count + sqlScripts.Count == 0)
+        // A major upgrade proposes the folder of the installed older version (immediate action, see NativeCustomActions.InheritInstallDirAction).
+        // The DLL is optional for it: without the DLL the package still builds, with a warning.
+        if (featureCount == 0 && !inherit)
         {
             return;
         }
@@ -72,6 +81,13 @@ internal sealed partial class PackagePlanner
         }
 
         var dll = NativeCustomActions.FindDll(PlatformName);
+        if (dll is null && featureCount == 0)
+        {
+            Report(Severity.Warning, UpgradeBuildCodes.InheritInstallDirDllMissing,
+                $"The native custom action DLL for {PlatformName} was not found, so an upgrade installs into the default folder in classic dialogs and silent installs instead of the folder of the installed version. Build it with src\\Native\\CustomActions\\build-native.ps1 or set {NativeCustomActions.DllDirectoryVariable}.");
+            return;
+        }
+
         if (dll is null)
         {
             Report(Severity.Error, BuildCodes.NativeDllMissing,

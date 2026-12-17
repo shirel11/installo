@@ -11,11 +11,15 @@ public enum ButtonActionKind
     Goto,
     /// <summary>Copies a text to the clipboard (may contain <c>[PROPERTY]</c> references).</summary>
     Copy,
+    /// <summary>Sets a public property on the UI side (screen action rules only).</summary>
+    Set,
+    /// <summary>Shows a message box with one OK button (screen action rules only).</summary>
+    Message,
 }
 
 /// <summary>The action of a custom footer button.</summary>
 /// <param name="Kind">Which action.</param>
-/// <param name="Value">Address (open), command (run), page id or screen name (goto), text (copy).</param>
+/// <param name="Value">Address or installed file path (open), command (run), page id or screen name (goto), text (copy), property name (set), text (message).</param>
 public sealed record ButtonActionSpec(ButtonActionKind Kind, string Value)
 {
     /// <summary>Arguments of a <see cref="ButtonActionKind.Run"/> action, with <c>[PROPERTY]</c> references.</summary>
@@ -23,6 +27,21 @@ public sealed record ButtonActionSpec(ButtonActionKind Kind, string Value)
 
     /// <summary>Wait for a <see cref="ButtonActionKind.Run"/> command to end (the footer is disabled with a spinner meanwhile).</summary>
     public bool Wait { get; init; }
+
+    /// <summary>The value a <see cref="ButtonActionKind.Set"/> action gives the property (empty clears it). May contain <c>[PROPERTY]</c> references.</summary>
+    public string? NewValue { get; init; }
+
+    /// <summary>
+    /// An <see cref="ButtonActionKind.Open"/> action whose value was written as one <c>${asset:Name}</c> reference: <see cref="Value"/> is the path of
+    /// the asset (relative to the YAML file, or absolute) and the installer carries the file itself, so the installer UI can open it on any screen.
+    /// </summary>
+    public bool Bundled { get; init; }
+
+    /// <summary>Title of a <see cref="ButtonActionKind.Message"/> box, or null for the product name.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Icon of a <see cref="ButtonActionKind.Message"/> box: <c>info</c>, <c>warning</c> or <c>error</c>.</summary>
+    public string MessageKind { get; init; } = "info";
 }
 
 /// <summary>

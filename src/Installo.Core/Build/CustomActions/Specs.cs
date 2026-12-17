@@ -188,4 +188,16 @@ public sealed record NativeCustomActionSpecs
 
     /// <summary>SQL Server scripts.</summary>
     public IReadOnlyList<SqlScriptRowSpec> SqlScripts { get; init; } = [];
+
+    /// <summary>
+    /// Adds the immediate action <see cref="NativeCustomActions.InheritInstallDirAction"/>, which sets INSTALLDIR to the install location of the older version
+    /// found by FindRelatedProducts (major upgrade). Needs the DLL even when no other feature is used.
+    /// </summary>
+    public bool InheritInstallLocation { get; init; }
+
+    /// <summary>Validations that run when the install starts (<c>checks</c>).</summary>
+    public IReadOnlyList<CheckRowSpec> Checks { get; init; } = [];
+
+    /// <summary>Operations during the install (<c>steps</c>).</summary>
+    public IReadOnlyList<StepRowSpec> Steps { get; init; } = [];
 }

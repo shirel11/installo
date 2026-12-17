@@ -599,6 +599,8 @@ export const enSystem = {
   "help.drivers.feature": "The driver is added only when this feature is installed and removed with it. Leave it empty unless the installer offers optional parts.",
   "upgrade.explain": "What happens when someone installs a different version over the one already installed. The defaults are the safe ones.",
   "upgrade.allowDowngradeWhy": "Off (recommended): installing an older version stops with a message, so nobody loses newer features by accident.",
+  "upgrade.replaceWhy": "With \"Only files that changed\", files the user edited after install (such as config files) are kept. A file counts as changed by its version number, or by its content when it has no version.",
+  "upgrade.replaceDowngrade": "\"Only files that changed\" cannot be combined with installing an older version. Turn one of them off.",
   "upgrade.allowSameVersionWhy": "Off (recommended): installing the same version again repairs it instead of replacing it. Turn it on for builds that keep the same version number.",
   "props.explain": "Named values the installer can use in conditions and texts, and that can be given on the command line, for example INSTALLLEVEL=1.",
   "fw.portInvalid": "Use a port from 1 to 65535, a range such as 5000-5010, or a list such as 80,443.",

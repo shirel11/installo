@@ -4,7 +4,8 @@ import { makeStyles, tokens } from "@fluentui/react-components";
 import { TextField } from "../components/fields";
 import type { StringKey } from "../i18n";
 import { useStudio, useT } from "../state/context";
-import type { PartName } from "../screens/experience/blocks";
+import type { BlockNode, PartName } from "../screens/experience/blocks";
+import { ConvertLaunch, DynamicPartNote, MakeOwnTextPart } from "./MakeOwn";
 import { BoundText } from "./BoundText";
 import { BuiltinBody } from "./BuiltinProperties";
 import type { BuiltinId } from "./builtinParts";
@@ -34,7 +35,7 @@ const useStyles = makeStyles({
 });
 
 /** Fields of the selected built-in part. */
-export function PartProperties({ part }: { part: PartName | undefined }) {
+export function PartProperties({ part, node }: { part: PartName | undefined; /** The block of the part, when the layout has it (the conversions need it). */ node?: BlockNode }) {
   const t = useT();
   const styles = useStyles();
   const ctl = useController();
@@ -46,6 +47,7 @@ export function PartProperties({ part }: { part: PartName | undefined }) {
       <>
         <p className={styles.note} data-hero-note="">{t("designer.hero.note")}</p>
         <BuiltinBody id={part as BuiltinId} />
+        {node && part !== "logo" && <MakeOwnTextPart node={node} />}
       </>
     );
   }
@@ -63,9 +65,16 @@ export function PartProperties({ part }: { part: PartName | undefined }) {
         </div>
       )}
       {part === "progressBar" && <p className={styles.note}>{t("designer.props.barNote")}</p>}
+      {part === "summary" && (
+        <p className={styles.note} data-summary-note="">
+          {t("designer.group.summaryNote")}
+        </p>
+      )}
+      <DynamicPartNote part={part} />
       {part === "launchApp" && (
         <div className={styles.group} role="group" aria-label={t("designer.launch.program")}>
           <h4 className={styles.head}>{t("designer.launch.program")}</h4>
+          <ConvertLaunch node={node} />
           <LaunchProgramField label={t("designer.launch.program")} helpKey="help.ui.launchAfterInstall" ltr refType="file" placeholder="MyApp.exe" />
           <p className={styles.note} data-launch-note="">{launchSet ? t("designer.launch.note") : t("designer.launch.notSet")}</p>
           <LaunchSettings />

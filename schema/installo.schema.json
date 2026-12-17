@@ -220,6 +220,16 @@
         "$ref": "#/$defs/script"
       }
     },
+    "checks": {
+      "type": "array",
+      "description": "Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md.",
+      "items": { "$ref": "#/$defs/check" }
+    },
+    "steps": {
+      "type": "array",
+      "description": "Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md.",
+      "items": { "$ref": "#/$defs/step" }
+    },
     "requirements": {
       "$ref": "#/$defs/requirements"
     },
@@ -342,6 +352,7 @@
         "description": { "type": "string", "description": "Text under the title." },
         "when": { "type": "string", "minLength": 1, "description": "MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = \"SQL\"." },
         "card": { "type": "boolean", "default": true, "description": "Put the content on the bordered card." },
+        "flow": { "enum": ["both", "install", "upgrade"], "default": "both", "description": "Shown in a new install only, in an upgrade only (an older version was found), or in both. The page is skipped in the other setup in both directions. The values of the fields of an install-only page are remembered for the upgrade (never passwords). See docs/ui-blocks.md, Flows." },
         "buttons": { "type": "array", "maxItems": 11, "description": "The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons.", "items": { "$ref": "#/$defs/pageButton" } },
         "fields": {
           "type": "array",
@@ -350,8 +361,8 @@
         },
         "actions": {
           "type": "array",
-          "description": "Buttons that run a built-in check (modern UI only).",
-          "items": { "$ref": "#/$defs/pageAction" }
+          "description": "On a page written with fields: buttons that run a built-in check (modern UI only). On a page written with blocks: the rules that run on a trigger (see docs/ui-blocks.md, Actions); the test buttons are then action blocks.",
+          "items": { "anyOf": [ { "$ref": "#/$defs/pageAction" }, { "$ref": "#/$defs/screenAction" } ] }
         },
         "blocks": {
           "type": "array",
@@ -362,19 +373,21 @@
       }
     },
     "block": {
-      "description": "One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer or part says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.",
+      "description": "One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer, part, button, divider, callout or list says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.",
       "oneOf": [
         {
           "type": "object", "additionalProperties": false, "required": ["text"],
           "properties": {
             "text": { "type": "string", "minLength": 1, "description": "Text. [ProductName], [ProductVersion] and [PROPERTY] references are replaced." },
             "style": { "enum": ["body", "heading", "note"], "default": "body", "description": "heading is larger and bold, note is smaller and muted." },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["field"],
-          "properties": { "field": { "$ref": "#/$defs/pageField" } }
+          "properties": { "field": { "$ref": "#/$defs/pageField" }, "id": { "$ref": "#/$defs/blockId" } }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["image"],
@@ -382,7 +395,9 @@
             "image": { "type": "string", "minLength": 1, "description": "Image file relative to this file (modern UI only): .png, .ico (largest frame), .jpg, .jpeg or .bmp. Converted to PNG at build time." },
             "height": { "type": "integer", "minimum": 16, "maximum": 400, "description": "Height in pixels at 100% scale; the width keeps the aspect ratio." },
             "align": { "enum": ["start", "center", "end"], "default": "start" },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         },
         {
@@ -390,37 +405,89 @@
           "properties": {
             "link": { "type": "string", "minLength": 1, "description": "Link text." },
             "url": { "type": "string", "pattern": "^https://", "description": "https address opened in the browser." },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["action"],
-          "properties": { "action": { "$ref": "#/$defs/pageAction" } }
+          "properties": { "action": { "$ref": "#/$defs/pageAction" }, "id": { "$ref": "#/$defs/blockId" } }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["group", "blocks"],
           "properties": {
             "group": { "type": "string", "description": "Heading of a framed group (may be empty)." },
             "blocks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/block" } },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["columns"],
           "properties": {
             "columns": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "array", "items": { "$ref": "#/$defs/block" } }, "description": "Two or three columns side by side, each a list of blocks. The classic UI stacks them." },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["spacer"],
-          "properties": { "spacer": { "enum": ["small", "medium", "large"], "description": "Empty space." } }
+          "properties": {
+            "spacer": { "enum": ["small", "medium", "large"], "description": "Empty space." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
+          }
         },
         {
           "type": "object", "additionalProperties": false, "required": ["part"],
           "properties": {
             "part": { "enum": ["upgradeNotice", "licenseText", "licenseAccept", "folderPicker", "diskSpace", "featureList", "summary", "progressBar", "progressStatus", "resultMessage", "launchApp", "maintenanceOptions", "errorDetails", "logLink", "logo", "title", "subtitle", "hint"], "description": "A built-in part of a standard screen, allowed only on its own screen. Required parts can be moved but not removed. logo, title, subtitle and hint are the hero of the welcome screen (docs/ui-blocks.md)." },
-            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." }
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "appearance": { "$ref": "#/$defs/appearance" }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["button", "id"],
+          "properties": {
+            "button": { "type": "string", "minLength": 1, "description": "Button text. What it does comes from an actions rule with on: click and target: <id>. Not on the progress and features screens." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "style": { "enum": ["default", "primary", "link"], "default": "default" },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "appearance": { "$ref": "#/$defs/appearance" }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["divider"],
+          "properties": {
+            "divider": { "const": true, "description": "A thin horizontal line across the column." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "appearance": { "$ref": "#/$defs/appearance" }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["callout"],
+          "properties": {
+            "callout": { "type": "string", "minLength": 1, "description": "Text of a tinted box with an icon. [PROPERTY] references are replaced." },
+            "kind": { "enum": ["info", "success", "warning", "error"], "default": "info" },
+            "title": { "type": "string", "minLength": 1, "description": "Optional semi bold title above the text." },
+            "id": { "$ref": "#/$defs/blockId" },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "appearance": { "$ref": "#/$defs/appearance" }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["list"],
+          "properties": {
+            "list": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "The items of a list. [PROPERTY] references are replaced." },
+            "marker": { "enum": ["bullet", "number", "check"], "default": "bullet" },
+            "id": { "$ref": "#/$defs/blockId" },
+            "when": { "type": "string", "minLength": 1, "description": "MSI condition. The block is shown only when it holds." },
+            "appearance": { "$ref": "#/$defs/appearance" }
           }
         }
       ]
@@ -433,9 +500,33 @@
         "title": { "type": "string", "minLength": 1, "description": "Replaces the screen title." },
         "description": { "type": "string", "description": "Replaces the text under the title." },
         "hidden": { "type": "boolean", "default": false, "description": "Skips the screen (welcome, folder and ready only)." },
+        "flow": { "enum": ["both", "install", "upgrade"], "default": "both", "description": "welcome, license, folder, features and ready only: shown in a new install only, in an upgrade only, or in both. An error on progress, finish, fail, cancel and maint. See docs/ui-blocks.md, Flows." },
         "blocks": { "type": "array", "minItems": 1, "description": "Replaces the layout of the screen. Must keep the required parts of the screen.", "items": { "$ref": "#/$defs/block" } },
         "card": { "type": "boolean", "description": "Put the blocks on the bordered card. Default: true for license and features, false for the other screens." },
-        "buttons": { "type": "array", "maxItems": 11, "description": "The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons.", "items": { "$ref": "#/$defs/pageButton" } }
+        "buttons": { "type": "array", "maxItems": 11, "description": "The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons.", "items": { "$ref": "#/$defs/pageButton" } },
+        "actions": { "type": "array", "description": "Rules that run on a trigger (modern UI only). Not on the progress and features screens. See docs/ui-blocks.md, Actions.", "items": { "$ref": "#/$defs/screenAction" } }
+      }
+    },
+    "screenAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on"],
+      "description": "One rule of an actions list: when the trigger happens (and when holds) the one action it names runs. Rules run in list order.",
+      "properties": {
+        "on": { "enum": ["enter", "next", "change", "click"], "description": "enter: the screen is shown (also coming back with Back). next: the user leaves forward (Next, Install, or Finish), after validation. change: the value of the field in target changed (edit boxes: when they lose focus or Enter is pressed). click: the link in target was clicked." },
+        "target": { "type": "string", "minLength": 1, "description": "change: the id of a field on this screen. click: the id of a link on this screen. Not allowed with enter and next." },
+        "when": { "type": "string", "minLength": 1, "description": "MSI condition. The rule runs only when it holds (read right before the rule runs)." },
+        "open": { "type": "string", "minLength": 1, "description": "An https address, or (finish screen only, after a successful install) the path of an installed file relative to the install folder, for example docs/ReleaseNotes.html (the build checks that the package installs it). Or ${asset:Name}: a single file that the installer carries and opens from a temporary copy, on any screen and any trigger (documents only, not programs or scripts; over 5 MB is a warning). [PROPERTY] references are replaced." },
+        "run": { "type": "string", "minLength": 1, "description": "A command started without a shell in the installer UI's user context (never elevated by Installo). Modern UI only." },
+        "args": { "type": "string", "description": "Arguments of run; [PROPERTY] references are replaced." },
+        "wait": { "type": "boolean", "default": false, "description": "Wait for the command to end (the screen is busy meanwhile; a closing result screen closes after it)." },
+        "goto": { "type": "string", "minLength": 1, "description": "A custom page id or a standard screen (welcome, license, folder, features, ready). Ends the rules of that trigger; on next it replaces the normal next screen. Not on finish, fail, cancel and maint." },
+        "copy": { "type": "string", "minLength": 1, "description": "Text put on the clipboard; [PROPERTY] references are replaced." },
+        "set": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,39}$", "description": "A public property to write on the UI side. Every when and [PROPERTY] text sees it, the screen is laid out again, and it is passed to the install with the field values." },
+        "value": { "type": "string", "description": "The value set writes (empty clears the property). [PROPERTY] references are replaced." },
+        "message": { "type": "string", "minLength": 1, "description": "A message box owned by the installer window with one OK button. [PROPERTY] references are replaced." },
+        "title": { "type": "string", "description": "Title of the message box (default: the product name)." },
+        "kind": { "enum": ["info", "warning", "error"], "default": "info", "description": "Icon of the message box." }
       }
     },
     "pageButton": {
@@ -473,6 +564,34 @@
         }
       ]
     },
+    "blockId": {
+      "type": "string", "pattern": "^[a-z0-9_-]{1,32}$",
+      "description": "Id of a block: lower case letters, digits, _ and -, at most 32 characters, unique on its screen. The target of an actions rule with on: click. Required on a button."
+    },
+    "color": {
+      "type": "string", "pattern": "^(#[0-9A-Fa-f]{6}|accent|text|dim|success|warning|danger)$",
+      "description": "#RRGGBB (fixed) or a theme color name that follows the light and the dark theme."
+    },
+    "appearance": {
+      "type": "object", "additionalProperties": false,
+      "description": "Look of one block (docs/ui-blocks.md, Appearance). Every key is optional. Which keys apply to which kind of block is checked when the file is read: a key that does not apply is an error that names the key and the block.",
+      "properties": {
+        "size": { "type": "number", "minimum": 8, "maximum": 48, "description": "Text size in points." },
+        "weight": { "enum": ["normal", "semibold", "bold"] },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "color": { "$ref": "#/$defs/color", "description": "Text color (the line color of a divider)." },
+        "background": { "$ref": "#/$defs/color" },
+        "border": { "$ref": "#/$defs/color" },
+        "borderWidth": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "radius": { "type": "integer", "minimum": 0, "maximum": 24 },
+        "padding": { "type": "integer", "minimum": 0, "maximum": 32 },
+        "align": { "enum": ["start", "center", "end"], "description": "start and end follow the reading direction." },
+        "width": { "type": "integer", "minimum": 10, "maximum": 100, "description": "Percent of the column." },
+        "spaceBefore": { "type": "integer", "minimum": 0, "maximum": 64, "description": "DIPs added to the standard 8 gap above." },
+        "spaceAfter": { "type": "integer", "minimum": 0, "maximum": 64, "description": "DIPs added to the standard 8 gap below." }
+      }
+    },
     "pageField": {
       "type": "object",
       "description": "One input. Its value is stored in the public property named by id.",
@@ -482,7 +601,7 @@
         "id": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,71}$", "description": "Public property name (upper case), unique across all pages." },
         "label": { "type": "string", "description": "Label next to the input. Defaults to the id." },
         "type": {
-          "enum": ["text", "password", "number", "port", "path", "choice", "checkbox", "url", "email"],
+          "enum": ["text", "password", "number", "port", "path", "choice", "checkbox", "url", "email", "multiline"],
           "default": "text"
         },
         "default": { "type": ["string", "number", "boolean"], "description": "Initial value. Ignored for password. For a checkbox use true or false." },
@@ -492,7 +611,14 @@
         "pattern": { "type": "string", "description": ".NET regular expression the value must match (modern UI only)." },
         "min": { "type": "integer", "minimum": 0, "description": "Minimum of a number field (modern UI only)." },
         "max": { "type": "integer", "minimum": 0, "description": "Maximum of a number field (modern UI only)." },
-        "hint": { "type": "string", "description": "Help text under the input." }
+        "hint": { "type": "string", "description": "Help text under the input." },
+        "rows": { "type": "integer", "minimum": 2, "maximum": 8, "default": 3, "description": "Visible lines of a multiline field." },
+        "checks": {
+          "type": "array",
+          "description": "Validations of the value of this field, run when the user presses Next and again when the install starts. The value tested is the field (no value key).",
+          "items": { "$ref": "#/$defs/check" }
+        },
+        "appearance": { "$ref": "#/$defs/appearance", "description": "Look of the label (blocks only, not on a page written with fields)." }
       }
     },
     "pageAction": {
@@ -767,7 +893,12 @@
       "properties": {
         "allowDowngrade": { "type": "boolean", "default": false, "description": "Allow installing an older version over a newer one." },
         "allowSameVersionUpgrade": { "type": "boolean", "default": false, "description": "Allow reinstalling the same version as an upgrade." },
-        "baseline": { "type": "string", "description": "Previous released MSI (relative to this file) that the Upgrade Guard compares against." }
+        "baseline": { "type": "string", "description": "Previous released MSI (relative to this file) that the Upgrade Guard compares against." },
+        "replace": {
+          "enum": ["all", "changed"],
+          "default": "all",
+          "description": "Which files an upgrade replaces. all: the old version is removed first and every file of the new version is installed (default). changed: the new version is installed over the old one and the old product is removed afterwards, so Windows Installer replaces only the files that differ and keeps the others untouched. Needs the same component GUIDs in both versions, which Installo guarantees. Not combinable with allowDowngrade or with a fixed productCode; uninstall scripts and instrumentation with duringUpgrade are not allowed. See docs/upgrades.md."
+        }
       }
     },
     "ui": {
@@ -1695,6 +1826,69 @@
     "comThreadingModel": {
       "enum": ["apartment", "free", "both", "neutral"]
     },
+    "check": {
+      "type": "object",
+      "description": "A validation. Give exactly one kind: folderExists, fileExists, contains, notContains, empty, writable, freeSpaceMb, matches, equals, notEquals, portFree, reachable or script.",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "Optional name, unique among the checks." },
+        "message": { "type": "string", "description": "Shown when the check fails. May be a ${text:key} reference and may use [PROPERTY]." },
+        "when": { "type": "string", "description": "MSI condition; the check is skipped when it does not hold." },
+        "severity": { "enum": ["error", "warning"], "default": "error", "description": "A warning shows the message with Continue anyway and never fails a silent install." },
+        "value": { "type": "string", "description": "Top-level checks only: the text that is tested, for example [INSTALLDIR]." },
+        "on": { "type": "string", "description": "Top-level checks only: the screen (welcome, license, folder, features, ready) or the page id whose Next runs the check. Default ready." },
+        "folderExists": { "type": "boolean", "description": "The value is (true) or is not (false) an existing folder." },
+        "fileExists": { "type": "boolean", "description": "The value is (true) or is not (false) an existing file." },
+        "contains": { "type": ["string", "array"], "items": { "type": "string" }, "description": "Every listed relative path (wildcards allowed) exists inside the folder." },
+        "notContains": { "type": ["string", "array"], "items": { "type": "string" }, "description": "None of the listed relative paths exists inside the folder." },
+        "empty": { "type": "boolean", "description": "The folder is (true) or is not (false) empty." },
+        "writable": { "const": true, "description": "A file can be created in the folder." },
+        "freeSpaceMb": { "type": "integer", "minimum": 1, "description": "The drive of the path has at least this many megabytes free." },
+        "matches": { "type": "string", "maxLength": 512, "description": "The value matches this regular expression." },
+        "equals": { "type": "string", "description": "The value equals this text (case-insensitive, [PROPERTY] allowed)." },
+        "notEquals": { "type": "string", "description": "The value differs from this text (case-insensitive, [PROPERTY] allowed)." },
+        "portFree": { "const": true, "description": "The TCP port number in the value is free on this machine." },
+        "reachable": { "const": true, "description": "An http(s) GET of the value answers below 400 within 5 seconds." },
+        "script": { "type": "string", "description": "A PowerShell file (write ${asset:Name}); the check passes when it exits with 0. Its last output line replaces message when not empty." },
+        "arguments": { "type": "string", "description": "Script only: arguments with [PROPERTY]; every space separated token becomes one quoted argument. Default: the value." }
+      }
+    },
+    "step": {
+      "type": "object",
+      "description": "An operation during the install. Give exactly one kind: copy, createFolder, delete, writeFile, run or closeApp.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "Unique name; the manifest of what the step created is keyed by it." },
+        "at": { "enum": ["beforeFiles", "afterFiles", "end"], "default": "afterFiles", "description": "Where the step runs." },
+        "on": {
+          "description": "The kinds of setup the step runs in: install (first install only), upgrade (an older version is replaced), repair, uninstall. One value or a list. Default install.",
+          "oneOf": [ { "$ref": "#/$defs/stepPhase" }, { "type": "array", "items": { "$ref": "#/$defs/stepPhase" }, "minItems": 1 } ]
+        },
+        "when": { "type": "string", "description": "MSI condition." },
+        "status": { "type": "string", "description": "Text on the progress screen. May be a ${text:key} reference." },
+        "onError": { "enum": ["fail", "continue"], "default": "fail", "description": "fail rolls the install back; continue logs the failure." },
+        "copy": { "type": "string", "description": "A file or folder to copy (text with [PROPERTY]); needs to." },
+        "createFolder": { "type": "string", "description": "A folder to create, with its parents." },
+        "delete": { "type": "string", "description": "A file or the content of a folder to delete. Cannot be undone." },
+        "writeFile": { "type": "string", "description": "A text file to write; needs content." },
+        "run": { "type": "string", "description": "An installed file (.ps1, .exe, .cmd, .bat) or ${asset:Name} for a bundled .ps1." },
+        "closeApp": { "type": "string", "description": "The file name of a running program to close, for example Mill.exe." },
+        "to": { "type": "string", "description": "copy: the destination folder. A relative path is inside the install folder." },
+        "include": { "type": ["string", "array"], "items": { "type": "string" }, "description": "copy, delete: only entries that match one of these patterns." },
+        "exclude": { "type": ["string", "array"], "items": { "type": "string" }, "description": "copy, delete: skip entries that match one of these patterns." },
+        "overwrite": { "enum": ["always", "never", "newer"], "default": "always", "description": "copy, writeFile: what to do with an existing file." },
+        "onUninstall": { "enum": ["remove", "keep"], "default": "remove", "description": "copy, createFolder, writeFile: remove what the step created when the product is removed, or keep it." },
+        "content": { "type": "string", "description": "writeFile: the text, with [PROPERTY]." },
+        "encoding": { "enum": ["utf8", "utf8Bom", "utf16", "ansi"], "default": "utf8", "description": "writeFile: the encoding." },
+        "arguments": { "type": "string", "description": "run: arguments; every space separated token becomes one quoted argument." },
+        "rollback": { "type": "string", "description": "run: a file that undoes the step on rollback and uninstall." },
+        "rollbackArguments": { "type": "string", "description": "run: arguments of the rollback file." },
+        "asUser": { "type": "boolean", "default": false, "description": "run: run as the installing user instead of LocalSystem." }
+      }
+    },
+    "stepPhase": { "enum": ["install", "upgrade", "repair", "uninstall"] },
     "scriptPhase": {
       "enum": [
         "install",

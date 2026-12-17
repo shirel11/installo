@@ -1,3 +1,4 @@
+import { imagePath } from "../../designer/useImages";
 import { useEffect, useState } from "react";
 import { useStore } from "../../state/context";
 
@@ -7,7 +8,7 @@ export function useImage(path: string | undefined): string | undefined {
   const [url, setUrl] = useState<string | undefined>(undefined);
   useEffect(() => {
     setUrl(undefined);
-    const file = path?.replace(/,\s*-?\d+$/, "").trim(); // "app.ico,0" names an icon index
+    const file = path ? imagePath(path, store.getState().doc.get(["assets"])) : undefined; // ${asset:Name} and "app.ico,0" (an icon index) name a file
     if (!file) return;
     let live = true;
     const uri = store.getState().uri;

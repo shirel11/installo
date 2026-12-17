@@ -2,8 +2,10 @@
 import { mergeClasses } from "@fluentui/react-components";
 import { Fragment } from "react";
 import { str } from "../../doc/model";
+import { appearanceOf, type Appearance } from "../../screens/experience/appearance";
 import { isHeroPart, type BlockNode } from "../../screens/experience/blocks";
 import type { PageFieldModel } from "../../screens/experience/flow";
+import { boxCss, cssColor, layoutCss, textCss } from "./appearance";
 import { Button, CheckRow, Chevron, Ltr } from "./bits";
 import { Wrap, useEnv } from "./env";
 import { PartBody, partIsEmpty } from "./parts";
@@ -35,15 +37,16 @@ export function fieldHasMessageLine(f: PageFieldModel, raw: Record<string, unkno
   return f.hint !== "" || f.required || str(raw?.pattern) !== "" || raw?.min !== undefined || raw?.max !== undefined;
 }
 
-function FieldView({ f, raw }: { f: PageFieldModel; raw: Record<string, unknown> | undefined }) {
+function FieldView({ f, raw, ap }: { f: PageFieldModel; raw: Record<string, unknown> | undefined; ap: Appearance }) {
   const { ex, S } = useEnv();
   const s = useStyles();
   const label = ex(f.label || f.id) + (f.required ? " *" : "");
   const sample = f.defaultValue !== undefined ? String(f.defaultValue) : "";
+  const labelStyle = textCss(ap);
   const radios = f.type === "choice" && f.options.length > 0 && f.options.length <= 4;
   let control;
   if (f.type === "checkbox") {
-    control = <CheckRow label={label} on={f.defaultValue === true} dataEdit="label" />;
+    control = <CheckRow label={label} on={f.defaultValue === true} dataEdit="label" labelStyle={labelStyle} />;
   } else if (radios) {
     const selected = Math.max(0, f.options.indexOf(sample));
     control = f.options.map((o, i) => (
@@ -77,6 +80,14 @@ function FieldView({ f, raw }: { f: PageFieldModel; raw: Record<string, unknown>
         <Button text={S.show} style={{ position: "relative", width: 64, flexShrink: 0 }} kind="show" />
       </div>
     );
+  } else if (f.type === "multiline") {
+    // `rows` 2..8 (default 3): a 20 px line each plus the padding of the box.
+    const rows = typeof raw?.rows === "number" ? Math.min(8, Math.max(2, Math.round(raw.rows))) : 3;
+    control = (
+      <div className={mergeClasses(s.frame, s.multiline)} style={{ height: rows * 20 + 14 }} data-multiline-rows={rows}>
+        <span dir="auto">{sample}</span>
+      </div>
+    );
   } else {
     control = (
       <div className={s.frame}>
@@ -87,7 +98,7 @@ function FieldView({ f, raw }: { f: PageFieldModel; raw: Record<string, unknown>
   return (
     <div>
       {f.type !== "checkbox" && (
-        <div className={s.label} data-edit="label">
+        <div className={s.label} data-edit="label" style={labelStyle}>
           {label}
         </div>
       )}
@@ -101,19 +112,64 @@ function FieldView({ f, raw }: { f: PageFieldModel; raw: Record<string, unknown>
   );
 }
 
-function ImageView({ node }: { node: BlockNode }) {
+const KIND_VAR: Record<string, string> = { info: "--ir-accent", success: "--ir-success", warning: "--ir-warning", error: "--ir-error" };
+
+/** The icon of a callout: a circle (a triangle for a warning) with the mark of its kind, drawn in the color of the kind. */
+function CalloutIcon({ kind }: { kind: string }) {
+  const s = useStyles();
+  const stroke = { fill: "none", strokeWidth: 1.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  // The stroke is set directly (not through `color`) so that a text color written on the callout does not repaint its icon.
+  return (
+    <svg className={s.calloutIcon} viewBox="0 0 16 16" aria-hidden="true" data-callout-icon={kind}>
+      <g style={{ stroke: `var(${KIND_VAR[kind] ?? KIND_VAR.info})` }}>
+      {kind === "warning" ? (
+        <>
+          <path d="M8 2 14.5 13.5h-13z" {...stroke} />
+          <path d="M8 6.5v3.2M8 11.6v.1" {...stroke} />
+        </>
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6.2" {...stroke} />
+          {kind === "success" ? <path d="m5.2 8.2 2 2 3.6-4" {...stroke} /> : kind === "error" ? <path d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4" {...stroke} /> : <path d="M8 7.2v4M8 4.9v.1" {...stroke} />}
+        </>
+      )}
+      </g>
+    </svg>
+  );
+}
+
+function ListView({ items, marker }: { items: string[]; marker: string }) {
+  const { ex } = useEnv();
+  const s = useStyles();
+  return (
+    <ul className={s.listRoot} data-list-marker={marker}>
+      {items.map((item, i) => (
+        <li key={i} className={s.listItem}>
+          <span className={s.listMarker} aria-hidden="true" data-marker="">
+            {marker === "number" ? <Ltr>{`${i + 1}.`}</Ltr> : marker === "check" ? "\u2713" : "\u2022"}
+          </span>
+          <span dir="auto">{ex(item)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ImageView({ node, ap }: { node: BlockNode; ap: Appearance }) {
   const { props, S } = useEnv();
   const s = useStyles();
   const o = node.raw;
   const h = typeof o.height === "number" ? Math.min(400, Math.max(16, o.height)) : 120;
-  const justify = o.align === "center" ? "center" : o.align === "end" ? "flex-end" : "flex-start";
+  const side = ap.align ?? o.align;
+  const justify = side === "center" ? "center" : side === "end" ? "flex-end" : "flex-start";
+  const box = boxCss(ap);
   const src = props.resolveImage?.(str(o.image));
   return (
     <div className={s.imageRow} style={{ justifyContent: justify }}>
       {src ? (
-        <img className={s.img} src={src} alt="" style={typeof o.height === "number" ? { height: h } : { maxHeight: 120 }} />
+        <img className={s.img} src={src} alt="" style={{ ...(typeof o.height === "number" ? { height: h } : { maxHeight: 120 }), ...box }} />
       ) : (
-        <div className={s.imageBox} style={{ height: h }} role="img" aria-label={str(o.image) || S.chooseImage} data-image-empty={str(o.image) === "" ? "true" : undefined}>
+        <div className={s.imageBox} style={{ height: h, ...box }} role="img" aria-label={str(o.image) || S.chooseImage} data-image-empty={str(o.image) === "" ? "true" : undefined}>
           {str(o.image) === "" ? S.chooseImage : <Ltr>{str(o.image)}</Ltr>}
         </div>
       )}
@@ -127,8 +183,20 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
   const { ex } = env;
   const s = useStyles();
   const o = node.raw;
+  const ap = appearanceOf(node);
+  // Layout keys go on the element of the block in the column; the text keys (and, for plain text blocks, the box) too, so what is inside inherits them.
+  const textOnWrap = node.kind === "text" || node.kind === "link" || node.kind === "list" || node.kind === "callout" || node.kind === "part";
+  const boxOnWrap = node.kind === "text" || node.kind === "link" || node.kind === "list";
+  const wrapStyle = (extra?: React.CSSProperties): React.CSSProperties => {
+    const own = { ...layoutCss(ap), ...(textOnWrap ? textCss(ap) : {}), ...(boxOnWrap ? boxCss(ap) : {}) };
+    const merged = { ...own, ...extra };
+    // The space after adds to the space a block already carries under it (the welcome hero lines).
+    if (extra?.marginBottom !== undefined && ap.spaceAfter !== undefined) merged.marginBottom = Number(extra.marginBottom) + ap.spaceAfter;
+    return merged;
+  };
+  const apClasses = textOnWrap ? mergeClasses(ap.size !== undefined && s.apSize, ap.weight !== undefined && s.apWeight, ap.color !== undefined && s.apColor) : "";
   const wrap = (body: React.ReactNode, extra?: { style?: React.CSSProperties; className?: string }) => (
-    <Wrap node={node} containerKey={containerKey} depth={depth} {...extra}>
+    <Wrap node={node} containerKey={containerKey} depth={depth} style={wrapStyle(extra?.style)} className={mergeClasses(extra?.className, apClasses) || undefined}>
       {body}
     </Wrap>
   );
@@ -143,9 +211,9 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
       );
     }
     case "field":
-      return wrap(node.field ? <FieldView f={node.field} raw={isObj(o.field) ? o.field : undefined} /> : null);
+      return wrap(node.field ? <FieldView f={node.field} raw={isObj(o.field) ? o.field : undefined} ap={ap} /> : null);
     case "image":
-      return wrap(<ImageView node={node} />);
+      return wrap(<ImageView node={node} ap={ap} />);
     case "link":
       return wrap(
         <span className={s.link}>
@@ -163,8 +231,8 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
     case "group": {
       const key = `${node.key}.blocks`;
       return wrap(
-        <div className={s.group}>
-          <div className={s.groupHead} data-edit="text">
+        <div className={s.group} style={boxCss(ap)}>
+          <div className={s.groupHead} data-edit="text" style={textCss(ap)}>
             {ex(str(o.group))}
           </div>
           <div className={s.list} data-drop-container={key}>
@@ -190,6 +258,47 @@ export function BlockView({ node, containerKey, depth }: { node: BlockNode; cont
     }
     case "spacer":
       return wrap(null, { style: { height: SPACER[str(o.spacer)] ?? 16 } });
+    case "button": {
+      const style = str(o.button) === "" ? "" : str(o.style);
+      const filled = ap.width !== undefined;
+      const box = boxCss(ap);
+      return wrap(
+        <div
+          className={mergeClasses(s.button, s.blockBtn, style === "primary" && s.primary, style === "link" && s.linkButton)}
+          role="button"
+          data-replica-button="block"
+          data-button-style={style || "default"}
+          style={{ ...(filled ? { display: "flex", width: "100%" } : {}), ...textCss(ap), ...box }}
+        >
+          <span data-edit="text">{ex(str(o.button))}</span>
+        </div>,
+      );
+    }
+    case "divider":
+      return wrap(<div className={s.divider} data-divider="" style={ap.color !== undefined ? { backgroundColor: cssColor(ap.color) } : undefined} />);
+    case "callout": {
+      const kind = str(o.kind) in KIND_VAR ? str(o.kind) : "info";
+      const v = `var(${KIND_VAR[kind]})`;
+      const title = str(o.title);
+      return wrap(
+        <div className={s.callout} data-callout-kind={kind} style={{ backgroundColor: `color-mix(in srgb, ${v} 14%, transparent)`, borderColor: `color-mix(in srgb, ${v} 40%, transparent)`, ...boxCss(ap) }}>
+          <CalloutIcon kind={kind} />
+          <div className={s.calloutBody}>
+            {title !== "" && (
+              <span className={s.calloutTitle} data-edit="calloutTitle">
+                {ex(title)}
+              </span>
+            )}
+            <span data-edit="text">{ex(str(o.callout))}</span>
+          </div>
+        </div>,
+      );
+    }
+    case "list": {
+      const items = (Array.isArray(o.list) ? o.list : []).map((x) => (typeof x === "string" ? x : str(x)));
+      const marker = ["number", "check"].includes(str(o.marker)) ? str(o.marker) : "bullet";
+      return wrap(<ListView items={items} marker={marker} />);
+    }
     case "part":
       // The copy button of the fail screen lives in the footer (the footer draws and wraps it).
     {

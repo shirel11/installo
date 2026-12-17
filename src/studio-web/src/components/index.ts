@@ -8,3 +8,6 @@ export { space, typeScale, layout } from "../theme/tokens";
 export { ValueInput, type ValueInputProps } from "./ValueInput";
 export type { RefType, ReferenceGroup, ReferenceItem } from "../state/references";
 export { Guide, CopyCommand, docUrl, type GuideProps } from "./Guide";
+export { InstalledFilePicker, InstalledFilePanel, type InstalledFilePickerProps, type InstalledFilePanelProps } from "./InstalledFilePicker";
+export { NewTranslationPanel, type NewTranslationPanelProps } from "./NewTranslationPanel";
+export { InstallDirNote } from "./InstallDirNote";

@@ -49,8 +49,12 @@ export function resolveEdit(model: ScreenModel, kind: string, blockKey: string |
   if (!node || !dp) return null;
   let key: string | undefined;
   let optional = false;
-  if (kind === "text") key = node.kind === "text" ? "text" : node.kind === "link" ? "link" : node.kind === "action" ? "label" : node.kind === "group" ? "group" : undefined;
+  if (kind === "text") key = node.kind === "text" ? "text" : node.kind === "link" ? "link" : node.kind === "action" ? "label" : node.kind === "group" ? "group" : node.kind === "button" ? "button" : node.kind === "callout" ? "callout" : undefined;
   else if (kind === "label" && node.kind === "field") key = "label";
+  else if (kind === "calloutTitle" && node.kind === "callout") {
+    key = "title";
+    optional = true;
+  }
   else if (kind === "hint" && node.kind === "field") {
     key = "hint";
     optional = true;

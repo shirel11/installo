@@ -220,6 +220,19 @@ parse errors the result is `{ "started": false, "success": false, "diagnostics":
 Error `-32010` when Sandbox is not installed, is already running, the MSI is missing, or the wait timed out.
 Cancellable (the server stops waiting; the Sandbox window is left to the user).
 
+### `installo/tryUi`
+
+Opens the interactive trial of the installer UI: the real native window (developer preview build of `InstalloEmbeddedUi.dll`, in a
+separate `rundll32` process) with the project's pages, navigation, validation and rules. Nothing is installed and nothing on the
+machine changes; the progress is simulated and a `run` only shows a notice. A new trial closes the previous trial window.
+
+Params: `{ "uri" | "path" | "text": ..., "mode": "install", "language": "en", "theme": "light" }`. All optional except the document.
+`mode` is `install` (default) or `upgrade`, `theme` is `light` or `dark` (default: follows Windows), `language` is one of the 11
+built-in languages (default: the product language). A bad `mode` or `theme` gives `-32602`.
+
+Result, after the window is on screen: `{ "started": true, "error": null }`. When it could not open (no document or the document
+does not parse, the preview DLL is missing, the window ended early) the result is `{ "started": false, "error": "<text>" }`.
+
 ### `installo/preview`
 
 Renders one page of the embedded installer UI to PNG with the developer preview build of `InstalloEmbeddedUi.dll`,

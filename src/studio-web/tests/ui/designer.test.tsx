@@ -129,7 +129,7 @@ describe("Designer: toolbox", () => {
   it("offers the simple tools in simple mode, and more in advanced mode, each with a tooltip text", async () => {
     await open(BLOCKS, { step: "Database" });
     const names = () => within(toolbox()).getAllByRole("button").map((b) => b.textContent).filter(Boolean);
-    expect(names()).toEqual(["Text", "Heading", "Input field", "Checkbox", "Choice", "Image", "Button (action)", "Group", "Two columns", "Space", "Button"]);
+    expect(names()).toEqual(["Text", "Heading", "Input field", "Checkbox", "Choice", "Image", "Test button", "Screen button", "Callout", "List", "Divider", "Group", "Two columns", "Space", "Button"]);
     await act(async () => screen && undefined);
   });
 
@@ -143,11 +143,11 @@ describe("Designer: toolbox", () => {
     await open(BLOCKS, { step: "Progress" });
     const names = within(toolbox()).getAllByRole("button").map((b) => b.textContent);
     expect(names).toContain("Input field");
-    expect(names).toContain("Button (action)");
+    expect(names).toContain("Test button");
     expect(names).toContain("Text");
     expect(tool("Input field")).toHaveAttribute("aria-disabled", "true");
     expect(tool("Input field")).toHaveAttribute("data-tool-disabled", "field");
-    expect(tool("Button (action)")).toHaveAttribute("data-tool-disabled", "action");
+    expect(tool("Test button")).toHaveAttribute("data-tool-disabled", "action");
     expect(tool("Text")).not.toHaveAttribute("aria-disabled");
     // The tooltip says why, a press adds nothing.
     await userEvent.hover(tool("Input field"));
@@ -160,8 +160,8 @@ describe("Designer: toolbox", () => {
     await open(BLOCKS, { step: "Finished" });
     expect(tool("Input field")).not.toHaveAttribute("aria-disabled");
     expect(tool("Checkbox")).not.toHaveAttribute("aria-disabled");
-    expect(tool("Button (action)")).toHaveAttribute("aria-disabled", "true");
-    await userEvent.hover(tool("Button (action)"));
+    expect(tool("Test button")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.hover(tool("Test button"));
     await waitFor(() => expect(screen.getAllByRole("tooltip").map((x) => x.textContent).join("|")).toMatch(/Test buttons fit only on/), wait);
   });
 

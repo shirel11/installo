@@ -53,9 +53,11 @@ struct Config
     std::wstring manufacturer;
     std::wstring oldVersion;    // non empty when an older version is installed (upgrade)
     bool oldVersionKnown = false;
+    std::wstring olderFound;    // the value INSTALLO_OLDER_FOUND has for the conditions of the pages in an upgrade (product code, else the old version); empty in a new install
     std::wstring resourcePath;
     std::wstring installDir;    // directory shown on the folder page
     std::wstring logoPath;      // empty when there is no logo
+    std::wstring iconPath;      // the product icon (.ico) for the window and the taskbar; empty for the built-in one
     std::map<std::wstring, std::wstring> imageFiles; // preview only: resource name (img0, ...) -> full path of the PNG; a real install reads resourcePath + name
     std::string licenseRtf;     // raw bytes of license.rtf, empty when there is none
     Flow flow = Flow::None;
@@ -66,6 +68,11 @@ struct Config
     std::wstring launchPath;        // ui.launchAfterInstall: path of the program below the install folder, empty when there is none
     bool interactiveFinish = false; // keep the window open on a Finish page until the user closes it
     bool preview = false;           // developer preview (no MSI behind it)
+    bool trial = false;             // interactive trial (installo try): the real window and pages, a simulated install, nothing on the machine changes
+    std::wstring trialSuffix;       // trial: translated "trial", shown after the title
+    std::wstring trialRunNotice;    // trial: translated "Trial: would start {0}" shown instead of starting a program
+    std::map<std::wstring, std::wstring> trialFiles; // trial: installed file (lower case, backslashes) -> the source file on the build machine
+    std::vector<std::wstring> trialSteps; // trial: the progress text of each step of this kind of setup, in order (steps of the YAML); the simulated progress shows them one by one
     int accent = -1;                // ui.accent as 0xRRGGBB, -1 follows the Windows accent color (ignored in high contrast)
     pages::Model pageModel;         // custom wizard pages (pages.json), empty when the package has none
 };
@@ -114,6 +121,7 @@ struct Shared
     ProgressTracker tracker;
     std::wstring actionTitle;   // current action (ACTIONSTART)
     std::wstring actionDetail;  // current action data (ACTIONDATA)
+    double stepPercent = -1.0;  // 0..100 while an Installo step reports "index of total"; below zero otherwise
     bool installing = false;    // INSTALLSTART seen
     bool cancelVisible = true;  // COMMONDATA CancelShow
     bool rollingBack = false;   // backward progress

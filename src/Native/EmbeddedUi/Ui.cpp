@@ -9,8 +9,11 @@
 #include <d2d1.h>
 #include <dwmapi.h>
 #include <dwrite.h>
+#include <exdisp.h>
 #include <richedit.h>
+#include <servprov.h>
 #include <shellapi.h>
+#include <shldisp.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <uxtheme.h>
@@ -33,6 +36,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -100,9 +104,12 @@ constexpr UINT_PTR kAnimTimer = 1;
 constexpr UINT_PTR kCopiedTimer = 2;
 constexpr UINT_PTR kShotTimer = 3;
 constexpr UINT_PTR kSpinTimer = 4;
+constexpr UINT_PTR kTrialTimer = 6; // trial: the simulated progress
 constexpr UINT_PTR kShotCaptureTimer = 5;
 constexpr UINT WM_EUI_TEST = WM_APP + 5;
 constexpr UINT WM_EUI_FOOTERDONE = WM_APP + 6;
+constexpr UINT WM_EUI_CHECKDONE = WM_APP + 8; // the validations of the checks section finished
+constexpr UINT WM_EUI_TRIALQUIT = WM_APP + 7; // trial: a newer trial window asks this one to close (one trial window at a time)
 constexpr int kFieldIdBase = 10000;  // custom page controls: 16 ids per field (main, browse, reveal, radios)
 constexpr int kActionIdBase = 20000; // custom page test buttons
 constexpr int kBlockIdBase = 30000;  // text, link and part controls of block layouts
@@ -141,6 +148,12 @@ struct Palette
 D2D1_COLOR_F Rgb(unsigned rgb, float a = 1.0f)
 {
     return D2D1::ColorF(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
+}
+
+/// a toward b by t (0..1).
+D2D1_COLOR_F Blend(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t)
+{
+    return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1.0f);
 }
 
 D2D1_COLOR_F FromColorRef(COLORREF c)
@@ -444,7 +457,16 @@ private:
     void LayoutFooter();
     void OnFooterCommand(int id);
     bool FooterGoto(const std::wstring& target);
-    void FooterRun(const pages::FooterButton& b);
+    // actions: the one place that runs what a footer button or a screen action rule does (docs/ui-blocks.md, "Actions")
+    bool PerformAction(const pages::ActionDef& a, bool blocking, bool* moved);
+    bool FireRules(pages::Trigger on, const std::wstring& target, bool blocking = false);
+    const std::vector<pages::Rule>* RulesOfCurrent() const;
+    void RunProgram(const pages::ActionDef& a, bool blocking);
+    void OpenInstalledFile(const std::wstring& relative);
+    void OpenBundledFile(const std::wstring& resource, const std::wstring& displayName);
+    void ShowRuleMessage(const pages::ActionDef& a);
+    void SetOverlay(const std::wstring& name, const std::wstring& value);
+    void CommitPendingChanges();
     float MeasureWidth(const std::wstring& text, float size) const;
 
     // painting
@@ -464,6 +486,9 @@ private:
     void OnBack();
     void RequestCancel();
     void FinishPreflow(bool cancelled);
+    void TrialTick();
+    void TrialNotice(const std::wstring& what);
+    int trialPct_ = 0;
     void UpdateNextEnabled();
     void OnProgressUpdate();
     void ShowFinish();
@@ -487,6 +512,8 @@ private:
         std::vector<HWND> radios;
         HWND side = nullptr;               // browse or show/hide button
         std::wstring value;
+        std::wstring committed;            // the value the last "change" rule run saw (a change fires when value differs from it)
+        std::wstring checkText;            // message of the failed check of the "checks" section, shown like a validation problem
         bool touched = false;              // show inline problems (after the field lost focus or Next was pressed)
         bool visible = true;
         bool revealed = false;
@@ -494,6 +521,8 @@ private:
         PathCheck pathCheck = PathCheck::Ok;
         float y = 0.0f, h = 0.0f;          // host local DIPs, in content coordinates
         float gx = 0.0f, gy = 0.0f, gw = 0.0f; // block layout: the field's place (host local DIPs), see LayoutBlockView
+        float labelH = 20.0f;              // block layout: height of the label above the control (grows with a larger appearance size)
+        const pages::Appearance* app = nullptr; // block layout: what the block writes in "appearance"
     };
 
     struct ActionView
@@ -527,7 +556,44 @@ private:
         DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
         int color = 0;                  // 0 text, 1 dim, 2 link
         bool link = false;
+        bool button = false;            // a button block (drawn by DrawButton, clicks run its rules)
+        const pages::Appearance* app = nullptr; // version 4: what the block writes in "appearance" (null: none)
     };
+
+    /// The look of one piece of text once the appearance of its block is applied over the default of its kind.
+    struct TextLook
+    {
+        float size = 14.0f;             // DIPs
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+        bool italic = false;
+        bool underline = false;
+        D2D1_COLOR_F color{};
+        int align = 0;                  // 0 start, 1 center, 2 end (start and end follow the reading direction)
+        bool display = false;           // the display font of the hero title
+    };
+
+    D2D1_COLOR_F ResolveColor(const pages::ColorSpec& c, const D2D1_COLOR_F& fallback) const;
+    D2D1_COLOR_F WarningColor() const;
+    TextLook LookOf(const pages::Appearance& a, float defSize, DWRITE_FONT_WEIGHT defWeight, const D2D1_COLOR_F& defColor) const;
+    TextLook BlockLook(const pages::Block& b) const;
+    ComPtr<IDWriteTextLayout> MakeLayout(const std::wstring& text, const TextLook& look, float widthPx, float heightPx, bool wrap) const;
+    float MeasureLook(const std::wstring& text, const TextLook& look, float width) const;
+    float MeasureWidth(const std::wstring& text, const TextLook& look) const;
+    float StyledText(const std::wstring& text, float x, float y, float w, float h, const TextLook& look, bool wrap = true);
+    D2D1_COLOR_F SurfaceBehind(const pages::Block& b) const;
+    D2D1_COLOR_F SurfaceOf(const pages::Block& b) const;
+    D2D1_COLOR_F ToneColor(pages::CalloutTone tone) const;
+    void DrawToneIcon(float x, float y, float size, pages::CalloutTone tone);
+    void DrawBox(const pages::Block& b, const pages::Placed& p);
+    void DrawCallout(const pages::Block& b, const pages::Placed& p);
+    void DrawList(const pages::Block& b, const pages::Placed& p);
+    float CalloutHeight(const pages::Block& b, float width) const;
+    float ListHeight(const pages::Block& b, float width) const;
+    float ListMarkerWidth(const pages::Block& b, const TextLook& look) const;
+    float ButtonHeight(const pages::Block& b) const;
+    float ButtonWidth(const pages::Block& b, float avail) const;
+    float FieldLabelHeight(const pages::Block& b, float width) const;
+    void EnableBlockButtons(bool on);
 
     struct BlockCtl
     {
@@ -577,11 +643,11 @@ private:
     void UpdateScroll();
     void DrawSpinner(float x, float y);
     HWND MakeStatic(const pages::Block& b, const CtlInfo& info);
-    float MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width) const;
+    float MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, bool italic = false) const;
     float LeafHeight(PageView& view, const pages::Block& b, float width);
     bool ShownBlock(const pages::Block& b) const;
     std::wstring PartText(pages::PartKind part) const;
-    float PartHeight(pages::PartKind part, float width) const;
+    float PartHeight(const pages::Block& b, float width) const;
     ImageEntry* ImageFor(const std::wstring& name);
     void LayoutBlockView(PageView& view);
     void PlaceCtl(HWND c, float x, float y, float w, float h);
@@ -619,10 +685,18 @@ private:
     bool When(const std::wstring& condition) const;
     bool PageVisible(int page) const;
     bool SeqVisible(size_t index) const;
+    bool FlowAllows(pages::ScreenFlow flow) const;
     bool ValidateCurrent();
     void CollectProperties();
     void RunAction(int pageIdx, int actionIdx);
     void OnTestDone(LPARAM lp);
+    bool StartChecks();
+    void OnChecksDone(LPARAM lp);
+    std::wstring CheckWord(int which) const;
+    bool checksCleared_ = false;       // the checks of the current screen passed (or the user continued anyway): Next goes on
+    bool checking_ = false;
+    unsigned checkGen_ = 0;
+    std::wstring checkNextText_;
     HWND FirstCustomFocus() const;
 
     Config cfg_;
@@ -651,6 +725,9 @@ private:
     float mirrorW_ = 0.0f;                   // width in DIPs used by Mir for right to left, 0 = the window
     std::map<int, CtlInfo> ctlInfo_;
     std::map<const pages::Block*, BlockCtl> blockCtl_;   // text, link, heading and text part controls
+    std::map<HWND, const pages::Block*> fieldBlock_;     // check box and radio button -> the block of their field (their background follows its surface)
+    std::map<COLORREF, HBRUSH> surfaceBrushes_;          // brushes of the backgrounds that blocks paint, for the controls on them
+    std::map<const pages::Block*, const pages::Block*> surface_; // block -> the group around it that paints a background (see SurfaceBehind)
     std::map<int, const pages::Block*> blockById_;       // control id -> block (links need their address)
     std::map<HWND, std::array<int, 5>> placeCache_;      // last SetWindowPos of a block control: x, y, w, h, shown
     std::map<std::wstring, ImageEntry> images_;
@@ -674,6 +751,9 @@ private:
     std::vector<FooterCtl> footerCtls_;                  // one control per custom button of every page and screen
     bool footBack_ = false, footNext_ = true, footCancel_ = true, footCopy_ = false, footerReady_ = false;
     bool footerBusy_ = false;                            // a "run" button with wait is running
+    std::map<std::wstring, std::wstring> overlay_;       // properties written by "set" rules: read by LiveProp before the snapshot, exported with the field values
+    int enterDepth_ = 0;                                 // nesting of "enter" rules that jumped to another screen (capped at pages::kMaxGotoChain)
+    bool closing_ = false;                               // the result screen is being left: its rules run once, then the window closes
     bool finalPage_ = false;                             // the Next button starts the installation
     std::vector<std::pair<int, int>> fieldIndex_;   // global field number -> (page, field)
     std::vector<std::pair<int, int>> actionIndex_;  // global action number -> (page, action)
@@ -921,6 +1001,22 @@ bool Wnd::Create()
         return false;
     }
 
+    // The window and taskbar icon: the product icon when the package carries one, else the built-in installer icon.
+    for (const bool big : {true, false})
+    {
+        const int size = GetSystemMetrics(big ? SM_CXICON : SM_CXSMICON);
+        HANDLE icon = cfg_.iconPath.empty() ? nullptr : LoadImageW(nullptr, cfg_.iconPath.c_str(), IMAGE_ICON, size, size, LR_LOADFROMFILE);
+        if (!icon)
+        {
+            icon = LoadImageW(reinterpret_cast<HINSTANCE>(&__ImageBase), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size, LR_DEFAULTCOLOR);
+        }
+
+        if (icon)
+        {
+            SendMessageW(hwnd_, WM_SETICON, big ? ICON_BIG : ICON_SMALL, reinterpret_cast<LPARAM>(icon)); // lives as long as the window
+        }
+    }
+
     return true;
 }
 
@@ -953,6 +1049,11 @@ void Wnd::Destroy()
         DeleteObject(brushCard_);
     }
 
+    for (const auto& entry : surfaceBrushes_)
+    {
+        DeleteObject(entry.second);
+    }
+
     if (brushField_)
     {
         DeleteObject(brushField_);
@@ -969,6 +1070,11 @@ void Wnd::Destroy()
 
 std::wstring Wnd::ProductTitle() const
 {
+    if (cfg_.trial && !cfg_.trialSuffix.empty())
+    {
+        return BidiText(rtl_, cfg_.productName + L" " + Tr(Str::SetupSuffix) + L" (" + cfg_.trialSuffix + L")");
+    }
+
     return BidiText(rtl_, cfg_.productName + L" " + Tr(Str::SetupSuffix));
 }
 
@@ -1525,16 +1631,52 @@ bool Wnd::FooterGoto(const std::wstring& target)
     return true;
 }
 
-void Wnd::FooterRun(const pages::FooterButton& b)
+// ---- actions (docs/ui-blocks.md, "Actions"): footer buttons and screen action rules both end here
+
+static bool ProcessElevated();
+static void StartUnelevated(const std::wstring& exe, const std::wstring& folder, const std::wstring& args);
+
+/// Starts a program of an action: no shell (the command is quoted as the program, the arguments follow as written), in the installer UI's user
+/// context, never elevated by Installo. With wait, the footer is disabled until it ends: a footer button returns at once and a thread reports
+/// the end; a rule (blocking) waits here while the window keeps painting, so the rules after it and a window that closes after it wait too.
+void Wnd::RunProgram(const pages::ActionDef& a, bool blocking)
 {
-    const std::wstring command = ExpandText(b.value);
-    const std::wstring args = ExpandText(b.args);
+    std::wstring command = ExpandText(a.value);
+    const std::wstring args = ExpandText(a.args);
     if (command.empty() || command.find(L'"') != std::wstring::npos || command.find_first_of(L"\r\n") != std::wstring::npos)
     {
         return;
     }
 
-    // no shell: the command is quoted as the program, the arguments follow as written; it starts in the installer UI's user context
+    if (cfg_.trial)
+    {
+        // the trial never starts a program: it only says what the real installer would start
+        TrialNotice(command + (args.empty() ? std::wstring() : L" " + args));
+        return;
+    }
+
+    if (page_ == Page::Finish && finishResult_ == Result::Success && pages::IsRelativeInstalledPath(command))
+    {
+        // On the finish screen after a successful install a relative program name is a file of the install folder (the build checks that it is installed):
+        // resolved against the folder (links cannot lead out of it) and started as the signed-in user, not elevated. Without wait it does not wait.
+        std::wstring full;
+        if (cfg_.preview || !pages::ResolveInstalledFile(dir_, command, full))
+        {
+            return;
+        }
+
+        if (a.wait && !ProcessElevated())
+        {
+            command = full; // started below with this process's own (not elevated) rights, and waited for
+        }
+        else
+        {
+            const size_t slash = full.find_last_of(L'\\');
+            StartUnelevated(full, slash == std::wstring::npos ? std::wstring() : full.substr(0, slash + 1), args);
+            return;
+        }
+    }
+
     std::wstring line = L"\"" + command + L"\"" + (args.empty() ? L"" : L" " + args);
     STARTUPINFOW si{sizeof(si)};
     PROCESS_INFORMATION pi{};
@@ -1544,59 +1686,148 @@ void Wnd::FooterRun(const pages::FooterButton& b)
     }
 
     CloseHandle(pi.hThread);
-    if (!b.wait)
+    if (!a.wait)
     {
         CloseHandle(pi.hProcess);
         return;
     }
 
     footerBusy_ = true;
+    EnableBlockButtons(false);
     EnableWindow(Ctl(ID_NEXT), FALSE);
     EnableWindow(Ctl(ID_BACK), FALSE);
     EnableWindow(Ctl(IDCANCEL), FALSE);
     LayoutFooter();
     SetTimer(hwnd_, kSpinTimer, 100, nullptr);
-    const HWND window = hwnd_;
-    const HANDLE process = pi.hProcess;
-    std::thread([window, process]
+    if (!blocking)
     {
-        WaitForSingleObject(process, INFINITE);
-        CloseHandle(process);
-        PostMessageW(window, WM_EUI_FOOTERDONE, 0, 0);
-    }).detach();
+        const HWND window = hwnd_;
+        const HANDLE process = pi.hProcess;
+        std::thread([window, process]
+        {
+            WaitForSingleObject(process, INFINITE);
+            CloseHandle(process);
+            PostMessageW(window, WM_EUI_FOOTERDONE, 0, 0);
+        }).detach();
+        return;
+    }
+
+    for (;;)
+    {
+        const DWORD r = MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, INFINITE, QS_ALLINPUT);
+        if (r != WAIT_OBJECT_0 + 1)
+        {
+            break; // the program ended (or the wait failed)
+        }
+
+        MSG msg;
+        bool quit = false;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (msg.message == WM_QUIT)
+            {
+                PostQuitMessage(static_cast<int>(msg.wParam));
+                quit = true;
+                break;
+            }
+
+            if (!IsDialogMessageW(hwnd_, &msg))
+            {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        if (quit)
+        {
+            break;
+        }
+    }
+
+    CloseHandle(pi.hProcess);
+    footerBusy_ = false;
+    EnableBlockButtons(true);
+    KillTimer(hwnd_, kSpinTimer);
+    UpdateNextEnabled();
+    LayoutFooter();
 }
 
-void Wnd::OnFooterCommand(int id)
+void Wnd::ShowRuleMessage(const pages::ActionDef& a)
 {
-    const pages::FooterButton* b = FooterDef(id);
-    if (!b || footerBusy_)
+    const std::wstring text = ExpandText(a.value);
+    const std::wstring title = a.title.empty() ? ProductTitle() : ExpandText(a.title);
+    UINT flags = MB_OK | MB_SETFOREGROUND | (a.messageKind == pages::MessageKind::Error ? MB_ICONERROR
+                 : a.messageKind == pages::MessageKind::Warning ? MB_ICONWARNING : MB_ICONINFORMATION);
+    if (rtl_)
     {
-        return;
+        flags |= MB_RTLREADING | MB_RIGHT;
+    }
+
+    MessageBoxW(hwnd_, text.c_str(), title.c_str(), flags);
+}
+
+/// "set": writes the UI side overlay that LiveProp reads (so every "when" and [PROPERTY] text sees it), then lays the screen and the footer out again.
+/// The overlay is exported with the field values when the pre-install screens end (CollectProperties). It never fires a "change" rule.
+void Wnd::SetOverlay(const std::wstring& name, const std::wstring& value)
+{
+    overlay_[name] = value;
+    RefreshCustom(false);
+    LayoutFooter();
+    InvalidateAll();
+}
+
+/// Runs one action. Returns true when it ends the rule chain of its trigger (a goto); moved (optional) tells whether a goto really changed the screen.
+/// The editor preview never acts.
+bool Wnd::PerformAction(const pages::ActionDef& a, bool blocking, bool* moved)
+{
+    if (moved)
+    {
+        *moved = false;
     }
 
     if (cfg_.preview)
     {
-        return; // the editor preview draws the button but never acts
+        return false;
     }
 
-    switch (b->action)
+    switch (a.kind)
     {
-    case pages::ButtonAction::Open:
-        if (b->value.rfind(L"https://", 0) == 0 && b->value.find_first_of(L" \r\n\"") == std::wstring::npos)
+    case pages::ActionKind::Open:
+    {
+        if (!a.bundle.empty())
         {
-            ShellExecuteW(hwnd_, L"open", b->value.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            OpenBundledFile(a.bundle, a.value); // a file the installer carries; a.value is its name
+            break;
+        }
+
+        const std::wstring target = ExpandText(a.value);
+        if (target.rfind(L"https://", 0) == 0 && target.size() > 8 && target.find_first_of(L" \r\n\"") == std::wstring::npos)
+        {
+            ShellExecuteW(hwnd_, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        else
+        {
+            OpenInstalledFile(target);
         }
 
         break;
-    case pages::ButtonAction::Run:
-        FooterRun(*b);
+    }
+    case pages::ActionKind::Run:
+        RunProgram(a, blocking);
         break;
-    case pages::ButtonAction::Goto:
-        FooterGoto(b->value);
-        break;
-    case pages::ButtonAction::Copy:
+    case pages::ActionKind::Goto:
     {
-        const std::wstring text = ExpandText(b->value);
+        const bool ok = FooterGoto(a.value);
+        if (moved)
+        {
+            *moved = ok;
+        }
+
+        return true;
+    }
+    case pages::ActionKind::Copy:
+    {
+        const std::wstring text = ExpandText(a.value);
         if (OpenClipboard(hwnd_))
         {
             EmptyClipboard();
@@ -1623,9 +1854,106 @@ void Wnd::OnFooterCommand(int id)
 
         break;
     }
+    case pages::ActionKind::Set:
+        SetOverlay(a.value, ExpandText(a.setValue));
+        break;
+    case pages::ActionKind::Message:
+        ShowRuleMessage(a);
+        break;
     default:
         break;
     }
+
+    return false;
+}
+
+/// The rules of the screen that is shown now (a custom page, or a standard screen; Finish, Fail and Cancel are three screens).
+const std::vector<pages::Rule>* Wnd::RulesOfCurrent() const
+{
+    if (page_ == Page::Custom)
+    {
+        const int view = idx_ < seqCustom_.size() ? seqCustom_[idx_] : -1;
+        return view >= 0 && static_cast<size_t>(view) < cfg_.pageModel.pages.size() ? &cfg_.pageModel.pages[static_cast<size_t>(view)].rules : nullptr;
+    }
+
+    pages::ScreenId id;
+    if (!CurrentScreen(id))
+    {
+        return nullptr;
+    }
+
+    const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
+    return def ? &def->rules : nullptr;
+}
+
+/// Runs the rules of the current screen for one trigger, in list order (the condition of each is read right before it runs). Returns true when a
+/// goto moved to another screen. Nothing runs in the editor preview, while a program with wait is running, or on a result screen that nobody sees
+/// (the window closes by itself when the UI level is not full).
+bool Wnd::FireRules(pages::Trigger on, const std::wstring& target, bool blocking)
+{
+    if (cfg_.preview || footerBusy_ || (page_ == Page::Finish && !cfg_.interactiveFinish))
+    {
+        return false;
+    }
+
+    const std::vector<pages::Rule>* rules = RulesOfCurrent();
+    if (!rules || rules->empty())
+    {
+        return false;
+    }
+
+    pages::CondEnv env;
+    env.prop = [this](const std::wstring& name) { return LiveProp(name); };
+    env.atoms = &cfg_.pageModel.atoms;
+    bool moved = false;
+    pages::RunRules(*rules, on, target, env, [&](const pages::ActionDef& a)
+    {
+        bool jumped = false;
+        const bool end = PerformAction(a, blocking, &jumped);
+        moved = moved || jumped;
+        return end;
+    });
+    return moved;
+}
+
+/// An edit box changes its value on every key stroke, but a "change" rule must see the finished value: it fires when the box loses focus or the
+/// user presses Enter (which leaves through Next). This catches the Enter: it runs the change rules of every field whose value differs from the
+/// last one the rules saw.
+void Wnd::CommitPendingChanges()
+{
+    if (cfg_.preview || curCustom_ < 0 || static_cast<size_t>(curCustom_) >= pageViews_.size())
+    {
+        return;
+    }
+
+    const size_t view = static_cast<size_t>(curCustom_);
+    for (size_t i = 0; i < pageViews_[view].fields.size(); i++)
+    {
+        FieldView& fv = pageViews_[view].fields[i];
+        const std::wstring value = FieldValue(fv);
+        if (value == fv.committed)
+        {
+            continue;
+        }
+
+        fv.value = value;
+        fv.committed = value;
+        if (FireRules(pages::Trigger::Change, fv.def->id))
+        {
+            return; // a rule moved to another screen: the fields of this one are no longer current
+        }
+    }
+}
+
+void Wnd::OnFooterCommand(int id)
+{
+    const pages::FooterButton* b = FooterDef(id);
+    if (!b || footerBusy_)
+    {
+        return;
+    }
+
+    PerformAction(pages::ActionOf(*b), false, nullptr); // the editor preview draws the button but never acts (PerformAction checks)
 }
 
 void Wnd::UpdateTitle()
@@ -1734,6 +2062,15 @@ void Wnd::ShowPage(Page page)
 
     InvalidateRect(hwnd_, nullptr, FALSE);
     NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, hwnd_, OBJID_WINDOW, CHILDID_SELF);
+
+    // "enter" rules: the screen is shown, also when the user comes back with Back. A goto of such a rule shows another screen from inside this call;
+    // the nesting is the length of the chain, cut at pages::kMaxGotoChain so that two screens that send each other away cannot loop.
+    if (page != Page::Progress && enterDepth_ < pages::kMaxGotoChain)
+    {
+        enterDepth_++;
+        FireRules(pages::Trigger::Enter, std::wstring());
+        enterDepth_--;
+    }
 }
 
 void Wnd::UpdateNextEnabled()
@@ -2112,15 +2449,24 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     }
 
     const int id = static_cast<int>(dis.CtlID);
+    const pages::Block* blockButton = nullptr;
     if (id >= kBlockIdBase && id < kFooterIdBase)
     {
-        DrawBlockText(dis); // text, link and part texts of a block layout
-        return;
+        const auto info = ctlInfo_.find(id);
+        const auto block = blockById_.find(id);
+        if (info == ctlInfo_.end() || !info->second.button || block == blockById_.end())
+        {
+            DrawBlockText(dis); // text, link and part texts of a block layout
+            return;
+        }
+
+        blockButton = block->second; // a button block: drawn like the footer buttons, with its appearance on top
     }
 
+    const pages::Appearance* look = blockButton && blockButton->appearance.present ? &blockButton->appearance : nullptr;
     const pages::FooterButton* custom = id >= kFooterIdBase ? FooterDef(id) : nullptr;
-    const bool primary = id == ID_NEXT || (custom && custom->style == pages::ButtonStyle::Primary);
-    const bool linkStyle = custom && custom->style == pages::ButtonStyle::Link;
+    const bool primary = id == ID_NEXT || (custom && custom->style == pages::ButtonStyle::Primary) || (blockButton && blockButton->buttonStyle == pages::ButtonStyle::Primary);
+    const bool linkStyle = (custom && custom->style == pages::ButtonStyle::Link) || (blockButton && blockButton->buttonStyle == pages::ButtonStyle::Link);
     const bool big = id == ID_REPAIR || id == ID_REMOVE;
     const bool disabled = (dis.itemState & ODS_DISABLED) != 0;
     const bool pressed = (dis.itemState & ODS_SELECTED) != 0;
@@ -2140,7 +2486,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
 
     const bool inFooter = id == ID_NEXT || id == ID_BACK || id == IDCANCEL || id == ID_COPY || id >= kFooterIdBase;
     const bool inHost = (id >= kFieldIdBase && id < kFooterIdBase) || std::find(adopted_.begin(), adopted_.end(), id) != adopted_.end();
-    const D2D1_COLOR_F parentBg = inFooter && !inHost ? pal_.footer : inHost ? HostBg() : pal_.bg;
+    const D2D1_COLOR_F parentBg = blockButton ? SurfaceBehind(*blockButton) : inFooter && !inHost ? pal_.footer : inHost ? HostBg() : pal_.bg;
     D2D1_COLOR_F fill = pal_.ctrl, border = pal_.ctrlBorder, fg = pal_.text;
     if (primary)
     {
@@ -2175,14 +2521,53 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
         fg = disabled ? pal_.disabled : pal_.highContrast ? pal_.text : pal_.accent;
     }
 
+    TextLook buttonLook;
+    buttonLook.color = fg;
+    float borderW = 1.0f, buttonRad = -1.0f;
+    if (blockButton)
+    {
+        buttonLook = BlockLook(*blockButton);
+        buttonLook.underline = linkStyle || (look && look->underline == 1);
+        if (look && !disabled)
+        {
+            const D2D1_COLOR_F auto_ = fill;
+            fill = ResolveColor(look->background, auto_);
+            if (look->background.Set() && !pal_.highContrast)
+            {
+                fill = pressed ? Blend(fill, Rgb(0x000000), 0.2f) : hover ? Blend(fill, Rgb(0x000000), 0.1f) : fill;
+            }
+
+            border = look->border.Set() ? ResolveColor(look->border, border) : look->background.Set() && !primary && !linkStyle ? fill : border;
+            fg = ResolveColor(look->color, look->background.Set() && !look->color.Set() ? (Luminance(fill) > 0.4f ? Rgb(0x1A1A1A) : Rgb(0xFFFFFF)) : fg);
+            if (look->borderWidth >= 0)
+            {
+                borderW = static_cast<float>(look->borderWidth);
+            }
+
+            if (look->radius >= 0)
+            {
+                buttonRad = static_cast<float>(look->radius);
+            }
+        }
+        else if (disabled)
+        {
+            fg = pal_.disabled;
+        }
+
+        buttonLook.color = fg;
+    }
+
     rt_->BindDC(dis.hDC, &rc);
     rt_->BeginDraw();
     rt_->Clear(parentBg);
-    const float rad = S(big ? 8.0f : 6.0f);
+    const float rad = S(buttonRad >= 0.0f ? buttonRad : big ? 8.0f : 6.0f);
     brush_->SetColor(fill);
     rt_->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, static_cast<float>(w) - 0.5f, static_cast<float>(h) - 0.5f), rad, rad), brush_.Get());
-    brush_->SetColor(border);
-    rt_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, static_cast<float>(w) - 0.5f, static_cast<float>(h) - 0.5f), rad, rad), brush_.Get(), 1.0f);
+    if (borderW > 0.0f)
+    {
+        brush_->SetColor(border);
+        rt_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, static_cast<float>(w) - 0.5f, static_cast<float>(h) - 0.5f), rad, rad), brush_.Get(), borderW * scale_);
+    }
 
     auto layoutFor = [&](const std::wstring& s, float sizeDip, DWRITE_FONT_WEIGHT weight, float maxW, float maxH, bool center, bool vcenter, bool mnem) -> ComPtr<IDWriteTextLayout>
     {
@@ -2215,7 +2600,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
 
         ComPtr<IDWriteTextFormat> fmt;
         ComPtr<IDWriteTextLayout> layout;
-        if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(sizeDip), L"", &fmt)))
+        if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, buttonLook.italic && blockButton ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(sizeDip), L"", &fmt)))
         {
             return layout;
         }
@@ -2264,7 +2649,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
     {
         const bool shield = primary && cfg_.needsElevation && finalPage_ && !disabled;
         const float iconW = shield ? S(16.0f) + S(8.0f) : 0.0f;
-        auto l = layoutFor(text, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, static_cast<float>(w) - S(12.0f) - iconW, static_cast<float>(h), true, true, true);
+        auto l = layoutFor(text, blockButton ? buttonLook.size : 14.0f, blockButton ? buttonLook.weight : DWRITE_FONT_WEIGHT_NORMAL, static_cast<float>(w) - S(12.0f) - iconW, static_cast<float>(h), true, true, true);
         if (l)
         {
             DWRITE_TEXT_METRICS m{};
@@ -2284,7 +2669,7 @@ void Wnd::DrawButton(const DRAWITEMSTRUCT& dis)
                 l->SetMaxWidth(m.widthIncludingTrailingWhitespace + 1.0f);
             }
 
-            if (linkStyle)
+            if (linkStyle || (blockButton && buttonLook.underline))
             {
                 l->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(l->GetMaxWidth() > 0 ? text.size() : 0)});
             }
@@ -2391,8 +2776,80 @@ std::wstring Wnd::PathText() const
     return s;
 }
 
+/// Trial only: says what the real installer would have started, instead of starting it.
+void Wnd::TrialNotice(const std::wstring& what)
+{
+    std::wstring text = cfg_.trialRunNotice.empty() ? L"Trial: would start {0}" : cfg_.trialRunNotice;
+    if (const size_t at = text.find(L"{0}"); at != std::wstring::npos)
+    {
+        text.replace(at, 3, what);
+    }
+
+    UINT flags = MB_OK | MB_SETFOREGROUND | MB_ICONINFORMATION;
+    if (rtl_)
+    {
+        flags |= MB_RTLREADING | MB_RIGHT;
+    }
+
+    MessageBoxW(hwnd_, text.c_str(), ProductTitle().c_str(), flags);
+}
+
+/// Trial only: one step of the simulated installation (about two seconds), then the finish screen.
+void Wnd::TrialTick()
+{
+    trialPct_ = std::min(100, trialPct_ + 3);
+    {
+        std::lock_guard<std::mutex> g(State().lock);
+        State().tracker.OnProgress(2, trialPct_ * 10, 0, 0);
+        if (!cfg_.trialSteps.empty())
+        {
+            // the steps of the YAML, one after the other, evenly spread over the simulated progress
+            const size_t n = cfg_.trialSteps.size();
+            const size_t index = std::min(n - 1, static_cast<size_t>(trialPct_) * n / 100);
+            State().actionTitle = cfg_.trialSteps[index];
+        }
+    }
+
+    OnProgressUpdate();
+    shown_ = target_;
+    if (trialPct_ >= 100)
+    {
+        KillTimer(hwnd_, kTrialTimer);
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            State().result = Result::Success;
+        }
+
+        ShowFinish();
+    }
+}
+
 void Wnd::FinishPreflow(bool cancelled)
 {
+    if (cfg_.trial)
+    {
+        // no installer behind the window: cancelling closes it, Install runs a simulated progress
+        preflowActive_ = false;
+        if (cancelled)
+        {
+            DestroyWindow(hwnd_);
+            return;
+        }
+
+        CollectProperties();
+        {
+            std::lock_guard<std::mutex> g(State().lock);
+            State().cancelVisible = false;
+            State().actionTitle.clear();
+            State().tracker.OnProgress(0, 1000, 0, 0);
+        }
+
+        ShowPage(Page::Progress);
+        trialPct_ = 0;
+        SetTimer(hwnd_, kTrialTimer, 60, nullptr);
+        return;
+    }
+
     g_choice.cancelled = cancelled;
     g_choice.action = action_;
     g_choice.installDir = dir_;
@@ -2422,10 +2879,111 @@ bool Wnd::LaunchOffered() const
            && (cfg_.interactiveFinish || cfg_.preview) && When(cfg_.pageModel.launch.when);
 }
 
-/// Starts the program of ui.launchAfterInstall when the checkbox is ticked. The program runs as the signed-in user, not elevated:
-/// when this process is elevated, explorer.exe starts it with the desktop's (normal) token.
+/// True when this process runs elevated (its token is the full administrator token).
+static bool ProcessElevated()
+{
+    bool elevated = false;
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        TOKEN_ELEVATION e{};
+        DWORD size = 0;
+        elevated = GetTokenInformation(token, TokenElevation, &e, sizeof(e), &size) && e.TokenIsElevated != 0;
+        CloseHandle(token);
+    }
+
+    return elevated;
+}
+
+/// ShellExecute through the desktop's shell (Explorer), which runs with the user's normal token: the way to start something unelevated, with
+/// arguments, from an elevated process. False when the desktop shell cannot be reached.
+static bool ShellExecuteViaDesktop(const std::wstring& file, const std::wstring& args, const std::wstring& folder)
+{
+    Microsoft::WRL::ComPtr<IShellWindows> windows;
+    if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))))
+    {
+        return false;
+    }
+
+    VARIANT location{};
+    location.vt = VT_I4;
+    location.lVal = CSIDL_DESKTOP;
+    VARIANT empty{};
+    long hwnd = 0;
+    Microsoft::WRL::ComPtr<IDispatch> dispatch;
+    if (FAILED(windows->FindWindowSW(&location, &empty, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &dispatch)) || !dispatch)
+    {
+        return false;
+    }
+
+    Microsoft::WRL::ComPtr<IServiceProvider> provider;
+    Microsoft::WRL::ComPtr<IShellBrowser> browser;
+    Microsoft::WRL::ComPtr<IShellView> view;
+    Microsoft::WRL::ComPtr<IDispatch> backgroundDispatch;
+    Microsoft::WRL::ComPtr<IShellFolderViewDual> folderView;
+    Microsoft::WRL::ComPtr<IDispatch> applicationDispatch;
+    Microsoft::WRL::ComPtr<IShellDispatch2> shell;
+    if (FAILED(dispatch.As(&provider)) || FAILED(provider->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser))) || FAILED(browser->QueryActiveShellView(&view))
+        || FAILED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&backgroundDispatch))) || FAILED(backgroundDispatch.As(&folderView))
+        || FAILED(folderView->get_Application(&applicationDispatch)) || FAILED(applicationDispatch.As(&shell)))
+    {
+        return false;
+    }
+
+    BSTR bFile = SysAllocString(file.c_str());
+    VARIANT vArgs{}, vDir{}, vOp{}, vShow{};
+    vArgs.vt = VT_BSTR;
+    vArgs.bstrVal = SysAllocString(args.c_str());
+    vDir.vt = VT_BSTR;
+    vDir.bstrVal = SysAllocString(folder.c_str());
+    vOp.vt = VT_BSTR;
+    vOp.bstrVal = SysAllocString(L"open");
+    vShow.vt = VT_I4;
+    vShow.lVal = SW_SHOWNORMAL;
+    const HRESULT hr = shell->ShellExecuteW(bFile, vArgs, vDir, vOp, vShow);
+    SysFreeString(bFile);
+    VariantClear(&vArgs);
+    VariantClear(&vDir);
+    VariantClear(&vOp);
+    return SUCCEEDED(hr);
+}
+
+/// Opens an installed file or program (or a document) as the signed-in user, not elevated: when this process is elevated, the desktop's shell
+/// starts it with the normal token. Used by the launch checkbox, by the screen rules that open or run an installed file, and for carried files.
+static void StartUnelevated(const std::wstring& exe, const std::wstring& folder, const std::wstring& args)
+{
+    if (ProcessElevated())
+    {
+        if (ShellExecuteViaDesktop(exe, args, folder))
+        {
+            return;
+        }
+
+        if (args.empty())
+        {
+            const std::wstring arg = L"\"" + exe + L"\"";
+            ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+        }
+
+        return; // with arguments and no way to drop the elevation: better not to start it than to start it elevated
+    }
+
+    ShellExecuteW(nullptr, L"open", exe.c_str(), args.empty() ? nullptr : args.c_str(), folder.empty() ? nullptr : folder.c_str(), SW_SHOWNORMAL);
+}
+
+/// Starts the program of ui.launchAfterInstall when the checkbox is ticked.
 void Wnd::LaunchInstalledApp()
 {
+    if (cfg_.trial)
+    {
+        if (LaunchOffered() && SendMessageW(Ctl(ID_LAUNCH), BM_GETCHECK, 0, 0) == BST_CHECKED)
+        {
+            TrialNotice(cfg_.launchPath);
+        }
+
+        return;
+    }
+
     if (cfg_.preview || !LaunchOffered() || SendMessageW(Ctl(ID_LAUNCH), BM_GETCHECK, 0, 0) != BST_CHECKED)
     {
         return;
@@ -2443,29 +3001,132 @@ void Wnd::LaunchInstalledApp()
         return;
     }
 
-    bool elevated = false;
-    HANDLE token = nullptr;
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    StartUnelevated(exe, folder, std::wstring());
+}
+
+/// A rule's "open" of an installed file (docs/security.md): only on the finish screen after a successful install, resolved against the install
+/// folder, canonicalized (links followed), and refused unless it is an existing file that stays inside that folder. Then it is opened with the
+/// default program for its type, not elevated.
+void Wnd::OpenInstalledFile(const std::wstring& relative)
+{
+    if (cfg_.trial)
     {
-        TOKEN_ELEVATION e{};
-        DWORD size = 0;
-        elevated = GetTokenInformation(token, TokenElevation, &e, sizeof(e), &size) && e.TokenIsElevated != 0;
-        CloseHandle(token);
+        // nothing is installed in a trial: the file of the same path in the project (the build machine) is opened instead
+        std::wstring key = relative;
+        for (auto& c : key)
+        {
+            c = c == L'/' ? L'\\' : static_cast<wchar_t>(towlower(c));
+        }
+
+        const auto found = cfg_.trialFiles.find(key);
+        if (found != cfg_.trialFiles.end() && GetFileAttributesW(found->second.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            const size_t slash = found->second.find_last_of(L'\\');
+            StartUnelevated(found->second, slash == std::wstring::npos ? std::wstring() : found->second.substr(0, slash + 1), std::wstring());
+        }
+
+        return;
     }
 
-    if (elevated)
+    if (cfg_.preview || page_ != Page::Finish || finishResult_ != Result::Success)
     {
-        const std::wstring arg = L"\"" + exe + L"\"";
-        ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+        return;
     }
-    else
+
+    std::wstring full;
+    if (!pages::ResolveInstalledFile(dir_, relative, full))
     {
-        ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, folder.c_str(), SW_SHOWNORMAL);
+        return;
     }
+
+    const size_t slash = full.find_last_of(L'\\');
+    StartUnelevated(full, slash == std::wstring::npos ? std::wstring() : full.substr(0, slash + 1), std::wstring());
+}
+
+/// "open" of a file the installer carries (docs/ui-blocks.md, "Open a bundled file"): the resource was extracted next to the DLL; it is copied under
+/// its own name to a temp folder that stays after the installer window closes (the viewer may still be reading it) and opened with the default
+/// program for its type, not elevated. Programs, scripts and installers are refused (IsBundleResourceName).
+void Wnd::OpenBundledFile(const std::wstring& resource, const std::wstring& displayName)
+{
+    if (cfg_.trial)
+    {
+        // the bundled file is not extracted anywhere in a trial: the source file of the project is opened directly (the preview map holds it)
+        const auto found = cfg_.imageFiles.find(resource);
+        if (found != cfg_.imageFiles.end() && pages::IsBundleResourceName(resource) && GetFileAttributesW(found->second.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            const size_t slash = found->second.find_last_of(L'\\');
+            StartUnelevated(found->second, slash == std::wstring::npos ? std::wstring() : found->second.substr(0, slash + 1), std::wstring());
+        }
+
+        return;
+    }
+
+    if (cfg_.preview || cfg_.resourcePath.empty() || !pages::IsBundleResourceName(resource))
+    {
+        return;
+    }
+
+    const std::wstring source = cfg_.resourcePath + resource;
+    const DWORD attributes = GetFileAttributesW(source.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+    {
+        return;
+    }
+
+    std::wstring name = displayName;
+    for (auto& c : name)
+    {
+        if (c < 0x20 || wcschr(L"<>:\"/\\|?*", c))
+        {
+            c = L'_';
+        }
+    }
+
+    if (name.empty() || name == L"." || name == L"..")
+    {
+        name = resource;
+    }
+
+    wchar_t temp[MAX_PATH + 2] = {};
+    const DWORD n = GetTempPathW(MAX_PATH, temp);
+    std::wstring target = source; // fall back to the extracted copy when no temp folder can be made
+    if (n > 0 && n < MAX_PATH)
+    {
+        std::wstring folder = std::wstring(temp) + L"Installo-docs\\";
+        CreateDirectoryW(folder.c_str(), nullptr);
+        std::wstring product = cfg_.productName;
+        for (auto& c : product)
+        {
+            if (c < 0x20 || wcschr(L"<>:\"/\\|?*", c))
+            {
+                c = L'_';
+            }
+        }
+
+        folder += product.empty() ? L"setup" : product;
+        folder += L"\\";
+        CreateDirectoryW(folder.c_str(), nullptr);
+        const std::wstring copy = folder + name;
+        if (CopyFileW(source.c_str(), copy.c_str(), FALSE) || GetFileAttributesW(copy.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            target = copy; // an existing copy is used when the viewer still has the old one open
+        }
+    }
+
+    const size_t slash = target.find_last_of(L'\\');
+    StartUnelevated(target, slash == std::wstring::npos ? std::wstring() : target.substr(0, slash + 1), std::wstring());
 }
 
 void Wnd::CloseFinish()
 {
+    if (closing_)
+    {
+        return;
+    }
+
+    // "next" rules of the finish, fail and cancel screens: they run now, the window closes after them (a program with wait finishes first)
+    closing_ = true;
+    FireRules(pages::Trigger::Next, std::wstring(), true);
     LaunchInstalledApp();
     DestroyWindow(hwnd_);
 }
@@ -2478,7 +3139,7 @@ void Wnd::RequestCancel()
         return;
     }
 
-    if (cancelling_)
+    if (cancelling_ || footerBusy_)
     {
         return;
     }
@@ -2509,10 +3170,26 @@ void Wnd::RequestCancel()
 
 void Wnd::OnNext()
 {
+    const bool cleared = checksCleared_;
+    checksCleared_ = false;
     if (page_ == Page::Finish)
     {
         CloseFinish();
         return;
+    }
+
+    if (footerBusy_ || checking_)
+    {
+        return;
+    }
+
+    // an edit box that still has the focus (Enter was pressed in it) has not told the "change" rules about its value yet
+    const Page startPage = page_;
+    const size_t startIdx = idx_;
+    CommitPendingChanges();
+    if (page_ != startPage || idx_ != startIdx)
+    {
+        return; // a change rule moved to another screen
     }
 
     if (page_ == Page::Folder)
@@ -2528,6 +3205,23 @@ void Wnd::OnNext()
     }
 
     if ((page_ == Page::Custom || BlockScreenActive()) && !ValidateCurrent())
+    {
+        return;
+    }
+
+    // the "checks" section: validations that need the machine (folders, files, ports, scripts); they run off the window thread and Next goes on when done
+    if (!cleared && StartChecks())
+    {
+        return;
+    }
+
+    // "next" rules: the screen is valid and about to be left. A goto among them leaves for its own target instead of the next screen.
+    if (FireRules(pages::Trigger::Next, std::wstring(), true))
+    {
+        return;
+    }
+
+    if (page_ != startPage || idx_ != startIdx)
     {
         return;
     }
@@ -2590,6 +3284,11 @@ bool Wnd::HandleEnter(HWND focus)
     if (_wcsicmp(cls, L"ComboBox") == 0 && SendMessageW(focus, CB_GETDROPPEDSTATE, 0, 0))
     {
         return false; // Enter confirms the open list
+    }
+
+    if (_wcsicmp(cls, L"Edit") == 0 && (GetWindowLongW(focus, GWL_STYLE) & ES_MULTILINE) != 0)
+    {
+        return false; // Enter adds a line to a multiline field and does not press Next
     }
 
     if (_wcsicmp(cls, L"Button") == 0)
@@ -2776,14 +3475,23 @@ void Wnd::OnProgressUpdate()
 
     bool hasTotal;
     bool scriptRunning;
+    double stepPercent;
     {
         std::lock_guard<std::mutex> g(State().lock);
         target_ = State().tracker.Percent();
         hasTotal = State().tracker.HasTotal();
         scriptRunning = State().tracker.ScriptRunning();
+        stepPercent = State().stepPercent;
     }
 
     indeterminate_ = !hasTotal || scriptRunning;
+    if (stepPercent >= 0.0)
+    {
+        // a step that counts its files owns the bar while it runs
+        target_ = static_cast<decltype(target_)>(stepPercent);
+        indeterminate_ = false;
+    }
+
     if (ReducedMotion() || target_ < shown_)
     {
         shown_ = target_;
@@ -3007,6 +3715,21 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         HDC dc = reinterpret_cast<HDC>(wp);
         SetTextColor(dc, pal_.cText);
+        const auto field = fieldBlock_.find(reinterpret_cast<HWND>(lp));
+        if (field != fieldBlock_.end() && surface_.count(field->second))
+        {
+            // a check box or radio button inside a group that paints a background sits on that background
+            const COLORREF c = ToColorRef(SurfaceBehind(*field->second));
+            HBRUSH& brush = surfaceBrushes_[c];
+            if (!brush)
+            {
+                brush = CreateSolidBrush(c);
+            }
+
+            SetBkColor(dc, c);
+            return reinterpret_cast<LRESULT>(brush);
+        }
+
         SetBkColor(dc, cHostBg_);
         return reinterpret_cast<LRESULT>(brushCard_);
     }
@@ -3057,8 +3780,17 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
     }
+    case WM_EUI_TRIALQUIT:
+        if (cfg_.trial)
+        {
+            preflowActive_ = false;
+            DestroyWindow(hwnd);
+        }
+
+        return 0;
     case WM_EUI_FOOTERDONE:
         footerBusy_ = false;
+        EnableBlockButtons(true);
         KillTimer(hwnd, kSpinTimer);
         UpdateNextEnabled();
         LayoutFooter();
@@ -3087,6 +3819,10 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             {
                 InvalidateRect(host_, nullptr, FALSE);
             }
+        }
+        else if (wp == kTrialTimer)
+        {
+            TrialTick();
         }
         else if (wp == kShotTimer)
         {
@@ -3149,6 +3885,9 @@ LRESULT Wnd::Handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_EUI_TEST:
         OnTestDone(lp);
+        return 0;
+    case WM_EUI_CHECKDONE:
+        OnChecksDone(lp);
         return 0;
     case WM_EUI_MODAL:
     {
@@ -3256,7 +3995,7 @@ void Wnd::DumpLayout(const std::wstring& path) const
     {
         for (const pages::Placed& p : pageViews_[static_cast<size_t>(viewIdx)].placed)
         {
-            static const char* const kinds[] = {"text", "field", "image", "link", "action", "group", "columns", "spacer", "part"};
+            static const char* const kinds[] = {"text", "field", "image", "link", "action", "group", "columns", "spacer", "part", "button", "divider", "callout", "list"};
             static const wchar_t* const partNames[] = {L"upgradeNotice", L"licenseText", L"licenseAccept", L"folderPicker", L"diskSpace", L"summary", L"progressBar", L"progressStatus",
                                                        L"resultMessage", L"launchApp", L"maintenanceOptions", L"errorDetails", L"logLink", L"featureList", L"logo", L"title", L"subtitle", L"hint"};
             const pages::Block& b = *p.block;
@@ -3266,7 +4005,8 @@ void Wnd::DumpLayout(const std::wstring& path) const
                 json += std::string(",\"part\":\"") + utf8(partNames[static_cast<int>(b.part)]) + "\"";
             }
 
-            json += ",\"x\":" + f(hostX_ + padX_ + p.x) + ",\"y\":" + f(hostY_ + blockTop_ + p.y - scrollY_) + ",\"w\":" + f(p.w) + ",\"h\":" + f(p.h) + "}";
+            json += ",\"x\":" + f(hostX_ + padX_ + p.x) + ",\"y\":" + f(hostY_ + blockTop_ + p.y - scrollY_) + ",\"w\":" + f(p.w) + ",\"h\":" + f(p.h) +
+                    ",\"box\":[" + f(hostX_ + padX_ + p.bx) + "," + f(hostY_ + blockTop_ + p.by - scrollY_) + "," + f(p.bw) + "," + f(p.bh) + "]}";
             first = false;
         }
     }
@@ -3468,6 +4208,13 @@ constexpr float kLabelW = 164.0f;
 constexpr float kInputX = 186.0f;
 constexpr float kInputW = 372.0f;
 constexpr float kCtlH = 32.0f;
+constexpr float kMultilineLineH = 20.0f; // one visible line of a multiline field
+
+/// Height of the frame of an edit field: one line, or the lines of a multiline field (20 DIPs each, 8 above and below).
+inline float FieldEditH(const pages::Field& field)
+{
+    return field.type == pages::FieldType::Multiline ? kMultilineLineH * static_cast<float>(field.rows) + 16.0f : kCtlH;
+}
 constexpr float kRadioH = 28.0f;
 constexpr float kMsgH = 16.0f;
 constexpr float kRowGap = 8.0f;
@@ -3659,6 +4406,7 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
     fv.baseId = kFieldIdBase + globalField * 16;
     const auto it = cfg_.pageModel.props.find(field.id);
     fv.value = it != cfg_.pageModel.props.end() ? it->second : field.def;
+    fv.committed = fv.value;
     fieldIndex_.push_back({viewIdx, static_cast<int>(view.fields.size())});
     view.fieldOf[&field] = view.fields.size();
     globalField++;
@@ -3667,7 +4415,7 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
     switch (field.type)
     {
     case pages::FieldType::Checkbox:
-        fv.main = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, field.label).c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
+        fv.main = CreateWindowExW(rtlEx, L"BUTTON", BidiText(rtl_, ExpandText(field.label)).c_str(), WS_CHILD | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX | BS_MULTILINE | BS_NOTIFY,
                                   0, 0, 10, 10, host_, idOf(0), inst, nullptr);
         SendMessageW(fv.main, BM_SETCHECK, fv.value == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
         break;
@@ -3708,6 +4456,13 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
     default:
     {
         DWORD style = WS_CHILD | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL;
+        const bool multiline = field.type == pages::FieldType::Multiline;
+        if (multiline)
+        {
+            // Enter adds a line (ES_WANTRETURN), a long text scrolls vertically and wraps instead of scrolling sideways
+            style = WS_CHILD | WS_TABSTOP | WS_GROUP | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN;
+        }
+
         if (field.type == pages::FieldType::Password)
         {
             style |= ES_PASSWORD;
@@ -3721,7 +4476,7 @@ void Wnd::AddField(PageView& view, int viewIdx, const pages::Field& field, int& 
         fv.main = CreateWindowExW(0, L"EDIT", fv.value.c_str(), style, 0, 0, 10, 10, host_, idOf(0), inst, nullptr);
         if (fv.main)
         {
-            SendMessageW(fv.main, EM_SETLIMITTEXT, 1024, 0);
+            SendMessageW(fv.main, EM_SETLIMITTEXT, multiline ? 4096 : 1024, 0);
         }
 
         if (field.type == pages::FieldType::Path)
@@ -3771,12 +4526,12 @@ HWND Wnd::MakeStatic(const pages::Block& b, const CtlInfo& info)
 {
     const int id = nextBlockId_++;
     HWND c = nullptr;
-    if (info.link)
+    if (info.link || info.button)
     {
         c = MakeOwnerButton(host_, id, L"");
         if (c)
         {
-            SetWindowLongPtrW(c, GWL_STYLE, GetWindowLongPtrW(c, GWL_STYLE) | BS_NOTIFY); // BN_SETFOCUS scrolls the link into view
+            SetWindowLongPtrW(c, GWL_STYLE, GetWindowLongPtrW(c, GWL_STYLE) | BS_NOTIFY); // BN_SETFOCUS scrolls the link or button into view
         }
     }
     else
@@ -3841,14 +4596,26 @@ void Wnd::AddBlockControls(PageView& view, int viewIdx, const std::vector<pages:
             info.size = b.style == pages::TextStyle::Heading ? 18.0f : b.style == pages::TextStyle::Note ? 12.0f : 14.0f;
             info.weight = b.style == pages::TextStyle::Heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
             info.color = b.style == pages::TextStyle::Note ? 1 : 0;
+            info.app = b.appearance.present ? &b.appearance : nullptr;
             view.ctls.push_back(MakeStatic(b, info));
             break;
         }
+        case pages::BlockKind::Button:
+            if (inputs)
+            {
+                CtlInfo info;
+                info.button = true;
+                info.app = b.appearance.present ? &b.appearance : nullptr;
+                view.ctls.push_back(MakeStatic(b, info));
+            }
+
+            break;
         case pages::BlockKind::Link:
         {
             CtlInfo info;
             info.color = 2;
             info.link = true;
+            info.app = b.appearance.present ? &b.appearance : nullptr;
             view.ctls.push_back(MakeStatic(b, info));
             break;
         }
@@ -3858,6 +4625,7 @@ void Wnd::AddBlockControls(PageView& view, int viewIdx, const std::vector<pages:
                 CtlInfo info;
                 info.size = 14.0f;
                 info.weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+                info.app = b.appearance.present ? &b.appearance : nullptr;
                 view.ctls.push_back(MakeStatic(b, info));
             }
 
@@ -3890,6 +4658,7 @@ void Wnd::AddBlockControls(PageView& view, int viewIdx, const std::vector<pages:
                 CtlInfo info;
                 info.size = b.part == pages::PartKind::DiskSpace ? 12.0f : 14.0f;
                 info.color = b.part == pages::PartKind::DiskSpace ? 1 : 0;
+                info.app = b.appearance.present ? &b.appearance : nullptr;
                 view.ctls.push_back(MakeStatic(b, info));
             }
 
@@ -4040,19 +4809,32 @@ std::wstring Wnd::FieldValue(const FieldView& fv) const
 
 std::wstring Wnd::LiveProp(const std::wstring& name) const
 {
+    // Precedence (pages::PickProperty): a field that is shown, then what a "set" rule wrote, then a field that is not shown, then the snapshot.
+    const std::wstring* shown = nullptr;
+    const std::wstring* hidden = nullptr;
     for (const PageView& view : pageViews_)
     {
         for (const FieldView& fv : view.fields)
         {
             if (fv.def->id == name)
             {
-                return fv.value;
+                if (fv.visible)
+                {
+                    shown = &fv.value;
+                }
+                else if (!hidden)
+                {
+                    hidden = &fv.value;
+                }
             }
         }
     }
 
-    const auto it = cfg_.pageModel.props.find(name);
-    return it == cfg_.pageModel.props.end() ? std::wstring() : it->second;
+    const auto over = overlay_.find(name);
+    const auto snap = cfg_.pageModel.props.find(name);
+    const std::wstring* found = pages::PickProperty(shown, over == overlay_.end() ? nullptr : &over->second, hidden,
+                                                    snap == cfg_.pageModel.props.end() ? nullptr : &snap->second);
+    return found ? *found : std::wstring();
 }
 
 bool Wnd::When(const std::wstring& condition) const
@@ -4063,9 +4845,22 @@ bool Wnd::When(const std::wstring& condition) const
     return pages::EvalCondition(condition, env);
 }
 
+/// "flow" of a page or a screen: a screen limited to a new install is skipped in an upgrade (an older version was found) and the other way round.
+/// Same meaning as a condition on INSTALLO_OLDER_FOUND, which holds in an upgrade only.
+bool Wnd::FlowAllows(pages::ScreenFlow flow) const
+{
+    return flow == pages::ScreenFlow::Both || (flow == pages::ScreenFlow::Upgrade) == cfg_.oldVersionKnown;
+}
+
 bool Wnd::PageVisible(int page) const
 {
-    return page < 0 || static_cast<size_t>(page) >= cfg_.pageModel.pages.size() || When(cfg_.pageModel.pages[static_cast<size_t>(page)].when);
+    if (page < 0 || static_cast<size_t>(page) >= cfg_.pageModel.pages.size())
+    {
+        return true;
+    }
+
+    const pages::PageDef& def = cfg_.pageModel.pages[static_cast<size_t>(page)];
+    return FlowAllows(def.flow) && When(def.when);
 }
 
 bool Wnd::SeqVisible(size_t index) const
@@ -4089,6 +4884,7 @@ bool Wnd::BuiltInHidden(Page page) const
     switch (page)
     {
     case Page::Welcome: id = pages::ScreenId::Welcome; break;
+    case Page::License: id = pages::ScreenId::License; break;
     case Page::Folder: id = pages::ScreenId::Folder; break;
     case Page::Features: id = pages::ScreenId::Features; break;
     case Page::Ready:
@@ -4104,7 +4900,7 @@ bool Wnd::BuiltInHidden(Page page) const
     }
 
     const pages::ScreenDef* def = cfg_.pageModel.Screen(id);
-    return def && def->hidden;
+    return def && (def->hidden || !FlowAllows(def->flow)); // hidden by the project, or limited to the other kind of setup (flow)
 }
 
 bool Wnd::HasVisiblePageBefore() const
@@ -4136,6 +4932,7 @@ bool Wnd::HasVisiblePageAfter() const
 void Wnd::UpdateProblem(FieldView& fv)
 {
     const pages::Field& field = *fv.def;
+    fv.checkText.clear();
     fv.pathCheck = PathCheck::Ok;
     fv.problem = pages::Validate(field, fv.value);
     if (field.type == pages::FieldType::Path && !fv.value.empty())
@@ -4154,6 +4951,8 @@ std::wstring Wnd::ProblemText(const FieldView& fv) const
 
     switch (fv.problem)
     {
+    case pages::Problem::None:
+        return fv.checkText;
     case pages::Problem::Required:
         return PT(PS_Required);
     case pages::Problem::Pattern:
@@ -4180,7 +4979,7 @@ std::wstring Wnd::ProblemText(const FieldView& fv) const
 
 bool Wnd::HasProblem(const FieldView& fv) const
 {
-    return fv.problem != pages::Problem::None || fv.pathCheck != PathCheck::Ok;
+    return fv.problem != pages::Problem::None || fv.pathCheck != PathCheck::Ok || !fv.checkText.empty();
 }
 
 void Wnd::RefreshCustom(bool force)
@@ -4320,7 +5119,7 @@ void Wnd::LayoutCustomPass()
     {
         const pages::Field& field = *fv.def;
         const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
-        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : field.type == pages::FieldType::Checkbox ? kRadioH : kCtlH;
+        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : field.type == pages::FieldType::Checkbox ? kRadioH : FieldEditH(field);
         fv.y = y;
         fv.h = ctlH;
         const bool show = fv.visible;
@@ -4357,7 +5156,15 @@ void Wnd::LayoutCustomPass()
                 place(fv.side, kInputX + editW + 8.0f, y, kRevealW, kCtlH, show);
             }
 
-            place(fv.main, kInputX + 10.0f, y + 6.0f, editW - 20.0f, 20.0f, show);
+            if (field.type == pages::FieldType::Multiline)
+            {
+                place(fv.main, kInputX + 10.0f, y + 8.0f, editW - 20.0f, kMultilineLineH * static_cast<float>(field.rows), show);
+            }
+            else
+            {
+                place(fv.main, kInputX + 10.0f, y + 6.0f, editW - 20.0f, 20.0f, show);
+            }
+
             break;
         }
         }
@@ -4477,6 +5284,7 @@ void Wnd::ShowCustom()
     for (FieldView& fv : pageViews_[static_cast<size_t>(curCustom_)].fields)
     {
         fv.value = FieldValue(fv);
+        fv.committed = fv.value; // what "change" rules compare against: showing the screen is not a change
         UpdateProblem(fv);
     }
 
@@ -4529,6 +5337,14 @@ void Wnd::OnFieldChanged(int pageIdx, int fieldIdx, bool blur)
     }
 
     RefreshCustom(false);
+
+    // "change" rules: a checkbox, a radio button or a list fires when the choice is made; an edit box when it loses focus (blur), not on every key
+    // stroke. A value that is back to what the rules saw last is not a change.
+    if (blur && fv.value != fv.committed)
+    {
+        fv.committed = fv.value;
+        FireRules(pages::Trigger::Change, fv.def->id);
+    }
 }
 
 bool Wnd::ValidateCurrent()
@@ -4607,6 +5423,16 @@ void Wnd::CollectProperties()
 
             fv.value = FieldValue(fv);
             g_choice.properties.emplace_back(fv.def->id, fv.value);
+        }
+    }
+
+    // what "set" rules wrote goes with them; a field that is shown has already written its own value under the same name and wins
+    for (const auto& entry : overlay_)
+    {
+        const bool taken = std::any_of(g_choice.properties.begin(), g_choice.properties.end(), [&](const auto& p) { return p.first == entry.first; });
+        if (!taken)
+        {
+            g_choice.properties.emplace_back(entry.first, entry.second);
         }
     }
 }
@@ -4804,6 +5630,262 @@ std::wstring Wnd::CheckText(const std::wstring& run, const pages::CheckResult& r
     }
 }
 
+
+// ---- checks (the "checks" section of the YAML)
+
+namespace
+{
+
+struct CheckItem
+{
+    installo_checks::Check check;
+    int field = -1;                    // index in the fields of the page, -1 for a top-level check
+    bool warning = false;
+    std::wstring message;
+};
+
+struct CheckJob
+{
+    HWND hwnd = nullptr;
+    unsigned gen = 0;
+    std::vector<CheckItem> items;
+};
+
+struct CheckDone
+{
+    unsigned gen = 0;
+    bool error = false;
+    bool warning = false;
+    int field = -1;
+    std::wstring message;              // of the first failed error, or of the first warning when there is no error
+    int warningField = -1;
+};
+
+DWORD WINAPI CheckThread(LPVOID param)
+{
+    std::unique_ptr<CheckJob> job(static_cast<CheckJob*>(param));
+    auto* done = new CheckDone();
+    done->gen = job->gen;
+    for (const CheckItem& item : job->items)
+    {
+        const installo_checks::Outcome o = installo_checks::Evaluate(item.check);
+        if (o.passed)
+        {
+            continue;
+        }
+
+        const std::wstring message = o.detail.empty() || item.check.kind != installo_checks::Kind::Script ? item.message : o.detail;
+        if (!item.warning)
+        {
+            done->error = true;
+            done->warning = false;
+            done->field = item.field;
+            done->message = message;
+            break;
+        }
+
+        if (!done->warning)
+        {
+            done->warning = true;
+            done->warningField = item.field;
+            done->message = message;
+        }
+    }
+
+    for (const CheckItem& item : job->items)
+    {
+        SecureZeroMemory(const_cast<wchar_t*>(item.check.value.data()), item.check.value.size() * sizeof(wchar_t));
+    }
+
+    if (!PostMessageW(job->hwnd, WM_EUI_CHECKDONE, 0, reinterpret_cast<LPARAM>(done)))
+    {
+        delete done;
+    }
+
+    g_activeTests--;
+    return 0;
+}
+
+} // namespace
+
+std::wstring Wnd::CheckWord(int which) const
+{
+    // 0: busy text of Next, 1: title of the warning, 2: continue anyway (the question)
+    static const wchar_t* const en[] = {L"Checking...", L"Check", L"This check found a problem:\n\n%1\n\nContinue anyway?"};
+    static const wchar_t* const he[] = {L"בודק...", L"בדיקה", L"הבדיקה מצאה בעיה:\n\n%1\n\nלהמשיך בכל זאת?"};
+    return cfg_.hebrew ? he[which] : en[which];
+}
+
+bool Wnd::StartChecks()
+{
+    const bool custom = page_ == Page::Custom && curCustom_ >= 0 && static_cast<size_t>(curCustom_) < pageViews_.size();
+    std::wstring screen;
+    switch (page_)
+    {
+    case Page::Welcome: screen = L"welcome"; break;
+    case Page::License: screen = L"license"; break;
+    case Page::Folder: screen = L"folder"; break;
+    case Page::Features: screen = L"features"; break;
+    case Page::Ready: screen = L"ready"; break;
+    case Page::Custom:
+        if (custom)
+        {
+            screen = cfg_.pageModel.pages[static_cast<size_t>(curCustom_)].id;
+        }
+        break;
+    default: break;
+    }
+
+    auto job = std::make_unique<CheckJob>();
+    auto prepare = [this](const pages::CheckDef& def, CheckItem& item)
+    {
+        item.check.kind = def.kind;
+        item.check.expect = def.expect;
+        item.check.number = def.number;
+        item.check.paths = def.paths;
+        item.check.text = pages::ExpandReferences(def.text, [this](const std::wstring& n) { return LiveProp(n); });
+        item.warning = def.warning;
+        item.message = pages::ExpandReferences(def.message, [this](const std::wstring& n) { return LiveProp(n); });
+        if (!def.script.empty())
+        {
+            const auto file = cfg_.imageFiles.find(def.script);
+            item.check.script = file != cfg_.imageFiles.end() ? file->second : cfg_.resourcePath + def.script;
+            size_t pos = 0;
+            while (pos < def.arguments.size())
+            {
+                while (pos < def.arguments.size() && iswspace(def.arguments[pos])) pos++;
+                size_t end = pos;
+                while (end < def.arguments.size() && !iswspace(def.arguments[end])) end++;
+                if (end > pos)
+                {
+                    item.check.arguments.push_back(pages::ExpandReferences(def.arguments.substr(pos, end - pos), [this](const std::wstring& n) { return LiveProp(n); }));
+                }
+
+                pos = end;
+            }
+        }
+    };
+
+    if (custom)
+    {
+        PageView& view = pageViews_[static_cast<size_t>(curCustom_)];
+        for (size_t i = 0; i < view.fields.size(); i++)
+        {
+            FieldView& fv = view.fields[i];
+            if (!fv.visible || HasProblem(fv))
+            {
+                continue;
+            }
+
+            for (const pages::CheckDef& def : fv.def->checks)
+            {
+                if (!def.when.empty() && !When(def.when))
+                {
+                    continue;
+                }
+
+                CheckItem item;
+                item.field = static_cast<int>(i);
+                prepare(def, item);
+                item.check.value = fv.value;
+                job->items.push_back(std::move(item));
+            }
+        }
+    }
+
+    for (const pages::CheckDef& def : cfg_.pageModel.checks)
+    {
+        if (def.on != screen || (!def.when.empty() && !When(def.when)))
+        {
+            continue;
+        }
+
+        CheckItem item;
+        prepare(def, item);
+        item.check.value = pages::ExpandReferences(def.value, [this](const std::wstring& n) { return LiveProp(n); });
+        job->items.push_back(std::move(item));
+    }
+
+    if (job->items.empty())
+    {
+        return false;
+    }
+
+    job->hwnd = hwnd_;
+    job->gen = ++checkGen_;
+    g_activeTests++;
+    HANDLE thread = CreateThread(nullptr, 0, CheckThread, job.get(), 0, nullptr);
+    if (!thread)
+    {
+        g_activeTests--;
+        return false; // cannot check: the install start checks again
+    }
+
+    job.release();
+    CloseHandle(thread);
+    checking_ = true;
+    wchar_t old[64] = {};
+    GetWindowTextW(Ctl(ID_NEXT), old, 64);
+    checkNextText_ = old;
+    SetWindowTextW(Ctl(ID_NEXT), CheckWord(0).c_str());
+    EnableWindow(Ctl(ID_NEXT), FALSE);
+    EnableWindow(Ctl(ID_BACK), FALSE);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    return true;
+}
+
+void Wnd::OnChecksDone(LPARAM lp)
+{
+    std::unique_ptr<CheckDone> done(reinterpret_cast<CheckDone*>(lp));
+    if (!checking_ || done->gen != checkGen_)
+    {
+        return;
+    }
+
+    checking_ = false;
+    SetWindowTextW(Ctl(ID_NEXT), checkNextText_.c_str());
+    EnableWindow(Ctl(ID_BACK), footBack_ ? TRUE : FALSE);
+    UpdateNextEnabled();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    const bool custom = page_ == Page::Custom && curCustom_ >= 0 && static_cast<size_t>(curCustom_) < pageViews_.size();
+    if (done->error)
+    {
+        if (done->field >= 0 && custom)
+        {
+            FieldView& fv = pageViews_[static_cast<size_t>(curCustom_)].fields[static_cast<size_t>(done->field)];
+            fv.checkText = done->message;
+            fv.touched = true;
+            InvalidateRect(host_, nullptr, FALSE);
+            if (fv.main)
+            {
+                SetFocus(fv.main);
+                EnsureVisible(fv.main);
+            }
+
+            RefreshCustom(false);
+        }
+        else
+        {
+            MessageBoxW(hwnd_, done->message.c_str(), ProductTitle().c_str(), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | (rtl_ ? (MB_RTLREADING | MB_RIGHT) : 0));
+        }
+
+        return;
+    }
+
+    if (done->warning)
+    {
+        const std::wstring text = Subst(CheckWord(2).c_str(), done->message);
+        const int answer = MessageBoxW(hwnd_, text.c_str(), ProductTitle().c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND | (rtl_ ? (MB_RTLREADING | MB_RIGHT) : 0));
+        if (answer != IDYES)
+        {
+            return;
+        }
+    }
+
+    checksCleared_ = true;
+    OnNext();
+}
+
 void Wnd::OnTestDone(LPARAM lp)
 {
     std::unique_ptr<TestDone> done(reinterpret_cast<TestDone*>(lp));
@@ -4926,7 +6008,7 @@ void Wnd::DrawCustom()
         const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
         if (field.type != pages::FieldType::Checkbox)
         {
-            const std::wstring label = field.label + (field.required ? L" *" : L"");
+            const std::wstring label = ExpandText(field.label) + (field.required ? L" *" : L"");
             Text(label, left + kPadX, y, kLabelW, radios ? kRadioH : kCtlH, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, true, true);
         }
 
@@ -4945,8 +6027,8 @@ void Wnd::DrawCustom()
             }
 
             const bool focus = GetFocus() == fv.main;
-            FillR(left + kInputX, y, frameW, kCtlH, pal_.field, 6.0f);
-            StrokeR(left + kInputX, y, frameW, kCtlH, showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
+            FillR(left + kInputX, y, frameW, FieldEditH(field), pal_.field, 6.0f);
+            StrokeR(left + kInputX, y, frameW, FieldEditH(field), showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
         }
 
         const float msgY = y + fv.h + 2.0f;
@@ -4956,7 +6038,7 @@ void Wnd::DrawCustom()
         }
         else if (!field.hint.empty())
         {
-            Text(field.hint, left + kInputX, msgY, kInputW, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+            Text(ExpandText(field.hint), left + kInputX, msgY, kInputW, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
         }
     }
 
@@ -5120,7 +6202,7 @@ void Wnd::InvalidateAll()
     }
 }
 
-float Wnd::MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width) const
+float Wnd::MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT weight, float width, bool italic) const
 {
     if (!dw_ || text.empty())
     {
@@ -5128,7 +6210,7 @@ float Wnd::MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT 
     }
 
     ComPtr<IDWriteTextFormat> fmt;
-    if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(size), L"", &fmt)))
+    if (FAILED(dw_->CreateTextFormat(family_.c_str(), nullptr, weight, italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(size), L"", &fmt)))
     {
         return 0.0f;
     }
@@ -5143,6 +6225,340 @@ float Wnd::MeasureText(const std::wstring& text, float size, DWRITE_FONT_WEIGHT 
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
     return std::ceil(m.height / scale_);
+}
+
+// ---- appearance (pages.json version 4)
+
+D2D1_COLOR_F Wnd::WarningColor() const
+{
+    return pal_.highContrast ? pal_.text : pal_.dark ? Rgb(0xFFC83D) : Rgb(0x9D5D00);
+}
+
+D2D1_COLOR_F Wnd::ResolveColor(const pages::ColorSpec& c, const D2D1_COLOR_F& fallback) const
+{
+    if (pal_.highContrast)
+    {
+        return fallback; // a high contrast theme keeps its own colors
+    }
+
+    switch (c.kind)
+    {
+    case pages::ColorSpec::Kind::Rgb:
+        return Rgb(c.rgb);
+    case pages::ColorSpec::Kind::Theme:
+        switch (c.theme)
+        {
+        case pages::ThemeColor::Accent: return pal_.accent;
+        case pages::ThemeColor::Text: return pal_.text;
+        case pages::ThemeColor::Dim: return pal_.textDim;
+        case pages::ThemeColor::Success: return pal_.success;
+        case pages::ThemeColor::Warning: return WarningColor();
+        case pages::ThemeColor::Danger: return pal_.error;
+        }
+
+        return fallback;
+    default:
+        return fallback;
+    }
+}
+
+Wnd::TextLook Wnd::LookOf(const pages::Appearance& a, float defSize, DWRITE_FONT_WEIGHT defWeight, const D2D1_COLOR_F& defColor) const
+{
+    TextLook look;
+    look.size = pages::TextSizeDip(a, defSize);
+    const int defW = defWeight >= DWRITE_FONT_WEIGHT_BOLD ? 2 : defWeight >= DWRITE_FONT_WEIGHT_SEMI_BOLD ? 1 : 0;
+    const int w = pages::TextWeight(a, defW);
+    look.weight = w == 0 ? DWRITE_FONT_WEIGHT_NORMAL : w == 1 ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_BOLD;
+    look.italic = a.italic == 1;
+    look.underline = a.underline == 1;
+    look.color = ResolveColor(a.color, defColor);
+    look.align = a.align >= 0 ? a.align : 0;
+    return look;
+}
+
+Wnd::TextLook Wnd::BlockLook(const pages::Block& b) const
+{
+    float size = 14.0f;
+    DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+    D2D1_COLOR_F color = pal_.text;
+    bool display = false, underline = false;
+    switch (b.kind)
+    {
+    case pages::BlockKind::Text:
+        size = b.style == pages::TextStyle::Heading ? 18.0f : b.style == pages::TextStyle::Note ? 12.0f : 14.0f;
+        weight = b.style == pages::TextStyle::Heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+        color = b.style == pages::TextStyle::Note ? pal_.textDim : pal_.text;
+        break;
+    case pages::BlockKind::Link:
+        color = pal_.highContrast ? pal_.text : pal_.accent;
+        underline = true;
+        break;
+    case pages::BlockKind::Group:
+        weight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+        break;
+    case pages::BlockKind::Field:
+        size = 13.0f;
+        break;
+    case pages::BlockKind::Part:
+        switch (b.part)
+        {
+        case pages::PartKind::Title: size = 28.0f; weight = DWRITE_FONT_WEIGHT_SEMI_BOLD; display = true; break;
+        case pages::PartKind::Subtitle: size = 15.0f; break;
+        case pages::PartKind::Hint: size = 13.0f; color = pal_.textDim; break;
+        case pages::PartKind::ProgressStatus: size = 16.0f; weight = DWRITE_FONT_WEIGHT_SEMI_BOLD; break;
+        default: break;
+        }
+
+        break;
+    default:
+        break;
+    }
+
+    TextLook look = LookOf(b.appearance, size, weight, color);
+    look.display = display;
+    if (underline)
+    {
+        look.underline = b.appearance.underline != 0;
+    }
+
+    return look;
+}
+
+ComPtr<IDWriteTextLayout> Wnd::MakeLayout(const std::wstring& text, const TextLook& look, float widthPx, float heightPx, bool wrap) const
+{
+    ComPtr<IDWriteTextLayout> layout;
+    if (!dw_)
+    {
+        return layout;
+    }
+
+    const std::wstring clean = rtl_ ? pages::IsolateLtr(text) : text; // paths, addresses and versions keep their own order inside right to left text
+    ComPtr<IDWriteTextFormat> fmt;
+    if (FAILED(dw_->CreateTextFormat(look.display ? familyDisplay_.c_str() : family_.c_str(), nullptr, look.weight,
+                                     look.italic ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, S(look.size), L"", &fmt)))
+    {
+        return layout;
+    }
+
+    SetTextDirection(fmt.Get(), rtl_, clean, false);
+    if (look.align == 1)
+    {
+        fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    else if (look.align == 2)
+    {
+        // "end" is the side away from where the reading starts
+        fmt->SetTextAlignment(fmt->GetTextAlignment() == DWRITE_TEXT_ALIGNMENT_LEADING ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+
+    fmt->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (FAILED(dw_->CreateTextLayout(clean.c_str(), static_cast<UINT32>(clean.size()), fmt.Get(), std::max(widthPx, 1.0f), std::max(heightPx, 1.0f), &layout)))
+    {
+        layout.Reset();
+        return layout;
+    }
+
+    if (look.underline && !clean.empty())
+    {
+        layout->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(clean.size())});
+    }
+
+    return layout;
+}
+
+float Wnd::MeasureLook(const std::wstring& text, const TextLook& look, float width) const
+{
+    if (text.empty())
+    {
+        return 0.0f;
+    }
+
+    const ComPtr<IDWriteTextLayout> layout = MakeLayout(text, look, S(std::max(width, 1.0f)), 10000.0f, true);
+    if (!layout)
+    {
+        return 0.0f;
+    }
+
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    return std::ceil(m.height / scale_);
+}
+
+float Wnd::MeasureWidth(const std::wstring& text, const TextLook& look) const
+{
+    if (text.empty())
+    {
+        return 0.0f;
+    }
+
+    const ComPtr<IDWriteTextLayout> layout = MakeLayout(text, look, 10000.0f, 10000.0f, false);
+    if (!layout)
+    {
+        return 0.0f;
+    }
+
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    return std::ceil(m.widthIncludingTrailingWhitespace / scale_);
+}
+
+float Wnd::StyledText(const std::wstring& text, float x, float y, float w, float h, const TextLook& look, bool wrap)
+{
+    if (!brush_ || text.empty())
+    {
+        return 0.0f;
+    }
+
+    const D2D1_RECT_F r = Mir(x, y, w, h);
+    const ComPtr<IDWriteTextLayout> layout = MakeLayout(text, look, r.right - r.left, r.bottom - r.top, wrap);
+    if (!layout)
+    {
+        return 0.0f;
+    }
+
+    brush_->SetColor(look.color);
+    rt_->DrawTextLayout(D2D1::Point2F(r.left, r.top), layout.Get(), brush_.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    DWRITE_TEXT_METRICS m{};
+    layout->GetMetrics(&m);
+    return m.height / scale_;
+}
+
+/// The color a block sits on: the nearest group around it that paints a background, else the host.
+D2D1_COLOR_F Wnd::SurfaceBehind(const pages::Block& b) const
+{
+    const auto it = surface_.find(&b);
+    return it == surface_.end() ? HostBg() : ResolveColor(it->second->appearance.background, HostBg());
+}
+
+D2D1_COLOR_F Wnd::SurfaceOf(const pages::Block& b) const
+{
+    const bool paints = b.kind == pages::BlockKind::Text || b.kind == pages::BlockKind::Link || b.kind == pages::BlockKind::Group;
+    return paints && b.appearance.background.Set() ? ResolveColor(b.appearance.background, SurfaceBehind(b)) : SurfaceBehind(b);
+}
+
+D2D1_COLOR_F Wnd::ToneColor(pages::CalloutTone tone) const
+{
+    switch (tone)
+    {
+    case pages::CalloutTone::Success: return pal_.success;
+    case pages::CalloutTone::Warning: return WarningColor();
+    case pages::CalloutTone::Error: return pal_.error;
+    default: return pal_.accent;
+    }
+}
+
+/// A filled circle with a check (success), a cross (error), an exclamation mark (warning) or an "i" (info): the status icon of the
+/// finish screen for the first two, the same drawing for the others.
+void Wnd::DrawToneIcon(float x, float y, float size, pages::CalloutTone tone)
+{
+    if (tone == pages::CalloutTone::Success || tone == pages::CalloutTone::Error)
+    {
+        DrawStatusIcon(x, y, size, tone == pages::CalloutTone::Success);
+        return;
+    }
+
+    const D2D1_RECT_F r = Mir(x, y, size, size);
+    const float cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f, rad = (r.right - r.left) / 2.0f;
+    brush_->SetColor(ToneColor(tone));
+    rt_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), rad, rad), brush_.Get());
+    brush_->SetColor(pal_.dark && !pal_.highContrast ? Rgb(0x101010) : Rgb(0xFFFFFF));
+    const float sw = S(2.4f);
+    const auto pt = [&](float fx, float fy) { return D2D1::Point2F(r.left + (r.right - r.left) * fx, r.top + (r.bottom - r.top) * fy); };
+    const bool info = tone == pages::CalloutTone::Info;
+    const float dotY = info ? 0.29f : 0.74f;
+    rt_->FillEllipse(D2D1::Ellipse(pt(0.5f, dotY), sw * 0.62f, sw * 0.62f), brush_.Get());
+    rt_->DrawLine(info ? pt(0.5f, 0.45f) : pt(0.5f, 0.26f), info ? pt(0.5f, 0.76f) : pt(0.5f, 0.56f), brush_.Get(), sw);
+}
+
+float Wnd::CalloutHeight(const pages::Block& b, float width) const
+{
+    const float textW = std::max(1.0f, width - pages::kCalloutIconW - pages::kCalloutIconGap);
+    const TextLook body = LookOf(b.appearance, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+    float h = 0.0f;
+    if (!b.title.empty())
+    {
+        TextLook title = body;
+        title.weight = body.weight == DWRITE_FONT_WEIGHT_NORMAL ? DWRITE_FONT_WEIGHT_SEMI_BOLD : body.weight;
+        h += MeasureLook(ExpandText(b.title), title, textW) + 2.0f;
+    }
+
+    h += MeasureLook(ExpandText(b.text), body, textW);
+    return std::max(pages::kCalloutIconW, h);
+}
+
+namespace
+{
+
+std::wstring ListMarkerText(pages::ListMarker marker, size_t index)
+{
+    switch (marker)
+    {
+    case pages::ListMarker::Number: return std::to_wstring(index + 1) + L".";
+    case pages::ListMarker::Check: return L"\x2713";
+    default: return L"\x2022";
+    }
+}
+
+} // namespace
+
+float Wnd::ListMarkerWidth(const pages::Block& b, const TextLook& look) const
+{
+    return std::max(pages::kListMarkerW, b.marker == pages::ListMarker::Number ? MeasureWidth(ListMarkerText(b.marker, 99) + L"0", look) + 6.0f : 0.0f);
+}
+
+float Wnd::ListHeight(const pages::Block& b, float width) const
+{
+    const TextLook look = LookOf(b.appearance, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+    const float markerW = ListMarkerWidth(b, look);
+    float h = 0.0f;
+    for (size_t i = 0; i < b.items.size(); i++)
+    {
+        h += (i > 0 ? pages::kListItemGap : 0.0f) + std::max(MeasureLook(ExpandText(b.items[i]), look, std::max(1.0f, width - markerW)), MeasureLook(L"Ag", look, 1000.0f));
+    }
+
+    return h;
+}
+
+float Wnd::ButtonHeight(const pages::Block& b) const
+{
+    const TextLook look = BlockLook(b);
+    const float padV = b.appearance.padding >= 0 ? static_cast<float>(b.appearance.padding) : 6.0f;
+    return std::max(kCtlH, MeasureLook(L"Ag", look, 1000.0f) + 2.0f * padV);
+}
+
+float Wnd::ButtonWidth(const pages::Block& b, float avail) const
+{
+    if (b.appearance.width > 0)
+    {
+        return avail;
+    }
+
+    const float padH = b.appearance.padding >= 0 ? static_cast<float>(b.appearance.padding) + 8.0f : 20.0f;
+    return std::min(avail, std::max(88.0f, MeasureWidth(ExpandText(b.text), BlockLook(b)) + 2.0f * padH));
+}
+
+float Wnd::FieldLabelHeight(const pages::Block& b, float width) const
+{
+    if (!b.appearance.present)
+    {
+        return kBlockLabelH;
+    }
+
+    return std::max(kBlockLabelH, MeasureLook(ExpandText(b.field.label) + (b.field.required ? L" *" : L""), BlockLook(b), width) + 4.0f);
+}
+
+void Wnd::EnableBlockButtons(bool on)
+{
+    for (const auto& entry : ctlInfo_)
+    {
+        if (entry.second.button && host_)
+        {
+            if (HWND c = GetDlgItem(host_, entry.first))
+            {
+                EnableWindow(c, on ? TRUE : FALSE);
+            }
+        }
+    }
 }
 
 bool Wnd::ShownBlock(const pages::Block& b) const
@@ -5247,21 +6663,25 @@ std::wstring Wnd::PartText(pages::PartKind part) const
     }
 }
 
-float Wnd::PartHeight(pages::PartKind part, float width) const
+float Wnd::PartHeight(const pages::Block& b, float width) const
 {
+    const pages::PartKind part = b.part;
+    const pages::Appearance& app = b.appearance;
     switch (part)
     {
     case pages::PartKind::LicenseText: return kLicenseBoxH;
     case pages::PartKind::LicenseAccept: return kCtlH;
     case pages::PartKind::FolderPicker: return kFolderPickerH + (dirCheck_ == PathCheck::Ok ? 0.0f : 22.0f);
     case pages::PartKind::ProgressBar: return kProgressBarH;
-    case pages::PartKind::ProgressStatus: return 78.0f;
+    case pages::PartKind::ProgressStatus:
+        // the title line grows with a larger appearance size (30 is its height at the default 16)
+        return 78.0f + (app.size > 0.0f ? std::max(0.0f, MeasureLook(L"Ag", BlockLook(b), 1000.0f) + 6.0f - 30.0f) : 0.0f);
     case pages::PartKind::ErrorDetails: return 280.0f;
     case pages::PartKind::UpgradeNotice:
     {
         // the welcome hero already shows the upgrade text; the part adds it only when the project replaced that text
         const pages::ScreenDef* def = cfg_.pageModel.Screen(pages::ScreenId::Welcome);
-        return cfg_.oldVersionKnown && def && def->hasDescription ? MeasureText(PartText(part), 14.0f, DWRITE_FONT_WEIGHT_NORMAL, width) : 0.0f;
+        return cfg_.oldVersionKnown && def && def->hasDescription ? MeasureLook(PartText(part), BlockLook(b), width) : 0.0f;
     }
     case pages::PartKind::Summary:
     {
@@ -5273,7 +6693,8 @@ float Wnd::PartHeight(pages::PartKind part, float width) const
 
         return cfg_.needsElevation ? h + MeasureText(Tr(Str::ReadyAdmin), 13.0f, DWRITE_FONT_WEIGHT_NORMAL, width) : h - 16.0f;
     }
-    case pages::PartKind::ResultMessage: return PartText(part).empty() ? 0.0f : 32.0f;
+    case pages::PartKind::ResultMessage:
+        return PartText(part).empty() ? 0.0f : app.present ? std::max(32.0f, MeasureLook(PartText(part), BlockLook(b), width) + 4.0f) : 32.0f;
     case pages::PartKind::MaintenanceOptions: return 2.0f * kMaintBtnH + 12.0f;
     case pages::PartKind::LogLink: return 0.0f; // the copy button of the failed screen is in the footer
     case pages::PartKind::FeatureList: return kFeatureListH;
@@ -5281,17 +6702,17 @@ float Wnd::PartHeight(pages::PartKind part, float width) const
     case pages::PartKind::Logo: return 72.0f + 20.0f;
     case pages::PartKind::Title:
     {
-        const float h = MeasureText(HeroText(part), 28.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, width);
+        const float h = MeasureLook(HeroText(part), BlockLook(b), width);
         return h > 0.0f ? h + 4.0f : 0.0f;
     }
     case pages::PartKind::Subtitle:
     {
-        const float h = MeasureText(HeroText(part), 15.0f, DWRITE_FONT_WEIGHT_NORMAL, width);
+        const float h = MeasureLook(HeroText(part), BlockLook(b), width);
         return h > 0.0f ? h + 4.0f : 0.0f;
     }
     case pages::PartKind::Hint:
     {
-        const float h = MeasureText(HeroText(part), 13.0f, DWRITE_FONT_WEIGHT_NORMAL, width);
+        const float h = MeasureLook(HeroText(part), BlockLook(b), width);
         return h > 0.0f ? h + 8.0f : 0.0f;
     }
     case pages::PartKind::LaunchApp: return LaunchOffered() ? kCtlH : 0.0f; // only when ui.launchAfterInstall is set and the install succeeded
@@ -5391,10 +6812,28 @@ float Wnd::LeafHeight(PageView& view, const pages::Block& b, float width)
     switch (b.kind)
     {
     case pages::BlockKind::Text:
+        if (b.appearance.present)
+        {
+            return MeasureLook(ExpandText(b.text), BlockLook(b), width);
+        }
+
         return MeasureText(ExpandText(b.text), b.style == pages::TextStyle::Heading ? 18.0f : b.style == pages::TextStyle::Note ? 12.0f : 14.0f,
                            b.style == pages::TextStyle::Heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, width);
     case pages::BlockKind::Link:
+        if (b.appearance.present)
+        {
+            return std::max(24.0f, MeasureLook(ExpandText(b.text), BlockLook(b), width));
+        }
+
         return std::max(24.0f, MeasureText(ExpandText(b.text), 14.0f, DWRITE_FONT_WEIGHT_NORMAL, width));
+    case pages::BlockKind::Button:
+        return blockCtl_.find(&b) == blockCtl_.end() ? 0.0f : ButtonHeight(b); // a screen that takes no inputs has no button
+    case pages::BlockKind::Divider:
+        return 1.0f;
+    case pages::BlockKind::Callout:
+        return CalloutHeight(b, width);
+    case pages::BlockKind::List:
+        return ListHeight(b, width);
     case pages::BlockKind::Field:
     {
         const auto found = view.fieldOf.find(&b.field);
@@ -5406,8 +6845,8 @@ float Wnd::LeafHeight(PageView& view, const pages::Block& b, float width)
         const pages::Field& field = b.field;
         const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
         const bool checkbox = field.type == pages::FieldType::Checkbox;
-        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : kCtlH;
-        return (checkbox ? 0.0f : kBlockLabelH) + ctlH + (FieldHasMessageLine(field) ? 2.0f + kMsgH : 0.0f);
+        const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : FieldEditH(field);
+        return (checkbox ? 0.0f : FieldLabelHeight(b, width)) + ctlH + (FieldHasMessageLine(field) ? 2.0f + kMsgH : 0.0f);
     }
     case pages::BlockKind::Action:
     {
@@ -5426,7 +6865,7 @@ float Wnd::LeafHeight(PageView& view, const pages::Block& b, float width)
         return e ? ImageSize(b, e->w, e->h, width).height : 0.0f;
     }
     case pages::BlockKind::Part:
-        return view.screen >= 0 && pages::PartBelongsTo(b.part, static_cast<pages::ScreenId>(view.screen)) ? PartHeight(b.part, width) : 0.0f;
+        return view.screen >= 0 && pages::PartBelongsTo(b.part, static_cast<pages::ScreenId>(view.screen)) ? PartHeight(b, width) : 0.0f;
     default:
         return 0.0f;
     }
@@ -5534,6 +6973,10 @@ void Wnd::LayoutBlockView(PageView& view)
     pages::LayoutHooks hooks;
     hooks.visible = [this](const pages::Block& b) { return ShownBlock(b); };
     hooks.height = [this, &view](const pages::Block& b, float w) { return LeafHeight(view, b, w); };
+    hooks.headingHeight = [this](const pages::Block& b, float w)
+    {
+        return b.appearance.present ? std::max(pages::kGroupHeadingH, MeasureLook(ExpandText(b.text), BlockLook(b), w) + 4.0f) : pages::kGroupHeadingH;
+    };
     float total = 0.0f;
     view.placed = pages::LayoutBlocks(*view.blocks, blockW_ - sbW_, hooks, total);
     if (view.screen == static_cast<int>(pages::ScreenId::Welcome) && !pages::HasHeroPart(*view.blocks))
@@ -5557,7 +7000,7 @@ void Wnd::LayoutBlockView(PageView& view)
     float glassShift = 0.0f;
     for (const pages::Placed& p : view.placed)
     {
-        if (p.block->kind == pages::BlockKind::Field || p.block->kind == pages::BlockKind::Action)
+        if (p.block->kind == pages::BlockKind::Field || p.block->kind == pages::BlockKind::Action || p.block->kind == pages::BlockKind::Button)
         {
             glassShift = std::max(glassShift, kGlassH - (hostY_ + blockTop_ + p.y));
         }
@@ -5574,6 +7017,29 @@ void Wnd::LayoutBlockView(PageView& view)
     }
 
     contentH_ = blockTop_ + total + blockTop_;
+
+    // the group with a background that each block sits on (text clears with it, check boxes and radio buttons paint with it)
+    {
+        std::vector<std::pair<int, const pages::Block*>> stack;
+        for (const pages::Placed& p : view.placed)
+        {
+            while (!stack.empty() && stack.back().first >= p.depth)
+            {
+                stack.pop_back();
+            }
+
+            surface_.erase(p.block);
+            if (!stack.empty())
+            {
+                surface_[p.block] = stack.back().second;
+            }
+
+            if (p.block->kind == pages::BlockKind::Group && p.block->appearance.background.Set())
+            {
+                stack.emplace_back(p.depth, p.block);
+            }
+        }
+    }
 
     for (FieldView& fv : view.fields)
     {
@@ -5613,7 +7079,9 @@ void Wnd::LayoutBlockView(PageView& view)
         case pages::BlockKind::Group:
             if (!b.text.empty())
             {
-                PlaceCtl(setText(b, ExpandText(b.text)), x + pages::kGroupPad, y + pages::kGroupPad, p.w - 2 * pages::kGroupPad, pages::kGroupHeadingH - 2.0f);
+                const float inset = pages::GroupInset(b);
+                const float headingH = hooks.headingHeight(b, p.w - 2 * inset);
+                PlaceCtl(setText(b, ExpandText(b.text)), x + inset, y + inset, p.w - 2 * inset, headingH - 2.0f);
             }
 
             break;
@@ -5633,10 +7101,21 @@ void Wnd::LayoutBlockView(PageView& view)
             fv.gw = p.w;
             const bool radios = field.type == pages::FieldType::Choice && field.options.size() <= 4;
             const bool checkbox = field.type == pages::FieldType::Checkbox;
-            const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : kCtlH;
-            const float ctlY = y + (checkbox ? 0.0f : kBlockLabelH);
+            const float ctlH = radios ? kRadioH * static_cast<float>(field.options.size()) : checkbox ? kRadioH : FieldEditH(field);
+            fv.labelH = FieldLabelHeight(b, p.w);
+            fv.app = b.appearance.present ? &b.appearance : nullptr;
+            const float ctlY = y + (checkbox ? 0.0f : fv.labelH);
             fv.y = ctlY;
             fv.h = ctlH;
+            for (HWND c : fv.radios)
+            {
+                fieldBlock_[c] = &b;
+            }
+
+            if (fv.main)
+            {
+                fieldBlock_[fv.main] = &b;
+            }
             switch (field.type)
             {
             case pages::FieldType::Checkbox:
@@ -5670,7 +7149,15 @@ void Wnd::LayoutBlockView(PageView& view)
                     PlaceCtl(fv.side, x + editW + 8.0f, ctlY, kRevealW, kCtlH);
                 }
 
-                PlaceCtl(fv.main, x + 10.0f, ctlY + 6.0f, editW - 20.0f, 20.0f);
+                if (field.type == pages::FieldType::Multiline)
+                {
+                    PlaceCtl(fv.main, x + 10.0f, ctlY + 8.0f, editW - 20.0f, kMultilineLineH * static_cast<float>(field.rows));
+                }
+                else
+                {
+                    PlaceCtl(fv.main, x + 10.0f, ctlY + 6.0f, editW - 20.0f, 20.0f);
+                }
+
                 break;
             }
             }
@@ -5688,6 +7175,13 @@ void Wnd::LayoutBlockView(PageView& view)
                 }
             }
 
+            break;
+        }
+        case pages::BlockKind::Button:
+        {
+            const float bw = ButtonWidth(b, p.w);
+            const float off = b.appearance.align == 1 ? (p.w - bw) / 2.0f : b.appearance.align == 2 ? p.w - bw : 0.0f; // start is the left here; the placement mirrors it for right to left
+            PlaceCtl(setText(b, ExpandText(b.text)), x + off, y, bw, p.h);
             break;
         }
         case pages::BlockKind::Action:
@@ -5831,9 +7325,23 @@ void Wnd::OnBlockCommand(int id, int code)
         return;
     }
 
-    if (code == BN_CLICKED && it->second->kind == pages::BlockKind::Link && it->second->url.rfind(L"https://", 0) == 0)
+    if (code == BN_CLICKED && it->second->kind == pages::BlockKind::Button)
     {
-        ShellExecuteW(hwnd_, L"open", it->second->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        FireRules(pages::Trigger::Click, it->second->id); // the button runs its click rules; one that waits for a program disables it meanwhile
+        return;
+    }
+
+    if (code == BN_CLICKED && it->second->kind == pages::BlockKind::Link)
+    {
+        if (it->second->url.rfind(L"https://", 0) == 0)
+        {
+            ShellExecuteW(hwnd_, L"open", it->second->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+
+        if (!it->second->id.empty())
+        {
+            FireRules(pages::Trigger::Click, it->second->id); // the link's own address opened first, then its click rules
+        }
     }
 }
 
@@ -5859,6 +7367,7 @@ void Wnd::DrawBlockText(const DRAWITEMSTRUCT& dis)
     std::wstring text(static_cast<size_t>(len) + 1, L'\0');
     GetWindowTextW(dis.hwndItem, text.data(), len + 1);
     text.resize(static_cast<size_t>(len));
+    const std::wstring plain = text;
     if (rtl_)
     {
         text = pages::IsolateLtr(text); // paths, addresses and versions keep their own order inside right to left text
@@ -5871,27 +7380,55 @@ void Wnd::DrawBlockText(const DRAWITEMSTRUCT& dis)
         return;
     }
 
-    SetTextDirection(fmt.Get(), rtl_, text, false);
-    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-    if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), static_cast<float>(w), static_cast<float>(h), &layout)))
-    {
-        return;
-    }
-
-    if (info.link)
-    {
-        layout->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(text.size())});
-    }
-
     D2D1_COLOR_F color = info.color == 1 ? pal_.textDim : info.color == 2 ? pal_.accent : pal_.text;
     if (info.link && pal_.highContrast)
     {
         color = pal_.text;
     }
 
+    D2D1_COLOR_F clear = HostBg();
+    if (info.app)
+    {
+        // the appearance of the block: size, weight, italic, underline, color and alignment over the default of its kind
+        const auto block = blockById_.find(static_cast<int>(dis.CtlID));
+        TextLook look = LookOf(*info.app, info.size, info.weight, color);
+        look.underline = info.link ? info.app->underline != 0 : look.underline;
+        layout = MakeLayout(plain, look, static_cast<float>(w), static_cast<float>(h), true);
+        if (!layout)
+        {
+            return;
+        }
+
+        color = look.color;
+        if (block != blockById_.end())
+        {
+            clear = SurfaceOf(*block->second);
+        }
+    }
+    else
+    {
+        const auto block = blockById_.find(static_cast<int>(dis.CtlID));
+        if (block != blockById_.end())
+        {
+            clear = SurfaceBehind(*block->second);
+        }
+
+        SetTextDirection(fmt.Get(), rtl_, text, false);
+        fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        if (FAILED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(), static_cast<float>(w), static_cast<float>(h), &layout)))
+        {
+            return;
+        }
+
+        if (info.link)
+        {
+            layout->SetUnderline(TRUE, DWRITE_TEXT_RANGE{0, static_cast<UINT32>(text.size())});
+        }
+    }
+
     rt_->BindDC(dis.hDC, &rc);
     rt_->BeginDraw();
-    rt_->Clear(HostBg());
+    rt_->Clear(clear);
     brush_->SetColor(color);
     rt_->DrawTextLayout(D2D1::Point2F(0.0f, 0.0f), layout.Get(), brush_.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if (info.link && (dis.itemState & ODS_FOCUS) != 0 && !g_pictureMode)
@@ -6204,10 +7741,18 @@ void Wnd::DrawBlockField(const FieldView& fv)
     const bool checkbox = field.type == pages::FieldType::Checkbox;
     if (!checkbox)
     {
-        Text(field.label + (field.required ? L" *" : L""), left, top, fv.gw, kBlockLabelH, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, true, true);
+        if (fv.app)
+        {
+            TextLook look = LookOf(*fv.app, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+            StyledText(ExpandText(field.label) + (field.required ? L" *" : L""), left, top, fv.gw, fv.labelH, look);
+        }
+        else
+        {
+            Text(ExpandText(field.label) + (field.required ? L" *" : L""), left, top, fv.gw, kBlockLabelH, 13.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text, false, true, true);
+        }
     }
 
-    const float ctlY = top + (checkbox ? 0.0f : kBlockLabelH);
+    const float ctlY = top + (checkbox ? 0.0f : fv.labelH);
     const bool showError = fv.touched && HasProblem(fv);
     if (!checkbox && field.type != pages::FieldType::Choice)
     {
@@ -6222,8 +7767,9 @@ void Wnd::DrawBlockField(const FieldView& fv)
         }
 
         const bool focus = GetFocus() == fv.main;
-        FillR(left, ctlY, frameW, kCtlH, pal_.field, 6.0f);
-        StrokeR(left, ctlY, frameW, kCtlH, showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
+        const float frameH = FieldEditH(field);
+        FillR(left, ctlY, frameW, frameH, pal_.field, 6.0f);
+        StrokeR(left, ctlY, frameW, frameH, showError ? pal_.error : focus ? pal_.accent : pal_.ctrlBorder, 6.0f, focus || showError ? 2.0f : 1.0f);
     }
 
     const float msgY = ctlY + fv.h + 2.0f;
@@ -6233,7 +7779,7 @@ void Wnd::DrawBlockField(const FieldView& fv)
     }
     else if (!field.hint.empty())
     {
-        Text(field.hint, left, msgY, fv.gw, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+        Text(ExpandText(field.hint), left, msgY, fv.gw, kMsgH, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
     }
 }
 
@@ -6244,6 +7790,11 @@ void Wnd::DrawBlockPart(const pages::Block& b, const pages::Placed& p)
     if (b.part == pages::PartKind::Logo)
     {
         DrawLogoTile(x, y);
+    }
+    else if (b.appearance.present && (b.part == pages::PartKind::Title || b.part == pages::PartKind::Subtitle || b.part == pages::PartKind::Hint))
+    {
+        // the hero texts with the appearance of their block (the plain look below is the same with the default size, weight and color)
+        StyledText(HeroText(b.part), x, y, p.w, p.h - (b.part == pages::PartKind::Hint ? 8.0f : 4.0f), BlockLook(b));
     }
     else if (b.part == pages::PartKind::Title)
     {
@@ -6350,8 +7901,18 @@ void Wnd::DrawBlockPart(const pages::Block& b, const pages::Placed& p)
             title = Tr(Str::ProgressPrepare);
         }
 
-        Text(title, x, y, p.w, 30.0f, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text, false, false);
-        Text(detail, x, y + 32.0f, p.w, 22.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+        if (b.appearance.present)
+        {
+            TextLook look = BlockLook(b);
+            const float titleH = std::max(30.0f, MeasureLook(L"Ag", look, 1000.0f) + 6.0f);
+            StyledText(title, x, y, p.w, titleH, look, false);
+            Text(detail, x, y + titleH + 2.0f, p.w, 22.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+        }
+        else
+        {
+            Text(title, x, y, p.w, 30.0f, 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal_.text, false, false);
+            Text(detail, x, y + 32.0f, p.w, 22.0f, 12.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.textDim, false, false);
+        }
     }
     else if (b.part == pages::PartKind::ErrorDetails)
     {
@@ -6370,6 +7931,86 @@ void Wnd::DrawBlockPart(const pages::Block& b, const pages::Placed& p)
     }
 }
 
+/// Background and border of the box of a text, link or group block (what its appearance writes; a group keeps its plain frame without).
+void Wnd::DrawBox(const pages::Block& b, const pages::Placed& p)
+{
+    const pages::Appearance& a = b.appearance;
+    const float x = hostX_ + padX_ + p.bx;
+    const float y = hostY_ - scrollY_ + blockTop_ + p.by;
+    const bool group = b.kind == pages::BlockKind::Group;
+    const float radius = group ? (a.radius >= 0 ? static_cast<float>(a.radius) : 8.0f) : pages::BoxRadius(b);
+    const float width = group ? (a.borderWidth >= 0 ? static_cast<float>(a.borderWidth) : 1.0f) : pages::BoxBorderWidth(b);
+    if (a.background.Set())
+    {
+        FillR(x, y, p.bw, p.bh, ResolveColor(a.background, HostBg()), radius);
+    }
+
+    if (width > 0.0f && (group || a.border.Set() || a.borderWidth > 0))
+    {
+        StrokeR(x, y, p.bw, p.bh, ResolveColor(a.border, pal_.cardBorder), radius, width);
+    }
+}
+
+/// A callout: a rounded box with a soft tint of its kind color, the kind icon at the start, an optional semi-bold title and the text.
+void Wnd::DrawCallout(const pages::Block& b, const pages::Placed& p)
+{
+    const pages::Appearance& a = b.appearance;
+    const float x = hostX_ + padX_ + p.bx;
+    const float y = hostY_ - scrollY_ + blockTop_ + p.by;
+    const D2D1_COLOR_F tone = ToneColor(b.tone), base = SurfaceBehind(b);
+    const float radius = pages::BoxRadius(b), width = pages::BoxBorderWidth(b);
+    FillR(x, y, p.bw, p.bh, a.background.Set() ? ResolveColor(a.background, base) : Blend(base, tone, pal_.dark ? 0.18f : 0.10f), radius);
+    if (width > 0.0f)
+    {
+        StrokeR(x, y, p.bw, p.bh, a.border.Set() ? ResolveColor(a.border, tone) : Blend(base, tone, 0.55f), radius, width);
+    }
+
+    const float cx = hostX_ + padX_ + p.x;
+    const float cy = hostY_ - scrollY_ + blockTop_ + p.y;
+    DrawToneIcon(cx, cy, pages::kCalloutIconW, b.tone);
+    const float textX = cx + pages::kCalloutIconW + pages::kCalloutIconGap;
+    const float textW = std::max(1.0f, p.w - pages::kCalloutIconW - pages::kCalloutIconGap);
+    const TextLook body = LookOf(a, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+    float at = cy;
+    if (!b.title.empty())
+    {
+        TextLook title = body;
+        title.weight = body.weight == DWRITE_FONT_WEIGHT_NORMAL ? DWRITE_FONT_WEIGHT_SEMI_BOLD : body.weight;
+        const std::wstring shown = ExpandText(b.title);
+        const float th = MeasureLook(shown, title, textW);
+        StyledText(shown, textX, at, textW, th + 2.0f, title);
+        at += th + 2.0f;
+    }
+
+    const std::wstring shown = ExpandText(b.text);
+    StyledText(shown, textX, at, textW, cy + p.h - at, body);
+}
+
+/// A list: the marker (bullet, number or check) at the start of every item, the items wrapped next to it.
+void Wnd::DrawList(const pages::Block& b, const pages::Placed& p)
+{
+    const float x = hostX_ + padX_ + p.x;
+    float at = hostY_ - scrollY_ + blockTop_ + p.y;
+    const TextLook look = LookOf(b.appearance, 14.0f, DWRITE_FONT_WEIGHT_NORMAL, pal_.text);
+    TextLook marker = look;
+    marker.align = 0;
+    if (!b.appearance.color.Set())
+    {
+        marker.color = b.marker == pages::ListMarker::Check ? pal_.success : pal_.textDim;
+    }
+
+    const float markerW = ListMarkerWidth(b, look), textW = std::max(1.0f, p.w - markerW);
+    const float lineH = MeasureLook(L"Ag", look, 1000.0f);
+    for (size_t i = 0; i < b.items.size(); i++)
+    {
+        const std::wstring shown = ExpandText(b.items[i]);
+        const float h = std::max(MeasureLook(shown, look, textW), lineH);
+        StyledText(ListMarkerText(b.marker, i), x, at, markerW, h, marker, false);
+        StyledText(shown, x + markerW, at, textW, h, look);
+        at += h + pages::kListItemGap;
+    }
+}
+
 void Wnd::DrawBlocks(const PageView& view)
 {
     for (const pages::Placed& p : view.placed)
@@ -6380,7 +8021,37 @@ void Wnd::DrawBlocks(const PageView& view)
         switch (b.kind)
         {
         case pages::BlockKind::Group:
-            StrokeR(x, y, p.w, p.h, pal_.cardBorder, 8.0f);
+            if (b.appearance.present)
+            {
+                DrawBox(b, p);
+            }
+            else
+            {
+                StrokeR(x, y, p.w, p.h, pal_.cardBorder, 8.0f);
+            }
+
+            break;
+        case pages::BlockKind::Text:
+        case pages::BlockKind::Link:
+            if (b.appearance.present)
+            {
+                DrawBox(b, p);
+            }
+
+            break;
+        case pages::BlockKind::Divider:
+            FillR(x, y, p.w, 1.0f, ResolveColor(b.appearance.color, pal_.ctrlBorder), 0.0f);
+            break;
+        case pages::BlockKind::Callout:
+            DrawCallout(b, p);
+            break;
+        case pages::BlockKind::List:
+            if (b.appearance.present)
+            {
+                DrawBox(b, p);
+            }
+
+            DrawList(b, p);
             break;
         case pages::BlockKind::Image:
         {
@@ -6389,7 +8060,27 @@ void Wnd::DrawBlocks(const PageView& view)
             {
                 const D2D1_SIZE_F size = ImageSize(b, e->w, e->h, p.w);
                 const float dx = b.align == pages::Align::Center ? (p.w - size.width) / 2.0f : b.align == pages::Align::End ? p.w - size.width : 0.0f;
+                const float radius = b.appearance.radius > 0 ? static_cast<float>(b.appearance.radius) : 0.0f;
+                ComPtr<ID2D1RoundedRectangleGeometry> clip;
+                if (radius > 0.0f && d2d_ && SUCCEEDED(d2d_->CreateRoundedRectangleGeometry(D2D1::RoundedRect(Mir(x + dx, y, size.width, size.height), S(radius), S(radius)), &clip)))
+                {
+                    rt_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip.Get()), nullptr); // rounded corners
+                }
+                else
+                {
+                    clip.Reset();
+                }
+
                 rt_->DrawBitmap(e->bitmap.Get(), Mir(x + dx, y, size.width, size.height), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                if (clip)
+                {
+                    rt_->PopLayer();
+                }
+
+                if (b.appearance.borderWidth != 0 && (b.appearance.border.Set() || b.appearance.borderWidth > 0))
+                {
+                    StrokeR(x + dx, y, size.width, size.height, ResolveColor(b.appearance.border, pal_.cardBorder), radius, b.appearance.borderWidth > 0 ? static_cast<float>(b.appearance.borderWidth) : 1.0f);
+                }
             }
 
             break;
@@ -6919,6 +8610,8 @@ LRESULT CALLBACK ButtonProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_GETDLGCODE:
         return DLGC_BUTTON | DLGC_UNDEFPUSHBUTTON;
+    case BM_SETSTYLE:
+        return 0; // the dialog manager marks the default button with BS_DEFPUSHBUTTON, which would replace BS_OWNERDRAW and leave a plain system button
     case WM_ERASEBKGND:
         return 1;
     default:
@@ -7360,6 +9053,7 @@ void UiPreviewRun(const wchar_t* commandLine)
     if (const std::wstring v = get(L"vendor"); !v.empty()) cfg.manufacturer = v;
     if (const std::wstring v = get(L"dir"); !v.empty()) cfg.installDir = v;
     cfg.logoPath = get(L"logo");
+    cfg.iconPath = get(L"icon");
     cfg.launchPath = get(L"launch"); // ui.launchAfterInstall: the program shown as a checkbox on the success screen
     if (const std::wstring v = get(L"accent"); !v.empty())
     {
@@ -7384,6 +9078,31 @@ void UiPreviewRun(const wchar_t* commandLine)
 
     cfg.flow = Flow::Install;
     cfg.preview = true;
+    if (get(L"trial") == L"1")
+    {
+        // interactive trial (installo try): the real window and pages, a simulated install; programs are never started and nothing is installed
+        cfg.preview = false;
+        cfg.trial = true;
+        cfg.interactiveFinish = true;
+        cfg.trialSuffix = get(L"trialsuffix");
+        cfg.trialRunNotice = get(L"trialnotice");
+        for (const auto& [key, value] : fromFile)
+        {
+            if ((key.rfind(L"doc", 0) == 0 && key.size() > 3 && iswdigit(key[3])) || (key.rfind(L"chk", 0) == 0 && key.size() > 3 && iswdigit(key[3])))
+            {
+                cfg.imageFiles[key] = value; // bundled files: "doc0.html=<source file>"
+            }
+            else if (key.rfind(L"step", 0) == 0 && key.size() > 4 && iswdigit(key[4]))
+            {
+                // "step<N>=<text>": the progress text of a step (the build writes them in the order the steps run)
+                cfg.trialSteps.push_back(value);
+            }
+            else if (key.rfind(L"file:", 0) == 0)
+            {
+                cfg.trialFiles[key.substr(5)] = value; // installed files: "file:app\\readme.txt=<source file>" (lower case, backslashes)
+            }
+        }
+    }
     cfg.needsElevation = get(L"shield") == L"1";
     cfg.hebrew = get(L"lang") == L"he";
     cfg.rtl = cfg.hebrew || get(L"rtl") == L"1";
@@ -7395,7 +9114,7 @@ void UiPreviewRun(const wchar_t* commandLine)
         if (OverrideMeta().hasRtl) cfg.rtl = OverrideMeta().rtl;
     }
     const std::string licenseFile = get(L"license").empty() ? std::string() : ReadWholeFile(get(L"license"));
-    cfg.licenseRtf = !licenseFile.empty() ? licenseFile : "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs20 \\b License terms\\b0\\par This is sample license text. You may use this software at your own risk.\\par\\par Second paragraph with more words to fill the box.\\par}";
+    cfg.licenseRtf = cfg.trial ? licenseFile : !licenseFile.empty() ? licenseFile : "{\\rtf1\\ansi\\deff0 {\\fonttbl{\\f0 Segoe UI;}}\\f0\\fs20 \\b License terms\\b0\\par This is sample license text. You may use this software at your own risk.\\par\\par Second paragraph with more words to fill the box.\\par}";
     if (get(L"old") == L"1")
     {
         cfg.oldVersion = L"2.3.0";
@@ -7450,6 +9169,11 @@ void UiPreviewRun(const wchar_t* commandLine)
         cfg.pageModel.features = SampleFeatures(cfg.hebrew); // the project has nothing to choose: show what the screen looks like
     }
 
+    if (cfg.oldVersionKnown)
+    {
+        cfg.pageModel.props[L"INSTALLO_OLDER_FOUND"] = cfg.oldVersion; // an upgrade: the conditions and the flow of the screens see it
+    }
+
     const Result result = page == L"fail" ? Result::Failed : page == L"cancel" ? Result::Cancelled : Result::Success;
     const std::wstring pct = get(L"pct");
 
@@ -7465,7 +9189,40 @@ void UiPreviewRun(const wchar_t* commandLine)
 
     Wnd wnd(cfg);
     g_wnd = &wnd;
-    if (wnd.Create())
+    if (wnd.Create() && cfg.trial)
+    {
+        // one trial window at a time: the previous one (of any process) is asked to close; this window's handle is left for the next trial
+        HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(unsigned long long), L"Local\\InstalloTrialWindow");
+        if (map)
+        {
+            if (auto* slot = static_cast<volatile unsigned long long*>(MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(unsigned long long))))
+            {
+                const HWND previous = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(*slot));
+                if (previous && IsWindow(previous))
+                {
+                    wchar_t cls[64] = {};
+                    GetClassNameW(previous, cls, 64);
+                    if (wcscmp(cls, kClass) == 0)
+                    {
+                        PostMessageW(previous, WM_EUI_TRIALQUIT, 0, 0);
+                    }
+                }
+
+                *slot = static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(wnd.Hwnd()));
+                UnmapViewOfFile(const_cast<unsigned long long*>(slot));
+            }
+        }
+
+        PlaceWindow(wnd.Hwnd(), DpiOf(wnd.Hwnd()));
+        ShowWindow(wnd.Hwnd(), SW_SHOW);
+        wnd.Begin();
+        RunLoop(wnd);
+        if (map)
+        {
+            CloseHandle(map);
+        }
+    }
+    else if (!cfg.trial && wnd.Hwnd())
     {
         PlaceWindow(wnd.Hwnd(), DpiOf(wnd.Hwnd()));
         const bool shotOnly = !get(L"shot").empty();

@@ -339,12 +339,19 @@ public sealed class MsiBuilderTests : BuildTestBase
     [Fact]
     public void Build_ExplicitInstallDir_AndSubstitutions()
     {
-        var project = NewProject(p => p with { InstallDir = @"[ProgramFilesFolder]\[Manufacturer] Tools\App" });
+        var project = NewProject(p => p with { Platform = Platform.X86, InstallDir = @"[ProgramFilesFolder]\[Manufacturer] Tools\App" });
         var msi = BuildOk(project).OutputPath!;
         var dirs = Query(msi, "SELECT `Directory`, `Directory_Parent`, `DefaultDir` FROM `Directory`", 3).ToDictionary(r => r[0]!);
         Assert.Equal("TARGETDIR", dirs["ProgramFilesFolder"][1]);
         Assert.EndsWith("|Test Co Tools", dirs["InstallParent1"][2]);
         Assert.Equal("App", dirs["INSTALLDIR"][2]);
+    }
+
+    [Fact]
+    public void Build_32BitInstallDir_In64BitPackage_IsOneClearError()
+    {
+        var result = Build(NewProject(p => p with { Platform = Platform.X64, InstallDir = @"[ProgramFilesFolder]\[Manufacturer]\[ProductName]" }));
+        Assert.Contains(result.Diagnostics, d => d.Code == "INS3004" && d.Message.Contains("[ProgramFiles]", StringComparison.Ordinal));
     }
 
     [Fact]

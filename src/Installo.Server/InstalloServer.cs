@@ -227,6 +227,7 @@ public sealed partial class InstalloServer
             "installo/diff" => await DiffAsync(p, ct).ConfigureAwait(false),
             "installo/test" => await TestAsync(p, id, ct).ConfigureAwait(false),
             "installo/preview" => await PreviewAsync(p, ct).ConfigureAwait(false),
+            "installo/tryUi" => await TryUiAsync(p, ct).ConfigureAwait(false),
             "installo/inspectProject" => InspectProject(p),
             "installo/scanFolder" => ScanFolder(p),
             "installo/detectVersion" => DetectVersion(p),

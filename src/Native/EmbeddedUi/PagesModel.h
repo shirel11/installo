@@ -32,6 +32,15 @@
 //                    | { "goto": "pageId|welcome|license|folder|features|ready" } | { "copy": "text with [PROPERTY]" },
 //                    "side": "start|end (default end)", "style": "default|primary|link", "when": "" } ]
 // A version 3 file is read like version 2 plus the buttons. Without "buttons" the default footer is used.
+// Version 4 adds screen action rules ("rules" of a page or a screen) and block ids (docs/ui-blocks.md, "Actions"):
+//     "rules": [ { "on": "enter|next|change|click", "target": "FIELD_OR_BLOCK_ID", "when": "",
+//                  <exactly one action>: "open": "https://..." | "installed/file.html"
+//                    | "run": "cmd", "args": "...", "wait": true | "goto": "pageId|welcome|license|folder|features|ready"
+//                    | "copy": "text" | "set": "PROPERTY", "value": "text" | "message": "text", "title": "...", "kind": "info|warning|error" } ]
+//     "flow": "install" | "upgrade" on a page or a screen (absent: both) skips it in the other kind of setup, and
+//     "remember": { "key": "Software\\Contoso\\Mill\\Settings", "fields": ["TOOLKIT_PATH"] } names the fields whose value the old install left behind.
+//     "open" may also carry a file inside the installer: "open": "UserGuide.html" (the name to show) with "bundle": "doc0.html" (the resource that holds it).
+//     and "id": "name" on a link block. A version 4 file is read like version 3 plus these; files without them stay at their old version.
 // Every block may carry "when". Screen names: welcome, license, folder, features, ready, progress, finish, maint, fail, cancel.
 // A page has "fields" or "blocks", never both. Version 1 files (no blocks, no screens) are read exactly as before.
 // Version 2 also carries the selectable features for the "features" screen (parents before their children):
@@ -39,6 +48,7 @@
 //                     "hidden": false, "size": 120000 } ]
 #pragma once
 
+#include "../Shared/CheckEngine.h"
 #include <array>
 #include <functional>
 #include <map>
@@ -51,10 +61,33 @@ namespace eui
 namespace pages
 {
 
-enum class FieldType { Text, Password, Number, Port, Path, Choice, Checkbox, Url, Email };
+enum class FieldType { Text, Password, Number, Port, Path, Choice, Checkbox, Url, Email, Multiline };
+
+constexpr int kDefaultRows = 3;   // visible lines of a multiline field
+constexpr int kMinRows = 2, kMaxRows = 8;
+
+/// One validation of the YAML "checks" (pages.json "checks"): what to test, the message and what to do when it fails.
+struct CheckDef
+{
+    installo_checks::Kind kind = installo_checks::Kind::FolderExists;
+    std::wstring id;
+    std::wstring message;
+    std::wstring when;                    // MSI condition, empty: always
+    bool warning = false;                 // severity warning: the user may continue anyway
+    std::wstring value;                   // top-level checks: the tested text with [PROPERTY] references (a field check tests the field)
+    std::wstring on;                      // top-level checks: lower case screen name or page id
+    bool expect = true;
+    std::vector<std::wstring> paths;
+    long long number = 0;
+    std::wstring text;
+    std::wstring script;                  // resource name of the bundled script (chk0.ps1 ...)
+    std::wstring arguments;               // template with [PROPERTY] references, split at spaces by the runner
+};
 
 struct Field
 {
+    std::vector<CheckDef> checks;
+    int rows = kDefaultRows;        // version 4, multiline only: 2..8
     std::wstring id;
     std::wstring label;
     FieldType type = FieldType::Text;
@@ -80,10 +113,50 @@ struct Action
 
 // ---- blocks (pages.json version 2) ----
 
-enum class BlockKind { Text, Field, Image, Link, Action, Group, Columns, Spacer, Part };
+enum class BlockKind { Text, Field, Image, Link, Action, Group, Columns, Spacer, Part, Button, Divider, Callout, List };
 enum class TextStyle { Body, Heading, Note };
 enum class Align { Start, Center, End };
+enum class ButtonStyle { Default, Primary, Link };
+enum class CalloutTone { Info, Success, Warning, Error };
+enum class ListMarker { Bullet, Number, Check };
+
+// ---- appearance (pages.json version 4, "appearance" of a block) ----
+
+/// Theme colors follow the light or the dark theme; a hex color is fixed.
+enum class ThemeColor { Accent, Text, Dim, Success, Warning, Danger };
+
+struct ColorSpec
+{
+    enum class Kind { None, Theme, Rgb } kind = Kind::None;
+    ThemeColor theme = ThemeColor::Text;
+    unsigned rgb = 0;                   // 0xRRGGBB
+
+    bool Set() const { return kind != Kind::None; }
+};
+
+/// What a block writes in "appearance". Every member says "not written" with its default value (size 0, -1, None, 0), so a block
+/// without appearance is exactly the look it had before. Sizes are points in the file and DIPs here once resolved (1 pt = 4/3 DIP).
+struct Appearance
+{
+    float size = 0.0f;                  // points, 0 = not written
+    int weight = -1;                    // 0 normal, 1 semibold, 2 bold
+    int italic = -1;                    // 0/1
+    int underline = -1;
+    ColorSpec color, background, border;
+    int borderWidth = -1;               // DIPs
+    int radius = -1;
+    int padding = -1;
+    int align = -1;                     // 0 start, 1 center, 2 end (follow the reading direction)
+    int width = 0;                      // percent of the column, 0 = full
+    int spaceBefore = 0;                // DIPs added to the 8 between blocks
+    int spaceAfter = 0;
+    bool present = false;
+};
 enum class SpacerSize { Small, Medium, Large };
+
+/// In which setup a page or a standard screen is shown (pages.json "flow", version 4): in both (default), a new install only, or an upgrade only.
+/// An upgrade is a setup that found an older version of the product; INSTALLO_OLDER_FOUND is not empty then.
+enum class ScreenFlow { Both, Install, Upgrade };
 
 /// Built-in pieces of the standard screens that a block layout can place.
 enum class PartKind
@@ -113,6 +186,13 @@ struct Block
     Align align = Align::Start;
     SpacerSize size = SpacerSize::Small;
     PartKind part = PartKind::UpgradeNotice;
+    std::wstring id;                   // version 4: the id a click rule names as its target (lower case letters, digits, '_' and '-')
+    ButtonStyle buttonStyle = ButtonStyle::Default;   // button (text is the label)
+    std::wstring title;                // callout title
+    CalloutTone tone = CalloutTone::Info;
+    std::vector<std::wstring> items;   // list
+    ListMarker marker = ListMarker::Bullet;
+    Appearance appearance;             // version 4
     Field field;
     Action action;
     std::vector<Block> blocks;                  // group
@@ -123,7 +203,6 @@ struct Block
 
 enum class ButtonRole { Back, Next, Cancel };
 enum class ButtonAction { None, Open, Run, Goto, Copy };
-enum class ButtonStyle { Default, Primary, Link };
 
 /// One item of "buttons": a standard button (standard is true: role, optional text, hidden) or a custom button (id, text, action).
 struct FooterButton
@@ -137,10 +216,43 @@ struct FooterButton
     std::wstring value;                // address, command, target or text
     std::wstring args;                 // run
     bool wait = false;                 // run
+    std::wstring bundle;               // open: resource name of a file the installer carries (doc0.html); value is then its file name
     bool startSide = false;            // custom: placed from the inline start edge (default: with the standard buttons, at the end)
     ButtonStyle style = ButtonStyle::Default;
     std::wstring when;
 };
+
+// ---- screen action rules (pages.json version 4) ----
+
+enum class Trigger { Enter, Next, Change, Click };
+enum class ActionKind { None, Open, Run, Goto, Copy, Set, Message };
+enum class MessageKind { Info, Warning, Error };
+
+/// What one action does. Footer buttons and rules both end up here, so one function in the window runs them (Wnd::PerformAction).
+/// value is the address or installed file path (open), command (run), target (goto), text (copy), property name (set) or text (message).
+struct ActionDef
+{
+    ActionKind kind = ActionKind::None;
+    std::wstring value;
+    std::wstring args;                 // run
+    bool wait = false;                 // run
+    std::wstring bundle;               // open: resource name of a file the installer carries (doc0.html); value is then its file name
+    std::wstring setValue;             // set: the new value (empty clears the property)
+    std::wstring title;                // message: empty means the product name
+    MessageKind messageKind = MessageKind::Info;
+};
+
+/// One rule of "rules": when the trigger happens (for target, where the trigger has one) and "when" holds, the action runs.
+struct Rule
+{
+    Trigger on = Trigger::Enter;
+    std::wstring target;               // change: a field id, click: a block id; empty for enter and next
+    std::wstring when;
+    ActionDef action;
+};
+
+constexpr size_t kMaxRules = 64;           // rules read per page or screen
+constexpr int kMaxGotoChain = 8;           // jumps that "enter" rules may chain before the chain is cut
 
 /// What the YAML changes on a standard screen.
 struct ScreenDef
@@ -151,9 +263,11 @@ struct ScreenDef
     std::wstring title;
     std::wstring description;
     bool hidden = false;
+    ScreenFlow flow = ScreenFlow::Both; // version 4
     std::vector<Block> blocks;         // empty: the built-in layout is used
     std::vector<FooterButton> buttons; // empty: the default footer
     int card = -1;                     // -1: the default of the screen, 0: no card, 1: card
+    std::vector<Rule> rules;           // version 4
 };
 
 struct PageDef
@@ -162,11 +276,13 @@ struct PageDef
     std::wstring title;
     std::wstring description;
     std::wstring when;
+    ScreenFlow flow = ScreenFlow::Both; // version 4
     std::vector<Field> fields;
     std::vector<Action> actions;
     std::vector<Block> blocks;         // version 2: used instead of fields and actions
     std::vector<FooterButton> buttons; // version 3: empty means the default footer
     int card = -1;                     // -1 or 1: the content sits on the card, 0: no card
+    std::vector<Rule> rules;           // version 4
     bool UsesBlocks() const { return !blocks.empty(); }
 };
 
@@ -192,6 +308,14 @@ struct LaunchDef
     std::wstring when;                 // empty: always offered after a successful install
 };
 
+/// The values the builder wrote under the product's registry key for the next upgrade (pages.json "remember", version 4): the fields of the
+/// pages and screens that an upgrade skips. Read back before the UI starts (Exports.cpp, RestoreRemembered).
+struct RememberDef
+{
+    std::wstring key;                       // below HKLM (per-machine) or HKCU (per-user): Software\Manufacturer\Product\Settings
+    std::vector<std::wstring> fields;       // field ids = value names
+};
+
 /// The pages plus what the condition evaluator needs that is not a field: a snapshot of other properties and the
 /// results of feature/component conditions (for example "&Server=3"), both taken once while the installer handle is valid.
 struct Model
@@ -202,9 +326,11 @@ struct Model
     std::map<std::wstring, bool> atoms;
     std::vector<Feature> features;     // selectable features, empty when the package has nothing to choose
     LaunchDef launch;
+    RememberDef remember;
+    std::vector<CheckDef> checks;      // top-level checks (version 4)
     bool Empty() const
     {
-        if (!pages.empty() || !features.empty() || launch.present)
+        if (!pages.empty() || !features.empty() || launch.present || !checks.empty())
         {
             return false;
         }
@@ -355,9 +481,33 @@ constexpr float kBlockGap = 8.0f;          // vertical gap between two blocks
 constexpr float kColumnGap = 16.0f;
 constexpr float kGroupPad = 12.0f;
 constexpr float kGroupHeadingH = 24.0f;    // height of the heading line of a group (when it has a heading)
+constexpr float kPtToDip = 4.0f / 3.0f;      // the file gives sizes in points, the layout works in DIPs (1 pt = 4/3 DIP at 96 dpi)
+constexpr float kMinSizePt = 8.0f, kMaxSizePt = 48.0f;
+constexpr size_t kMaxListItems = 100;
+constexpr float kCalloutPad = 12.0f;        // default padding of a callout, and its default border width and corner radius
+constexpr float kCalloutBorder = 1.0f;
+constexpr float kCalloutRadius = 8.0f;
+constexpr float kCalloutIconW = 20.0f;      // the icon column of a callout and the gap to its text
+constexpr float kCalloutIconGap = 10.0f;
+constexpr float kListMarkerW = 22.0f;       // the marker column of a list
+constexpr float kListItemGap = 4.0f;
 
 /// Height of a spacer in DIPs at 100% scale.
 float SpacerHeight(SpacerSize size);
+
+/// Padding, border width and corner radius of the box of a text, link, list or callout block in DIPs: what its appearance writes, else the
+/// defaults (a callout has 12, 1 and 8; the others have no box). BoxInset is padding plus border: the space between the box and its content.
+float BoxPadding(const Block& b);
+float BoxBorderWidth(const Block& b);
+float BoxRadius(const Block& b);
+float BoxInset(const Block& b);
+
+/// Space between the frame of a group and its children: its padding (default kGroupPad) plus its border width when the appearance gives one.
+float GroupInset(const Block& b);
+
+/// Effective text size in DIPs: the appearance size in points times 4/3, else defaultDip. Weight: 0 normal, 1 semibold, 2 bold; the appearance wins over defaultWeight.
+float TextSizeDip(const Appearance& a, float defaultDip);
+int TextWeight(const Appearance& a, int defaultWeight);
 
 /// A block with its place. x and y are relative to the top left of the content area, in DIPs (left to right; the window
 /// mirrors them for right to left). A group is placed first (its frame), then the blocks inside it.
@@ -366,6 +516,9 @@ struct Placed
     const Block* block = nullptr;
     float x = 0, y = 0, w = 0, h = 0;
     int depth = 0;
+    // the box of the block: where its background and border are drawn. x, y, w and h are the content inside the box (inside the padding
+    // and the border); a block without a box has the same rectangle in both.
+    float bx = 0, by = 0, bw = 0, bh = 0;
 };
 
 struct LayoutHooks
@@ -374,6 +527,8 @@ struct LayoutHooks
     std::function<bool(const Block&)> visible;
     /// Height of a leaf block (text, field, image, link, action, part) when it is width DIPs wide. 0 or less: not shown.
     std::function<float(const Block&, float width)> height;
+    /// Height of the heading line of a group with a heading when its inner width is width DIPs; unset: kGroupHeadingH.
+    std::function<float(const Block&, float width)> headingHeight;
 };
 
 /// Lays blocks out top to bottom inside width DIPs. Spacers take their size and are not returned. Columns are equal width.
@@ -395,6 +550,36 @@ bool EvalCondition(const std::wstring& condition, const CondEnv& env, bool* ok =
 
 /// Property names and feature atoms used by a condition.
 void CollectCondition(const std::wstring& condition, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms);
+
+// ---- screen action rules (pure: no window code, tested in selftest) ----
+
+/// The action of a custom footer button as an ActionDef (ActionKind::None for a standard button).
+ActionDef ActionOf(const FooterButton& button);
+
+/// True when the rule runs for this trigger and target: same trigger, same target (enter and next have none) and its "when" holds.
+bool RuleApplies(const Rule& rule, Trigger on, const std::wstring& target, const CondEnv& env);
+
+/// Runs the rules of one trigger in list order. The condition of each rule is evaluated right before it, so a "set" earlier in the list
+/// changes what the later rules see. run is called for every rule that applies and returns true to end the chain (a goto: it ends the
+/// rules of that trigger). Returns the number of rules that ran.
+size_t RunRules(const std::vector<Rule>& rules, Trigger on, const std::wstring& target, const CondEnv& env, const std::function<bool(const ActionDef&)>& run);
+
+/// True when the text is the resource name of a carried file ("doc" + digits + an extension of letters and digits) whose type may be opened:
+/// never a program, script, installer, shortcut or settings file (the same list as ScreenActionRules.NeverOpenedExtensions in the builder).
+bool IsBundleResourceName(const std::wstring& name);
+
+/// True when the text is a path of an installed file relative to the install folder: not empty, no drive or scheme (no ':'), no leading
+/// slash, no ".." or empty segment, no wildcard, quote or control character.
+bool IsRelativeInstalledPath(const std::wstring& path);
+
+/// Resolves a relative installed path against the install folder: the result is the canonical full path of an existing file (symbolic links
+/// and junctions followed) that stays inside the canonical install folder. False when the path is not relative and clean, the file does not
+/// exist, is a folder, or resolves outside the folder.
+bool ResolveInstalledFile(const std::wstring& installDir, const std::wstring& relative, std::wstring& fullPath);
+
+/// The value a property has for conditions and [PROPERTY] texts, by precedence: a field that is shown wins, then the overlay written by
+/// "set", then a field that is not shown, then the snapshot taken from the installer. Null pointers mean "none". Null when nothing has it.
+const std::wstring* PickProperty(const std::wstring* shownField, const std::wstring* overlay, const std::wstring* hiddenField, const std::wstring* snapshot);
 
 // ---- validation ----
 

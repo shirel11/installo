@@ -1,5 +1,6 @@
 import { composeEdits, type TextEdit, type YamlDoc } from "../doc/yamlDoc";
 import type { AppKind, InspectedProject } from "../host/rpcTypes";
+import { newProjectLaunch } from "../designer/ordinary";
 import { newGuid } from "./guid";
 
 export type TemplateId = "wpf" | "service" | "aspnet" | "console";
@@ -154,6 +155,11 @@ export function buildProjectEdits(text: string, a: WizardAnswers): TextEdit[] {
     const shortcuts = (["desktop", "startMenu"] as const).filter((l) => locations.includes(l)).map((location) => ({ name: a.shortcutName?.trim() || a.name, target: a.exe.trim(), location, ...icon }));
     steps.push(add("shortcuts", shortcuts));
   }
-  if (a.launchAfterInstall && a.exe.trim() !== "") steps.push(add("ui", { launchAfterInstall: a.exe.trim() }));
+  if (a.launchAfterInstall && a.exe.trim() !== "") {
+    // The ordinary form (a check box with a translatable caption and a finish rule), the same a person would write: nothing about it is special.
+    const launch = newProjectLaunch(a.exe.trim());
+    steps.push(add("texts", launch.texts));
+    steps.push(add("ui", { screens: { finish: launch.finish } }));
+  }
   return composeEdits(text, steps);
 }

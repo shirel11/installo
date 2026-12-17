@@ -101,3 +101,12 @@ public enum ServiceStart
     /// <summary>Cannot be started.</summary>
     Disabled,
 }
+
+/// <summary>Which files a major upgrade replaces.</summary>
+public enum UpgradeReplace
+{
+    /// <summary>The old product is removed first, then every file of the new version is installed (the default).</summary>
+    All,
+    /// <summary>The new version is installed over the old one and the old product is removed afterwards, so Windows Installer replaces only the files that differ.</summary>
+    Changed,
+}

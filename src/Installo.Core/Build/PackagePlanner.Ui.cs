@@ -119,6 +119,16 @@ internal sealed partial class PackagePlanner
             }
         }
 
+        // The window and taskbar icon of the installer: the product icon when it is an .ico file (a missing one is reported with product.icon).
+        if (!string.IsNullOrWhiteSpace(_project.Product.Icon) && _project.Product.Icon.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
+        {
+            var icon = Path.GetFullPath(Path.IsPathRooted(_project.Product.Icon) ? _project.Product.Icon : Path.Combine(_project.ProjectDirectory, _project.Product.Icon));
+            if (File.Exists(icon))
+            {
+                resources.Add((EmbeddedUiRows.IconResource, icon));
+            }
+        }
+
         if (licensePath is not null)
         {
             resources.Add((EmbeddedUiRows.LicenseResource, licensePath));
@@ -142,6 +152,20 @@ internal sealed partial class PackagePlanner
                 {
                     Report(Severity.Error, BuildCodes.InvalidUiResource, $"The image block {imageError}");
                 }
+            }
+
+            // files carried for "open: ${asset:Name}": doc0.html, doc1.pdf, ... (checked for existence by CheckBundledFiles)
+            var docs = UiBlocks.BundledPaths(_pages, spec, _project.ProjectDirectory);
+            for (var i = 0; i < docs.Count; i++)
+            {
+                resources.Add((UiBlocks.BundledName(i, docs[i]), docs[i]));
+            }
+
+            // PowerShell files of "script" checks: chk0.ps1, chk1.ps1, ... (the modern UI runs them when Next is pressed)
+            var checkScripts = CheckScriptPaths(_pages, spec, _project.Checks, _project.ProjectDirectory);
+            for (var i = 0; i < checkScripts.Count; i++)
+            {
+                resources.Add((CheckScriptName(i), checkScripts[i]));
             }
         }
 

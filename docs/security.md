@@ -132,6 +132,20 @@ The Embedded UI can show test buttons (`test-sql`, `test-port`, `test-http`, `te
 - **`pages.json` is parsed strictly.** An unpaired UTF-16 surrogate in a `\u` escape makes the whole file invalid.
 - **Known limit: UNC paths and remote hosts.** `test-path` and `test-http` follow whatever the user typed. A `\\host\share` path or a URL to a remote host makes Windows contact that host and possibly send NTLM credentials of the user. This is the user's own input in their own session, so it is documented rather than blocked; do not point test buttons at paths from untrusted sources.
 
+## Actions that open or run things
+
+Screen `actions` rules (see [UI blocks](ui-blocks.md#actions)) can open a file and start a program from the Embedded UI, so they are restricted:
+
+- **Never in the preview, never in a silent install.** The editor preview does nothing. With a silent or reduced UI no rule runs.
+- **Opening an installed file is allowed on the finish screen only, after a successful install.** The path must be relative (checked when the YAML is read and again by the UI). The UI canonicalizes it with links followed (a junction or symbolic link cannot lead out), requires the result to lie inside the install folder and to be an existing file, and refuses folders. When the installer runs elevated, the file is started through the user's Explorer, so it opens with the user's rights, not elevated.
+- **A bundled file (`open: ${asset:Name}`) is a document.** The build refuses a program, script, installer or shortcut type, and the UI refuses it again. The list: `exe com scr bat cmd ps1 psm1 vbs vbe js jse wsf wsh hta msi msp msix appx lnk url pif cpl reg dll sys jar msc gadget application appref-ms`. The file is copied to a temporary folder and opened with the default program for its type, not elevated. Only a file name of the form `doc0.ext` that the build wrote can be named, never a path.
+- **A finish screen `run` or `open` of an installed file is checked at build time** against the files the package installs (INS3147), so a typo is an error and not a silent no-op. A program that is started after the install is started as the signed-in user, never elevated, also when the installer is elevated (through the user's Explorer); if that is not possible it is not started.
+- **The trial window never changes the machine** (`installo try`): no install, no program is started (a notice shows what would start), and files are opened from the source folder of the project.
+- **`https` only for addresses.** Other schemes (`http`, `file`, and so on) are rejected when the YAML is read and when `pages.json` is loaded.
+- **`run` uses the user's rights.** The command is started without a shell (no `cmd /c`, no expansion of `&` or `|`), and Installo never elevates it. `[PROPERTY]` values typed by the end user are inserted into `args` as plain text; do not hand them to a program that treats them as commands.
+- **`set` writes only public properties** that the page author names; the values are passed to the install with the other field values (and are listed in `SecureCustomProperties`). Do not use them for secrets: use a `password` field, which is hidden.
+- **Limits:** at most 64 rules per screen or page, and a `goto` chain of at most 8 screens on entering, so a loop of rules cannot hang the installer.
+
 ## Certificates and PFX files
 
 - **Prefer `.cer`.** A public certificate in the MSI holds nothing secret. A `.pfx` puts the private key in the package, protected only by the PFX password, so anyone who has the MSI can attack it offline (INS4123).
@@ -155,3 +169,16 @@ The Embedded UI can show test buttons (`test-sql`, `test-port`, `test-http`, `te
 This repository pins every third-party GitHub Action to a full commit SHA, publishes a software bill of materials (SBOM) with each release and runs with the minimum `permissions` the workflows need. The NuGet package is published only when a `NUGET_API_KEY` secret exists.
 
 **Built-in updates** (`updates`, see [Built-in updates](updates.md)): the updater verifies everything before it runs anything. The feed is accepted only with a valid detached signature (ECDSA P-256 or RSA) made with the private key that matches the public key stored in the product; the MSI must match the SHA-256 (and size) of that feed and, when the product has a `signing` section, carry a valid Authenticode signature. The package is held open by the updater while it is verified and while the installer starts, so it cannot be swapped in between. Only https is used, redirects that leave https are refused, and a lower version is refused unless the feed explicitly allows a rollback. The private key is only ever passed to `installo feed` (environment variable or file) and is never stored.
+
+## Checks and steps
+
+The `steps` run elevated (LocalSystem) on the end user's computer, and the values come from the person who runs the setup.
+
+- **Links.** A junction, symbolic link or mount point is never followed. A source entry that is a link is skipped; a destination (or a parent folder of it) that is a link stops the step. Deleting never enters a link.
+- **Refused roots.** `delete`, the destination of `copy`, `createFolder` and `writeFile` refuse a drive root, the Windows folder (and everything below it), the Program Files roots, the Users folder and a user profile root. A written out path is a build error (`INS3232`); a path from a property is checked again when the step runs, after it is expanded.
+- **Source.** The folder a `copy` reads is read as the user signed in at the computer, then written as the system. Without such a user the system reads it. Copying a folder that other people can change is a decision of the author: the content ends up in a place where it may be used by the product.
+- **Command lines.** Arguments are separated first and every argument is quoted (the rules of `CommandLineToArgvW`); a value is never pasted into a command line. A `.cmd` or `.bat` file is refused an argument with `& | < > ^ % !` or a quote. The deferred action receives its data only through `CustomActionData`.
+- **Bundled scripts.** A script of a `run` step or a `script` check is limited to 64 KB. A step script is written to the rollback journal folder (administrators and SYSTEM only), run from there and deleted. A check script runs as the installing user from a new file in that user's temp folder. `asUser` is not allowed for a bundled script.
+- **Manifest.** What each step created is recorded in `%CommonProgramFiles%\Installo\Steps` (protected DACL), so a standard user cannot add a path that uninstall would delete.
+- **Checks** change nothing on the computer. `writable` creates a temporary file and removes it. `reachable` and `script` make network calls and run code: write them as you would a script.
+

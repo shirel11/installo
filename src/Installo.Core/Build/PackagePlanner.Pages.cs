@@ -37,7 +37,7 @@ internal sealed partial class PackagePlanner
         _pages = [];
         _classicPages = [];
         var ui = _project.Ui ?? UiSpec.Default;
-        if (_project.Pages.Count == 0 && ui.Screens is not { Count: > 0 } && !FeatureScreen.Needed(_features, ui) && !ui.LaunchCustomized)
+        if (_project.Pages.Count == 0 && ui.Screens is not { Count: > 0 } && !FeatureScreen.Needed(_features, ui) && !ui.LaunchCustomized && _project.Checks.Count == 0)
         {
             return;
         }
@@ -51,7 +51,7 @@ internal sealed partial class PackagePlanner
         }
 
         _pages = _project.Pages;
-        _classicPages = [.. _pages.Select(TxPage).SelectMany(p => PageLayout.ClassicPages(p) ?? [p])];
+        _classicPages = [.. _pages.Select(TxPage).Select(FoldFlow).SelectMany(p => PageLayout.ClassicPages(p) ?? [p])];
         foreach (var field in _pages.SelectMany(p => p.Fields).Concat(screenFields))
         {
             _secureProperties.Add(field.Id);
@@ -68,6 +68,12 @@ internal sealed partial class PackagePlanner
                 // A radio button group needs a Property row (ICE34); with no default the first option is selected.
                 _generatedProperties[field.Id] = field.Options![0];
             }
+        }
+
+        // a property that a "set" action writes is public: the UI passes it to the install like a field value
+        foreach (var rule in UiBlocks.AllRules(_pages, ui).Where(r => r.Action.Kind == ButtonActionKind.Set))
+        {
+            _secureProperties.Add(rule.Action.Value);
         }
 
         if (style == UiStyle.None)
@@ -89,6 +95,22 @@ internal sealed partial class PackagePlanner
                 "Page actions (test buttons) run only in the modern UI. ui.style is classic, so the buttons are not shown.");
         }
 
+        if (ui.Screens?.Any(s => s.Flow != ScreenFlow.Both) == true)
+        {
+            Report(Severity.Info, PageBuildCodes.ClassicFlowIgnored,
+                "The 'flow' of the standard screens is used only by the modern UI. The classic dialogs (the fallback) show those screens in every setup; the custom pages keep their 'flow' there as a condition on INSTALLO_OLDER_FOUND.",
+                ui.Screens.First(s => s.Flow != ScreenFlow.Both));
+        }
+
+        foreach (var page in _pages.Where(p => p.Flow == ScreenFlow.Install))
+        {
+            if (page.Fields.Any(f => f.Type == FieldType.Password))
+            {
+                Report(Severity.Warning, PageBuildCodes.PasswordNotRemembered,
+                    $"Page '{page.Id}' is shown in a new install only and has a password field. Passwords are never remembered, so an upgrade uses the default (or the value given on the command line).", page);
+            }
+        }
+
         if (ui.Screens?.Any(s => s.Blocks is not null) == true)
         {
             Report(Severity.Info, PageBuildCodes.StandardScreenBlocks,
@@ -97,16 +119,119 @@ internal sealed partial class PackagePlanner
         }
 
         ReportClassicButtons(ui);
+        if (UiBlocks.AllRules(_pages, ui).Any())
+        {
+            var owner = _pages.Cast<object>().Concat(ui.Screens ?? []).First(o => o is PageSpec { Rules.Count: > 0 } or ScreenSpec { Rules.Count: > 0 });
+            Report(Severity.Info, PageBuildCodes.ClassicActionsIgnored,
+                "The 'actions' rules of the pages and screens run only in the modern UI. The classic dialogs (the fallback, and ui.style classic) ignore them, and silent installs show no screens.", owner);
+        }
+
+        if (UiBlocks.NewBlocksUsed(_pages, ui))
+        {
+            Report(Severity.Info, PageBuildCodes.ClassicBlocksSimplified,
+                "Buttons, dividers, callouts, lists, multiline fields and the 'appearance' of blocks are drawn only by the modern UI. The classic dialogs (the fallback, and ui.style classic) show a callout and a list as plain text, a multiline field as a one line edit box, and leave out buttons and dividers; they ignore the appearance.");
+        }
+
         if (ui.Screens?.Any(s => s.Name == FeatureScreen.Name && !s.Hidden) == true && !FeatureSpec.HasUserChoice(_features))
         {
             Report(Severity.Info, FeatureBuildCodes.FeaturesScreenNotShown,
                 "ui.screens.features is set, but no feature is both optional and visible, so the features screen is not shown. Add a feature that is not required and not hidden.");
         }
 
+        CheckFinishRuleFiles(ui);
+        CheckBundledFiles(ui);
         if (style == UiStyle.Modern)
         {
             WritePagesResource();
         }
+    }
+
+    // A file carried for "open: ${asset:Name}" must exist, be a file, and is stored inside the MSI, so a big one gets a warning.
+    private void CheckBundledFiles(UiSpec ui)
+    {
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sites = UiBlocks.AllRules(_pages, ui).Select(r => (Action: r.Action, At: (object)r))
+            .Concat(_pages.SelectMany(p => p.Buttons ?? []).Concat((ui.Screens ?? []).SelectMany(s => s.Buttons ?? [])).Where(b => b.Action is not null).Select(b => (Action: b.Action!, At: (object)b)));
+        foreach (var (action, at) in sites.Where(x => x.Action is { Kind: ButtonActionKind.Open, Bundled: true }))
+        {
+            var full = UiBlocks.ResolvePath(_project.ProjectDirectory, action.Value);
+            if (!reported.Add(full))
+            {
+                continue;
+            }
+
+            if (Directory.Exists(full))
+            {
+                Report(Severity.Error, PageBuildCodes.BundledFileProblem,
+                    $"'open' carries '{full}', which is a folder. Only one file can be carried (an HTML page with pictures or style sheets next to it would miss them); point the asset at a single file such as a PDF or a self-contained HTML file.", at);
+            }
+            else if (!File.Exists(full))
+            {
+                Report(Severity.Error, PageBuildCodes.BundledFileProblem, $"'open' carries '{full}', but the file was not found. Paths of assets are relative to the YAML file.", at);
+            }
+            else if (new FileInfo(full).Length > ScreenActionRules.BundledWarnBytes)
+            {
+                Report(Severity.Warning, PageBuildCodes.BundledFileLarge,
+                    $"'open' carries '{Path.GetFileName(full)}' ({new FileInfo(full).Length / (1024 * 1024)} MB), which is stored inside the MSI and extracted every time the installer window starts. Consider a link (open: https://...) for a large file.", at);
+            }
+        }
+    }
+
+    // On the finish screen, an "open" of an installed file and a "run" of a relative program name must name a file the package installs (never fail silently
+    // at run time), and a rule that starts the same program as ui.launchAfterInstall would start it twice.
+    private void CheckFinishRuleFiles(UiSpec ui)
+    {
+        var launch = string.IsNullOrWhiteSpace(ui.LaunchAfterInstall) ? null : FindFile(ui.LaunchAfterInstall);
+        foreach (var rule in ui.Screens?.Where(s => s.Name == "finish").SelectMany(s => s.Rules ?? []) ?? [])
+        {
+            var action = rule.Action;
+            var open = action is { Kind: ButtonActionKind.Open, Bundled: false } && !action.Value.Contains("://", StringComparison.Ordinal);
+            var run = action.Kind == ButtonActionKind.Run && IsRelativeProgram(action.Value);
+            if (!open && !run)
+            {
+                continue;
+            }
+
+            if (action.Value.Contains('['))
+            {
+                continue; // a property reference: only known at run time
+            }
+
+            var file = FindFile(action.Value);
+            if (file is null)
+            {
+                var close = ClosestInstalledFile(action.Value);
+                Report(Severity.Error, PageBuildCodes.FinishFileNotInstalled,
+                    $"The finish screen {(open ? "opens" : "runs")} '{action.Value}', which is not among the installed files.{(close is null ? "" : $" Did you mean '{close}'?")} "
+                    + "The path is relative to the install folder, for example bin\\App.exe."
+                    + (run ? " To start a program that this package does not install, give its full path." : ""), rule);
+            }
+            else if (launch is not null && ReferenceEquals(file, launch))
+            {
+                Report(Severity.Warning, PageBuildCodes.LaunchStartedTwice,
+                    $"The finish screen {(open ? "opens" : "runs")} '{action.Value}', and ui.launchAfterInstall starts the same file, so the program would start twice. Keep one of them (a checkbox field with a rule is the ordinary way).", rule);
+            }
+        }
+    }
+
+    // A "run" value that names a program relative to the install folder: not a full path, not a drive, not a property or environment reference.
+    private static bool IsRelativeProgram(string command) =>
+        !string.IsNullOrWhiteSpace(command) && !Path.IsPathRooted(command) && command.IndexOfAny([':', '%']) < 0;
+
+    private string? ClosestInstalledFile(string path)
+    {
+        var name = Path.GetFileName(path.Replace('/', '\\'));
+        var sameName = _filesByPath.Keys.Where(k => string.Equals(Path.GetFileName(k), name, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Length).FirstOrDefault();
+        if (sameName is not null)
+        {
+            return sameName;
+        }
+
+        // a typo in the file name (readme.text) or in the whole path (bin\\Tol.exe)
+        var byName = Parsing.EditDistance.Closest(name, _filesByPath.Keys.Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase)!);
+        return byName is not null
+            ? _filesByPath.Keys.Where(k => string.Equals(Path.GetFileName(k), byName, StringComparison.OrdinalIgnoreCase)).OrderBy(k => k.Length).First()
+            : Parsing.EditDistance.Closest(Names.NormalizeRelative(path), _filesByPath.Keys);
     }
 
     // The classic dialogs show only goto buttons that lead to a classic dialog (at most two). One info per screen or page that loses any.
@@ -136,6 +261,19 @@ internal sealed partial class PackagePlanner
                 $"The custom buttons of {string.Join(", ", affected)} are shown only by the modern UI: the classic dialogs (the fallback) show only a goto to a classic dialog, at most {Ui.DialogCatalog.MaxCustomButtons} per dialog.", first);
         }
     }
+
+    // The classic dialogs have no flow of their own: a page limited to a new install or an upgrade gets the matching condition on INSTALLO_OLDER_FOUND
+    // (set by FindRelatedProducts before the dialogs), joined to its own 'when'.
+    private static PageSpec FoldFlow(PageSpec page) =>
+        ScreenActionRules.FlowCondition(page.Flow) is not { } condition
+            ? page
+            : page with { When = string.IsNullOrWhiteSpace(page.When) ? condition : $"({condition}) AND ({page.When})" };
+
+    /// <summary>True when the values of the fields of install-only pages are remembered: the modern UI is used and some field qualifies.</summary>
+    private bool RememberEnabled => (_project.Ui ?? UiSpec.Default).Style == UiStyle.Modern && UiBlocks.RememberedFields(_project.Pages, _project.Ui).Count > 0;
+
+    /// <summary>Registry key (below HKLM or HKCU) where the remembered values live, as the native UI reads it: <c>Software\Manufacturer\Product\Settings</c>.</summary>
+    private string RememberKey => @"Software\" + Names.SafeFileName(_project.Product.Manufacturer) + @"\" + Names.SafeFileName(_project.Product.Name) + @"\Settings";
 
     private bool ValidatePages(IReadOnlyList<FieldSpec> screenFields)
     {
@@ -247,7 +385,7 @@ internal sealed partial class PackagePlanner
         {
             Directory.CreateDirectory(_scratchDirectory);
             var path = Path.Combine(_scratchDirectory, "installo-pages-" + Guid.NewGuid().ToString("N") + ".json");
-            File.WriteAllBytes(path, PagesJson(_pages, _project.Ui, _project.ProjectDirectory, _features, _featureSizes));
+            File.WriteAllBytes(path, PagesJson(_pages, _project.Ui, _project.ProjectDirectory, _features, _featureSizes, RememberEnabled ? RememberKey : null, _project.Checks));
             TemporaryFiles.Add(path);
             _pagesJsonPath = path;
         }
@@ -265,20 +403,24 @@ internal sealed partial class PackagePlanner
 
     /// <summary>
     /// Same as <see cref="PagesJson(IReadOnlyList{PageSpec})"/>, but <c>version</c> is 2 when a page has blocks or <paramref name="ui"/> edits
-    /// standard screens (see <c>docs/ui-blocks.md</c>), and 3 when any page or screen has <c>buttons</c>. Otherwise the output is version 1,
-    /// byte for byte as before.
+    /// standard screens (see <c>docs/ui-blocks.md</c>), 3 when any page or screen has <c>buttons</c>, and 4 when any page or screen has <c>actions</c>
+    /// rules or a block has an <c>id</c>. A file that uses none of this is version 1, byte for byte as before.
     /// </summary>
     /// <param name="pages">The pages.</param>
     /// <param name="ui">The UI settings with the screen edits, or null.</param>
     /// <param name="projectDirectory">Folder of the YAML file; image paths are resolved against it to name them img0, img1, ...</param>
     /// <param name="features">The features of the project: when the <c>features</c> screen is needed they are written as <c>features</c> (see <c>docs/ui-blocks.md</c>), otherwise ignored.</param>
     /// <param name="featureSizes">Installed bytes of the files of each feature, or null.</param>
+    /// <param name="rememberKey">Registry key (below HKLM or HKCU, as the package scope says) under which the values of the remembered fields are stored, or null for none. Written as <c>remember</c>.</param>
     internal static byte[] PagesJson(IReadOnlyList<PageSpec> pages, UiSpec? ui, string projectDirectory,
-        IReadOnlyList<FeatureSpec>? features = null, IReadOnlyDictionary<string, long>? featureSizes = null)
+        IReadOnlyList<FeatureSpec>? features = null, IReadOnlyDictionary<string, long>? featureSizes = null, string? rememberKey = null,
+        IReadOnlyList<CheckSpec>? checks = null)
     {
         var version2 = UiBlocks.Used(pages, ui, features);
-        var version = UiBlocks.ButtonsUsed(pages, ui) ? 3 : version2 ? 2 : 1;
+        _checkScripts = CheckScriptPaths(pages, ui, checks ?? [], projectDirectory);
+        var version = UiBlocks.ActionsUsed(pages, ui) || ChecksUsed(pages, ui, checks) ? 4 : UiBlocks.ButtonsUsed(pages, ui) ? 3 : version2 ? 2 : 1;
         var images = version2 ? UiBlocks.ImagePaths(pages, ui, projectDirectory) : [];
+        var docs = UiBlocks.BundledPaths(pages, ui, projectDirectory);
         using var stream = new MemoryStream();
         using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
@@ -292,6 +434,11 @@ internal sealed partial class PackagePlanner
                 json.WriteString("title", page.Title);
                 WriteIfSet(json, "description", page.Description);
                 WriteIfSet(json, "when", page.When);
+                if (page.Flow != ScreenFlow.Both)
+                {
+                    json.WriteString("flow", page.Flow.ToString().ToLowerInvariant());
+                }
+
                 if (page.Card is { } pageCard)
                 {
                     json.WriteBoolean("card", pageCard);
@@ -299,7 +446,12 @@ internal sealed partial class PackagePlanner
 
                 if (page.Buttons is { Count: > 0 })
                 {
-                    WriteButtons(json, page.Buttons);
+                    WriteButtons(json, page.Buttons, docs, projectDirectory);
+                }
+
+                if (page.Rules is { Count: > 0 })
+                {
+                    WriteRules(json, page.Rules, docs, projectDirectory);
                 }
 
                 if (page.Blocks is not null)
@@ -333,12 +485,32 @@ internal sealed partial class PackagePlanner
             json.WriteEndArray();
             if (version2 && ui?.Screens is { Count: > 0 })
             {
-                WriteScreens(json, ui, images, projectDirectory);
+                WriteScreens(json, ui, images, docs, projectDirectory);
             }
 
             if (version2 && FeatureScreen.Needed(features, ui))
             {
                 WriteFeatures(json, features!, featureSizes);
+            }
+
+            if (checks is { Count: > 0 })
+            {
+                WriteChecks(json, checks, true);
+            }
+
+            if (rememberKey is not null && UiBlocks.RememberedFields(pages, ui) is { Count: > 0 } remembered)
+            {
+                // the values of the fields of pages that an upgrade skips: the UI reads them back from the old install (see docs/ui-blocks.md, "Flows")
+                json.WriteStartObject("remember");
+                json.WriteString("key", rememberKey);
+                json.WriteStartArray("fields");
+                foreach (var field in remembered)
+                {
+                    json.WriteStringValue(field.Id);
+                }
+
+                json.WriteEndArray();
+                json.WriteEndObject();
             }
 
             if (version2 && ui?.LaunchCustomized == true)
@@ -401,6 +573,16 @@ internal sealed partial class PackagePlanner
         }
 
         WriteIfSet(json, "hint", field.Hint);
+        if (field.Type == FieldType.Multiline)
+        {
+            json.WriteNumber("rows", field.Rows ?? 3);
+        }
+
+        if (field.Checks.Count > 0)
+        {
+            WriteChecks(json, field.Checks, false);
+        }
+
         json.WriteEndObject();
     }
 

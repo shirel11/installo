@@ -1,5 +1,5 @@
 import { Button, ToggleButton, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { ArrowCounterclockwise16Regular, ArrowRedo16Regular, ArrowUndo16Regular, Open16Regular, WeatherMoon16Regular, WeatherSunny16Regular, ZoomFit16Regular } from "@fluentui/react-icons";
+import { ArrowCounterclockwise16Regular, ArrowRedo16Regular, Flash12Filled, ArrowUndo16Regular, Open16Regular, WeatherMoon16Regular, WeatherSunny16Regular, ZoomFit16Regular } from "@fluentui/react-icons";
 import { useDraggable } from "@dnd-kit/core";
 import {
   cloneElement,
@@ -20,8 +20,10 @@ import { IconButton } from "../components";
 import { str } from "../doc/model";
 import { useStudio, useT } from "../state/context";
 import { findNode, flatten, locate, type BlockNode } from "../screens/experience/blocks";
+import { flowOf, inFlow } from "../screens/experience/flow";
+import { ruleCounts } from "../screens/experience/actions";
 import { isolateRuns, stripIsolates } from "./replica";
-import { useImages } from "./useImages";
+import { imagePath, useImages } from "./useImages";
 import { useDrag } from "./dragContext";
 import { resolveTextKeys, textIn, translationPath, wholeKey } from "./textKeys";
 import { ButtonBar, ButtonShell } from "./ButtonShell";
@@ -31,11 +33,13 @@ import type { ButtonItem } from "../screens/experience/buttons";
 import { useNames } from "./names";
 import { listenForPreview } from "./previewBus";
 import { RealPreview } from "./RealPreview";
+import { TryIt } from "./TryIt";
 import { SelectionBar } from "./SelectionBar";
 import { BLOCK_ID } from "./types";
 import { builtinOf } from "./builtinParts";
 import { LAUNCH_PATH, readLaunch } from "./launch";
 import { useController } from "./useController";
+import { hiddenIn } from "./whenEval";
 
 /** Space around the window on the surface, on every side. The selection bar goes into it or flips inside the window, so a small margin is enough. */
 const PAD = 12;
@@ -93,6 +97,24 @@ const useStyles = makeStyles({
     pointerEvents: "none",
     zIndex: 3,
   },
+  // Studio chrome, not part of the installer look: the number of action rules that involve an element.
+  actionsBadge: {
+    position: "absolute",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "2px",
+    height: "16px",
+    padding: "0 5px",
+    fontSize: "10px",
+    lineHeight: "16px",
+    fontWeight: 600,
+    color: tokens.colorNeutralForegroundOnBrand,
+    backgroundColor: tokens.colorBrandBackground,
+    border: `1px solid ${HALO}`,
+    borderRadius: "8px",
+    pointerEvents: "none",
+    zIndex: 3,
+  },
   hoverChip: {
     position: "absolute",
     insetBlockEnd: "100%",
@@ -131,6 +153,7 @@ const useStyles = makeStyles({
   zoneIdle: { border: `1px dashed ${tokens.colorNeutralStroke1}`, backgroundColor: "transparent", color: tokens.colorNeutralForeground3 },
   bottom: { display: "flex", alignItems: "center", gap: "4px", flexWrap: "wrap" },
   grow: { flexGrow: 1 },
+  flowNote: { fontSize: "12px", lineHeight: "16px", paddingInline: "8px", paddingBlock: "2px", borderRadius: "10px", backgroundColor: tokens.colorNeutralBackground3, border: `1px solid ${tokens.colorNeutralStroke2}`, color: tokens.colorNeutralForeground2 },
   hint: { margin: 0, flexShrink: 0, color: tokens.colorNeutralForeground3, fontSize: "12px", lineHeight: "16px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 });
 
@@ -143,10 +166,13 @@ interface R {
 interface Rects {
   sel?: R;
   hover?: R;
+  /** The elements that have action rules, with their number. */
+  badges: { key: string; n: number; r: R }[];
   /** Size of the content box: the bounds the floating bars stay inside. */
   w: number;
   h: number;
 }
+const sameBadges = (a: Rects["badges"], b: Rects["badges"]) => a.length === b.length && a.every((x, i) => x.key === b[i]!.key && x.n === b[i]!.n && sameR(x.r, b[i]!.r));
 const sameR = (a?: R, b?: R) => (a === b) || (!!a && !!b && a.l === b.l && a.t === b.t && a.w === b.w && a.h === b.h);
 
 type ZoomMode = "fit" | 1 | 1.5;
@@ -168,7 +194,7 @@ export function Canvas() {
   const [zoomMode, setZoomMode] = useState<ZoomMode>("fit");
   const [fit, setFit] = useState(1);
   const [hover, setHover] = useState<string | null>(null);
-  const [rects, setRects] = useState<Rects>({ w: 0, h: 0 });
+  const [rects, setRects] = useState<Rects>({ badges: [], w: 0, h: 0 });
   const [editing, setEditing] = useState<{ el: HTMLElement; spec: EditSpec; label: string } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const rtl = lang === "he";
@@ -181,10 +207,12 @@ export function Canvas() {
   const textsValue = s.doc.get(["texts"]);
   const resolveText = useMemo(() => resolveTextKeys(textsValue, lang), [textsValue, lang]);
   // The logo of the welcome screen and the pictures of image blocks, read through the server.
-  const logoPath = str(s.doc.get(["ui", "logo"]));
-  const imagePaths = flatten(model).filter((n) => n.kind === "image").map((n) => str(n.raw.image));
-  const images = useImages([logoPath, ...imagePaths]);
-  const resolveImage = useCallback((path: string) => images[path.trim()], [images]);
+  const assetsValue = s.doc.get(["assets"]);
+  const logoPath = imagePath(str(s.doc.get(["ui", "logo"])) ?? "", assetsValue);
+  const iconPath = imagePath(str(s.doc.get(["product", "icon"])) ?? "", assetsValue);
+  const imagePaths = flatten(model).filter((n) => n.kind === "image").map((n) => imagePath(str(n.raw.image) ?? "", assetsValue));
+  const images = useImages([logoPath, iconPath, ...imagePaths]);
+  const resolveImage = useCallback((path: string) => images[imagePath(path, assetsValue)], [images, assetsValue]);
 
   // Zoom to fit: the window is 640 wide and 512 high, the surface leaves PAD on every side.
   useEffect(() => {
@@ -207,6 +235,10 @@ export function Canvas() {
 
   // "Test UI" in the header opens the real preview of this screen.
   useEffect(() => listenForPreview(() => setPreviewOpen(true)), []);
+
+  // The elements that have action rules get a small badge with their number.
+  const badgesRef = useRef<ReturnType<typeof ruleCounts>>([]);
+  badgesRef.current = ruleCounts(model, ctl.rules);
 
   // ---- rectangles of the hovered and the selected block, relative to the content box
   const measureChrome = useCallback(() => {
@@ -231,8 +263,12 @@ export function Canvas() {
       }
       return { l: r.left - cr.left, t: r.top - cr.top, w: r.width, h: r.height };
     };
-    const next: Rects = { sel: rel(ctl.selected), hover: hover && hover !== ctl.selected ? rel(hover) : undefined, w: cr.width, h: cr.height };
-    setRects((old) => (sameR(old.sel, next.sel) && sameR(old.hover, next.hover) && old.w === next.w && old.h === next.h ? old : next));
+    const badges = badgesRef.current.flatMap((b) => {
+      const r = rel(b.node.key);
+      return r ? [{ key: b.node.key, n: b.count, r }] : [];
+    });
+    const next: Rects = { sel: rel(ctl.selected), hover: hover && hover !== ctl.selected ? rel(hover) : undefined, badges, w: cr.width, h: cr.height };
+    setRects((old) => (sameR(old.sel, next.sel) && sameR(old.hover, next.hover) && sameBadges(old.badges, next.badges) && old.w === next.w && old.h === next.h ? old : next));
   }, [ctl.selected, hover]);
   useLayoutEffect(measureChrome);
   useEffect(() => {
@@ -405,6 +441,8 @@ export function Canvas() {
     const spec = resolveEdit(model, kind, ctl.selected, "", (path) => s.doc.get(path));
     return spec ? wholeKey(str(s.doc.get(spec.path))) : undefined;
   })();
+  // What "Try it" starts with: the flow, the language and the theme the canvas shows now.
+  const trial = { mode: ctl.flowView, language: ctl.culture, theme: dark ? ("dark" as const) : ("light" as const) };
   const invalidText = target?.invalid ? t(`designer.why.${target.invalid}` as never) : undefined;
 
   return (
@@ -430,10 +468,16 @@ export function Canvas() {
             </Tooltip>
           )}
         </div>
+        {!inFlow(flowOf(s.doc.get(model.base)), ctl.flowView) && (
+          <span className={styles.flowNote} role="status" data-flow-note="">
+            {t(ctl.flowView === "upgrade" ? "designer.flowview.note.notUpgrade" : "designer.flowview.note.notInstall")}
+          </span>
+        )}
         <span className={styles.grow} />
         <Tooltip content={t("designer.preview.tip")} relationship="description">
           <Button size="small" appearance="subtle" icon={<Open16Regular />} aria-label={t("designer.preview")} onClick={() => setPreviewOpen(true)} />
         </Tooltip>
+        <TryIt initial={trial} />
         <div className={styles.group}>
           <div className={styles.group} role="group" aria-label={t("designer.theme")}>
             <Tooltip content={t("designer.theme.light")} relationship="label">
@@ -471,13 +515,14 @@ export function Canvas() {
           <div className={styles.replica}>
             <InstallerReplica
               screen={model}
-              product={{ name: p.name || t("designer.sampleProduct"), version: sampleVersion(p.version), manufacturer: p.manufacturer || undefined, logoUrl: images[logoPath.trim()] }}
+              product={{ name: p.name || t("designer.sampleProduct"), version: sampleVersion(p.version), manufacturer: p.manufacturer || undefined, logoUrl: images[logoPath.trim()], iconUrl: images[iconPath.trim()] }}
               strings={ctl.overrides}
               resolveImage={resolveImage}
               lang={lang}
               dark={dark}
               accent={accent}
               zoom={zoom}
+              oldVersion={ctl.flowView === "upgrade" ? previousVersion(sampleVersion(p.version)) : undefined}
               launchApp={launch.path !== ""}
               launchChecked={launch.checked}
               launchText={launch.text !== "" ? launch.text : undefined}
@@ -489,6 +534,20 @@ export function Canvas() {
             />
           </div>
           <div className={styles.overlay} data-designer-overlay="">
+            {!dragging &&
+              rects.badges.map((b) => (
+                <span
+                  key={b.key}
+                  className={styles.actionsBadge}
+                  style={{ top: b.r.t - 8, ...(rtl ? { left: b.r.l - 6 } : { left: b.r.l + b.r.w - 22 }) }}
+                  role="img"
+                  aria-label={t("designer.actions.badge", { n: b.n })}
+                  data-actions-badge={b.key}
+                >
+                  <Flash12Filled />
+                  {b.n}
+                </span>
+              ))}
             {rects.hover && !dragging && !editing && (
               <div className={styles.hover} style={box(rects.hover)}>
                 {hoverNode && <span className={styles.hoverChip} dir="auto">{isolateRuns(names.blockName(hoverNode))}</span>}
@@ -539,9 +598,17 @@ export function Canvas() {
       </div>
 
       <p className={styles.hint} title={t("designer.canvas.hint")}>{t("designer.canvas.hint")}</p>
-      <RealPreview target={ctl.target} name={screenName} open={previewOpen} onOpenChange={setPreviewOpen} />
+      <RealPreview target={ctl.target} name={screenName} open={previewOpen} onOpenChange={setPreviewOpen} trial={trial} />
     </div>
   );
+}
+
+/** A version older than the one drawn, for the preview of an upgrade (the "old version" the setup found). */
+export function previousVersion(v: string): string {
+  const [major = 1, minor = 0, patch = 0] = v.split(".").map((x) => Number(x));
+  if (patch > 0) return `${major}.${minor}.${patch - 1}`;
+  if (minor > 0) return `${major}.${minor - 1}.0`;
+  return major > 0 ? `${major - 1}.9.0` : "0.0.0";
 }
 
 /** The version to draw: the project's own when it is a number, a neutral sample otherwise (`from-assembly` is only known after the build). */
@@ -612,7 +679,12 @@ function BlockShell({ info, rtl, onEdit }: { info: BlockRenderInfo; rtl: boolean
     }
   };
 
-  return cloneElement(info.element as ReactElement<Record<string, unknown>>, {
+  // A block whose condition is false in the flow that is previewed (for example "only in an upgrade" while a new install is shown) is drawn faint, still selectable.
+  const off = hiddenIn(node.when, ctl.flowView);
+  const el = info.element as ReactElement<{ style?: CSSProperties }>;
+  return cloneElement(el as ReactElement<Record<string, unknown>>, {
+    style: off ? { ...(el.props.style ?? {}), opacity: 0.35 } : el.props.style,
+    "data-flow-off": off ? "true" : undefined,
     ref: setNodeRef,
     role: "group",
     tabIndex: node.key === current ? 0 : -1,

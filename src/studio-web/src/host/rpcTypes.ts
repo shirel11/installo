@@ -54,3 +54,12 @@ export interface ResolveFilesResult {
   files: Array<{ path: string; size: number }>;
   total: number;
 }
+
+/** Params of `installo/tryUi` `{ mode, language, theme }`: starts the real installer window on the open project, so the pages, the rules and the flow can be tried before an MSI is built. Nothing is installed. */
+export interface TryUiParams {
+  /** `install` is a first install; `upgrade` makes the window behave as an upgrade (an older version found, the upgrade flow). */
+  mode: "install" | "upgrade";
+  /** A language of the project (a culture name such as `en` or `he`). */
+  language: string;
+  theme: "light" | "dark";
+}

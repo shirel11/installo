@@ -130,6 +130,57 @@ public static class NativeTables
         Text("File", 255, ColumnCategory.Formatted, nullable: true),
         Text("Name", 255, ColumnCategory.Text));
 
+    /// <summary>
+    /// Table read by <c>Installo_Checks</c> (one row per check). It is not part of <see cref="All"/>: it has no component and no scheduler/rollback pair.
+    /// Value, Expected, Message and Arguments may hold <c>[PROPERTY]</c> references, which the action replaces when the install starts.
+    /// </summary>
+    public static readonly TableDefinition Check = new("InstalloCheck",
+        Key("Check"),
+        Text("Position", 8, ColumnCategory.Text),
+        Text("Kind", 16, ColumnCategory.Text),
+        LongText("Value", ColumnCategory.Text, nullable: true),
+        LongText("Expected", ColumnCategory.Text, nullable: true),
+        LongText("Pattern", ColumnCategory.Text, nullable: true),
+        LongText("Paths", ColumnCategory.Text, nullable: true),
+        Text("Number", 16, ColumnCategory.Text, nullable: true),
+        Text("Expect", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Severity", 8, ColumnCategory.Text, set: "Error;Warning"),
+        LongText("Message", ColumnCategory.Text),
+        LongText("Condition", ColumnCategory.Text, nullable: true),
+        Text("Flow", 8, ColumnCategory.Text, set: "install;upgrade;both"),
+        Text("Binary", 72, ColumnCategory.Text, nullable: true),
+        LongText("Arguments", ColumnCategory.Text, nullable: true));
+
+    /// <summary>
+    /// Table read by the step schedulers (one row per step). Not part of <see cref="All"/> (no component). Source, Target, Content, Arguments,
+    /// Rollback, RollbackArguments and Status may hold <c>[PROPERTY]</c> references, which the scheduler turns into markers the deferred action
+    /// resolves (from the values saved at first install when a standard user repairs or removes the product).
+    /// </summary>
+    public static readonly TableDefinition Step = new("InstalloStep",
+        Key("Step"),
+        Text("Name", 32, ColumnCategory.Text),
+        Text("Stage", 1, ColumnCategory.Text, set: "0;1;2"),
+        Text("Position", 8, ColumnCategory.Text),
+        Text("On", 40, ColumnCategory.Text),
+        Text("Kind", 16, ColumnCategory.Text, set: "copy;createFolder;delete;writeFile;run;closeApp"),
+        LongText("Condition", ColumnCategory.Text, nullable: true),
+        LongText("Status", ColumnCategory.Text, nullable: true),
+        Text("FailOnError", 3, ColumnCategory.Text, set: "Yes;No"),
+        LongText("Source", ColumnCategory.Text),
+        LongText("Target", ColumnCategory.Text, nullable: true),
+        LongText("Include", ColumnCategory.Text, nullable: true),
+        LongText("Exclude", ColumnCategory.Text, nullable: true),
+        Text("Overwrite", 8, ColumnCategory.Text, set: "Always;Never;Newer"),
+        LongText("Content", ColumnCategory.Text, nullable: true),
+        Text("Encoding", 8, ColumnCategory.Text, set: "Utf8;Utf8Bom;Utf16;Ansi"),
+        LongText("Arguments", ColumnCategory.Text, nullable: true),
+        LongText("Rollback", ColumnCategory.Text, nullable: true),
+        LongText("RollbackArguments", ColumnCategory.Text, nullable: true),
+        Text("AsUser", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Remove", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Binary", 72, ColumnCategory.Text, nullable: true),
+        Text("RollbackBinary", 72, ColumnCategory.Text, nullable: true));
+
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);
 

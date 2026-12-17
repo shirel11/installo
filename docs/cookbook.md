@@ -12,6 +12,8 @@ Contents:
 - [Detailed permissions and raw SDDL](#detailed-permissions-and-raw-sddl)
 - [Scheduled task](#scheduled-task)
 - [Custom pages with a SQL test button](#custom-pages-with-a-sql-test-button)
+- [Open the release notes from the finish screen](#open-the-release-notes-from-the-finish-screen)
+- [A welcome screen with a callout, a list and a button](#a-welcome-screen-with-a-callout-a-list-and-a-button)
 - [Prerequisites: .NET and VC++](#prerequisites-net-and-vc)
 - [A custom prerequisite with detection](#a-custom-prerequisite-with-detection)
 - [A driver prerequisite](#a-driver-prerequisite)
@@ -444,6 +446,125 @@ Classic and modern UI do not offer the same things. The classic dialogs (`ui.sty
 
 With `ui.style: none` the pages are not shown at all (INS3053) but the properties still exist with their defaults.
 
+## Open the release notes from the finish screen
+
+A checkbox on the finish screen that opens a file you installed, and a link that copies the support text. Needs the modern UI, and only acts after a successful install.
+
+```yaml
+files:
+  - source: dist
+    # dist/docs/ReleaseNotes.html is installed as [INSTALLDIR]docs\ReleaseNotes.html
+ui:
+  screens:
+    finish:
+      blocks:
+        - part: resultMessage
+        - part: launchApp
+        - field: { id: OPEN_NOTES, type: checkbox, label: Open the release notes, default: 1 }
+        - link: Contact support
+          id: support
+          url: https://example.com/support
+      actions:
+        - on: next                       # the Finish button
+          when: OPEN_NOTES = "1"
+          open: docs/ReleaseNotes.html   # relative to the install folder
+        - on: click
+          target: support
+          copy: "Contoso 3-Axis Mill Controller [ProductVersion]"
+```
+
+A field can also drive the rest of the screen: `set` writes a property and the blocks that use it in `when` appear at once.
+
+```yaml
+pages:
+  - id: mode
+    title: Mode
+    blocks:
+      - field: { id: ADVANCED, type: checkbox, label: Show advanced options }
+      - field: { id: PORT, type: port, label: Port, when: ADVANCED_SHOWN = "1" }
+    actions:
+      - on: change
+        target: ADVANCED
+        set: ADVANCED_SHOWN
+        value: "[ADVANCED]"
+```
+
+See [UI blocks, Actions](ui-blocks.md#actions) for every trigger and action.
+
+## Launch the app and open the user guide, as ordinary finish elements
+
+Both are a checkbox plus a rule, nothing special. The guide is carried inside the installer, so it opens even when the package does not install it.
+
+```yaml
+assets:
+  UserGuide: docs/UserGuide.html
+ui:
+  screens:
+    finish:
+      blocks:
+        - part: resultMessage
+        - field: { id: LAUNCH_APP, type: checkbox, label: Start the application, default: "1" }
+        - field: { id: SHOW_GUIDE, type: checkbox, label: Open the user guide, default: "1" }
+      actions:
+        - on: next
+          when: LAUNCH_APP = "1"
+          run: bin/Mill.exe
+        - on: next
+          when: SHOW_GUIDE = "1"
+          open: ${asset:UserGuide}
+```
+
+The build checks that `bin/Mill.exe` is installed. Do not also set `ui.launchAfterInstall` for the same file (INS3148). Check it all with `installo try`.
+
+## Ask once at the first install, skip it in an upgrade
+
+A page that is shown in a new install only, and whose answer is restored for the upgrade:
+
+```yaml
+pages:
+  - id: toolkit
+    title: Toolkit
+    flow: install
+    fields:
+      - { id: TOOLKIT_PATH, label: Toolkit folder, type: path, required: true }
+```
+
+An upgrade skips the page, never blocks on its required field and puts the old value back in `TOOLKIT_PATH`. A password field is never remembered. See [UI blocks, Flows](ui-blocks.md#flows-a-different-path-for-a-new-install-and-an-upgrade).
+
+## A welcome screen with a callout, a list and a button
+
+A notice box, a checklist, a line and a button that opens the release notes page, all styled. `appearance` changes one block and nothing else; the modern UI draws it, the classic dialogs show the callout and the list as plain text (INS3146).
+
+```yaml
+ui:
+  screens:
+    welcome:
+      blocks:
+        - part: title
+          appearance: { size: 22, color: accent }
+        - callout: Close any running Mill session before you continue.
+          kind: warning
+          title: Before you start
+        - list: [Axis calibration is kept, Tool offsets are kept, A new profile is created]
+          marker: check
+        - divider: true
+        - button: Release notes
+          id: notes
+          style: primary
+          appearance: { radius: 12 }
+      actions:
+        - on: click
+          target: notes
+          open: https://example.com/notes
+    finish:
+      blocks:
+        - part: resultMessage
+        - text: Thank you for choosing Contoso.
+          appearance: { align: center, italic: true, color: dim }
+```
+
+A multiline field takes a few lines of free text: `field: { id: NOTES, label: Notes, type: multiline, rows: 4 }`. See [UI blocks, Appearance](ui-blocks.md#appearance) for the keys each block takes.
+
 ## Prerequisites: .NET and VC++
 
 List runtimes under `prerequisites` and Installo builds a small `setup.exe` next to the MSI. It detects what is missing, downloads and installs it, then runs the MSI. Ids come from a built-in catalog, so you do not write URLs, arguments or detection rules.
@@ -762,3 +883,37 @@ installo doctor "Acme Notes"        # or a product code or an UpgradeCode
 ```
 
 `doctor` reads, never changes: it checks that the cached MSI exists (without it repair and uninstall fail), which components lost their key path, whether two versions share the UpgradeCode, the Add/Remove Programs entry and pending restarts. Findings are INS81xx, listed in [diagnostics](diagnostics.md#ins8xxx-log-analysis-and-installed-product-check).
+
+## Copy a folder the user chose into the install folder
+
+The user points at the folder of a vendor toolkit. Setup checks that it is the right folder, copies all of it next to the product, and installs the product files in a sub folder. Uninstall removes only what setup copied.
+
+```yaml
+files:
+  - source: bin
+    target: MillPM
+
+pages:
+  - id: toolkit
+    title: Choose the Toolkit
+    fields:
+      - id: TOOLKIT_PATH
+        label: Toolkit folder
+        type: path
+        required: true
+        checks:
+          - folderExists: true
+            message: Choose an existing folder.
+          - contains: ["bin\\Toolkit.exe", "config\\*.json"]
+            message: This is not a Contoso Toolkit folder.
+
+steps:
+  - id: toolkit
+    copy: "[TOOLKIT_PATH]"
+    to: "[INSTALLDIR]"
+    on: [install, upgrade]
+    status: Copying the Contoso Toolkit
+```
+
+A silent install passes the folder with `TOOLKIT_PATH=D:\Toolkit` and fails at the start when the checks fail. An upgrade keeps the copied content and replaces the product files. See [checks and steps](steps.md).
+

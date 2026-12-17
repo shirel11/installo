@@ -4,11 +4,13 @@ import { useFocusPath } from "../components/fields";
 import { Designer, FlowStrip, useTextHistory, type Step } from "../designer";
 import type { PageActions } from "../designer/Properties";
 import { previewPending } from "../designer/previewBus";
-import { seedTexts, defaultLanguage } from "../designer/seed";
+import { seedTexts, seedLanguage } from "../designer/seed";
 import { sessionOf } from "../designer/session";
 import { useStore, useStudio, useT } from "../state/context";
 import { HIDEABLE } from "./experience/blocks";
-import { buildFlow, readPages, uniquePageId, type BuiltIn, type FlowItem } from "./experience/flow";
+import { FLOW_SCREENS, buildFlow, flowOf, inFlow, readPages, uniquePageId, type BuiltIn, type FlowItem, type FlowMode } from "./experience/flow";
+import { hiddenIn, type FlowView } from "../designer/whenEval";
+import { composeEdits } from "../doc/yamlDoc";
 
 const useStyles = makeStyles({
   // The workspace: the title, the flow strip and the designer one under the other, the designer taking the rest of the height (its panes scroll, the page does not).
@@ -57,6 +59,12 @@ export function ExperienceScreen() {
     session.step = key;
     setSelectedState(key);
   };
+  // Which flow the strip and the canvas preview. It is only a preview: nothing is written.
+  const [view, setViewState] = useState<FlowView>(session.flowView ?? "install");
+  const setView = (v: FlowView) => {
+    session.flowView = v;
+    setViewState(v);
+  };
   const [toast, setToast] = useState<{ message: string; onUndo(): void } | undefined>();
   const style = (s.doc.get(["ui", "style"]) as string | undefined) ?? "modern";
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -76,20 +84,26 @@ export function ExperienceScreen() {
   const current: FlowItem | undefined = flow.find((i) => i.key === selected);
   const nameOf = (i: FlowItem): string => (i.page ? i.page.title || i.page.id || t("experience.newPageTitle") : t(`experience.page.${i.builtIn!}`));
 
+  /** The short badge of a screen that is not part of the flow being previewed. */
+  const offOf = (mode: FlowMode, when = ""): string | undefined => {
+    if (!inFlow(mode, view)) return t(mode === "upgrade" ? "designer.flowview.badge.upgradeOnly" : "designer.flowview.badge.installOnly");
+    return hiddenIn(when, view) ? t("designer.flowview.badge.condition") : undefined;
+  };
   const stepOf = (i: FlowItem): Step => {
     if (i.page) {
-      return { key: i.key, label: nameOf(i), group: "install", page: i.page.index, tip: i.page.when ? `${t("experience.status.customWhen")} ${i.page.when}` : t("experience.status.custom") };
+      return { key: i.key, label: nameOf(i), group: "install", page: i.page.index, off: offOf(i.page.flow, i.page.when), tip: i.page.when ? `${t("experience.status.customWhen")} ${i.page.when}` : t("experience.status.custom") };
     }
     const name = i.builtIn as BuiltIn;
     const hidden = HIDEABLE.includes(name) && s.doc.get(["ui", "screens", name, "hidden"]) === true;
     const essential = !HIDEABLE.includes(name);
-    const inFlow = i.group === "flow";
+    const inList = i.group === "flow";
     return {
       key: i.key,
       label: nameOf(i),
-      group: inFlow ? "install" : "other",
+      group: inList ? "install" : "other",
       hidden,
-      locked: essential && inFlow,
+      off: FLOW_SCREENS.includes(name) ? offOf(flowOf(s.doc.get(["ui", "screens", name]))) : undefined,
+      locked: essential && inList,
       tip: hidden ? t("designer.flow.tip.hidden") : essential ? t(name === "license" ? "designer.flow.lockedLicense" : "designer.flow.locked") : t(NOTE[name]),
     };
   };
@@ -100,7 +114,7 @@ export function ExperienceScreen() {
   }
 
   // A new page is written in the language of the project, not the language the Studio is shown in.
-  const seed = seedTexts(defaultLanguage((p) => s.doc.get(p)));
+  const seed = seedTexts(seedLanguage((p) => s.doc.get(p), s.locale));
   const addPage = () => {
     history.boundary();
     store.edit((d) => d.insertItem(["pages"], { id: uniquePageId(pages), title: seed.page, blocks: [{ text: seed.text }] }));
@@ -137,6 +151,17 @@ export function ExperienceScreen() {
       setSelected(`custom:${index}`);
     });
   };
+  // "Simplify the upgrade flow": the folder screen and the pages of your own that every setup shows are proposed for new installs only.
+  const proposals = [
+    ...(HIDEABLE.includes("folder") && flowOf(s.doc.get(["ui", "screens", "folder"])) === "both" && s.doc.get(["ui", "screens", "folder", "hidden"]) !== true ? [{ key: "folder", label: t("experience.page.folder") }] : []),
+    ...pages.filter((p) => p.flow === "both").map((p) => ({ key: `custom:${p.index}`, label: p.title || p.id || t("experience.newPageTitle") })),
+  ];
+  const simplify = (keys: string[]) => {
+    history.boundary();
+    store.edit((d) => composeEdits(d.text, keys.map((k) => (x) => x.set(k === "folder" ? ["ui", "screens", "folder", "flow"] : ["pages", Number(k.slice("custom:".length)), "flow"], "install"))));
+    setView("upgrade");
+    store.notify("info", t("designer.flowview.simplified", { n: keys.length }));
+  };
   const notify = (message: string, onUndo?: () => void) => (onUndo ? showToast(message, onUndo) : store.notify("info", message));
 
   const pageActions: PageActions | undefined = current?.page
@@ -161,6 +186,10 @@ export function ExperienceScreen() {
         onMove={movePage}
         onRename={renamePage}
         onDelete={deletePage}
+        view={view}
+        onView={setView}
+        proposals={proposals}
+        onSimplify={simplify}
         toast={toast}
         onDismissToast={() => setToast(undefined)}
       />
@@ -171,9 +200,9 @@ export function ExperienceScreen() {
             <Button onClick={() => store.navigatePage("files")}>{t("designer.flow.featuresOpen")}</Button>
           </div>
         ) : current?.page ? (
-          <Designer key={current.key} target={{ kind: "page", page: current.page }} history={history} pageActions={pageActions} notify={notify} />
+          <Designer key={current.key} target={{ kind: "page", page: current.page }} history={history} pageActions={pageActions} notify={notify} flowView={view} />
         ) : (
-          <Designer key={(current ?? flow[0]!).key} target={{ kind: "standard", name: (current ?? flow[0]!).builtIn as BuiltIn }} history={history} notify={notify} />
+          <Designer key={(current ?? flow[0]!).key} target={{ kind: "standard", name: (current ?? flow[0]!).builtIn as BuiltIn }} history={history} notify={notify} flowView={view} />
         )}
       </div>
     </div>

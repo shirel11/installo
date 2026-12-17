@@ -58,7 +58,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "requirements", "drivers", "com", "instrumentation", "mergeModules", "instances", "sql", "updates", "assets", "texts");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "checks", "steps", "requirements", "drivers", "com", "instrumentation", "mergeModules", "instances", "sql", "updates", "assets", "texts");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -126,6 +126,8 @@ public static partial class ProjectParser
         var iniFiles = ReadIniFiles(ctx, map.Seq("iniFiles"), featureIds);
         var eventLogs = ReadEventLogs(ctx, map.Seq("eventLogs"), featureIds);
         var scripts = ReadScripts(ctx, map.Seq("scripts"), featureIds);
+        var checks = ReadChecks(ctx, map.Seq("checks"), true, pages);
+        var steps = ReadSteps(ctx, map.Seq("steps"));
         var requirements = ReadRequirements(ctx, map.Map("requirements"), scope);
         var drivers = ReadDrivers(ctx, map.Seq("drivers"), featureIds, scope);
         var com = ReadCom(ctx, map.Map("com"));
@@ -138,6 +140,7 @@ public static partial class ProjectParser
         // Properties the project defines: 'properties', the ids of page fields and the instance property.
         var defined = new HashSet<string>(properties.Keys, StringComparer.Ordinal);
         defined.UnionWith(fieldIds);
+        defined.UnionWith(ctx.SetProperties);
         if (instances.Property.Length > 0)
         {
             defined.Add(instances.Property);
@@ -170,6 +173,8 @@ public static partial class ProjectParser
             IniFiles = iniFiles,
             EventLogs = eventLogs,
             Scripts = scripts,
+            Checks = checks,
+            Steps = steps,
             Requirements = requirements,
             Drivers = drivers,
             Com = com,
@@ -488,10 +493,11 @@ public static partial class ProjectParser
             return new UpgradeSpec();
         }
 
-        var map = new MapReader(ctx, node, "upgrade", "allowDowngrade", "allowSameVersionUpgrade", "baseline");
+        var map = new MapReader(ctx, node, "upgrade", "allowDowngrade", "allowSameVersionUpgrade", "baseline", "replace");
         return new UpgradeSpec(map.Bool("allowDowngrade", false), map.Bool("allowSameVersionUpgrade", false))
         {
             Baseline = map.String("baseline"),
+            Replace = map.Enum("replace", UpgradeReplace.All),
         };
     }
 

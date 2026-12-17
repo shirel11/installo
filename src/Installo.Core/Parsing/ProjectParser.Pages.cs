@@ -43,10 +43,11 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "pages[]", "id", "title", "description", "when", "fields", "actions", "blocks", "buttons", "card");
+        var map = new MapReader(ctx, node, "pages[]", "id", "title", "description", "when", "fields", "actions", "blocks", "buttons", "card", "flow");
         var id = map.String("id", required: true);
         var title = map.String("title", required: true);
         var when = ReadPageCondition(ctx, map, "when");
+        var flow = ReadFlow(ctx, map, null);
         var valid = true;
         if (id is not null)
         {
@@ -70,15 +71,27 @@ public static partial class ProjectParser
         var buttons = ReadButtons(ctx, map.Seq("buttons"), null);
         if (blocksNode is not null)
         {
-            if (fieldsNode is not null || actionsNode is not null)
+            if (fieldsNode is not null)
             {
                 ctx.Error(PageParseCodes.FieldsAndBlocks,
-                    $"Page '{id ?? "?"}' gives 'blocks' together with 'fields' or 'actions'. Use one of them: put the fields and actions inside 'blocks' as field and action blocks.",
+                    $"Page '{id ?? "?"}' gives 'blocks' together with 'fields'. Use one of them: put the fields inside 'blocks' as field blocks (and the test buttons as action blocks).",
+                    map.Get("blocks")!);
+            }
+
+            // 'actions' of a page with blocks holds rules (items with 'on'); an item that is an old test button (label, run) belongs in the blocks
+            var oldButtons = actionsNode?.Children.OfType<YamlMappingNode>().Any(a => a.Children.Keys.OfType<YamlScalarNode>().All(k => k.Value != "on")
+                && a.Children.Keys.OfType<YamlScalarNode>().Any(k => k.Value is "label" or "run")) == true;
+            if (oldButtons)
+            {
+                ctx.Error(PageParseCodes.FieldsAndBlocks,
+                    $"Page '{id ?? "?"}' gives 'blocks' together with test buttons in 'actions'. Put the test buttons inside 'blocks' as action blocks; 'actions' on a page with blocks holds rules (items with 'on').",
                     map.Get("blocks")!);
             }
 
             var scope = new BlockScope(null, fieldIds);
             var blocks = ReadBlocks(ctx, blocksNode, scope, 1, false);
+            var rules = oldButtons ? null : ReadRules(ctx, actionsNode, scope);
+            WarnButtonsWithoutRule(ctx, scope, rules);
             if (blocksNode.Children.Count == 0)
             {
                 ctx.Error(PageParseCodes.EmptyPage, $"Page '{id ?? "?"}' needs at least one entry in 'blocks'.", blocksNode);
@@ -86,7 +99,7 @@ public static partial class ProjectParser
 
             return id is null || title is null || !valid
                 ? null
-                : ctx.At(new PageSpec(id, title, map.String("description"), when, scope.Fields, scope.Actions, blocks, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true) }, node);
+                : ctx.At(new PageSpec(id, title, map.String("description"), when, scope.Fields, scope.Actions, blocks, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true), Rules = rules, Flow = flow }, node);
         }
 
         if (fieldsNode is not null)
@@ -110,6 +123,13 @@ public static partial class ProjectParser
         {
             foreach (var actionItem in actionsNode.Children)
             {
+                if (actionItem is YamlMappingNode ruleNode && ruleNode.Children.Keys.OfType<YamlScalarNode>().Any(k => k.Value == "on"))
+                {
+                    ctx.Error(ActionParseCodes.RuleOnFieldsPage,
+                        $"Page '{id ?? "?"}' is written with 'fields', where 'actions' are the old test buttons. Rules (an item with 'on') need a page written with 'blocks': move the fields into 'blocks' as field blocks.", ruleNode);
+                    continue;
+                }
+
                 if (ReadPageAction(ctx, actionItem) is { } action)
                 {
                     actions.Add(action);
@@ -119,7 +139,7 @@ public static partial class ProjectParser
 
         return id is null || title is null || !valid
             ? null
-            : ctx.At(new PageSpec(id, title, map.String("description"), when, fields, actions, null, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true) }, node);
+            : ctx.At(new PageSpec(id, title, map.String("description"), when, fields, actions, null, buttons) { Card = map.Get("card") is null ? null : map.Bool("card", true), Flow = flow }, node);
     }
 
     private static string? ReadPageCondition(ParseContext ctx, MapReader map, string key)
@@ -137,15 +157,21 @@ public static partial class ProjectParser
         return text;
     }
 
-    private static FieldSpec? ReadField(ParseContext ctx, YamlNode item, ISet<string> fieldIds)
+    private static FieldSpec? ReadField(ParseContext ctx, YamlNode item, ISet<string> fieldIds) => ReadFieldCore(ctx, item, fieldIds, false, out _);
+
+    /// <summary>Reads one field. In a <c>field</c> block (<paramref name="inBlock"/>) its map may also carry the <c>appearance</c> of the block.</summary>
+    private static FieldSpec? ReadFieldCore(ParseContext ctx, YamlNode item, ISet<string> fieldIds, bool inBlock, out BlockAppearance? appearance)
     {
+        appearance = null;
         if (!AsMap(ctx, item, "pages[].fields", out var node))
         {
             return null;
         }
 
-        var map = new MapReader(ctx, node, "pages[].fields[]", "id", "label", "type", "default", "required", "when", "options",
-            "pattern", "min", "max", "hint");
+        var map = new MapReader(ctx, node, "pages[].fields[]", inBlock
+            ? ["id", "label", "type", "default", "required", "when", "options", "pattern", "min", "max", "hint", "rows", "checks", "appearance"]
+            : ["id", "label", "type", "default", "required", "when", "options", "pattern", "min", "max", "hint", "rows", "checks"]);
+        appearance = ReadAppearance(ctx, map.Get("appearance"), BlockKind.Field);
         var id = map.String("id", required: true);
         var type = map.Enum("type", FieldType.Text);
         var label = map.String("label");
@@ -205,6 +231,23 @@ public static partial class ProjectParser
         }
 
         CheckDefault(ctx, map, type, defaultValue, min, max);
+        int? rows = null;
+        if (map.Get("rows") is { } rowsNode)
+        {
+            if (type != FieldType.Multiline)
+            {
+                ctx.Warning(PageParseCodes.OptionIgnored, $"'rows' is only used by type multiline and is ignored for type {MapReader.Display(type)}.", rowsNode);
+            }
+            else if (rowsNode is YamlScalarNode { Value: { } rowsText } && int.TryParse(rowsText, NumberStyles.None, CultureInfo.InvariantCulture, out var rowCount) && rowCount is >= 2 and <= 8)
+            {
+                rows = rowCount;
+            }
+            else
+            {
+                ctx.Error(AppearanceParseCodes.InvalidRows, "'rows' must be a whole number from 2 to 8.", rowsNode);
+            }
+        }
+
         if (pattern is not null)
         {
             try
@@ -226,7 +269,7 @@ public static partial class ProjectParser
 
         return id is null || !valid
             ? null
-            : new FieldSpec(id, label ?? id, type, defaultValue, required, when, type == FieldType.Choice ? options : null, pattern, min, max, hint);
+            : new FieldSpec(id, label ?? id, type, defaultValue, required, when, type == FieldType.Choice ? options : null, pattern, min, max, hint) { Rows = rows, Checks = ReadChecks(ctx, map.Seq("checks"), false, null) };
     }
 
     private static string? CheckboxDefault(ParseContext ctx, string text, YamlNode node)

@@ -9,6 +9,7 @@ import { RegistryPage } from "./RegistryPage";
 import { ScriptsPage } from "./ScriptsPage";
 import { ServicesPage } from "./ServicesPage";
 import { TasksPage } from "./TasksPage";
+import { StepsPage } from "../steps/StepsPage";
 import { UpgradesPage } from "./UpgradesPage";
 
 /** The screen of a System changes page. */
@@ -30,6 +31,8 @@ export function SystemPage({ id }: { id: PageId }) {
       return <DriversPage />;
     case "upgrades":
       return <UpgradesPage />;
+    case "steps":
+      return <StepsPage />;
     case "iis":
       return <IisPage />;
     case "sql":

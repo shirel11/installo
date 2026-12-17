@@ -289,6 +289,38 @@ UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 }  // namespace sqlremove
+namespace installdir {
+// Major upgrade: proposes the install folder of the installed older version (sets INSTALLDIR). Never fails the install.
+UINT Inherit(MSIHANDLE h);
+// The valid product codes of a ';' separated list (the value of INSTALLO_OLDER_FOUND). Exposed for tests.
+std::vector<std::wstring> ProductCodes(const std::wstring& found);
+// The folder with a trailing backslash, or empty when it is not a usable absolute path (drive or UNC, no control or wildcard characters). Exposed for tests.
+std::wstring NormalizeLocation(const std::wstring& location);
+}  // namespace installdir
 UINT Commit(MSIHANDLE h);
+
+// Helpers of common.cpp that the step scheduler (steps.cpp) shares with the generic scheduler.
+namespace internal {
+std::wstring NewToken();
+std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs);
+std::wstring FetchString(MSIHANDLE record, unsigned field);
+std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name);
+void AppendCommitRecord(MSIHANDLE h, const Record& record);
+// The rollback journal folder (created with its protected DACL when missing) and any other folder that only administrators and SYSTEM may use.
+std::wstring JournalDirectory();
+void ProtectedDirectory(const std::wstring& path);
+}  // namespace internal
+
+// Steps (steps.cpp): scheduler per stage (before the files, after the files, end), execute and rollback.
+namespace steps {
+UINT ScheduleBefore(MSIHANDLE h);
+UINT ScheduleAfter(MSIHANDLE h);
+UINT ScheduleEnd(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+}  // namespace steps
+
+// Checks at install start (checks.cpp): immediate, runs the "checks" of the YAML with the shared check engine.
+UINT RunChecks(MSIHANDLE h);
 
 }  // namespace installo
