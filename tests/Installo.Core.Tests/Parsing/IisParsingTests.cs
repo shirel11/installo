@@ -183,4 +183,64 @@ public class IisParsingTests
     [Fact]
     public void Unknown_feature_is_rejected() =>
         AssertError("iis:\n  appPools:\n    - { name: P, feature: Nope }", ParseCodes.UnknownFeature, 10);
+
+    [Fact]
+    public void Site_and_application_settings_parse()
+    {
+        var r = Parse("""
+            iis:
+              sites:
+                - name: Acme
+                  path: web
+                  bindings: [ { port: 8080 } ]
+                  authentication: { anonymous: false, windows: true }
+                  defaultDocuments: [index.html, default.htm]
+                  compression: { static: true }
+                  requestLimits: { maxAllowedContentLength: 104857600, maxUrl: 4096 }
+                  handlers:
+                    - { name: Reports, path: "*.report", type: "Acme.Reports, Acme", resourceType: file }
+                  modules:
+                    - { name: Audit, type: "Acme.Audit, Acme", preCondition: managedHandler }
+                  rewriteRules:
+                    - name: Https
+                      url: "(.*)"
+                      action: redirect
+                      to: "https://{HTTP_HOST}/{R:1}"
+                      redirectType: found
+                      stopProcessing: true
+                      conditions: [ { input: "{HTTPS}", pattern: "^OFF$" } ]
+              applications:
+                - { site: Default Web Site, path: /acme, physicalPath: web, authentication: { anonymous: true } }
+            """);
+        Assert.Empty(r.Diagnostics);
+        var s = r.Project!.Iis.Sites[0].Settings;
+        Assert.Equal((false, true, (bool?)null), (s.AnonymousAuthentication, s.WindowsAuthentication, s.BasicAuthentication));
+        Assert.Equal(["index.html", "default.htm"], s.DefaultDocuments);
+        Assert.Equal((true, (bool?)null), (s.StaticCompression, s.DynamicCompression));
+        Assert.Equal((104857600L, 4096L, (long?)null), (s.MaxAllowedContentLength, s.MaxUrl, s.MaxQueryString));
+        Assert.Equal(("*", "file"), (s.Handlers[0].Verb, s.Handlers[0].ResourceType));
+        Assert.Equal("managedHandler", s.Modules[0].PreCondition);
+        var rule = s.RewriteRules[0];
+        Assert.Equal(("redirect", "found", true, true), (rule.Action, rule.RedirectType, rule.StopProcessing, rule.IgnoreCase));
+        Assert.Equal(new IisRewriteConditionSpec("{HTTPS}", "^OFF$"), Assert.Single(rule.Conditions));
+        Assert.Equal(true, r.Project.Iis.Applications[0].Settings.AnonymousAuthentication);
+        Assert.True(r.Project.Iis.Applications[0].Settings.Handlers.Count == 0 && !r.Project.Iis.Applications[0].Settings.IsEmpty);
+    }
+
+    [Theory]
+    [InlineData("requestLimits: { maxUrl: 0 }")]
+    [InlineData("requestLimits: { maxUrl: 4294967296 }")]
+    [InlineData("defaultDocuments: [web/index.html]")]
+    [InlineData("defaultDocuments: [a.html, A.html]")]
+    [InlineData("handlers: [ { name: H, path: '*.x' } ]")]
+    [InlineData("modules: [ { name: M, type: T }, { name: m, type: T } ]")]
+    public void Bad_settings_are_reported(string setting) =>
+        Assert.Contains(Parse($"iis:\n  sites:\n    - {{ name: S, path: w, bindings: [{{ port: 80 }}], {setting} }}").Diagnostics, d => d.Code == IisParseCodes.InvalidIisSetting);
+
+    [Theory]
+    [InlineData("{ name: R, url: x, action: redirect }")]
+    [InlineData("{ name: R, url: x, action: abortRequest, to: y }")]
+    [InlineData("{ name: R, url: x, to: y, redirectType: found }")]
+    public void Bad_rewrite_rules_are_reported(string rule) =>
+        AssertError($"iis:\n  sites:\n    - {{ name: S, path: w, bindings: [{{ port: 80 }}], rewriteRules: [ {rule} ] }}", IisParseCodes.InvalidRewriteRule, 10);
 }

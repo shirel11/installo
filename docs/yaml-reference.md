@@ -1197,6 +1197,13 @@ Used by: `iis.sites`.
 | `bindings` | list of object ([iisBinding](#iisbinding)) | yes | - | at least 1 item(s) | Bindings of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it). |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 
@@ -1216,6 +1223,110 @@ Used by: `iis.sites.bindings`.
 
 No other keys are allowed.
 
+## iisAuthentication
+
+Used by: `iis.sites.authentication`, `iis.applications.authentication`.
+
+Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `anonymous` | boolean | no | - | - | Anonymous authentication. |
+| `windows` | boolean | no | - | - | Windows authentication (needs the IIS-WindowsAuthentication feature). |
+| `basic` | boolean | no | - | - | Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only). |
+
+No other keys are allowed.
+
+## iisCompression
+
+Used by: `iis.sites.compression`, `iis.applications.compression`.
+
+Compression of responses. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `static` | boolean | no | - | - | Compress static files (needs IIS-HttpCompressionStatic). |
+| `dynamic` | boolean | no | - | - | Compress dynamic responses (needs IIS-HttpCompressionDynamic). |
+
+No other keys are allowed.
+
+## iisRequestLimits
+
+Used by: `iis.sites.requestLimits`, `iis.applications.requestLimits`.
+
+Request filtering limits. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `maxAllowedContentLength` | integer | no | - | - | Largest request body in bytes (IIS default 30000000). |
+| `maxUrl` | integer | no | - | - | Longest URL (IIS default 4096). |
+| `maxQueryString` | integer | no | - | - | Longest query string (IIS default 2048). |
+
+No other keys are allowed.
+
+## iisHandler
+
+Used by: `iis.sites.handlers`, `iis.applications.handlers`.
+
+A handler mapping. Needs type or modules.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `path` | string | yes | - | min length 1 | Request path pattern such as *.acme. |
+| `verb` | string | no | `"*"` | - | Verbs, * for all. |
+| `type` | string | no | - | - | Managed handler type such as Acme.Handler, Acme. |
+| `modules` | string | no | - | - | Native modules such as IsapiModule or FastCgiModule. |
+| `scriptProcessor` | string | no | - | - | Script processor for IsapiModule or FastCgiModule. |
+| `resourceType` | enum | no | - | `unspecified`, `file`, `directory`, `either` | What the path must be on disk. |
+| `preCondition` | string | no | - | - | Precondition such as integratedMode. |
+
+No other keys are allowed.
+
+## iisModule
+
+Used by: `iis.sites.modules`, `iis.applications.modules`.
+
+A managed module.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `type` | string | yes | - | min length 1 | Type such as Acme.Audit, Acme. |
+| `preCondition` | string | no | - | - | Precondition such as managedHandler. |
+
+No other keys are allowed.
+
+## iisRewriteRule
+
+Used by: `iis.sites.rewriteRules`, `iis.applications.rewriteRules`.
+
+A URL Rewrite rule (inbound).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `url` | string | yes | - | min length 1 | Regular expression matched against the URL path, for example (.*). |
+| `action` | enum | no | `"rewrite"` | `rewrite`, `redirect`, `abortRequest` | What a match does. |
+| `to` | string | no | - | - | Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest. |
+| `redirectType` | enum | no | `"permanent"` | `permanent`, `found`, `seeOther`, `temporary` | Redirect only: the status code (301, 302, 303, 307). |
+| `ignoreCase` | boolean | no | `true` | - | Match case-insensitively. |
+| `appendQueryString` | boolean | no | `true` | - | Keep the query string on the target. |
+| `stopProcessing` | boolean | no | `false` | - | Stop processing further rules when this one matches. |
+| `conditions` | list of object | no | - | - | Conditions that must all match. |
+
+No other keys are allowed.
+
+### iisRewriteRule.conditions[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `input` | string | yes | - | - | Server variable such as {HTTPS}. |
+| `pattern` | string | yes | - | - | Regular expression. |
+| `negate` | boolean | no | `false` | - | Match when the pattern does not. |
+
+No other keys are allowed.
+
 ## iisApplication
 
 Used by: `iis.applications`.
@@ -1229,6 +1340,13 @@ Used by: `iis.applications`.
 | `type` | enum | no | `"application"` | `application`, `virtualDirectory` | application, or a virtual directory below the root application of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | An application or virtual directory with this path that exists before the install: fail or reuse. |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 

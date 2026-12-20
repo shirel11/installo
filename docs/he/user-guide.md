@@ -694,6 +694,7 @@ properties:
 
 - סקריפטים רצים כברירת מחדל כ-LocalSystem, וסקריפט שנכשל מחזיר את ההתקנה לאחור. לעבודה עם תיקיות ועם בחירות של המשתמש עדיף להשתמש ב[שלבי התקנה](#בדיקות-ושלבי-התקנה).
 - את IIS צריך להפעיל לפני ההתקנה. ‏SQL צריך שרת שנגיש מהמחשב שבו מתקינים; סיסמאות מגיעות ממאפיינים מוסתרים ואף פעם לא נשמרות.
+- אתר או אפליקציה של IIS יכולים גם לקבוע אימות (authentication), מסמכי ברירת מחדל, דחיסה, מגבלות בקשה, handlers, ‏modules וכללי URL Rewrite. ראו [IIS](../iis.md#site-and-application-settings).
 - סקריפט SQL יכול לכלול סקריפט `rollback` שרץ כשההתקנה נכשלת, לרוץ פעם אחת לכל `version` (נרשם בטבלה במסד הנתונים), לדלג כשהמסד לא קיים (`ifDatabaseExists`) ולחזור על batch עם `GO n`. ראו [SQL scripts](../sql.md#run-once-per-version).
 - כלל חומת אש יכול גם לחסום (`action: block`), לטפל ב-ICMP (‏`protocol: icmpv4` עם `icmpTypes: "8:*"`), לחול על שירות אחד (`service:`) ולהגביל כתובות מקומיות, סוגי ממשקים ו-edge traversal. ראו [Cookbook](../cookbook.md#windows-service-with-a-virtual-account-and-firewall).
 - עריכת קובץ הגדרות יכולה גם לוודא שערך קיים (`action: ensure`, נכתב רק כשהוא חסר), להוסיף פריט למערך או אלמנט XML ‏(`add`) ולמחוק ערך (`remove`). נתיבי XPath יכולים להשתמש ב-`namespaces`. ראו [Cookbook](../cookbook.md#add-ensure-and-remove-config-entries).

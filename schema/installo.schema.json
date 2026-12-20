@@ -1221,7 +1221,14 @@
         "appPool": { "type": "string", "description": "Application pool of the site (a pool of this section or an existing one). Omit for the IIS default." },
         "bindings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/iisBinding" }, "description": "Bindings of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it)." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
       }
     },
     "iisApplication": {
@@ -1235,7 +1242,100 @@
         "appPool": { "type": "string", "description": "Application pool (applications only). Omit to use the pool of the site." },
         "type": { "enum": ["application", "virtualDirectory"], "default": "application", "description": "application, or a virtual directory below the root application of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "An application or virtual directory with this path that exists before the install: fail or reuse." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
+      }
+    },
+    "iisAuthentication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.",
+      "properties": {
+        "anonymous": { "type": "boolean", "description": "Anonymous authentication." },
+        "windows": { "type": "boolean", "description": "Windows authentication (needs the IIS-WindowsAuthentication feature)." },
+        "basic": { "type": "boolean", "description": "Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only)." }
+      }
+    },
+    "iisCompression": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Compression of responses. Omit a key to keep what IIS has.",
+      "properties": {
+        "static": { "type": "boolean", "description": "Compress static files (needs IIS-HttpCompressionStatic)." },
+        "dynamic": { "type": "boolean", "description": "Compress dynamic responses (needs IIS-HttpCompressionDynamic)." }
+      }
+    },
+    "iisRequestLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Request filtering limits. Omit a key to keep what IIS has.",
+      "properties": {
+        "maxAllowedContentLength": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Largest request body in bytes (IIS default 30000000)." },
+        "maxUrl": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest URL (IIS default 4096)." },
+        "maxQueryString": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest query string (IIS default 2048)." }
+      }
+    },
+    "iisHandler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path"],
+      "description": "A handler mapping. Needs type or modules.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "path": { "type": "string", "minLength": 1, "description": "Request path pattern such as *.acme." },
+        "verb": { "type": "string", "default": "*", "description": "Verbs, * for all." },
+        "type": { "type": "string", "description": "Managed handler type such as Acme.Handler, Acme." },
+        "modules": { "type": "string", "description": "Native modules such as IsapiModule or FastCgiModule." },
+        "scriptProcessor": { "type": "string", "description": "Script processor for IsapiModule or FastCgiModule." },
+        "resourceType": { "enum": ["unspecified", "file", "directory", "either"], "description": "What the path must be on disk." },
+        "preCondition": { "type": "string", "description": "Precondition such as integratedMode." }
+      }
+    },
+    "iisModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "description": "A managed module.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "type": { "type": "string", "minLength": 1, "description": "Type such as Acme.Audit, Acme." },
+        "preCondition": { "type": "string", "description": "Precondition such as managedHandler." }
+      }
+    },
+    "iisRewriteRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "description": "A URL Rewrite rule (inbound).",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "url": { "type": "string", "minLength": 1, "description": "Regular expression matched against the URL path, for example (.*)." },
+        "action": { "enum": ["rewrite", "redirect", "abortRequest"], "default": "rewrite", "description": "What a match does." },
+        "to": { "type": "string", "description": "Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest." },
+        "redirectType": { "enum": ["permanent", "found", "seeOther", "temporary"], "default": "permanent", "description": "Redirect only: the status code (301, 302, 303, 307)." },
+        "ignoreCase": { "type": "boolean", "default": true, "description": "Match case-insensitively." },
+        "appendQueryString": { "type": "boolean", "default": true, "description": "Keep the query string on the target." },
+        "stopProcessing": { "type": "boolean", "default": false, "description": "Stop processing further rules when this one matches." },
+        "conditions": {
+          "type": "array",
+          "description": "Conditions that must all match.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input", "pattern"],
+            "properties": {
+              "input": { "type": "string", "description": "Server variable such as {HTTPS}." },
+              "pattern": { "type": "string", "description": "Regular expression." },
+              "negate": { "type": "boolean", "default": false, "description": "Match when the pattern does not." }
+            }
+          }
+        }
       }
     },
     "firewallRule": {

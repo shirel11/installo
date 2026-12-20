@@ -1,6 +1,6 @@
 namespace Installo.Core.Parsing;
 
-/// <summary>Diagnostic codes of the <c>iis:</c> section (INS1090 to INS1099).</summary>
+/// <summary>Diagnostic codes of the <c>iis:</c> section (INS1090 to INS1095, INS1295 and INS1296).</summary>
 public static class IisParseCodes
 {
     /// <summary>An application pool is not valid (name, runtime, pipeline, identity, start mode or a time value).</summary>
@@ -20,4 +20,10 @@ public static class IisParseCodes
 
     /// <summary>Warning: a pool runs as LocalSystem.</summary>
     public const string PoolRunsAsLocalSystem = "INS1095";
+
+    /// <summary>A setting of a site or application is not valid (authentication, default documents, compression, request limits, handlers or modules).</summary>
+    public const string InvalidIisSetting = "INS1295";
+
+    /// <summary>A URL Rewrite rule is not valid (a missing or extra 'to', or a redirect type on a rule that does not redirect).</summary>
+    public const string InvalidRewriteRule = "INS1296";
 }

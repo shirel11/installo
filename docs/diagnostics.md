@@ -244,6 +244,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1292"></a>`INS1292` | Error | A firewall rule sets `edgeTraversal` but is not an inbound allow rule. |
 | <a id="ins1293"></a>`INS1293` | Error | A config edit has `namespaces` on a JSON file, or a prefix or URI that is not valid. |
 | <a id="ins1294"></a>`INS1294` | Error | A config edit's `action` does not fit its path or value: a JSON pointer ending in `-` outside a set edit, an XML ensure edit whose XPath is not a simple absolute path, or an XML add edit whose value is not one element. |
+| <a id="ins1295"></a>`INS1295` | Error | A setting of an IIS site or application is not valid (authentication, default documents, compression, request limits, handlers or modules), or is listed twice. |
+| <a id="ins1296"></a>`INS1296` | Error | A URL Rewrite rule is not valid: a rewrite or redirect without `to`, an abortRequest with `to`, or `redirectType` on a rule that does not redirect. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -452,6 +454,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4130"></a>`INS4130` | Info | A site looks like an ASP.NET Core app. IIS needs the ASP.NET Core Hosting Bundle (the ASP.NET Core Module) on the target computer. The prerequisite catalog has the runtime only, so add the bundle as a custom prerequisite (see [IIS hosting](iis.md)). |
 | <a id="ins4131"></a>`INS4131` | Info | IIS must be turned on before the package is installed. The message lists the DISM feature names. |
 | <a id="ins4132"></a>`INS4132` | Warning | An ASP.NET Core site uses an application pool with a managed runtime. Use `managedRuntime: none`. |
+| <a id="ins4133"></a>`INS4133` | Info | URL Rewrite rules need the IIS URL Rewrite module on the target computer. |
 | <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
 | <a id="ins4120"></a>`INS4120` | Warning | A certificate is added to `LocalMachine\Root`: every user and service on the machine trusts everything it issues. |
 | <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |

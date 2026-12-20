@@ -284,8 +284,20 @@ std::vector<Binding> ParseBindings(const std::wstring& text);
 std::wstring BindingInformation(const Binding& binding);
 // Minutes as an IIS time span ("00:20:00", "1.05:00:00"). Exposed for tests.
 std::wstring TimeSpanFromMinutes(unsigned minutes);
-// Puts records in execution order: save record first, then pools, sites, applications, virtual directories (reversed for removals). Exposed for tests.
+// Puts records in execution order: save record first, then pools, sites, applications, virtual directories, settings (reversed for removals).
+// Exposed for tests.
 void OrderRecords(std::vector<Record>& records);
+// One setting of a Config row (Section and Setting columns, see iis.cpp).
+struct Setting {
+    std::wstring section;                                         // allowed configuration section
+    std::wstring op;                                              // set or add
+    std::wstring element;                                         // child element path below the section ("" is the section itself)
+    std::wstring itemName;                                        // add: element name of the new collection item (add or rule)
+    bool first = false;                                           // add: insert the item in front of the others
+    std::vector<std::pair<std::wstring, std::wstring>> values;    // set: one attribute; add: the key attribute first, then the others
+};
+// Parses and validates the Section and Setting columns. Exposed for tests.
+Setting ParseSetting(const std::wstring& section, const std::wstring& setting);
 }  // namespace iis
 namespace sql {
 // SQL Server scripts through ODBC (sql.cpp). Install and repair scripts run after InstallFiles, see sqlremove for uninstall scripts.

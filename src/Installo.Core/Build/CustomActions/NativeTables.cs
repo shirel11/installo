@@ -97,7 +97,7 @@ public static class NativeTables
     public static readonly TableDefinition Iis = new("InstalloIis",
         Key("Iis"),
         ComponentColumn(),
-        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir"),
+        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir;Config"),
         Text("Name", 255, ColumnCategory.Text),
         Text("Path", 255, ColumnCategory.Text, nullable: true),
         Text("PhysicalPath", 255, ColumnCategory.Formatted, nullable: true),
@@ -112,7 +112,9 @@ public static class NativeTables
         Text("IdleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleAt", 255, ColumnCategory.Text, nullable: true),
-        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
+        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"),
+        Text("Section", 128, ColumnCategory.Text, nullable: true),
+        LongText("Setting", ColumnCategory.Text, nullable: true));
 
     /// <summary>
     /// Table read by the SQL schedulers (one row per script, with its connection settings). Server, Database and User may hold <c>[PROPERTY]</c> references;

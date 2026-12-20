@@ -680,6 +680,35 @@ static void IisTests() {
     iis::OrderRecords(remove);
     Report(remove[0].Get(L"Kind") == L"VDir" && remove[1].Get(L"Kind") == L"App" && remove[2].Get(L"Kind") == L"Site" && remove[3].Get(L"Kind") == L"Pool",
            "iis: removal order is the reverse");
+
+    std::vector<Record> settings{make(L"install", L"Config", L"s"), make(L"install", L"Site", L"s")};
+    iis::OrderRecords(settings);
+    Report(settings[0].Get(L"Kind") == L"Site" && settings[1].Get(L"Kind") == L"Config", "iis: settings come after their site");
+    std::vector<Record> unsettings{make(L"remove", L"Site", L"s"), make(L"remove", L"Config", L"s")};
+    iis::OrderRecords(unsettings);
+    Report(unsettings[0].Get(L"Kind") == L"Config", "iis: settings are removed before their site");
+
+    const wchar_t* anonymous = L"system.webServer/security/authentication/anonymousAuthentication";
+    const iis::Setting set = iis::ParseSetting(anonymous, L"set||enabled=false");
+    Report(set.op == L"set" && set.element.empty() && set.values.size() == 1 && set.values[0].first == L"enabled" && set.values[0].second == L"false",
+           "iis: a set setting");
+    const iis::Setting limits = iis::ParseSetting(L"system.webServer/security/requestFiltering", L"set|requestLimits|maxUrl=4096");
+    Report(limits.element == L"requestLimits" && limits.values[0].second == L"4096", "iis: a set setting of a child element");
+    const iis::Setting rule = iis::ParseSetting(L"system.webServer/rewrite/rules",
+                                                L"add||rule|end|name=Https|stopProcessing=true|match/url=(.*)%7Cx%25|conditions/#0/input={HTTPS}|conditions/#0/pattern=off");
+    Report(rule.itemName == L"rule" && !rule.first && rule.values.size() == 5 && rule.values[0].second == L"Https" && rule.values[2].first == L"match/url" &&
+               rule.values[2].second == L"(.*)|x%" && rule.values[3].first == L"conditions/#0/input",
+           "iis: a rewrite rule with an escaped pattern and a condition");
+    const iis::Setting document = iis::ParseSetting(L"system.webServer/defaultDocument", L"add|files|add|first|value=index.html");
+    Report(document.first && document.element == L"files", "iis: a default document goes first");
+    Report(Throws([&] { iis::ParseSetting(L"system.applicationHost/sites", L"set||id=1"); }), "iis: a section outside the allow list is refused");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"set|other|enabled=true"); }), "iis: an element that may not be set is refused");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"add||add|end|name=x"); }), "iis: adding to a section without a collection is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||rule|end|name=x"); }), "iis: a wrong item name is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|name="); }), "iis: an item without its key is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|na me=x"); }), "iis: a malformed attribute name is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|match/url=x"); }), "iis: the key must be an attribute of the item");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"set||enabled=a%zz"); }), "iis: a bad escape is refused");
 }
 
 

@@ -63,6 +63,7 @@ internal sealed partial class PackagePlanner
             if (BuildIisSite(site) is { } spec)
             {
                 result.Add(spec);
+                result.AddRange(BuildIisSettings(site.Name, null, site.Settings, spec.Component));
             }
         }
 
@@ -71,6 +72,7 @@ internal sealed partial class PackagePlanner
             if (BuildIisApplication(app) is { } spec)
             {
                 result.Add(spec);
+                result.AddRange(BuildIisSettings(app.Site, app.Path, app.Settings, spec.Component));
             }
         }
 
@@ -170,6 +172,93 @@ internal sealed partial class PackagePlanner
             AppPool = app.AppPool,
             Reuse = IsReuse(app.Existing),
         };
+    }
+
+    /// <summary>One Config row per setting: values set at the location of the site or application, and items added to its collections.</summary>
+    private List<IisItemSpec> BuildIisSettings(string site, string? path, IisWebSettings settings, string component)
+    {
+        const string Authentication = "system.webServer/security/authentication/";
+        var rows = new List<IisItemSpec>();
+        void Add(string section, string setting, string key) =>
+            rows.Add(new IisItemSpec(Claim(_otherIds, $"iis_cfg_{site}{path}_{key}"), component, IisItemKind.Config, site) { Path = path, Section = section, Setting = setting });
+        void Set(string section, string element, string attribute, object? value)
+        {
+            if (value is not null)
+            {
+                var text = value is bool b ? (b ? "true" : "false") : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!;
+                Add(section, IisSettingText.Set(element, attribute, text), attribute);
+            }
+        }
+
+        Set(Authentication + "anonymousAuthentication", "", "enabled", settings.AnonymousAuthentication);
+        Set(Authentication + "windowsAuthentication", "", "enabled", settings.WindowsAuthentication);
+        Set(Authentication + "basicAuthentication", "", "enabled", settings.BasicAuthentication);
+        Set("system.webServer/urlCompression", "", "doStaticCompression", settings.StaticCompression);
+        Set("system.webServer/urlCompression", "", "doDynamicCompression", settings.DynamicCompression);
+        Set("system.webServer/security/requestFiltering", "requestLimits", "maxAllowedContentLength", settings.MaxAllowedContentLength);
+        Set("system.webServer/security/requestFiltering", "requestLimits", "maxUrl", settings.MaxUrl);
+        Set("system.webServer/security/requestFiltering", "requestLimits", "maxQueryString", settings.MaxQueryString);
+
+        // Each document goes in front, so the last one added (the first listed) ends up first.
+        foreach (var document in settings.DefaultDocuments.Reverse())
+        {
+            Add("system.webServer/defaultDocument", IisSettingText.Add("files", "add", true, [("value", document)]), "doc_" + document);
+        }
+
+        foreach (var h in settings.Handlers)
+        {
+            var values = new List<(string, string)> { ("name", h.Name), ("path", h.Path), ("verb", h.Verb) };
+            AddOptional(values, ("type", h.Type), ("modules", h.Modules), ("scriptProcessor", h.ScriptProcessor), ("resourceType", Capitalize(h.ResourceType)),
+                ("preCondition", h.PreCondition));
+            Add("system.webServer/handlers", IisSettingText.Add("", "add", false, values), "handler_" + h.Name);
+        }
+
+        foreach (var m in settings.Modules)
+        {
+            var values = new List<(string, string)> { ("name", m.Name), ("type", m.Type) };
+            AddOptional(values, ("preCondition", m.PreCondition));
+            Add("system.webServer/modules", IisSettingText.Add("", "add", false, values), "module_" + m.Name);
+        }
+
+        foreach (var rule in settings.RewriteRules)
+        {
+            var values = new List<(string, string)>
+            {
+                ("name", rule.Name), ("stopProcessing", Bool(rule.StopProcessing)), ("match/url", rule.Url), ("match/ignoreCase", Bool(rule.IgnoreCase)),
+                ("action/type", Capitalize(rule.Action)!),
+            };
+            if (rule.To is not null)
+            {
+                values.Add(("action/url", rule.To));
+                values.Add(("action/appendQueryString", Bool(rule.AppendQueryString)));
+            }
+
+            if (rule.Action == "redirect")
+            {
+                values.Add(("action/redirectType", Capitalize(rule.RedirectType)!));
+            }
+
+            for (var i = 0; i < rule.Conditions.Count; i++)
+            {
+                var c = rule.Conditions[i];
+                values.AddRange([($"conditions/#{i}/input", c.Input), ($"conditions/#{i}/pattern", c.Pattern), ($"conditions/#{i}/negate", Bool(c.Negate))]);
+            }
+
+            Add("system.webServer/rewrite/rules", IisSettingText.Add("", "rule", false, values), "rule_" + rule.Name);
+        }
+
+        if (settings.RewriteRules.Count > 0)
+        {
+            Report(Severity.Info, IisBuildCodes.IisRewriteModule,
+                $"The rewrite rules of '{site}{path}' need the IIS URL Rewrite module on the target computer; without it the install stops with a message that says so.");
+        }
+
+        return rows;
+
+        static string Bool(bool value) => value ? "true" : "false";
+        static string? Capitalize(string? text) => string.IsNullOrEmpty(text) ? text : char.ToUpperInvariant(text[0]) + text[1..];
+        static void AddOptional(List<(string, string)> values, params (string Name, string? Value)[] optional) =>
+            values.AddRange(optional.Where(o => o.Value is not null).Select(o => (o.Name, o.Value!)));
     }
 
     private static bool IsReuse(string existing) => existing.Equals("reuse", StringComparison.OrdinalIgnoreCase);
