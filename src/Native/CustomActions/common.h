@@ -190,6 +190,12 @@ namespace firewall {
 UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
+// Pure helpers, exposed for the self test. ParseProtocol: TCP, UDP, Any, ICMPv4 (1) or ICMPv6 (58); fails otherwise.
+LONG ParseProtocol(const std::wstring& text);
+// "type:code" pairs separated by commas, type 0-255, code 0-255 or "*".
+bool IsValidIcmpTypes(const std::wstring& text);
+// "All" (also for empty) or a comma list of Lan, Wireless, RemoteAccess; fails otherwise.
+std::wstring InterfaceTypesText(const std::wstring& text);
 }  // namespace firewall
 namespace serviceright {
 UINT Schedule(MSIHANDLE h);

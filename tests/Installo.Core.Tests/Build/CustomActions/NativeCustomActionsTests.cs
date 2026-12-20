@@ -215,8 +215,31 @@ public sealed class NativeCustomActionsTests : IDisposable
 
         var row = Assert.Single(plan.Find("InstalloFirewall")!.Rows);
         Assert.Equal(
-            new object?[] { "Fw1", "Comp", "Acme agent", "d", "[#A]", "443", "UDP", "Out", "Block", "Public", "LocalSubnet" },
+            new object?[] { "Fw1", "Comp", "Acme agent", "d", "[#A]", "443", "UDP", "Out", "Block", "Public", "LocalSubnet", null, null, null, "All", "No" },
             row);
+    }
+
+    [Fact]
+    public void FirewallRowCarriesIcmpServiceScopeAndEdgeSettings()
+    {
+        var icmp = new FirewallRuleSpec("Fw1", "Comp", "ping", Protocol: FirewallProtocol.IcmpV6, IcmpTypes: "128:*", InterfaceTypes: "Lan,Wireless");
+        var service = new FirewallRuleSpec("Fw2", "Comp", "svc", Port: "443", Service: "AcmeSvc", LocalAddresses: "[LOCAL_NET]", EdgeTraversal: true);
+
+        var rows = NativeCustomActions.Build(new NativeCustomActionSpecs { FirewallRules = [icmp, service] }, _dll).Find("InstalloFirewall")!.Rows;
+
+        Assert.Equal(new object?[] { "ICMPv6", "128:*", null, null, "Lan,Wireless", "No" }, new[] { rows[0][6], rows[0][11], rows[0][12], rows[0][13], rows[0][14], rows[0][15] });
+        Assert.Equal(new object?[] { "TCP", null, "AcmeSvc", "[LOCAL_NET]", "All", "Yes" }, new[] { rows[1][6], rows[1][11], rows[1][12], rows[1][13], rows[1][14], rows[1][15] });
+    }
+
+    [Theory]
+    [InlineData(FirewallProtocol.Any, "80", null, false, true)]
+    [InlineData(FirewallProtocol.IcmpV4, "80", null, false, true)]
+    [InlineData(FirewallProtocol.Tcp, "80", "8:*", false, true)]
+    [InlineData(FirewallProtocol.Tcp, "80", null, true, false)]
+    public void InvalidFirewallCombinationsAreRefused(FirewallProtocol protocol, string port, string? icmpTypes, bool edge, bool allow)
+    {
+        var spec = new FirewallRuleSpec("Fw1", "Comp", "r", Port: port, Protocol: protocol, Allow: allow, IcmpTypes: icmpTypes, EdgeTraversal: edge);
+        Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs { FirewallRules = [spec] }, _dll));
     }
 
     [Fact]

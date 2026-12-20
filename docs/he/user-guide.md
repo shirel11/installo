@@ -694,6 +694,7 @@ properties:
 
 - סקריפטים רצים כברירת מחדל כ-LocalSystem, וסקריפט שנכשל מחזיר את ההתקנה לאחור. לעבודה עם תיקיות ועם בחירות של המשתמש עדיף להשתמש ב[שלבי התקנה](#בדיקות-ושלבי-התקנה).
 - את IIS צריך להפעיל לפני ההתקנה. ‏SQL צריך שרת שנגיש מהמחשב שבו מתקינים; סיסמאות מגיעות ממאפיינים מוסתרים ואף פעם לא נשמרות.
+- כלל חומת אש יכול גם לחסום (`action: block`), לטפל ב-ICMP (‏`protocol: icmpv4` עם `icmpTypes: "8:*"`), לחול על שירות אחד (`service:`) ולהגביל כתובות מקומיות, סוגי ממשקים ו-edge traversal. ראו [Cookbook](../cookbook.md#windows-service-with-a-virtual-account-and-firewall).
 - מאפיינים נשמרים ב-MSI כטקסט גלוי. אסור לשמור בהם סיסמאות או אסימונים.
 
 פרטים: [Scripts](../scripts.md), ‏[IIS](../iis.md), ‏[SQL scripts](../sql.md), ‏[COM](../com.md), ‏[Instances](../instances.md), ‏[Instrumentation](../instrumentation.md), ‏[Drivers](../drivers.md), ‏[Security](../security.md).

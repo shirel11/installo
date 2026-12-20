@@ -68,6 +68,7 @@
     <ClCompile Include="..\..\Shared\CheckEngine.cpp" />
     <ClCompile Include="..\certificate.cpp" />
     <ClCompile Include="..\common.cpp" />
+    <ClCompile Include="..\firewall.cpp" />
     <ClCompile Include="..\iis.cpp" />
     <ClCompile Include="..\installdir.cpp" />
     <ClCompile Include="..\jsonedit.cpp" />

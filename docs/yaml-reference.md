@@ -646,18 +646,24 @@ No other keys are allowed.
 
 Used by: `firewall`.
 
-A firewall rule. Needs a program, a port, or both.
+A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `name` | string | yes | - | min length 1 | Rule display name. |
 | `program` | string | no | - | - | Installed program, relative to INSTALLDIR. |
-| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any. |
-| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any` | Protocol. |
+| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp. |
+| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any`, `icmpv4`, `icmpv6` | Protocol. A port needs tcp or udp. |
 | `direction` | enum | no | `"in"` | `in`, `out` | Traffic direction. |
 | `profiles` | string | no | `"all"` | - | all, or a comma list of domain, private, public. |
 | `remoteAddresses` | string | no | - | - | Remote scope, for example LocalSubnet. Omit for any. |
 | `feature` | string | no | - | - | Id of the owning feature. |
+| `action` | enum | no | `"allow"` | `allow`, `block` | Allow or block the matching traffic. |
+| `icmpTypes` | string | no | - | - | ICMP type:code pairs for protocol icmpv4 or icmpv6, for example "8:*" (echo request) or "3:4,11:*". Omit for all types. |
+| `service` | string | no | - | - | Short name of a Windows service: the rule applies only to that service. |
+| `localAddresses` | string | no | - | - | Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any. |
+| `interfaceTypes` | string | no | `"all"` | - | all, or a comma list of lan, wireless, remoteAccess. |
+| `edgeTraversal` | boolean | no | `false` | - | Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only. |
 
 No other keys are allowed.
 

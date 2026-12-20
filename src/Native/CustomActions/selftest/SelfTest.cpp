@@ -549,6 +549,19 @@ static void CertificateTests(const std::wstring& cerPath, const std::wstring& pf
     CertCloseStore(memory, 0);
 }
 
+// ---------------------------------------------------------------- Firewall data (no rule is touched)
+
+static void FirewallTests() {
+    Report(firewall::ParseProtocol(L"") == 6 && firewall::ParseProtocol(L"udp") == 17 && firewall::ParseProtocol(L"Any") == 256, "firewall: tcp, udp, any");
+    Report(firewall::ParseProtocol(L"ICMPv4") == 1 && firewall::ParseProtocol(L"ICMPv6") == 58, "firewall: icmp protocol numbers");
+    Report(Throws([] { firewall::ParseProtocol(L"GRE"); }), "firewall: unknown protocol is refused");
+    Report(firewall::IsValidIcmpTypes(L"8:*") && firewall::IsValidIcmpTypes(L"3:4,11:*") && firewall::IsValidIcmpTypes(L"255:255"), "firewall: icmp type lists");
+    Report(!firewall::IsValidIcmpTypes(L"") && !firewall::IsValidIcmpTypes(L"8") && !firewall::IsValidIcmpTypes(L"256:*") && !firewall::IsValidIcmpTypes(L"8:*:1")
+               && !firewall::IsValidIcmpTypes(L"a:*") && !firewall::IsValidIcmpTypes(L"8:,"), "firewall: bad icmp type lists are refused");
+    Report(firewall::InterfaceTypesText(L"") == L"All" && firewall::InterfaceTypesText(L"Lan,Wireless") == L"Lan,Wireless", "firewall: interface types");
+    Report(Throws([] { firewall::InterfaceTypesText(L"Lan,Bluetooth"); }), "firewall: unknown interface type is refused");
+}
+
 // ---------------------------------------------------------------- IIS data (no IIS is touched)
 
 static void IisTests() {
@@ -1016,3 +1029,4 @@ int main() {
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }
+    FirewallTests();

@@ -108,7 +108,29 @@ permissions:
       Users: start-stop
 ```
 
-Firewall rules are added on install and removed on uninstall, with rollback. A rule needs a program, a port, or both; a port cannot be combined with `protocol: any`.
+Firewall rules are added on install and removed on uninstall, with rollback. A rule needs a program, a port, a service, an ICMP protocol or `remoteAddresses`; a port needs `protocol: tcp` or `udp`.
+
+Block rules, ICMP, service-scoped rules and the rest of the Windows Firewall settings:
+
+```yaml
+firewall:
+  - name: Acme block telnet
+    action: block              # allow (default) or block
+    port: 23
+    direction: in
+  - name: Acme ping
+    protocol: icmpv4           # or icmpv6
+    icmpTypes: "8:*"           # type:code pairs; omit for every type
+    profiles: "domain,private"
+  - name: Acme Sync service
+    service: AcmeSync          # only traffic of this service
+    port: 8443
+    localAddresses: 10.0.0.5   # local scope; remoteAddresses is the remote one
+    interfaceTypes: lan        # all (default), or lan, wireless, remoteAccess
+  - name: Acme peer to peer
+    program: AcmePeer.exe
+    edgeTraversal: true        # through NAT edge devices (Teredo); inbound allow rules only
+```
 
 ## ASP.NET Core with a URL reservation
 

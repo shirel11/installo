@@ -327,6 +327,24 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         AssertNativeScaffold(msi, "Firewall");
     }
 
+    [NativeCaFact]
+    public void Firewall_BlockIcmpAndServiceRulesReachTheTable()
+    {
+        var project = NewProject(p => p with
+        {
+            Firewall =
+            [
+                new FirewallSpec("Test ping", Protocol: "icmpv4", Action: "block", IcmpTypes: "8:*", InterfaceTypes: "lan,remoteAccess"),
+                new FirewallSpec("Test svc", Port: "443", Service: "AcmeSvc", LocalAddresses: "LocalSubnet", EdgeTraversal: true),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var rules = Query(msi, "SELECT `Name`, `Protocol`, `Action`, `IcmpTypes`, `Service`, `LocalAddresses`, `InterfaceTypes`, `EdgeTraversal` FROM `InstalloFirewall`", 8);
+        Assert.Equal("ICMPv4|Block|8:*|||Lan,RemoteAccess|No", string.Join("|", rules.Single(r => r[0] == "Test ping")[1..]));
+        Assert.Equal("TCP|Allow||AcmeSvc|LocalSubnet|All|Yes", string.Join("|", rules.Single(r => r[0] == "Test svc")[1..]));
+    }
+
     private static void AssertNativeScaffold(string msi, string feature)
     {
         var actions = Query(msi, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`", 4);

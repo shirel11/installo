@@ -182,6 +182,49 @@ public class ExtensionSectionsTests
         AssertError("firewall:\n  - { name: X, port: 80, profiles: \"home\" }", ParseCodes.InvalidProfiles, 9);
 
     [Fact]
+    public void Firewall_block_icmp_service_and_scope_parse()
+    {
+        var r = Parse("firewall:\n  - { name: Ping, protocol: ICMPv4, icmpTypes: '8:*, 0:*', action: block, interfaceTypes: 'lan,remoteaccess' }\n"
+            + "  - { name: Svc, service: AcmeSvc, port: 443, localAddresses: LocalSubnet, edgeTraversal: true }");
+        Assert.Empty(r.Diagnostics);
+        var ping = r.Project!.Firewall[0];
+        Assert.Equal(("icmpv4", "block", "8:*,0:*", "lan,remoteAccess"), (ping.Protocol, ping.Action, ping.IcmpTypes, ping.InterfaceTypes));
+        var svc = r.Project.Firewall[1];
+        Assert.Equal(("AcmeSvc", "LocalSubnet", true, "allow", "all"), (svc.Service, svc.LocalAddresses, svc.EdgeTraversal, svc.Action, svc.InterfaceTypes));
+    }
+
+    [Fact]
+    public void Firewall_service_or_remote_addresses_alone_are_a_target()
+    {
+        Assert.Empty(Parse("firewall:\n  - { name: X, service: Spooler }").Diagnostics);
+        Assert.Empty(Parse("firewall:\n  - { name: X, action: block, protocol: any, remoteAddresses: 10.0.0.0/8 }").Diagnostics);
+        Assert.Empty(Parse("firewall:\n  - { name: X, protocol: icmpv6 }").Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("{ name: X, port: 80, icmpTypes: '8:*' }")]
+    [InlineData("{ name: X, protocol: icmpv4, icmpTypes: '300:*' }")]
+    [InlineData("{ name: X, protocol: icmpv4, icmpTypes: '8' }")]
+    public void Firewall_bad_icmp_types_are_rejected(string rule) =>
+        AssertError($"firewall:\n  - {rule}", ParseCodes.FirewallIcmpTypes, 9);
+
+    [Fact]
+    public void Firewall_port_with_icmp_is_rejected() =>
+        AssertError("firewall:\n  - { name: X, port: 80, protocol: icmpv4 }", ParseCodes.ProtocolAnyWithPort, 9);
+
+    [Theory]
+    [InlineData("bluetooth")]
+    [InlineData("all,lan")]
+    public void Firewall_bad_interface_types_are_rejected(string types) =>
+        AssertError($"firewall:\n  - {{ name: X, port: 80, interfaceTypes: '{types}' }}", ParseCodes.FirewallInterfaceTypes, 9);
+
+    [Theory]
+    [InlineData("direction: out")]
+    [InlineData("action: block")]
+    public void Firewall_edge_traversal_needs_inbound_allow(string extra) =>
+        AssertError($"firewall:\n  - {{ name: X, port: 80, edgeTraversal: true, {extra} }}", ParseCodes.FirewallEdgeTraversal, 9);
+
+    [Fact]
     public void Firewall_unknown_feature_is_rejected() =>
         AssertError("firewall:\n  - { name: X, port: 80, feature: Nope }", ParseCodes.UnknownFeature, 9);
 

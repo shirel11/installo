@@ -11,6 +11,22 @@ public enum FirewallProtocol
 
     /// <summary>Any protocol (a port cannot be set).</summary>
     Any,
+
+    /// <summary>ICMP for IPv4 (protocol 1).</summary>
+    IcmpV4,
+
+    /// <summary>ICMP for IPv6 (protocol 58).</summary>
+    IcmpV6,
+}
+
+/// <summary>What a firewall rule does with matching traffic.</summary>
+public enum FirewallAction
+{
+    /// <summary>Allow the traffic.</summary>
+    Allow,
+
+    /// <summary>Block the traffic.</summary>
+    Block,
 }
 
 /// <summary>Traffic direction of a firewall rule.</summary>
@@ -52,6 +68,11 @@ public enum FirewallProfiles
 /// <param name="Profiles">Profiles the rule applies to.</param>
 /// <param name="RemoteAddresses">Optional remote address list (for example <c>LocalSubnet</c> or <c>10.0.0.0/8</c>).</param>
 /// <param name="Description">Optional description.</param>
+/// <param name="IcmpTypes">ICMP type:code list for an ICMP protocol, for example <c>8:*</c>; null means all types.</param>
+/// <param name="Service">Short name of the service the rule applies to; null means any.</param>
+/// <param name="LocalAddresses">Optional local address list.</param>
+/// <param name="InterfaceTypes">Interface types: <c>All</c> or a comma list of <c>Lan</c>, <c>Wireless</c>, <c>RemoteAccess</c>.</param>
+/// <param name="EdgeTraversal">Allow edge traversal (inbound allow rules only).</param>
 public sealed record FirewallRuleSpec(
     string Id,
     string Component,
@@ -63,7 +84,12 @@ public sealed record FirewallRuleSpec(
     bool Allow = true,
     FirewallProfiles Profiles = FirewallProfiles.All,
     string? RemoteAddresses = null,
-    string? Description = null);
+    string? Description = null,
+    string? IcmpTypes = null,
+    string? Service = null,
+    string? LocalAddresses = null,
+    string InterfaceTypes = "All",
+    bool EdgeTraversal = false);
 
 /// <summary>Account right that can be granted.</summary>
 public enum AccountRight
