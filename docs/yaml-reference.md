@@ -777,15 +777,17 @@ No other keys are allowed.
 
 Used by: `configEdits`.
 
-Sets a value in an installed JSON or XML file.
+Changes an installed JSON or XML file: sets a value (default), ensures it exists, adds an array item or XML element, or removes a value.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `file` | string | yes | - | min length 1 | Installed file relative to INSTALLDIR. |
 | `format` | enum | no | - | `json`, `xml` | File format. Inferred from the extension when omitted (.json is JSON, .xml and .config are XML). |
 | `path` | string | yes | - | min length 1 | JSON pointer starting with '/' (json) or an XPath 1.0 expression (xml). |
-| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. Optional for type null. |
+| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. For an XML add edit, one XML element such as &lt;add key="Mode" value="Live" />. Optional for type null and for remove. |
 | `type` | enum | no | `"string"` | `string`, `number`, `boolean`, `null`, `raw` | JSON value type. |
+| `action` | enum | no | `"set"` | `set`, `ensure`, `add`, `remove` | set: writes the value (creates missing JSON objects; the XPath must match). ensure: writes the value only when the path is missing (XML: a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value); uninstall removes what it created. add: appends the value to the JSON array or XML element the path names, unless an equal item is already there; uninstall removes it. remove: removes the member, item, element or attribute; nothing happens when it is missing. Uninstall undoes add and ensure only while the file is still there (for example a permanent file); set and remove are not undone. |
+| `namespaces` | map of text to string | no | - | values: min length 1 | XML only: prefixes used in the XPath (and in an add element), mapped to namespace URIs. Example: { p: urn:my-config }, then path /p:config/p:setting. |
 
 No other keys are allowed.
 

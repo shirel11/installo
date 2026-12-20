@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <msiquery.h>
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -218,9 +219,17 @@ UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 // Sets a value in JSON text, preserving the rest of the text byte for byte. Exposed for tests.
 std::string SetValue(const std::string& text, const std::string& pointer, const std::string& valueType, const std::string& value);
+// set, ensure, add or remove (see jsonedit.cpp) on JSON text. created tells whether ensure created the value. Exposed for tests.
+std::string EditText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value,
+                     bool* created);
+// What uninstall does: removes an added array item, or the value an ensure edit created. Exposed for tests.
+std::string UndoText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value);
 // Edits a file through a verified handle after saving its content to backup. Exposed for tests.
 void EditFile(const std::wstring& file, const std::wstring& pointer, const std::string& valueType, const std::string& value,
               const std::wstring& backup, bool requireProtectedFolder);
+// Same, with any text transformation (the file encoding is kept). The file is written only when the text changed.
+void EditFileText(const std::wstring& file, const std::wstring& backup, bool requireProtectedFolder,
+                  const std::function<std::string(const std::string&)>& edit);
 }  // namespace jsonedit
 namespace xmledit {
 UINT Schedule(MSIHANDLE h);
@@ -228,9 +237,19 @@ UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 // Sets the text of the nodes an XPath selects in XML bytes. Returns the number of nodes. Exposed for tests. Needs COM initialised.
 int EditBytes(const std::string& input, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces, std::string& output);
+// Set, Ensure, Add or Remove (see xmledit.cpp). Returns the number of changes (0: output is the input). created tells whether ensure created the
+// path. Exposed for tests. Needs COM initialised.
+int EditXml(const std::string& input, const std::wstring& action, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
+            std::string& output, bool* created);
+// What uninstall does: removes the added element, or what an ensure edit created. Exposed for tests. Needs COM initialised.
+int UndoBytes(const std::string& input, const std::wstring& action, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
+              std::string& output);
 // Edits a file through a verified handle after saving its content to backup. Exposed for tests.
 void EditFile(const std::wstring& file, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
               const std::wstring& backup, bool requireProtectedFolder);
+// Same, with any edit: edit(input, output) returns the number of changes; with 0 the file is not written.
+void EditFileWith(const std::wstring& file, const std::wstring& backup, bool requireProtectedFolder,
+                  const std::function<int(const std::string&, std::string&)>& edit);
 }  // namespace xmledit
 namespace certificate {
 // Certificates in LocalMachine stores (deferred, no impersonation: runs as SYSTEM). See certificate.cpp.

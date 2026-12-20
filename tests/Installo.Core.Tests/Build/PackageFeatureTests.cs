@@ -468,6 +468,27 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     }
 
     [NativeCaFact]
+    public void ConfigEdits_ActionAndNamespacesReachTheTables()
+    {
+        WriteProjectFile(@"app\app.config", "<configuration><a b=\"1\"/></configuration>");
+        var project = NewProject(p => p with
+        {
+            ConfigEdits =
+            [
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Urls", "http://x", Action: "add"),
+                new ConfigEditSpec("app.config", ConfigFormat.Xml, "/p:configuration/p:a", "", Action: "remove",
+                    Namespaces: new Dictionary<string, string> { ["p"] = "urn:a", ["q"] = "urn:b" }),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        Assert.Equal("Add", Query(msi, "SELECT `Action` FROM `InstalloJsonEdit`", 1).Single()[0]);
+        var xml = Query(msi, "SELECT `Action`, `Namespaces` FROM `InstalloXmlEdit`", 2).Single();
+        Assert.Equal("Remove", xml[0]);
+        Assert.Equal("p=urn:a;q=urn:b", xml[1]);
+    }
+
+    [NativeCaFact]
     public void ConfigEdits_Errors()
     {
         var project = NewProject(p => p with

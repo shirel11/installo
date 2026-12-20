@@ -272,10 +272,28 @@ public static partial class YamlProjectWriter
         w.Item("file: " + Scalar(c.File));
         w.Line(2, "format: " + Name(c.Format));
         w.Line(2, "path: " + Scalar(c.Path));
-        w.Line(2, "value: " + Scalar(c.Value));
+        if (c.Action != "remove")
+        {
+            w.Line(2, "value: " + Scalar(c.Value));
+        }
+
         if (c.Format == ConfigFormat.Json && c.Type != "string")
         {
             w.Line(2, "type: " + c.Type);
+        }
+
+        if (c.Action != "set")
+        {
+            w.Line(2, "action: " + c.Action);
+        }
+
+        if (c.Namespaces is { Count: > 0 })
+        {
+            w.Line(2, "namespaces:");
+            foreach (var (prefix, uri) in c.Namespaces)
+            {
+                w.Line(3, $"{prefix}: {Scalar(uri)}");
+            }
         }
     }
 

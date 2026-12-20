@@ -169,13 +169,18 @@ public enum JsonValueType
 /// <param name="Pointer">RFC 6901 JSON pointer such as <c>/Logging/LogLevel/Default</c>. Missing objects are created; <c>-</c> appends to an array.</param>
 /// <param name="Value">The value (text form).</param>
 /// <param name="ValueType">How <paramref name="Value"/> is written.</param>
+/// <param name="Action">
+/// Set (default); Ensure (only when the value is missing; uninstall removes what it created); Add (appends the value to an array unless an equal
+/// item is there; uninstall removes it); Remove (removes the member or item; nothing when it is missing).
+/// </param>
 public sealed record JsonEditSpec(
     string Id,
     string Component,
     string File,
     string Pointer,
     string Value,
-    JsonValueType ValueType = JsonValueType.String);
+    JsonValueType ValueType = JsonValueType.String,
+    string Action = "Set");
 
 /// <summary>Sets the text of every node an XPath selects in an XML file on install.</summary>
 /// <param name="Id">Row id.</param>
@@ -184,7 +189,8 @@ public sealed record JsonEditSpec(
 /// <param name="XPath">XPath 1.0 expression; must select at least one element, attribute or text node.</param>
 /// <param name="Value">New text of the selected nodes.</param>
 /// <param name="Namespaces">Optional prefix declarations for the XPath, <c>prefix=uri;prefix2=uri2</c>.</param>
-public sealed record XmlEditSpec(string Id, string Component, string File, string XPath, string Value, string? Namespaces = null);
+/// <param name="Action">Set, Ensure, Add or Remove (see <see cref="JsonEditSpec"/>); for Add, Value is one XML element.</param>
+public sealed record XmlEditSpec(string Id, string Component, string File, string XPath, string Value, string? Namespaces = null, string Action = "Set");
 
 /// <summary>All features to author. Empty lists produce no rows for that feature.</summary>
 public sealed record NativeCustomActionSpecs

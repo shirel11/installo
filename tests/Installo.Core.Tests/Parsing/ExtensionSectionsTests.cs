@@ -288,6 +288,43 @@ public class ExtensionSectionsTests
         AssertError("configEdits:\n  - { file: a.json, path: /n, value: abc, type: number }", ParseCodes.InvalidValue, 9);
 
     [Fact]
+    public void Config_edit_actions_and_namespaces_parse()
+    {
+        var r = Parse("""
+            configEdits:
+              - { file: web.config, path: "/configuration/appSettings/add[@key='Mode']/@value", value: Live, action: ensure }
+              - { file: web.config, path: /configuration/modules, value: '<add name="A" />', action: add }
+              - { file: web.config, path: //compilation/@debug, action: remove }
+              - { file: a.json, path: /Urls, value: http://x, action: add }
+              - file: app.config
+                path: /p:config/p:item[@id='1']
+                value: x
+                action: ensure
+                namespaces: { p: "urn:acme" }
+            """);
+        Assert.Empty(r.Diagnostics);
+        var e = r.Project!.ConfigEdits;
+        Assert.Equal(["ensure", "add", "remove", "add", "ensure"], e.Select(c => c.Action));
+        Assert.Equal("", e[2].Value);
+        Assert.Equal("urn:acme", e[4].Namespaces!["p"]);
+    }
+
+    [Theory]
+    [InlineData("configEdits:\n  - { file: a.json, path: /a, value: x, namespaces: { p: urn:x } }")]
+    [InlineData("configEdits:\n  - { file: a.xml, path: /a, value: x, namespaces: { xmlns: urn:x } }")]
+    [InlineData("configEdits:\n  - { file: a.xml, path: /a, value: x, namespaces: { p: 'urn:x;y' } }")]
+    public void Config_edit_bad_namespaces_are_rejected(string yaml) =>
+        AssertError(yaml, ParseCodes.ConfigNamespaces, 9);
+
+    [Theory]
+    [InlineData("configEdits:\n  - { file: a.json, path: /a/-, value: x, action: add }")]
+    [InlineData("configEdits:\n  - { file: a.xml, path: //a, value: x, action: ensure }")]
+    [InlineData("configEdits:\n  - { file: a.xml, path: /a, value: '<b/><c/>', action: add }")]
+    [InlineData("configEdits:\n  - { file: a.xml, path: /a, value: text, action: add }")]
+    public void Config_edit_action_that_does_not_fit_is_rejected(string yaml) =>
+        AssertError(yaml, ParseCodes.ConfigEditAction, 9);
+
+    [Fact]
     public void Permissions_parse_for_each_target()
     {
         var r = Parse("""

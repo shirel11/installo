@@ -133,4 +133,11 @@ public static class ParseCodes
     public const string FirewallInterfaceTypes = "INS1291";
     /// <summary>A firewall rule sets <c>edgeTraversal</c> but is not an inbound allow rule.</summary>
     public const string FirewallEdgeTraversal = "INS1292";
+    /// <summary>A config edit has <c>namespaces</c> on a JSON file, or a prefix or URI that is not valid.</summary>
+    public const string ConfigNamespaces = "INS1293";
+    /// <summary>
+    /// A config edit's action does not fit its path or value: a JSON pointer ending in <c>-</c> outside a set edit, an XML ensure edit whose XPath
+    /// is not a simple absolute path, or an XML add edit whose value is not one element.
+    /// </summary>
+    public const string ConfigEditAction = "INS1294";
 }

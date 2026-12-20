@@ -61,7 +61,8 @@ public static class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("Pointer", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"));
+        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the XML edit scheduler.</summary>
     public static readonly TableDefinition XmlEdit = new("InstalloXmlEdit",
@@ -70,7 +71,8 @@ public static class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("XPath", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
+        Text("Namespaces", 255, ColumnCategory.Text, nullable: true),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the LocalMachine certificate scheduler (runs as SYSTEM).</summary>
     public static readonly TableDefinition Certificate = CertificateTable("InstalloCertificate");

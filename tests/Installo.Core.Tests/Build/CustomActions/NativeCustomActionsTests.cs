@@ -278,8 +278,26 @@ public sealed class NativeCustomActionsTests : IDisposable
 
         var plan = NativeCustomActions.Build(specs, _dll);
 
-        Assert.Equal(new object?[] { "J", "C", "f.json", "/a/b", "5", "Number" }, Assert.Single(plan.Find("InstalloJsonEdit")!.Rows));
-        Assert.Equal(new object?[] { "X", "C", "f.xml", "//a:b", "v", "a=urn:x" }, Assert.Single(plan.Find("InstalloXmlEdit")!.Rows));
+        Assert.Equal(new object?[] { "J", "C", "f.json", "/a/b", "5", "Number", "Set" }, Assert.Single(plan.Find("InstalloJsonEdit")!.Rows));
+        Assert.Equal(new object?[] { "X", "C", "f.xml", "//a:b", "v", "a=urn:x", "Set" }, Assert.Single(plan.Find("InstalloXmlEdit")!.Rows));
+    }
+
+    [Fact]
+    public void Edit_actions_reach_the_rows_and_unknown_ones_are_refused()
+    {
+        var plan = NativeCustomActions.Build(new NativeCustomActionSpecs
+        {
+            JsonEdits = [new JsonEditSpec("J", "C", "f.json", "/a", "x", Action: "Add")],
+            XmlEdits = [new XmlEditSpec("X", "C", "f.xml", "/a/@b", "", Action: "Remove")],
+        }, _dll);
+        Assert.Equal("Add", Assert.Single(plan.Find("InstalloJsonEdit")!.Rows)[6]);
+        Assert.Equal("Remove", Assert.Single(plan.Find("InstalloXmlEdit")!.Rows)[6]);
+
+        var e = Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs
+        {
+            XmlEdits = [new XmlEditSpec("X", "C", "f.xml", "/a", "", Action: "Merge")],
+        }, _dll));
+        Assert.Contains("Merge", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]

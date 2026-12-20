@@ -438,6 +438,20 @@ internal sealed partial class PackagePlanner
 
             var target = $"[#{file.Key}]";
             _nativeTargets.Add(($"The config edit of '{edit.File}'", file.Source.RelPath, false));
+            var action = edit.Action.Trim().ToLowerInvariant() switch
+            {
+                "set" => "Set",
+                "ensure" => "Ensure",
+                "add" => "Add",
+                "remove" => "Remove",
+                _ => null,
+            };
+            if (action is null)
+            {
+                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"The config edit of '{edit.File}' has action '{edit.Action}': use set, ensure, add or remove.");
+                continue;
+            }
+
             if (edit.Format == ConfigFormat.Json)
             {
                 var type = edit.Type.Trim().ToLowerInvariant() switch
@@ -455,11 +469,12 @@ internal sealed partial class PackagePlanner
                     continue;
                 }
 
-                json.Add(new JsonEditSpec(Claim(_otherIds, $"json_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, type.Value));
+                json.Add(new JsonEditSpec(Claim(_otherIds, $"json_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, type.Value, action));
             }
             else
             {
-                xml.Add(new XmlEditSpec(Claim(_otherIds, $"xml_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value));
+                var namespaces = edit.Namespaces is { Count: > 0 } ns ? string.Join(';', ns.Select(n => $"{n.Key}={n.Value}")) : null;
+                xml.Add(new XmlEditSpec(Claim(_otherIds, $"xml_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, namespaces, action));
             }
         }
 

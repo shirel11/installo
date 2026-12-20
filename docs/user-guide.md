@@ -622,6 +622,7 @@ Good to know:
 - IIS must be turned on before the install. SQL needs the server reachable from the target computer; passwords come from hidden properties and are never stored.
 - SQL scripts can carry a `rollback` script, run once per `version` (recorded in a table in the database), skip a missing database (`ifDatabaseExists`) and repeat a batch with `GO n`. See [SQL scripts](sql.md#run-once-per-version).
 - Firewall rules can also block, cover ICMP (`protocol: icmpv4` with `icmpTypes: "8:*"`), apply to one service (`service:`), and limit local addresses, interface types and edge traversal. See the [cookbook](cookbook.md#windows-service-with-a-virtual-account-and-firewall).
+- Config edits can also `ensure` a value (only when missing), `add` an array item or XML element, and `remove` a value; XML paths can use `namespaces`. See the [cookbook](cookbook.md#add-ensure-and-remove-config-entries).
 - Properties are plain text in the MSI. Never keep passwords or tokens there.
 
 Details: [Scripts](scripts.md), [IIS](iis.md), [SQL scripts](sql.md), [COM](com.md), [Instances](instances.md), [Instrumentation](instrumentation.md), [Drivers](drivers.md), [Security](security.md).

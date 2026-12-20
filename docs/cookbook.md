@@ -165,6 +165,37 @@ properties:
 
 The URL must start with `http://` or `https://` and end with `/`. Admins can then change the port at install time: `msiexec /i AcmeApi.msi HTTP_PORT=9000` (note that the reservation and firewall rule above are fixed at `8080`; reference `[HTTP_PORT]` there too if you want them to follow).
 
+## Add, ensure and remove config entries
+
+`action` changes what a config edit does. `set` (the default) writes a value. `ensure` writes it only when it is missing, so a value the admin changed survives a repair or upgrade. `add` appends an array item or an XML element unless an equal one is already there. `remove` deletes a member, item, element or attribute.
+
+```yaml
+configEdits:
+  - file: web.config
+    path: /configuration/appSettings/add[@key='Mode']/@value
+    value: Live
+    action: ensure          # creates <add key="Mode" value="Live"/> when missing
+  - file: web.config
+    path: /configuration/system.webServer/modules
+    value: <add name="AcmeAudit" type="Acme.Audit, Acme" />
+    action: add
+  - file: web.config
+    path: /configuration/system.web/compilation/@debug
+    action: remove
+  - file: appsettings.json
+    path: /AllowedOrigins
+    value: https://acme.example.com
+    action: add             # appends to the array (created when missing)
+  - file: app.config
+    path: /p:config/p:feature[@name='beta']/@enabled
+    value: "false"
+    action: ensure
+    namespaces:
+      p: urn:acme-config
+```
+
+An ensure edit needs a simple absolute XPath (`/a/b[@key='v']/@attr`); missing elements are created with their key attributes and indented like their siblings. On uninstall, an added item and whatever ensure created are removed again, but only while the file is still there (a permanent or shared file); `set` and `remove` are not undone. A failed install restores the file byte for byte.
+
 ## File associations, URL protocols and context menu
 
 ```yaml

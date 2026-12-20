@@ -573,7 +573,7 @@ public static partial class NativeCustomActions
                 break;
         }
 
-        return [s.Id, s.Component, s.File, s.Pointer, s.Value, s.ValueType.ToString()];
+        return [s.Id, s.Component, s.File, s.Pointer, s.Value, s.ValueType.ToString(), EditAction(s.Id, s.Action)];
     }
 
     private static object?[] Row(XmlEditSpec s)
@@ -590,8 +590,11 @@ public static partial class NativeCustomActions
             throw Invalid(s.Id, $"has an XPath that does not compile ({e.Message})");
         }
 
-        return [s.Id, s.Component, s.File, s.XPath, s.Value, s.Namespaces];
+        return [s.Id, s.Component, s.File, s.XPath, s.Value, s.Namespaces, EditAction(s.Id, s.Action)];
     }
+
+    private static string EditAction(string id, string action) =>
+        action is "Set" or "Ensure" or "Add" or "Remove" ? action : throw Invalid(id, $"has action '{action}': use Set, Ensure, Add or Remove");
 
     private static object?[] Row(SqlScriptRowSpec s)
     {

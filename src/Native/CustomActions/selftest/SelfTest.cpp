@@ -10,6 +10,7 @@
 #include "../steps.cpp"  // the step logic lives in an unnamed namespace: the test is compiled together with it
 
 #include <sddl.h>
+#include <algorithm>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -111,6 +112,76 @@ static void JsonTests() {
 }
 
 // ---------------------------------------------------------------- CustomActionData
+
+static const std::string config = "<configuration>\n  <appSettings>\n    <add key=\"A\" value=\"1\"/>\n  </appSettings>\n</configuration>";
+static void JsonActionTests() {
+    const std::string doc = "{\n  \"Urls\": [\"a\"],\n  \"Mode\": \"x\",\n  // keep\n  \"Port\": 80\n}\n";
+    bool created = true;
+    Report(jsonedit::EditText(doc, "/Mode", "ensure", "String", "y", &created) == doc && !created, "json: ensure keeps an existing value");
+    const std::string ensured = jsonedit::EditText(doc, "/Log/Level", "Ensure", "String", "Info", &created);
+    Report(created && ensured.find("\"Log\": {") != std::string::npos && ensured.find("\"Level\": \"Info\"") != std::string::npos, "json: ensure creates a missing value");
+    Report(jsonedit::UndoText(ensured, "/Log/Level", "Ensure", "String", "Info").find("Level") == std::string::npos, "json: uninstall removes what ensure created");
+    const std::string added = jsonedit::EditText(doc, "/Urls", "add", "String", "b", nullptr);
+    Report(added.find("[\"a\",\"b\"]") != std::string::npos, "json: add appends to an array");
+    Report(jsonedit::EditText(added, "/Urls", "add", "String", "b", nullptr) == added, "json: add does not duplicate an equal item");
+    Report(jsonedit::UndoText(added, "/Urls", "Add", "String", "b") == doc, "json: uninstall removes the added item");
+    Report(jsonedit::EditText(doc, "/Hosts", "add", "Json", "{ \"h\": 1 }", nullptr).find("\"Hosts\": [{ \"h\": 1 }]") != std::string::npos,
+           "json: add creates a missing array");
+    Report(Throws([&] { jsonedit::EditText(doc, "/Mode", "add", "String", "z", nullptr); }), "json: add to a value that is not an array is refused");
+    Report(jsonedit::EditText(doc, "/Mode", "remove", "", "", nullptr) == "{\n  \"Urls\": [\"a\"],\n  // keep\n  \"Port\": 80\n}\n",
+           "json: remove takes the whole line and keeps the comment of the next member");
+    Report(jsonedit::EditText(doc, "/Port", "remove", "", "", nullptr) == "{\n  \"Urls\": [\"a\"],\n  \"Mode\": \"x\"\n}\n",
+           "json: removing the last member removes the comma before it (and its comment)");
+    Report(jsonedit::EditText("{\"a\":1,\"b\":2}", "/a", "remove", "", "", nullptr) == "{\"b\":2}", "json: remove in compact text");
+    Report(jsonedit::EditText(doc, "/Urls/0", "remove", "", "", nullptr).find("\"Urls\": []") != std::string::npos, "json: remove an array item");
+    Report(jsonedit::EditText(doc, "/Nope", "remove", "", "", nullptr) == doc, "json: removing a missing member changes nothing");
+}
+
+// MSXML saves with CRLF line ends; the checks compare LF text.
+static std::string Lf(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+    return text;
+}
+
+static void XmlActionTests() {
+    std::string out;
+    bool created = false;
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/appSettings/add[@key='A']/@value", L"2", L"", out, &created) == 0 && Lf(out) == config && !created,
+           "xml: ensure keeps an existing node");
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/appSettings/add[@key='B']/@value", L"2", L"", out, &created) == 1 && created &&
+               Lf(out).find("<add key=\"B\" value=\"2\"/>") != std::string::npos && Lf(out).find("\n    <add key=\"B\"") != std::string::npos,
+           "xml: ensure creates the element with its predicate and the attribute, indented like its siblings");
+    std::string undone;
+    xmledit::UndoBytes(out, L"Ensure", L"/configuration/appSettings/add[@key='B']/@value", L"2", L"", undone);
+    Report(Lf(undone).find("key=\"B\"") != std::string::npos && Lf(undone).find("value=\"2\"") == std::string::npos, "xml: uninstall removes the attribute ensure created");
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/system.web/compilation/@debug", L"false", L"", out, &created) == 1 &&
+               Lf(out).find("<system.web>") != std::string::npos && Lf(out).find("<compilation debug=\"false\"/>") != std::string::npos,
+           "xml: ensure creates nested missing elements");
+    Report(Throws([&] { xmledit::EditXml(config, L"Ensure", L"//add[@key='C']", L"", L"", out, nullptr); }), "xml: ensure refuses a path that is not simple");
+    Report(Throws([&] { xmledit::EditXml(config, L"Ensure", L"/other/x", L"", L"", out, nullptr); }), "xml: ensure refuses another document element");
+
+    Report(xmledit::EditXml(config, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\" />", L"", out, nullptr) == 1 &&
+               Lf(out).find("\n    <add key=\"C\" value=\"3\"/>\n  </appSettings>") != std::string::npos,
+           "xml: add appends the element with the indentation of its siblings");
+    std::string again;
+    Report(xmledit::EditXml(out, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\"/>", L"", again, nullptr) == 0 && Lf(again) == Lf(out),
+           "xml: add does not duplicate an equal element");
+    xmledit::UndoBytes(out, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\"/>", L"", undone);
+    Report(Lf(undone).find("key=\"C\"") == std::string::npos && Lf(undone).find("key=\"A\"") != std::string::npos, "xml: uninstall removes the added element");
+    Report(Throws([&] { xmledit::EditXml(config, L"Add", L"/configuration/appSettings", L"<a/><b/>", L"", out, nullptr); }), "xml: add needs exactly one element");
+    Report(Throws([&] { xmledit::EditXml(config, L"Add", L"/configuration/nope", L"<a/>", L"", out, nullptr); }), "xml: add needs a parent");
+
+    Report(xmledit::EditXml(config, L"Remove", L"//add[@key='A']", L"", L"", out, nullptr) == 1 && Lf(out).find("<add") == std::string::npos &&
+               Lf(out).find("<appSettings>\n  </appSettings>") != std::string::npos,
+           "xml: remove takes the element and its indentation");
+    Report(xmledit::EditXml(config, L"Remove", L"//add/@value", L"", L"", out, nullptr) == 1 && Lf(out).find("<add key=\"A\"/>") != std::string::npos,
+           "xml: remove an attribute");
+    Report(xmledit::EditXml(config, L"Remove", L"//nothing", L"", L"", out, nullptr) == 0 && Lf(out) == config, "xml: removing nothing changes nothing");
+
+    const std::string ns = "<c xmlns=\"urn:x\">\n  <s/>\n</c>";
+    Report(xmledit::EditXml(ns, L"Ensure", L"/p:c/p:s/p:item[@id='1']", L"v", L"p=urn:x", out, nullptr) == 1 && Lf(out).find("<item id=\"1\">v</item>") != std::string::npos,
+           "xml: ensure with a namespace prefix creates elements in that namespace");
+}
 
 static void DataTests() {
     const std::wstring us(1, kFieldSeparator);
@@ -1013,6 +1084,8 @@ int main() {
     ComScope com;
     InstallDirTests();
     JsonTests();
+    JsonActionTests();
+    XmlActionTests();
     DataTests();
     IdentityTests();
     TemplateTests();

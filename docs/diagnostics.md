@@ -242,6 +242,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1290"></a>`INS1290` | Error | A firewall rule has `icmpTypes` without protocol icmpv4 or icmpv6, or the list is not type:code pairs such as `8:*`. |
 | <a id="ins1291"></a>`INS1291` | Error | A firewall rule has `interfaceTypes` other than `all` or a comma list of lan, wireless, remoteAccess. |
 | <a id="ins1292"></a>`INS1292` | Error | A firewall rule sets `edgeTraversal` but is not an inbound allow rule. |
+| <a id="ins1293"></a>`INS1293` | Error | A config edit has `namespaces` on a JSON file, or a prefix or URI that is not valid. |
+| <a id="ins1294"></a>`INS1294` | Error | A config edit's `action` does not fit its path or value: a JSON pointer ending in `-` outside a set edit, an XML ensure edit whose XPath is not a simple absolute path, or an XML add edit whose value is not one element. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
