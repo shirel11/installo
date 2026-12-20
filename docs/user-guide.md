@@ -320,6 +320,8 @@ requirements:
 
 Downloads are pinned by SHA-256 or by signer, and setup.exe verifies afterwards that the software is really there. Details: [Requirements](requirements.md), [Drivers](drivers.md), [Security](security.md#setupexe-bootstrapper), [Cookbook: prerequisites](cookbook.md#prerequisites-net-and-vc).
 
+To ship other MSIs, patches or installers together with yours in one setup.exe, with one Apps & Features entry, upgrades and rollback, list them in `bundle.chain` (YAML): see [Bundles](bundles.md).
+
 ## Installer screens
 
 The pages people click through when they install. The **Installer screens** group has three pages: **Screens** (the designer and the flow board), **Look and languages** and **Translations**. The **Strip | Board** switch at the top of **Screens** chooses between two views of the same screens:

@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../../../schema/installo.schema.json
+# A companion package chained by ../installo.yaml. Build it first: installo build installo.yaml --output out\ContosoTools.msi
+schemaVersion: 1
+
+product:
+  name: Contoso Tools
+  manufacturer: Contoso Samples
+  version: 1.0.0
+  upgradeCode: 6E8F2D3B-4C5A-4B7E-9FA0-1B2C3D4E5F62
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Contoso Samples\\Tools"
+
+files:
+  - source: app/
+
+# Only for the rollback check in README.md: the bundle passes FAIL_TOOLS=1 and this install then fails on purpose.
+properties:
+  FAIL_TOOLS: "0"
+
+requirements:
+  custom:
+    - condition: FAIL_TOOLS <> "1"
+      message: "FAIL_TOOLS is set: this install fails on purpose (bundle rollback check)."

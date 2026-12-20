@@ -64,7 +64,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`instances`](#top-level-keys) | object ([instances](#instances)) | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | [`sql`](#top-level-keys) | object ([sql](#sql)) | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | [`updates`](#top-level-keys) | object ([updates](#updates)) | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
-| [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent). |
+| [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain). |
 
 ## Top-level keys
 
@@ -118,7 +118,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `instances` | object ([instances](#instances)) | no | - | - | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | `sql` | object ([sql](#sql)) | no | - | - | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | `updates` | object ([updates](#updates)) | no | - | - | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
-| `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent). |
+| `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain). |
 
 No other keys are allowed.
 
@@ -165,7 +165,7 @@ No other keys are allowed.
 
 ### bundle
 
-setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent).
+setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain).
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -173,6 +173,8 @@ setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is bu
 | `offline` | boolean | no | `false` | - | Embed every prerequisite so setup.exe works without internet. |
 | `fileName` | string | no | - | pattern `^[^\\/:*?"<>\|]+\.[eE][xX][eE]$` | Output file name, default &lt;ProductName>-&lt;Version>-&lt;platform>-setup.exe. |
 | `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color. |
+| `upgradeCode` | string | no | - | pattern `^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$` | Identity of the chained bundle across versions (Apps & Features, upgrades, downgrade check). Default: derived from product.upgradeCode. |
+| `chain` | list of constant or object ([chainPackage](#chainpackage)) | no | - | at least 1 item(s); items: `"product"` | Packages setup.exe installs in this order after the prerequisites: other .msi, .msp and .exe files, and product (the main MSI, last when not listed). With a chain, setup.exe has one Apps & Features entry, upgrades older versions, refuses a downgrade and rolls back this run when a vital package fails. See docs/bundles.md. |
 
 No other keys are allowed.
 
@@ -1047,7 +1049,7 @@ No other keys are allowed.
 
 ## prerequisiteRule
 
-Used by: `prerequisites.detect`, `prerequisites.detect.all`, `prerequisites.detect.any`.
+Used by: `prerequisites.detect`, `prerequisites.detect.all`, `prerequisites.detect.any`, `bundle.chain.detect`, `bundle.chain.detect.all`, `bundle.chain.detect.any`.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -1440,5 +1442,53 @@ Built-in updates. The product is installed together with a small updater (Instal
 | `channel` | string | no | `"stable"` | pattern `^[a-z0-9][a-z0-9._-]{0,31}$` | Release channel the product follows. The feed must be for the same channel. Use one feed file per channel. |
 | `checkOnStart` | boolean | no | `true` | - | Tell the application that it should ask the updater at start (stored in the updater configuration, read through the Installo.Updates library). The updater never starts by itself. |
 | `publicKey` | string | yes | - | - | Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file. |
+
+No other keys are allowed.
+
+## chainPackage
+
+Used by: `bundle.chain`.
+
+A package: name plus exactly one of source or url (with sha256).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Name shown in the progress window. |
+| `id` | string | no | - | pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Stable id (default: the name in lower case with dashes). Keep it across versions: an upgrade keeps the packages whose id is still in the chain. |
+| `source` | string | no | - | - | .msi, .msp or .exe file embedded in setup.exe (relative to the project folder). |
+| `url` | string | no | - | pattern `^https://` | https download link; needs sha256. Embedded instead when bundle.offline is true. |
+| `sha256` | string | no | - | pattern `^[0-9a-fA-F]{64}$` |  |
+| `type` | enum | no | - | `msi`, `msp`, `exe` | Package type (default: from the file extension). |
+| `arguments` | string | no | - | - | exe: install arguments. msi and msp: extra msiexec arguments after /qn /norestart. |
+| `uninstallArguments` | string | no | - | - | exe only: arguments that remove it (rollback and uninstall). Without them the exe stays installed. |
+| `repairArguments` | string | no | - | - | exe only: arguments that repair it. Without them /repair skips it. |
+| `properties` | map of text to string or number or boolean | no | - | - | msi and msp only: public properties for msiexec. |
+| `successCodes` | list of integer or string | no | - | - | Exit codes that mean success (default 0, 3010, 1641). |
+| `rebootCodes` | list of integer or string | no | - | - | Success codes that need a restart (default 3010, 1641). |
+| `detect` | list of object ([prerequisiteRule](#prerequisiterule)) or object | no | - | at least 1 item(s); items: at least 1 entry | Rules that tell whether it is installed. Default: an msi by its ProductCode, an msp by its patch code; an exe without rules is always run. |
+| `when` | object | no | - | - | Install only when every given condition holds. |
+| `vital` | boolean | no | `true` | - | A failure stops setup and rolls back the packages this run installed. false: logged and setup goes on. |
+| `visible` | boolean | no | `false` | - | msi only: keep its own Apps & Features entry. Default: it is hidden behind the bundle entry (ARPSYSTEMCOMPONENT=1). An exe registers itself as it always does. |
+
+No other keys are allowed.
+
+### chainPackage.detect
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `all` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+| `any` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+
+No other keys are allowed.
+
+### chainPackage.when
+
+Install only when every given condition holds.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `arch` | enum or list of enum | no | - | `x86`, `x64`, `arm64`; at least 1 item(s); items: `x86`, `x64`, `arm64` | Windows architecture. |
+| `minOsBuild` | integer | no | - | - | Lowest Windows build number, for example 19041. |
+| `property` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]{0,71}(=.*)?$` | NAME (given and not empty) or NAME=value (ignoring case) on the setup.exe command line. |
 
 No other keys are allowed.

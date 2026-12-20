@@ -1,0 +1,1 @@
+Contoso Suite placeholder executable (text file, nothing runs it).

@@ -330,13 +330,25 @@
     },
     "bundle": {
       "type": "object",
-      "description": "setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent).",
+      "description": "setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain).",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean", "default": false, "description": "Build a setup.exe that installs the prerequisites, next to the MSI. Default: off (MSI only), unless offline, fileName or accent is set." },
         "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
         "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." },
-        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." }
+        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." },
+        "upgradeCode": { "type": "string", "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$", "description": "Identity of the chained bundle across versions (Apps & Features, upgrades, downgrade check). Default: derived from product.upgradeCode." },
+        "chain": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Packages setup.exe installs in this order after the prerequisites: other .msi, .msp and .exe files, and product (the main MSI, last when not listed). With a chain, setup.exe has one Apps & Features entry, upgrades older versions, refuses a downgrade and rolls back this run when a vital package fails. See docs/bundles.md.",
+          "items": {
+            "oneOf": [
+              { "const": "product", "description": "The main MSI of this project." },
+              { "$ref": "#/$defs/chainPackage" }
+            ]
+          }
+        }
       }
     }
   },
@@ -629,6 +641,52 @@
         "label": { "type": "string", "minLength": 1, "description": "Button text." },
         "run": { "enum": ["test-sql", "test-port", "test-http", "test-path"], "description": "Built-in check to run." },
         "arguments": { "type": "string", "description": "Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]." }
+      }
+    },
+    "chainPackage": {
+      "type": "object",
+      "description": "A package: name plus exactly one of source or url (with sha256).",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Name shown in the progress window." },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Stable id (default: the name in lower case with dashes). Keep it across versions: an upgrade keeps the packages whose id is still in the chain." },
+        "source": { "type": "string", "description": ".msi, .msp or .exe file embedded in setup.exe (relative to the project folder)." },
+        "url": { "type": "string", "pattern": "^https://", "description": "https download link; needs sha256. Embedded instead when bundle.offline is true." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "type": { "enum": ["msi", "msp", "exe"], "description": "Package type (default: from the file extension)." },
+        "arguments": { "type": "string", "description": "exe: install arguments. msi and msp: extra msiexec arguments after /qn /norestart." },
+        "uninstallArguments": { "type": "string", "description": "exe only: arguments that remove it (rollback and uninstall). Without them the exe stays installed." },
+        "repairArguments": { "type": "string", "description": "exe only: arguments that repair it. Without them /repair skips it." },
+        "properties": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] }, "propertyNames": { "pattern": "^[A-Z_][A-Z0-9_.]{0,71}$" }, "description": "msi and msp only: public properties for msiexec." },
+        "successCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Exit codes that mean success (default 0, 3010, 1641)." },
+        "rebootCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Success codes that need a restart (default 3010, 1641)." },
+        "detect": {
+          "description": "Rules that tell whether it is installed. Default: an msi by its ProductCode, an msp by its patch code; an exe without rules is always run.",
+          "oneOf": [
+            { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "all": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+                "any": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } }
+              }
+            }
+          ]
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Install only when every given condition holds.",
+          "properties": {
+            "arch": { "oneOf": [ { "enum": ["x86", "x64", "arm64"] }, { "type": "array", "minItems": 1, "items": { "enum": ["x86", "x64", "arm64"] } } ], "description": "Windows architecture." },
+            "minOsBuild": { "type": "integer", "minimum": 1, "description": "Lowest Windows build number, for example 19041." },
+            "property": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]{0,71}(=.*)?$", "description": "NAME (given and not empty) or NAME=value (ignoring case) on the setup.exe command line." }
+          }
+        },
+        "vital": { "type": "boolean", "default": true, "description": "A failure stops setup and rolls back the packages this run installed. false: logged and setup goes on." },
+        "visible": { "type": "boolean", "default": false, "description": "msi only: keep its own Apps & Features entry. Default: it is hidden behind the bundle entry (ARPSYSTEMCOMPONENT=1). An exe registers itself as it always does." }
       }
     },
     "prerequisiteRule": {

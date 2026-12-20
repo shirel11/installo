@@ -24,6 +24,7 @@ If you have never built an MSI before, read in this order: [Getting started](get
 | Build one project for dev, staging and prod | [Profiles](profiles.md) |
 | Stop the install when the computer does not fit | [Requirements](requirements.md) |
 | Install .NET, VC++ or your own prerequisite first | [Cookbook: prerequisites](cookbook.md#prerequisites-net-and-vc) and [Drivers](drivers.md) |
+| Ship several MSIs, patches or exes as one setup.exe | [Bundles](bundles.md) |
 | Design the installer screens and the path between them | [User guide: installer screens](user-guide.md#installer-screens) and [Installer screens as blocks](ui-blocks.md) |
 | Check a user's choice, copy a folder or run a program during the install | [Checks and steps](steps.md) |
 | Try the installer window before you build | [Try the installer](ui-blocks.md#try-the-installer) |
