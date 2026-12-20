@@ -73,7 +73,7 @@ Each box maps to the numbered steps printed by `installo build`.
 | `tests/` | xUnit tests that mirror the source folders (`Installo.Core.Tests`, `Installo.Cli.Tests`, `Installo.Server.Tests`, `Installo.MsBuild.Tests`, `Installo.Updater.Tests`, `Installo.Studio.Tests`). The web UI has its own Vitest suite in `src/studio-web/tests`, and the hosts have tests under `src/hosts`. They are deterministic and do not install anything. |
 | `schema/` | `installo.schema.json`, the JSON Schema for editors. The YAML reference is generated from it. |
 | `samples/` | Example projects. |
-| `docs/` | The documentation, indexed in [docs/README.md](README.md). `STUDIO.md` and `studio-host-protocol.md` belong to Studio; `docs/he/` holds the Hebrew guides; `screenshots/` is used by the README. |
+| `docs/` | The documentation, indexed in [docs/README.md](README.md). `STUDIO.md` and `studio-host-protocol.md` belong to Studio; `docs/he/` holds the Hebrew guides; `screenshots/` holds pictures of the installer UI, and `images/studio/` the Studio screenshots of the README and the user guides (made with `npm run screenshots` in `src/studio-web`). |
 | `tools/` | Scripts for docs: reference generator, link checker, em dash check. |
 | `ci/` | The Azure DevOps task. |
 | `.github/` | CI, release workflow, issue and PR templates, the reusable `installo-build` action. |
