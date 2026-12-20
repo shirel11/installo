@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Merge module sample: 'installo build' writes a .msm instead of an MSI.
+# Other packages merge it with 'mergeModules: - file: ...msm'.
+schemaVersion: 1
+
+module:
+  id: InstalloSampleRuntime
+  guid: 2C7B9E14-6A3D-4F58-9B21-D4E6F8A0C135   # keep it for every version
+  version: 1.0.0
+  manufacturer: Installo Samples
+  description: Sample runtime shared by several products.
+
+platform: x64
+
+files:
+  - source: lib/
+
+registry:
+  - root: HKLM
+    key: Software\Installo Samples\Runtime
+    name: Path
+    value: "[INSTALLDIR]"
+    type: string

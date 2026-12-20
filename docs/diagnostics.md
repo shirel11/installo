@@ -234,6 +234,12 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1185"></a>`INS1185` | Error | A `sql` script needs exactly one of `file` and `installedFile`, and it must be a `.sql` file; an `installedFile` must be a relative path with no drive, no `..` and none of the characters Windows does not allow. |
 | <a id="ins1186"></a>`INS1186` | Error | A `sql` script has a `when` value other than `install`, `uninstall` or `repair`. |
 | <a id="ins1187"></a>`INS1187` | Warning | A `sql` connection is not used by any script. |
+| <a id="ins1380"></a>`INS1380` | Error | A product-only section (`product`, `features`, `upgrade`, `ui`, `pages`, `prerequisites`, `bundle`, `updates`, `instances`, `mergeModules`, `outputs`, `patch`, `transforms`, `checks`) is next to `module:`. |
+| <a id="ins1381"></a>`INS1381` | Error | `module:` has a missing or invalid `id` (an MSI identifier, at most 34 characters), `guid`, `version`, `manufacturer` or `language`. |
+| <a id="ins1382"></a>`INS1382` | Error | A `module.dependencies` or `module.exclusions` entry has an invalid `id`, `language` or version. |
+| <a id="ins1383"></a>`INS1383` | Error | `mergeModules[].configuration` is not a map of item names to values. |
+| <a id="ins1385"></a>`INS1385` | Error | `patch:` has no `baselines`, or an invalid `family`, `sequence` (a version) or `classification`. |
+| <a id="ins1386"></a>`INS1386` | Error | A `transforms` entry has a missing, invalid or repeated `name`, an unknown `appliesTo`, a private property, an invalid feature state or registry root, or changes nothing. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
@@ -375,7 +381,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
 | <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
 | <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
-| <a id="ins3202"></a>`INS3202` | Error | A merge module is configurable (`ModuleSubstitution` or `ModuleConfiguration` has rows). Configurable modules are not supported. |
+| <a id="ins3202"></a>`INS3202` | Error | A `ModuleSubstitution` row of a configurable module targets a row or column that Installo does not merge. |
 | <a id="ins3203"></a>`INS3203` | Error | A module needs another module (`ModuleDependency`) that is not in `mergeModules`, or whose version is too low. |
 | <a id="ins3204"></a>`INS3204` | Error | A module excludes (`ModuleExclusion`) another module that is merged. |
 | <a id="ins3205"></a>`INS3205` | Error | A module row has the same key as an existing row with different data, a file key is already in use, or the same module is merged twice. |
@@ -383,6 +389,9 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3207"></a>`INS3207` | Error | The `MergeModule.CABinet` of a module is missing, cannot be extracted, or lacks a file of the `File` table. |
 | <a id="ins3208"></a>`INS3208` | Error | A module sequence action cannot be placed: unknown `BaseAction`, no free sequence number, a fixed number already in use, or the action name already exists. |
 | <a id="ins3209"></a>`INS3209` | Warning | A property of a merge module was not merged because the package already defines it with another value. |
+| <a id="ins3380"></a>`INS3380` | Error | A section cannot be part of a merge module (`module:`), for example a user interface or a table that only a product can carry. The product that merges the module can add it. |
+| <a id="ins3381"></a>`INS3381` | Error | `mergeModules[].configuration` names an item the module does not have (`ModuleConfiguration`). |
+| <a id="ins3382"></a>`INS3382` | Error | A configurable module item is required and has no value, or a value is not an integer for an integer or bitfield item, or empties a column that cannot be empty. |
 | <a id="ins3190"></a>`INS3190` | Error | The `installDir` of an instance is not valid, or starts with another folder or has another number of subfolders than the top level `installDir` (the instance transform only renames folders). |
 | <a id="ins3191"></a>`INS3191` | Error | An instance transform could not be created or embedded in the MSI. |
 | <a id="ins3192"></a>`INS3192` | Warning | An instance installs into the same folder as the default instance or another instance, so they overwrite each other's files. |
@@ -578,6 +587,10 @@ Transforms (`installo transform`):
 | `INS6109` | Warning | ICE validation of the transformed package was skipped (no `darice.cub`). |
 | `INS6110` | Error | Nothing to change was requested. |
 | `INS6111` | Info | An empty value removes the property. |
+| `INS6150` | Error | A YAML transform removes a registry value that is not in the MSI. |
+| `INS6151` | Error | A YAML transform removes a shortcut that is not in the MSI. |
+| `INS6152` | Error | A YAML transform disables a file that is not in the MSI, or a file name that is not unique. |
+| `INS6153` | Warning | A disabled file shares its component with other files, so those are not installed either. |
 
 Patches (`installo patch`):
 
@@ -599,6 +612,7 @@ Patches (`installo patch`):
 | `INS6220` | Error | The patch could not be applied to an administrative image of the baseline. |
 | `INS6221` | Error | The patched administrative image differs from an image of the target. |
 | `INS6222` | Warning | Offline patch validation could not run. |
+| `INS6250` | Error | `patch.alignProductCode` is set but the baselines have different ProductCodes. |
 
 ## INS7xxx: Sandbox lifecycle test
 

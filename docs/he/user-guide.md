@@ -205,7 +205,7 @@ files:
 
 </div>
 
-הנתיבים יחסיים לתיקייה של `installo.yaml`. **מודולי מיזוג** (`.msm`) מתווספים באותו דף ([Merge modules](../merge-modules.md)).
+הנתיבים יחסיים לתיקייה של `installo.yaml`. **מודולי מיזוג** (`.msm`) מתווספים באותו דף ([Merge modules](../merge-modules.md)). למודול שניתן להגדרה מעבירים ערכים ב-`configuration:`, וקובץ YAML עם `module:` במקום `product:` בונה מודול מיזוג (`.msm`) במקום MSI.
 
 ### רכיבים אופציונליים
 
@@ -778,7 +778,7 @@ outputs:
 
 </div>
 
-ראו [MSIX](../msix.md), ולשינויים (transforms) ולתיקונים (patches): [For IT admins](../it-admins.md).
+ראו [MSIX](../msix.md), ולשינויים (transforms) ולתיקונים (patches): [For IT admins](../it-admins.md). אפשר גם להגדיר אותם ב-YAML: `transforms:` כותב קובץ `.mst` לכל רשומה (מאפיינים, רכיבים, ערכי רישום, קיצורי דרך וקבצים), ו-`patch:` בונה קובץ `.msp` אחד מכמה גרסאות קודמות, יחד עם ה-MSI החדש.
 
 ### עדכונים
 
