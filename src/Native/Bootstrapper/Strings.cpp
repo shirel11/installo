@@ -63,10 +63,17 @@ const Entry kTable[] = {
 
     {L"Waiting for administrator permission...", L"ממתין לאישור מנהל המערכת..."},
     {L"Log file:", L"קובץ יומן:"},
-    {L"Usage: setup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]",
-     L"שימוש: \u202Asetup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [PROPERTY=value ...]\u202C"},
+    {L"Usage: setup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [/uninstall | /repair] [PROPERTY=value ...]",
+     L"שימוש: \u202Asetup.exe [/quiet | /passive] [/norestart] [/log <file>] [/layout <dir>] [/uninstall | /repair] [PROPERTY=value ...]\u202C"},
     {L"Unknown argument: %1", L"ארגומנט לא מוכר: %1"},
     {L"Unknown or incomplete option: %1", L"אפשרות לא מוכרת או לא שלמה: %1"},
+    {L"Removing %1", L"מסיר את %1"},
+    {L"Repairing %1", L"מתקן את %1"},
+    {L"Rolling back %1", L"מבטל את התקנת %1"},
+    {L"Finishing...", L"מסיים..."},
+    {L"Removing %PRODUCT%", L"מסיר את %PRODUCT%"},
+    {L"%PRODUCT% was removed", L"%PRODUCT% הוסר"},
+    {L"Repairing %PRODUCT%", L"מתקן את %PRODUCT%"},
 
     {L"Cannot create a protected work folder in %TEMP%.", L"לא ניתן ליצור תיקיית עבודה מוגנת בתיקיית הקבצים הזמניים של Windows."},
     {L"The MSI is missing from the setup file.", L"חבילת ה-MSI חסרה בקובץ ההתקנה."},
@@ -97,6 +104,11 @@ const Entry kTable[] = {
     {L"The signature does not lead to a Microsoft root certificate.", L"החתימה אינה מובילה לאישור שורש של Microsoft."},
     {L"The download is larger than allowed (%1).", L"ההורדה גדולה מהמותר (%1)."},
     {L"'%1' was changed while setup was running.", L"'%1' שונה בזמן שההתקנה רצה."},
+    {L"A newer version (%1) of %2 is already installed. Setup does not install an older version over it.",
+     L"גרסה חדשה יותר (%1) של %2 כבר מותקנת. ההתקנה אינה מתקינה גרסה ישנה יותר מעליה."},
+    {L"%1 failed with exit code %2. The packages this setup installed were removed again.",
+     L"ההתקנה של %1 נכשלה עם קוד יציאה %2. החבילות שהתקנה זו התקינה הוסרו שוב."},
+    {L"Cannot register the product in Apps & Features (%1).", L"לא ניתן לרשום את המוצר באפליקציות ותכונות (%1)."},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(Str::Count), "string table out of sync with enum Str");

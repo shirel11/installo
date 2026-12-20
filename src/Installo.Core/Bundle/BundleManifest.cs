@@ -63,13 +63,79 @@ public sealed record BundlePrerequisite(
     IReadOnlyList<string>? Files = null,
     string? ExpectedProduct = null);
 
+/// <summary>The Apps &amp; Features entry of a chained bundle, and its identity across versions.</summary>
+/// <param name="BundleId">Registry key name (a GUID in braces), stable for one bundle version.</param>
+/// <param name="UpgradeCode">Same for every version of the bundle; setup.exe finds older and newer versions by it.</param>
+/// <param name="Version">Bundle version (the product version).</param>
+/// <param name="DisplayName">Name in Apps &amp; Features.</param>
+/// <param name="Publisher">Publisher in Apps &amp; Features.</param>
+/// <param name="PerUser">Registered for the current user (HKCU) instead of the machine.</param>
+public sealed record BundleRegistration(string BundleId, string UpgradeCode, string Version, string DisplayName, string Publisher, bool PerUser);
+
+/// <summary>When a chain package applies; every part that is set must hold.</summary>
+/// <param name="Arch">Windows architectures (x86, x64, arm64); empty means any.</param>
+/// <param name="MinOsBuild">Lowest Windows build, 0 means any.</param>
+/// <param name="Property">NAME or NAME=value from the setup.exe command line, or null.</param>
+public sealed record BundleCondition(IReadOnlyList<string> Arch, int MinOsBuild, string? Property);
+
+/// <summary>An msiexec property of a chain package.</summary>
+public sealed record BundleProperty(string Name, string Value);
+
+/// <summary>A chain package as setup.exe sees it. Field names match <see cref="BundlePrerequisite"/> where they mean the same.</summary>
+/// <param name="Id">Stable id; <c>product</c> is the main MSI (its file is <see cref="BundleManifest.Msi"/>).</param>
+/// <param name="DisplayName">Name in the progress window.</param>
+/// <param name="Kind"><c>msi</c>, <c>msp</c>, <c>exe</c> or <c>product</c>.</param>
+/// <param name="Payload">Entry name when embedded, else null (downloaded from <paramref name="Url"/>).</param>
+/// <param name="FileName">File name in the work folder.</param>
+/// <param name="Size">Size in bytes.</param>
+/// <param name="Sha256">SHA-256, lower hex.</param>
+/// <param name="Url">Download link, or empty.</param>
+/// <param name="Args">exe: install arguments; msi/msp: extra msiexec arguments.</param>
+/// <param name="UninstallArgs">exe: uninstall arguments; empty means the bundle never removes it.</param>
+/// <param name="RepairArgs">exe: repair arguments; empty means repair skips it.</param>
+/// <param name="Properties">msi/msp: properties for msiexec.</param>
+/// <param name="ProductCode">msi and product: the ProductCode.</param>
+/// <param name="PatchCode">msp: the patch code.</param>
+/// <param name="TargetProductCodes">msp: the products it patches.</param>
+/// <param name="Vital">Failure stops setup and rolls back this run.</param>
+/// <param name="Visible">msi: keep its own Apps &amp; Features entry.</param>
+/// <param name="When">Install condition, or null.</param>
+/// <param name="SuccessExitCodes">Exit codes that mean success.</param>
+/// <param name="RebootExitCodes">Success codes that need a restart.</param>
+/// <param name="Detection">Detection rules (empty: msi by ProductCode, msp by patch code, exe never detected).</param>
+public sealed record BundlePackage(
+    string Id,
+    string DisplayName,
+    string Kind,
+    string? Payload,
+    string FileName,
+    long Size,
+    string? Sha256,
+    string Url,
+    string Args,
+    string UninstallArgs,
+    string RepairArgs,
+    IReadOnlyList<BundleProperty> Properties,
+    string? ProductCode,
+    string? PatchCode,
+    IReadOnlyList<string> TargetProductCodes,
+    bool Vital,
+    bool Visible,
+    BundleCondition? When,
+    IReadOnlyList<long> SuccessExitCodes,
+    IReadOnlyList<long> RebootExitCodes,
+    DetectionSpec Detection);
+
 /// <summary>The manifest stored as <c>manifest.json</c> in the bundle container.</summary>
-/// <param name="Format">Container format version (1).</param>
+/// <param name="Format">Manifest format: 1 (prerequisites and the MSI), 2 when there is a <paramref name="Chain"/> (an older setup.exe refuses it).</param>
 /// <param name="Product">Product identity.</param>
 /// <param name="Ui">Window look.</param>
 /// <param name="Msi">The embedded MSI.</param>
 /// <param name="Prerequisites">Prerequisites in install order.</param>
-public sealed record BundleManifest(int Format, BundleProduct Product, BundleUi Ui, BundleMsi Msi, IReadOnlyList<BundlePrerequisite> Prerequisites)
+/// <param name="Registration">Apps &amp; Features entry and upgrade identity; only with a chain.</param>
+/// <param name="Chain">Packages in install order after the prerequisites, the main MSI included; null without a chain.</param>
+public sealed record BundleManifest(int Format, BundleProduct Product, BundleUi Ui, BundleMsi Msi, IReadOnlyList<BundlePrerequisite> Prerequisites,
+    BundleRegistration? Registration = null, IReadOnlyList<BundlePackage>? Chain = null)
 {
     private static readonly JsonSerializerOptions Options = new()
     {

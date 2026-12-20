@@ -629,6 +629,94 @@ void ManifestRules()
     CHECK(!LoadTest("{\"id\":\"x\",\"fileName\":\"x.exe\"}", m, error));                                // neither url nor payload
 }
 
+bool LoadChainTest(const char* chain, Manifest& m, std::wstring& error)
+{
+    m = bs::Manifest();
+    const std::string sha(64, 'a');
+    const std::string text = std::string("{\"format\":2,\"product\":{\"name\":\"P\",\"version\":\"1.0\"},\"msi\":{\"payload\":\"msi/p.msi\",\"fileName\":\"p.msi\",\"size\":1,\"sha256\":\"")
+        + sha + "\"},\"prerequisites\":[],\"registration\":{\"bundleId\":\"{11111111-1111-1111-1111-111111111111}\",\"upgradeCode\":\"{22222222-2222-2222-2222-222222222222}\",\"version\":\"1.0\",\"displayName\":\"P\",\"publisher\":\"Acme\",\"perUser\":false},\"chain\":["
+        + chain + "]}";
+    Json root;
+    return ParseJson(text, root, error) && LoadManifest(root, m, error);
+}
+
+void ChainManifest()
+{
+    Manifest m;
+    std::wstring error;
+    const std::string sha(64, 'b');
+    const std::string product = "{\"id\":\"product\",\"kind\":\"product\",\"productCode\":\"{33333333-3333-3333-3333-333333333333}\",\"successExitCodes\":[0,3010]}";
+    const std::string agent = "{\"id\":\"agent\",\"displayName\":\"Agent\",\"kind\":\"msi\",\"payload\":\"chain/agent/a.msi\",\"fileName\":\"a.msi\",\"sha256\":\"" + sha
+        + "\",\"productCode\":\"{44444444-4444-4444-4444-444444444444}\",\"vital\":false,\"visible\":true,\"properties\":[{\"name\":\"MODE\",\"value\":\"x\\\"y\"}],"
+          "\"when\":{\"arch\":[\"x64\",\"arm64\"],\"minOsBuild\":19041,\"property\":\"AGENT=1\"}}";
+    const std::string tool = "{\"id\":\"tool\",\"kind\":\"exe\",\"url\":\"https://e.example/t.exe\",\"fileName\":\"t.exe\",\"sha256\":\"" + sha
+        + "\",\"args\":\"/S\",\"uninstallArgs\":\"/S /uninstall\"}";
+    CHECK(LoadChainTest((agent + "," + product + "," + tool).c_str(), m, error));
+    CHECK(m.chain.size() == 3 && m.bundleId == L"{11111111-1111-1111-1111-111111111111}" && m.publisher == L"Acme" && !m.perUser);
+    if (m.chain.size() == 3)
+    {
+        const Prereq& a = m.chain[0];
+        CHECK(!a.vital && a.visible && a.properties.size() == 1 && a.whenArch.size() == 2 && a.whenMinBuild == 19041 && a.whenProperty == L"AGENT=1");
+        CHECK(m.chain[1].payload == L"msi/p.msi" && m.chain[1].fileName == L"p.msi"); // the product is the MSI of the manifest
+        CHECK(m.chain[2].uninstallArgs == L"/S /uninstall" && m.chain[2].vital);
+    }
+
+    CHECK(!LoadChainTest(agent.c_str(), m, error));                                  // no product
+    CHECK(!LoadChainTest((product + "," + product).c_str(), m, error));              // the product twice
+    const std::string unpinned = "{\"id\":\"t\",\"kind\":\"exe\",\"url\":\"https://e.example/t.exe\",\"fileName\":\"t.exe\"}";
+    CHECK(!LoadChainTest((product + "," + unpinned).c_str(), m, error));             // every chain package is pinned
+    const std::string noCode = "{\"id\":\"a\",\"kind\":\"msi\",\"payload\":\"chain/a/a.msi\",\"fileName\":\"a.msi\",\"sha256\":\"" + sha + "\"}";
+    CHECK(!LoadChainTest((product + "," + noCode).c_str(), m, error));               // an msi without its ProductCode cannot be removed
+    const std::string patch = "{\"id\":\"p\",\"kind\":\"msp\",\"payload\":\"chain/p/p.msp\",\"fileName\":\"p.msp\",\"sha256\":\"" + sha + "\"}";
+    CHECK(!LoadChainTest((product + "," + patch).c_str(), m, error));                // an msp without its patch code
+}
+
+void ChainHelpers()
+{
+    CHECK(CompareVersions(L"1.2.3", L"1.2.3.0") == 0);
+    CHECK(CompareVersions(L"1.10", L"1.9") == 1);
+    CHECK(CompareVersions(L"2.0", L"10.0") == -1);
+
+    Prereq p;
+    const std::vector<std::pair<std::wstring, std::wstring>> none, agent{{L"AGENT", L"1"}}, other{{L"AGENT", L"0"}}, lower{{L"agent", L"1"}};
+    CHECK(WhenHolds(p, L"x86", 1, none)); // no condition
+    p.whenArch = {L"x64", L"arm64"};
+    CHECK(WhenHolds(p, L"ARM64", 22000, none) && !WhenHolds(p, L"x86", 22000, none));
+    p.whenMinBuild = 19041;
+    CHECK(WhenHolds(p, L"x64", 19041, none) && !WhenHolds(p, L"x64", 19040, none));
+    p.whenProperty = L"AGENT=1";
+    CHECK(WhenHolds(p, L"x64", 22631, agent) && !WhenHolds(p, L"x64", 22631, other) && !WhenHolds(p, L"x64", 22631, none));
+    CHECK(!WhenHolds(p, L"x64", 22631, lower)); // property names are case sensitive
+    p.whenProperty = L"AGENT";
+    CHECK(WhenHolds(p, L"x64", 22631, other) && !WhenHolds(p, L"x64", 22631, {{L"AGENT", L""}}));
+
+    Prereq msi;
+    msi.kind = L"msi";
+    msi.productCode = L"{44444444-4444-4444-4444-444444444444}";
+    msi.properties = {{L"MODE", L"a\"b"}};
+    msi.args = L"REBOOT=ReallySuppress";
+    CHECK(MsiexecArgs(msi, ChainAction::Install, L"C:\\w\\a.msi", L"", L"C:\\l.log")
+          == L"/i \"C:\\w\\a.msi\" /qn /norestart /l*v \"C:\\l.log\" ARPSYSTEMCOMPONENT=\"1\" MODE=\"a\"\"b\" REBOOT=ReallySuppress");
+    CHECK(MsiexecArgs(msi, ChainAction::Uninstall, L"", L"", L"") == L"/x {44444444-4444-4444-4444-444444444444} /qn /norestart");
+    msi.visible = true;
+    CHECK(MsiexecArgs(msi, ChainAction::Repair, L"a.msi", L"", L"").find(L"/i \"a.msi\" REINSTALL=ALL REINSTALLMODE=vomus /qn /norestart MODE=") == 0);
+
+    Prereq msp;
+    msp.kind = L"msp";
+    msp.patchCode = L"{55555555-5555-5555-5555-555555555555}";
+    CHECK(MsiexecArgs(msp, ChainAction::Install, L"p.msp", L"", L"") == L"/update \"p.msp\" /qn /norestart");
+    CHECK(MsiexecArgs(msp, ChainAction::Uninstall, L"", L"{T}", L"") == L"/package {T} MSIPATCHREMOVE=\"{55555555-5555-5555-5555-555555555555}\" /qn /norestart");
+    CHECK(MsiexecArgs(msp, ChainAction::Repair, L"p.msp", L"", L"").empty());
+
+    Prereq exe;
+    exe.kind = L"exe";
+    exe.args = L"/S";
+    exe.uninstallArgs = L"/S /remove";
+    CHECK(MsiexecArgs(exe, ChainAction::Install, L"t.exe", L"", L"").empty());
+    CHECK(ExeArgs(exe, ChainAction::Install) == L"/S" && ExeArgs(exe, ChainAction::Uninstall) == L"/S /remove" && ExeArgs(exe, ChainAction::Repair).empty());
+    CHECK(IdListed({L"agent", L"product"}, L"PRODUCT") && !IdListed({L"agent"}, L"tool"));
+}
+
 } // namespace
 
 int main()
@@ -648,6 +736,8 @@ int main()
     RunningImage();
     JsonStrings();
     ManifestRules();
+    ChainManifest();
+    ChainHelpers();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

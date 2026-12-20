@@ -1,6 +1,7 @@
 // Installo bootstrapper: the install sequence (payload extraction or download, verification, prerequisites, MSI) and /layout.
 #include "Common.h"
 
+#include <msi.h>
 #include <sddl.h>
 #include <shlobj.h>
 
@@ -139,6 +140,17 @@ void Engine::DetectAll()
 bool Engine::NeedsElevation() const
 {
     if (IsElevated())
+    {
+        return false;
+    }
+
+    // A per machine chained bundle writes its Apps & Features entry and its cache: that needs an administrator.
+    if (!manifest.chain.empty() && !manifest.perUser)
+    {
+        return true;
+    }
+
+    if (options.uninstall)
     {
         return false;
     }
@@ -546,7 +558,7 @@ uint32_t Engine::RunProcess(const std::wstring& exe, const std::wstring& command
         return kExitFailure; // hashed again through the open handle right before the launch: the file is not what was verified
     }
 
-    Log(L"run: %s", cmd.c_str());
+    Log(L"run: %s", MaskCommandLine(cmd).c_str()); // PROPERTY=value arguments may carry secrets
     const BOOL created = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
     const DWORD createError = GetLastError();
     ReleaseGroup(lockGroup); // the image is mapped by the new process now; the handle was only needed until here
@@ -593,10 +605,10 @@ uint32_t Engine::InstallPrereq(const Prereq& p, const std::wstring& path)
     return RunProcess(path, L"\"" + path + L"\" " + p.args, workDir, false, p.id);
 }
 
-uint32_t Engine::RunMsi(const std::wstring& msiPath)
+uint32_t Engine::RunMsi(const std::wstring& msiPath, const std::wstring& extra)
 {
     const std::wstring exe = SystemFile(L"msiexec.exe");
-    std::wstring cmd = L"\"" + exe + L"\" /i \"" + msiPath + L"\"";
+    std::wstring cmd = L"\"" + exe + L"\" /i \"" + msiPath + L"\"" + extra;
     if (options.quiet) cmd += L" /qn";
     else if (options.passive) cmd += L" /passive";
     cmd += L" /norestart";
@@ -683,40 +695,9 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath)
     return code;
 }
 
-uint32_t Engine::Run()
+uint32_t Engine::InstallPrereqs(int& step)
 {
-    int toInstall = 0;
-    for (const auto& p : manifest.prereqs)
-    {
-        if (!p.installed && p.selected) toInstall++;
-    }
-
-    progress.steps = toInstall + 2; // prepare, each prerequisite, the MSI
-    int step = 0;
-    {
-        std::lock_guard<std::mutex> g(progress.lock);
-        progress.phase = Phase::Preparing;
-    }
-
-    Step(++step, Tr(Str::StepPrepare));
-    if (!PrepareWorkDir())
-    {
-        Fail(kExitFailure, Err(Str::WorkDirFailed));
-        Cleanup();
-        return progress.exitCode;
-    }
-
     std::wstring error;
-    const std::wstring msiPath = workDir + L"\\" + manifest.msiFileName;
-    const Entry* msiEntry = container ? container->Find(manifest.msiPayload) : nullptr;
-    // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
-    if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel) || !LockFile(L"msi", msiPath, error))
-    {
-        Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? Err(Str::MsiMissing) : error);
-        Cleanup();
-        return progress.exitCode;
-    }
-
     for (auto& p : manifest.prereqs)
     {
         if (p.installed || !p.selected)
@@ -752,9 +733,9 @@ uint32_t Engine::Run()
         progress.noCancel = false;
         if (!Contains(p.success, code))
         {
-            Fail(code, Err(Str::PrereqFailed, {p.name, std::to_wstring(code)}));
+            Fail(code ? code : kExitFailure, Err(Str::PrereqFailed, {p.name, std::to_wstring(code)}));
             Cleanup();
-            return code;
+            return code ? code : kExitFailure;
         }
 
         const bool rebootCode = Contains(p.reboot, code);
@@ -788,6 +769,53 @@ uint32_t Engine::Run()
             Log(L"%s needs a restart; deferred to the end", p.id.c_str());
             pendingReboot_ = true;
         }
+    }
+
+    return 0;
+}
+
+uint32_t Engine::Run()
+{
+    if (!manifest.chain.empty())
+    {
+        return RunChain();
+    }
+
+    int toInstall = 0;
+    for (const auto& p : manifest.prereqs)
+    {
+        if (!p.installed && p.selected) toInstall++;
+    }
+
+    progress.steps = toInstall + 2; // prepare, each prerequisite, the MSI
+    int step = 0;
+    {
+        std::lock_guard<std::mutex> g(progress.lock);
+        progress.phase = Phase::Preparing;
+    }
+
+    Step(++step, Tr(Str::StepPrepare));
+    if (!PrepareWorkDir())
+    {
+        Fail(kExitFailure, Err(Str::WorkDirFailed));
+        Cleanup();
+        return progress.exitCode;
+    }
+
+    std::wstring error;
+    const std::wstring msiPath = workDir + L"\\" + manifest.msiFileName;
+    const Entry* msiEntry = container ? container->Find(manifest.msiPayload) : nullptr;
+    // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
+    if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel) || !LockFile(L"msi", msiPath, error))
+    {
+        Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? Err(Str::MsiMissing) : error);
+        Cleanup();
+        return progress.exitCode;
+    }
+
+    if (const uint32_t failed = InstallPrereqs(step))
+    {
+        return failed;
     }
 
     if (progress.cancel.load())
@@ -842,11 +870,18 @@ uint32_t Engine::Layout()
     }
 
     layoutHashes_.clear();
-    for (const auto& p : manifest.prereqs)
+    std::vector<const Prereq*> payloads;
+    for (const auto& p : manifest.prereqs) payloads.push_back(&p);
+    for (const auto& p : manifest.chain)
+    {
+        if (p.kind != L"product") payloads.push_back(&p); // the product is the MSI above
+    }
+
+    for (const Prereq* p : payloads)
     {
         std::wstring path;
-        const bool ok = ObtainPayload(p, dir, path, error);
-        ReleaseGroup(p.id);
+        const bool ok = ObtainPayload(*p, dir, path, error);
+        ReleaseGroup(p->id);
         if (!ok)
         {
             Log(L"layout: %s", error.c_str());
@@ -880,6 +915,475 @@ uint32_t Engine::Layout()
 
     Log(L"layout complete");
     return 0;
+}
+
+// ---------------------------------------------------------------- the package chain (bundle.chain)
+
+namespace
+{
+
+const wchar_t kUninstallKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall";
+
+std::wstring OsArch()
+{
+    using Fn = BOOL(WINAPI*)(HANDLE, USHORT*, USHORT*);
+    const auto fn = reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2")));
+    USHORT process = 0, native = 0;
+    if (fn && fn(GetCurrentProcess(), &process, &native))
+    {
+        return native == IMAGE_FILE_MACHINE_ARM64 ? L"arm64" : native == IMAGE_FILE_MACHINE_AMD64 ? L"x64" : L"x86";
+    }
+
+    SYSTEM_INFO si{};
+    GetNativeSystemInfo(&si);
+    return si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64 ? L"x64" : si.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_ARM64 ? L"arm64" : L"x86";
+}
+
+std::wstring RegText(HKEY parent, const std::wstring& sub, const wchar_t* value)
+{
+    wchar_t buf[1024];
+    DWORD size = sizeof(buf);
+    if (RegGetValueW(parent, sub.c_str(), value, RRF_RT_REG_SZ, nullptr, buf, &size) != ERROR_SUCCESS) return {};
+    return buf;
+}
+
+uint32_t OsBuild()
+{
+    return static_cast<uint32_t>(_wtoi(RegText(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuildNumber").c_str()));
+}
+
+bool PatchAppliedTo(const std::wstring& patch, const std::wstring& product)
+{
+    for (const MSIINSTALLCONTEXT c : {MSIINSTALLCONTEXT_MACHINE, MSIINSTALLCONTEXT_USERUNMANAGED, MSIINSTALLCONTEXT_USERMANAGED})
+    {
+        wchar_t state[16];
+        DWORD n = _countof(state);
+        if (MsiGetPatchInfoExW(patch.c_str(), product.c_str(), nullptr, c, INSTALLPROPERTY_PATCHSTATE, state, &n) == ERROR_SUCCESS && state[0] == L'1')
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+} // namespace
+
+bool Engine::Detected(const Prereq& p) const
+{
+    if (p.kind == L"msp" && p.rules.empty())
+    {
+        for (const auto& t : p.targets)
+        {
+            if (PatchAppliedTo(p.patchCode, t)) return true;
+        }
+
+        return false;
+    }
+
+    return !p.rules.empty() && IsInstalled(p);
+}
+
+std::wstring Engine::ChainLog(const std::wstring& id) const
+{
+    // Next to the msiexec log of the main product: <log>-msi-<id>.log (the elevated instance: msi-<id>.log in its hand-back folder).
+    std::wstring base = msiLogPath;
+    if (base.empty() && !IsElevated() && !LogPath().empty()) base = DerivedMsiLogPath(LogPath());
+    if (base.empty()) return {};
+    return base.substr(0, base.find_last_of(L'.')) + L"-" + SanitizeFileName(id) + L".log";
+}
+
+uint32_t Engine::RunPackage(const Prereq& p, ChainAction action, const std::wstring& path)
+{
+    if (p.kind == L"exe")
+    {
+        return RunProcess(path, L"\"" + path + L"\" " + ExeArgs(p, action), workDir, false, action == ChainAction::Uninstall ? L"" : p.id);
+    }
+
+    const std::wstring exe = SystemFile(L"msiexec.exe");
+    if (p.kind == L"msp" && action == ChainAction::Uninstall)
+    {
+        uint32_t code = 0;
+        for (const auto& target : p.targets)
+        {
+            if (!PatchAppliedTo(p.patchCode, target)) continue;
+            code = RunProcess(exe, L"\"" + exe + L"\" " + MsiexecArgs(p, action, path, target, ChainLog(p.id)), workDir, false);
+            if (!Contains(p.success, code)) return code;
+        }
+
+        return code;
+    }
+
+    const std::wstring args = MsiexecArgs(p, action, path, L"", ChainLog(p.id));
+    if (args.empty()) return kExitFailure;
+    const std::wstring group = action == ChainAction::Uninstall ? L"" : p.kind == L"product" ? L"msi" : p.id;
+    return RunProcess(exe, L"\"" + exe + L"\" " + args, workDir, false, group);
+}
+
+std::vector<Engine::Related> Engine::FindRelatedBundles() const
+{
+    std::vector<Related> out;
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(manifest.perUser ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE, kUninstallKey, 0, KEY_READ | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+    {
+        return out;
+    }
+
+    wchar_t name[256];
+    for (DWORD i = 0;; i++)
+    {
+        DWORD n = _countof(name);
+        if (RegEnumKeyExW(key, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        if (!EqualsNoCase(RegText(key, name, L"InstalloBundleUpgradeCode"), manifest.bundleUpgradeCode)) continue;
+        Related r{name, RegText(key, name, L"DisplayVersion"), RegText(key, name, L"InstalloBundleCache")};
+        Log(L"related bundle %s, version %s", r.key.c_str(), r.version.c_str());
+        out.push_back(std::move(r));
+    }
+
+    RegCloseKey(key);
+    return out;
+}
+
+std::wstring Engine::CacheDir() const
+{
+    // Per machine below Program Files: only administrators can write there, so the cached setup.exe that a later (elevated) upgrade or
+    // uninstall runs cannot be replaced by a standard user (a folder below ProgramData could be pre-created by one).
+    PWSTR base = nullptr;
+    if (FAILED(SHGetKnownFolderPath(manifest.perUser ? FOLDERID_LocalAppData : FOLDERID_ProgramFiles, 0, nullptr, &base)))
+    {
+        return {};
+    }
+
+    std::wstring dir = base;
+    CoTaskMemFree(base);
+    return dir + L"\\Installo\\Bundles\\" + manifest.bundleId;
+}
+
+bool Engine::Register(std::wstring& error)
+{
+    const std::wstring dir = CacheDir();
+    if (dir.empty())
+    {
+        error = L"no cache folder";
+        return false;
+    }
+
+    for (size_t at = dir.find(L'\\', 3); at != std::wstring::npos; at = dir.find(L'\\', at + 1))
+    {
+        CreateDirectoryW(dir.substr(0, at).c_str(), nullptr);
+    }
+
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring exe = dir + L"\\setup.exe";
+    if (!SameFile(SelfPath(), exe) && !CopyFileW(SelfPath().c_str(), exe.c_str(), FALSE))
+    {
+        error = Format(L"cannot copy setup to %s, error %lu", exe.c_str(), GetLastError());
+        return false;
+    }
+
+    HKEY key = nullptr;
+    const std::wstring path = std::wstring(kUninstallKey) + L"\\" + manifest.bundleId;
+    LSTATUS rc = RegCreateKeyExW(manifest.perUser ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE, path.c_str(), 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY,
+                                 nullptr, &key, nullptr);
+    if (rc != ERROR_SUCCESS)
+    {
+        error = Format(L"registry error %ld", rc);
+        return false;
+    }
+
+    auto text = [&](const wchar_t* name, const std::wstring& v)
+    {
+        if (rc == ERROR_SUCCESS)
+            rc = RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), static_cast<DWORD>((v.size() + 1) * sizeof(wchar_t)));
+    };
+    const DWORD one = 1;
+    const std::wstring quoted = L"\"" + exe + L"\"";
+    text(L"DisplayName", manifest.displayName);
+    text(L"DisplayVersion", manifest.bundleVersion);
+    text(L"Publisher", manifest.publisher);
+    text(L"DisplayIcon", exe + L",0");
+    text(L"UninstallString", quoted + L" /uninstall");
+    text(L"QuietUninstallString", quoted + L" /uninstall /quiet");
+    text(L"ModifyPath", quoted + L" /repair");
+    text(L"InstallDate", Timestamp().substr(0, 8));
+    text(L"InstalloBundleUpgradeCode", manifest.bundleUpgradeCode);
+    text(L"InstalloBundleCache", dir);
+    if (rc == ERROR_SUCCESS) rc = RegSetValueExW(key, L"NoRepair", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&one), sizeof(one));
+    RegCloseKey(key);
+    if (rc != ERROR_SUCCESS)
+    {
+        error = Format(L"registry error %ld", rc);
+        return false;
+    }
+
+    Log(L"registered %s in Apps & Features, cache %s", manifest.bundleId.c_str(), dir.c_str());
+    return true;
+}
+
+void Engine::Unregister()
+{
+    const std::wstring path = std::wstring(kUninstallKey) + L"\\" + manifest.bundleId;
+    const LSTATUS rc = RegDeleteKeyExW(manifest.perUser ? HKEY_CURRENT_USER : HKEY_LOCAL_MACHINE, path.c_str(), KEY_WOW64_64KEY, 0);
+    Log(L"Apps & Features entry %s removed (%ld)", manifest.bundleId.c_str(), rc);
+    const std::wstring dir = CacheDir();
+    if (dir.empty()) return;
+    DeleteTree(dir);
+    if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    // The cached setup.exe is this running process (Apps & Features started it): it goes at the next restart, or for a per user bundle at
+    // the next sign-in.
+    if (IsElevated())
+    {
+        MoveFileExW((dir + L"\\setup.exe").c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        MoveFileExW(dir.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+    else
+    {
+        const std::wstring cmd = L"\"" + SystemFile(L"cmd.exe") + L"\" /d /c rd /s /q \"" + dir + L"\"";
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS)
+        {
+            const std::wstring name = L"Installo-" + manifest.bundleId;
+            RegSetValueExW(key, name.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+            RegCloseKey(key);
+        }
+    }
+
+    Log(L"the cache %s is removed later (setup.exe is running from it)", dir.c_str());
+}
+
+uint32_t Engine::RunChain()
+{
+    const bool uninstall = options.uninstall;
+    const bool repair = options.repair && !uninstall;
+    const std::vector<Related> related = FindRelatedBundles();
+    if (!uninstall)
+    {
+        for (const auto& r : related)
+        {
+            if (CompareVersions(r.version, manifest.bundleVersion) > 0)
+            {
+                Fail(kExitNewerInstalled, Err(Str::NewerInstalled, {r.version, manifest.productName}));
+                return kExitNewerInstalled;
+            }
+        }
+    }
+
+    // What this run does with each package, decided up front so the step count is right.
+    std::vector<std::pair<const Prereq*, ChainAction>> plan;
+    if (uninstall)
+    {
+        for (auto it = manifest.chain.rbegin(); it != manifest.chain.rend(); ++it)
+        {
+            const Prereq& p = *it;
+            const wchar_t* why = IdListed(options.keep, p.id) ? L"kept, a newer version of the bundle owns it"
+                : !Detected(p) ? L"not installed"
+                : p.kind == L"exe" && p.uninstallArgs.empty() ? L"left installed, it has no uninstall arguments"
+                : nullptr;
+            if (why) Log(L"package %s: %s", p.id.c_str(), why);
+            else plan.emplace_back(&p, ChainAction::Uninstall);
+        }
+    }
+    else
+    {
+        const std::wstring arch = OsArch();
+        const uint32_t build = OsBuild();
+        for (const auto& p : manifest.chain)
+        {
+            if (!WhenHolds(p, arch, build, options.properties))
+            {
+                Log(L"package %s: skipped, its condition does not hold (%s, build %lu)", p.id.c_str(), arch.c_str(), build);
+            }
+            else if (!Detected(p))
+            {
+                plan.emplace_back(&p, ChainAction::Install);
+            }
+            else if (repair && p.kind != L"msp" && (p.kind != L"exe" || !p.repairArgs.empty()))
+            {
+                plan.emplace_back(&p, ChainAction::Repair);
+            }
+            else
+            {
+                Log(L"package %s: already installed", p.id.c_str());
+            }
+        }
+    }
+
+    int prereqs = 0;
+    for (const auto& p : manifest.prereqs)
+    {
+        if (!uninstall && !p.installed && p.selected) prereqs++;
+    }
+
+    progress.steps = 1 + prereqs + static_cast<int>(plan.size()) + (uninstall ? 0 : 1);
+    int step = 0;
+    {
+        std::lock_guard<std::mutex> g(progress.lock);
+        progress.phase = Phase::Preparing;
+    }
+
+    Step(++step, Tr(Str::StepPrepare));
+    if (!PrepareWorkDir())
+    {
+        Fail(kExitFailure, Err(Str::WorkDirFailed));
+        Cleanup();
+        return progress.exitCode;
+    }
+
+    if (!uninstall)
+    {
+        if (const uint32_t failed = InstallPrereqs(step)) return failed;
+    }
+
+    // Installed by this run, with the payload path (an exe is removed by running it again): rolled back in reverse order when a vital package fails.
+    std::vector<std::pair<const Prereq*, std::wstring>> done;
+    auto rollback = [&]()
+    {
+        for (auto it = done.rbegin(); it != done.rend(); ++it)
+        {
+            const Prereq& p = *it->first;
+            if (p.kind == L"exe" && p.uninstallArgs.empty())
+            {
+                Log(L"rollback: %s has no uninstall arguments and stays installed", p.id.c_str());
+                continue;
+            }
+
+            Step(step, Trf(Str::StepRollback, {p.name}));
+            std::wstring error;
+            std::vector<unsigned char> now, wanted;
+            if (p.kind == L"exe" && (!LockFile(p.id, it->second, error, &now) || !HexToBytes(p.sha256, wanted) || now != wanted))
+            {
+                Log(L"rollback: the payload of %s changed; not run", p.id.c_str());
+                ReleaseGroup(p.id);
+                continue;
+            }
+
+            progress.noCancel = true;
+            const uint32_t code = RunPackage(p, ChainAction::Uninstall, it->second);
+            progress.noCancel = false;
+            ReleaseGroup(p.id);
+            Log(L"rollback: %s removed with exit code %lu", p.id.c_str(), code);
+        }
+    };
+
+    for (const auto& [pp, action] : plan)
+    {
+        const Prereq& p = *pp;
+        if (progress.cancel.load() && !uninstall)
+        {
+            rollback();
+            Fail(kExitUserCancel, Err(Str::CancelledText));
+            Cleanup();
+            return progress.exitCode;
+        }
+
+        Step(++step, Trf(action == ChainAction::Install ? Str::StepInstall : action == ChainAction::Repair ? Str::StepRepair : Str::StepRemove, {p.name}));
+        std::wstring error, path;
+        bool ok = true;
+        if (action != ChainAction::Uninstall || p.kind == L"exe")
+        {
+            if (p.kind == L"product")
+            {
+                // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
+                path = workDir + L"\\" + manifest.msiFileName;
+                const Entry* e = container ? container->Find(manifest.msiPayload) : nullptr;
+                ok = e && container->ExtractTo(*e, path, error, &progress.cancel) && LockFile(L"msi", path, error);
+                if (!ok && error.empty()) error = Err(Str::MsiMissing);
+            }
+            else
+            {
+                const std::wstring dir = workDir + L"\\" + SanitizeFileName(p.id); // own folder: two packages may share a file name
+                CreateDirectoryW(dir.c_str(), nullptr);
+                ok = ObtainPayload(p, dir, path, error);
+            }
+        }
+
+        uint32_t code = progress.cancel.load() ? kExitUserCancel : kExitFailure;
+        if (ok)
+        {
+            {
+                std::lock_guard<std::mutex> g(progress.lock);
+                progress.phase = Phase::Installing;
+            }
+
+            progress.noCancel = true;
+            // The main MSI shows its own interface on an interactive install; everything else runs silently.
+            code = p.kind == L"product" && action == ChainAction::Install ? RunMsi(path, MsiProperty(L"ARPSYSTEMCOMPONENT", L"1")) : RunPackage(p, action, path);
+            progress.noCancel = false;
+            ok = Contains(p.success, code) || (action == ChainAction::Uninstall && code == ERROR_UNKNOWN_PRODUCT);
+        }
+
+        ReleaseGroup(p.id);
+        std::wstring missing;
+        if (ok && action == ChainAction::Install && !p.rules.empty() && !Contains(p.reboot, code) && !IsInstalled(p, &missing))
+        {
+            error = Err(Str::VerifyFailed, {p.name, std::to_wstring(code), missing});
+            code = kExitVerifyFailed;
+            ok = false;
+        }
+
+        if (!ok)
+        {
+            Log(L"package %s failed (%lu)%s", p.id.c_str(), code, p.vital ? L"" : L"; it is not vital, setup goes on");
+            if (!p.vital) continue;
+            const bool rolledBack = !done.empty();
+            rollback();
+            Fail(code ? code : kExitFailure,
+                 !error.empty() ? error : Err(rolledBack ? Str::PackageRolledBack : Str::PrereqFailed, {p.name, std::to_wstring(code)}));
+            Cleanup();
+            return code ? code : kExitFailure;
+        }
+
+        if (Contains(p.reboot, code)) pendingReboot_ = true;
+        if (action == ChainAction::Install) done.emplace_back(&p, path);
+    }
+
+    if (uninstall)
+    {
+        Unregister();
+    }
+    else
+    {
+        Step(++step, Tr(Str::StepRegister));
+        std::wstring error;
+        if (!Register(error))
+        {
+            rollback();
+            Fail(kExitFailure, Err(Str::RegisterFailed, {error}));
+            Cleanup();
+            return kExitFailure;
+        }
+
+        // An upgrade: the older versions remove what the new chain no longer has, and their own Apps & Features entry.
+        std::wstring keep;
+        for (const auto& p : manifest.chain) keep += (keep.empty() ? L"" : L",") + p.id;
+        for (const auto& r : related)
+        {
+            if (EqualsNoCase(r.key, manifest.bundleId)) continue;
+            const std::wstring exe = r.cache + L"\\setup.exe";
+            if (r.cache.empty() || !FileExists(exe))
+            {
+                Log(L"older bundle %s has no cached setup.exe; its entry stays", r.key.c_str());
+                continue;
+            }
+
+            const uint32_t code = RunProcess(exe, L"\"" + exe + L"\" /uninstall /quiet /norestart /keep=" + keep, workDir, false);
+            Log(L"older bundle %s (%s) removed with exit code %lu", r.key.c_str(), r.version.c_str(), code);
+            if (code == kExitRebootRequired || code == ERROR_SUCCESS_RESTART_REQUIRED) pendingReboot_ = true;
+        }
+    }
+
+    Cleanup();
+    uint32_t code = 0;
+    std::lock_guard<std::mutex> g(progress.lock);
+    if (pendingReboot_)
+    {
+        code = kExitRebootRequired;
+        progress.rebootPending = true;
+    }
+
+    progress.exitCode = code;
+    progress.phase = Phase::Done;
+    return code;
 }
 
 } // namespace bs
