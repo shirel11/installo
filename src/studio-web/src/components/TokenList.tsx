@@ -1,7 +1,7 @@
-// A list of short texts as removable tokens ("*.dll", "bin\Tool.exe"): type, press Enter or Add. Bound to a YAML list; an empty list takes the key out.
+// A list of short texts as removable tokens ("*.dll", "bin\Tool.exe"): type, press Enter or Add (leaving the field adds too). Bound to a YAML list; an empty list takes the key out.
 import { Button, Field, makeStyles, tokens } from "@fluentui/react-components";
 import { Add16Regular, Dismiss12Regular } from "@fluentui/react-icons";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type FocusEvent, type KeyboardEvent } from "react";
 import type { PathSegment } from "../doc/yamlDoc";
 import { useStore, useStudio, useT } from "../state/context";
 import { FieldShell, type CommonProps } from "./fields";
@@ -25,6 +25,12 @@ const useStyles = makeStyles({
   text: { fontFamily: "var(--installo-font-mono, Consolas, monospace)", direction: "ltr", unicodeBidi: "isolate", overflowWrap: "anywhere" },
   note: { margin: 0, fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
 });
+
+/** True when focus left the input and its own buttons (not into the insert popover): the typed text is then added, not lost. */
+function leftField(e: FocusEvent<HTMLDivElement>): boolean {
+  const to = e.relatedTarget as HTMLElement | null;
+  return !(to && (e.currentTarget.contains(to) || to.closest('[role="dialog"]')));
+}
 
 /** The texts of a list or a single text at a value of the document. */
 function itemsOf(v: unknown): string[] {
@@ -71,7 +77,7 @@ export function TokenListField({ path, label, helpKey, hint, placeholder, requir
   };
 
   return (
-    <div onKeyDown={onKeyDown}>
+    <div onKeyDown={onKeyDown} onBlur={(e) => leftField(e) && draft.trim() !== "" && add()}>
       <FieldShell path={path} label={label} helpKey={helpKey} hint={hint ?? t("steps.tokens.hint")} required={required}>
         <ValueInput
           value={draft}
@@ -117,6 +123,7 @@ export function TokenListInput({ label, hint, placeholder, values, onChange }: {
   };
   return (
     <div
+      onBlur={(e) => leftField(e) && draft.trim() !== "" && add()}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement;
         if (e.key === "Enter" && target.tagName === "INPUT" && target.getAttribute("aria-label") === label) {

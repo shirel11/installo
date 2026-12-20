@@ -26,10 +26,13 @@ import { enRefs } from "./refs";
 import { enVariables } from "./variables";
 import { enProblems } from "./problems";
 import { enSteps } from "./steps";
+import { enBoard } from "./board";
+import { enBoardCard } from "./boardCard";
+import { enBoardWork } from "./boardWork";
 
 /** Every part, so a test can check that no key is defined twice. */
-export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enDesignerFlows, enValues, enInputs, enVariables, enTexts, enPickers, enView, enRefs, enProblems, enCmdbar, enGuides, enSteps] as const;
+export const enParts = [enShell, enNav, enUi, enOverview, enStart, enProduct, enFiles, enPrerequisites, enScreens, enSystem, enDistribute, enPublish, enLook, enDesigner, enDesignerFlows, enValues, enInputs, enVariables, enTexts, enPickers, enView, enRefs, enProblems, enCmdbar, enGuides, enSteps, enBoard, enBoardCard, enBoardWork] as const;
 
-export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enDesignerFlows, ...enValues, ...enInputs, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs, ...enProblems, ...enCmdbar, ...enGuides, ...enSteps } as const;
+export const en = { ...enShell, ...enNav, ...enUi, ...enOverview, ...enStart, ...enProduct, ...enFiles, ...enPrerequisites, ...enScreens, ...enSystem, ...enDistribute, ...enPublish, ...enLook, ...enDesigner, ...enDesignerFlows, ...enValues, ...enInputs, ...enVariables, ...enTexts, ...enPickers, ...enView, ...enRefs, ...enProblems, ...enCmdbar, ...enGuides, ...enSteps, ...enBoard, ...enBoardCard, ...enBoardWork } as const;
 
 export type StringKey = keyof typeof en;

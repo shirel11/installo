@@ -401,6 +401,10 @@ export function CheckCard(props: CheckCardProps) {
   const hints = checkHints(check, scope, context);
   const subject = scope === "field" ? props.subject : undefined;
   const isFolder = props.fieldType === "path";
+  // A general check whose value is exactly a folder field ("[TOOLKIT_PATH]") tests that folder too.
+  const topValue = scope === "top" ? check.value.trim() : "";
+  const folderOfValue = fields.find((f) => f.type === "path" && `[${f.id}]` === topValue);
+  const folderName = subject && isFolder ? subject.name : folderOfValue ? folderOfValue.label || folderOfValue.id : undefined;
   const title = kind && BOOL_LABELS[kind] && check.kindValue === false ? t(k(`steps.check.${kind}.no`)) : kindTitle("check", kind, t);
   const sentence = checkSummary(check, scope, fields, t, subject ? t(isFolder ? "steps.subject.folderIn" : "steps.subject.answerIn", { name: subject.name }) : undefined);
   const choices = folderChoices(fields, t);
@@ -433,9 +437,9 @@ export function CheckCard(props: CheckCardProps) {
           </Button>
         </div>
       )}
-      {subject && isFolder && kind === "fileExists" && (
+      {folderName !== undefined && kind === "fileExists" && (
         <div className={styles.subject}>
-          <p className={styles.note}>{t("steps.c.fileInFolderHint", { name: subject.name })}</p>
+          <p className={styles.note}>{t("steps.c.fileInFolderHint", { name: folderName })}</p>
           <Button size="small" onClick={() => changeKind("contains")}>
             {t("steps.c.fileInFolder")}
           </Button>

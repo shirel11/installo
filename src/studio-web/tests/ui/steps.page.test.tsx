@@ -214,6 +214,17 @@ steps:
     expect(within(check).getByText(/Needs attention: This check is for a folder, but the value is not a folder/)).toBeInTheDocument();
   });
 
+  it("warns when a general check asks whether a folder field is a file, and turns it into Folder contains", async () => {
+    const h = await renderWithStub(PROJECT(`${PAGES}checks:\n  - { value: "[TOOLKIT_PATH]", on: toolkit, fileExists: true, message: No file. }\n`));
+    await open(h);
+    const c = card("File exists");
+    await userEvent.click(within(c).getByRole("button", { name: /^File exists/ }));
+    expect(within(c).getByText(/"Toolkit folder" holds a folder, so this check asks whether the chosen path itself is a file/)).toBeInTheDocument();
+    await userEvent.click(within(c).getByRole("button", { name: "Require a file inside the folder" }));
+    await waitFor(() => expect(js(h).checks[0]).toMatchObject({ value: "[TOOLKIT_PATH]", on: "toolkit", contains: [] }), { timeout: T });
+    expect(js(h).checks[0].fileExists).toBeUndefined();
+  });
+
   it("keeps the step id behind Advanced, made from the kind, and can add one to a step that has none", async () => {
     const h = await renderWithStub(PROJECT("steps:\n  - { run: x.cmd }\n"));
     await open(h);
@@ -378,6 +389,11 @@ describe("The Checks section of a field in the designer", () => {
     await waitFor(() => expect(js(h).pages[0].blocks[0].field.checks[0].contains).toEqual(["bin\\Toolkit.exe"]), { timeout: T });
     expect(within(within(props).getByRole("group", { name: "Checks" })).getByRole("heading", { name: "Checks (1)" })).toBeInTheDocument();
     expect(within(c).getByText(/Checks that the folder chosen in ".+" contains bin\\Toolkit\.exe\./)).toBeInTheDocument();
+    // Typed without Enter or Add: leaving the field still adds it (it used to be lost and the list stayed empty).
+    await userEvent.type(within(c).getByRole("textbox", { name: "Files or folders" }), "LaunchPadVersionInfo\\LaunchPadVersionInfo.xml");
+    await userEvent.click(document.body);
+    await waitFor(() => expect(js(h).pages[0].blocks[0].field.checks[0].contains).toEqual(["bin\\Toolkit.exe", "LaunchPadVersionInfo\\LaunchPadVersionInfo.xml"]), { timeout: T });
+    expect(within(c).getByRole("textbox", { name: "Files or folders" })).toHaveValue("");
     await userEvent.click(within(c).getByRole("button", { name: "Delete Folder contains" }));
     await waitFor(() => expect(js(h).pages[0].blocks[0].field.checks).toBeUndefined(), { timeout: T });
   });

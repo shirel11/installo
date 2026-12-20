@@ -18,6 +18,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@fluentui/react-components": "9.75.3",
     "@fluentui/react-icons": "2.0.348",
+    "@xyflow/react": "13.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "yaml": "2.9.1"
