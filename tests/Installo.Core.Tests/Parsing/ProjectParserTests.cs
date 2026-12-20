@@ -555,6 +555,15 @@ public class ProjectParserTests
         Assert.NotEmpty(p.Environment);
     }
 
+    [Theory]
+    [InlineData("samples/drivers/installo.yaml")]
+    [InlineData("samples/msix/installo.yaml")]
+    public void Driver_and_msix_samples_parse_cleanly(string sample)
+    {
+        var r = ProjectParser.ParseFile(FindUp(sample));
+        Assert.Empty(r.Diagnostics);
+    }
+
     [Fact]
     public void Schema_file_is_valid_json_with_expected_root_keys()
     {

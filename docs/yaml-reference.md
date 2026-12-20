@@ -570,7 +570,7 @@ Extra deployment outputs.
 | `sbomFormat` | string | no | `"cycloneDx"` | `cycloneDx`, `spdx`, `both` | SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both. |
 | `psadt` | boolean | no | `false` | - | Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself. |
 | `answers` | boolean | no | `false` | - | Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty. |
-| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. |
+| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md. |
 | `admx` | object | no | - | - | Write Group Policy templates (admx\&lt;Product>.admx and admx\en-US\&lt;Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\Policies\&lt;Manufacturer>\&lt;Product> unless a key is given. |
 
 No other keys are allowed.
@@ -591,7 +591,22 @@ No other keys are allowed.
 | `identityName` | string | no | - | pattern `^[A-Za-z0-9][-.A-Za-z0-9]{1,48}[A-Za-z0-9]$` | Package identity name: 3 to 50 letters, digits, dots and hyphens. Default: &lt;Manufacturer>.&lt;Product> without other characters. |
 | `publisherDisplayName` | string | no | - | - | Publisher name shown to users. Default: the manufacturer. |
 | `capabilities` | list of string | no | `runFullTrust` | items: pattern `^[A-Za-z][A-Za-z0-9]*$` | Capability names, for example internetClient. runFullTrust is always added because every application runs with full trust. |
-| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. |
+| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services. |
+| `layout` | string | no | `"vfs"` | `vfs`, `root` | vfs: the files go below VFS in the folder that matches the install folder (VFS\ProgramFilesX64\&lt;Manufacturer>\&lt;Product>), so the program finds them at its usual path. root: the files go to the package root. |
+| `bundle` | list of string | no | - | - | Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one &lt;name>.msixbundle with this package. |
+| `appInstaller` | object | no | - | - | Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts. |
+
+No other keys are allowed.
+
+### outputs.msix.appInstaller
+
+Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `uri` | string | yes | - | - | Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path. |
+| `packageUri` | string | no | - | - | Where the package is published. Default: the package file name next to uri. |
+| `hoursBetweenUpdateChecks` | integer | no | `24` | - | Hours between update checks when the app starts (0 checks at every start). |
 
 No other keys are allowed.
 

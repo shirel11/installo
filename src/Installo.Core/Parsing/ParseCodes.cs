@@ -123,6 +123,9 @@ public static class ParseCodes
     public const string InvalidMsixCapability = "INS1196";
     /// <summary>An <c>outputs.msix.minVersion</c> is not a four-part Windows version.</summary>
     public const string InvalidMsixVersion = "INS1197";
+
+    /// <summary><c>outputs.msix.appInstaller</c> has a URI that is not absolute https, http or file, or an update interval outside 0 to 255 hours.</summary>
+    public const string InvalidAppInstaller = "INS1301";
     /// <summary><c>ui.accent</c> is not a <c>#RRGGBB</c> color.</summary>
     public const string InvalidUiAccent = "INS1118";
     /// <summary>A <c>services[].recovery</c> entry is not valid: a <c>run</c> action without <c>command</c>, a <c>command</c> without a <c>run</c> action, or a number out of range.</summary>

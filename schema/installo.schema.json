@@ -1096,7 +1096,7 @@
           "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
         },
         "msix": {
-          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder.",
+          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md.",
           "default": false,
           "oneOf": [
             { "type": "boolean" },
@@ -1128,7 +1128,29 @@
                   "type": "string",
                   "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$",
                   "default": "10.0.17763.0",
-                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809."
+                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services."
+                },
+                "layout": {
+                  "type": "string",
+                  "enum": ["vfs", "root"],
+                  "default": "vfs",
+                  "description": "vfs: the files go below VFS in the folder that matches the install folder (VFS\\ProgramFilesX64\\<Manufacturer>\\<Product>), so the program finds them at its usual path. root: the files go to the package root."
+                },
+                "bundle": {
+                  "type": "array",
+                  "description": "Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one <name>.msixbundle with this package.",
+                  "items": { "type": "string" }
+                },
+                "appInstaller": {
+                  "type": "object",
+                  "description": "Write <name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.",
+                  "additionalProperties": false,
+                  "required": ["uri"],
+                  "properties": {
+                    "uri": { "type": "string", "description": "Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path." },
+                    "packageUri": { "type": "string", "description": "Where the package is published. Default: the package file name next to uri." },
+                    "hoursBetweenUpdateChecks": { "type": "integer", "minimum": 0, "maximum": 255, "default": 24, "description": "Hours between update checks when the app starts (0 checks at every start)." }
+                  }
                 }
               }
             }

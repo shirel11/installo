@@ -692,6 +692,8 @@ outputs:
   guide: true
 ```
 
+The MSIX places the files under `VFS` at their install folder, puts HKLM and HKCU values into `Registry.dat` and `User.dat`, and declares services, COM servers and firewall rules in the manifest. It can be bundled with other architectures (`.msixbundle`) and published with an `.appinstaller` file for automatic updates. What has no MSIX form (drivers, SQL, scripts, checks and steps, IIS) is listed as INS64xx warnings.
+
 See [MSIX](msix.md) and [For IT admins](it-admins.md) for transforms and patches.
 
 ### Updates

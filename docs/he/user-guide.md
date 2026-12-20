@@ -778,6 +778,8 @@ outputs:
 
 </div>
 
+ה-MSIX שם את הקבצים תחת `VFS` בתיקיית ההתקנה שלהם, מכניס ערכי HKLM ו-HKCU ל-`Registry.dat` ול-`User.dat`, ומגדיר ב-manifest שירותים, שרתי COM וכללי firewall. אפשר לאחד אותו עם ארכיטקטורות אחרות (`.msixbundle`) ולפרסם אותו עם קובץ `.appinstaller` לעדכונים אוטומטיים. מה שאין לו צורה ב-MSIX (דרייברים, SQL, סקריפטים, checks ו-steps, IIS) מופיע כאזהרות INS64xx.
+
 ראו [MSIX](../msix.md), ולשינויים (transforms) ולתיקונים (patches): [For IT admins](../it-admins.md).
 
 ### עדכונים

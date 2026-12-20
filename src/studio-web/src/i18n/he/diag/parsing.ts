@@ -164,6 +164,7 @@ export const heDiagParsing: Record<string, string> = {
   INS1195: "outputs.msix.publisher אינו distinguished name כמו CN=Acme Ltd.",
   INS1196: "פריט ב-outputs.msix.capabilities אינו שם יכולת (אותיות וספרות, מתחיל באות).",
   INS1197: "outputs.msix.minVersion אינו ארבעה מספרים כמו 10.0.17763.0.",
+  INS1301: "ב-outputs.msix.appInstaller יש uri או packageUri שאינו URI מוחלט של https, http או file, או hoursBetweenUpdateChecks מחוץ לטווח 0 עד 255.",
   INS1198: "לכלל ב-actions של מסך או עמוד חסר on, או שה-on אינו enter, next, change או click.",
   INS1199: "ה-target של הכלל שגוי: ב-change צריך מזהה של שדה וב-click מזהה של קישור באותו מסך; ב-enter וב-next אין target.",
   INS1200: "בכלל אין מפתח פעולה או שיש יותר מאחד (open, run, goto, copy, set, message), או שיש מפתח ששייך לפעולה אחרת (args ו-wait דורשים run, value דורש set, title ו-kind דורשים message).",

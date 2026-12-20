@@ -25,6 +25,9 @@ public sealed record MsixApplication(string Id, string Executable, string Displa
 /// <param name="MinVersion">Minimum Windows version.</param>
 /// <param name="Capabilities">Capability names; always contains runFullTrust.</param>
 /// <param name="Applications">The applications; at least one.</param>
+/// <param name="Root">Package folder of the install folder (for example <c>VFS\ProgramFilesX64\Acme\Notes\</c>), or empty for the package root.</param>
+/// <param name="Extensions">More extensions of the first application (services, COM servers).</param>
+/// <param name="PackageExtensions">Extensions of the package (firewall rules).</param>
 public sealed record MsixManifestInput(
     string IdentityName,
     string Publisher,
@@ -35,7 +38,10 @@ public sealed record MsixManifestInput(
     string Language,
     string MinVersion,
     IReadOnlyList<string> Capabilities,
-    IReadOnlyList<MsixApplication> Applications);
+    IReadOnlyList<MsixApplication> Applications,
+    string Root = "",
+    IReadOnlyList<XElement>? Extensions = null,
+    IReadOnlyList<XElement>? PackageExtensions = null);
 
 /// <summary>Writes <c>AppxManifest.xml</c> for a Desktop Bridge (full trust) package.</summary>
 public static partial class MsixManifest
@@ -79,6 +85,8 @@ public static partial class MsixManifest
         var seenTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenSchemes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var extra = input.Extensions ?? [];
+        var packageExtensions = input.PackageExtensions ?? [];
         foreach (var app in input.Applications)
         {
             var visual = new XElement(Uap + "VisualElements",
@@ -97,7 +105,7 @@ public static partial class MsixManifest
                 visual);
 
             var extensions = new List<XElement>();
-            foreach (var association in project.FileAssociations.Where(a => SameFile(a.Program, app.Executable)))
+            foreach (var association in project.FileAssociations.Where(a => SameFile(input.Root, a.Program, app.Executable)))
             {
                 var types = association.Extensions.Where(e => seenTypes.Add(e)).ToList();
                 if (types.Count == 0)
@@ -109,7 +117,7 @@ public static partial class MsixManifest
                         new XElement(Uap + "DisplayName", Clip(association.Description, 256)))));
             }
 
-            foreach (var protocol in project.Protocols.Where(p => SameFile(p.Program, app.Executable)))
+            foreach (var protocol in project.Protocols.Where(p => SameFile(input.Root, p.Program, app.Executable)))
             {
                 var scheme = NotProtocolChar().Replace(protocol.Scheme.ToLowerInvariant(), "");
                 if (scheme.Length == 0 || !seenSchemes.Add(scheme))
@@ -119,6 +127,8 @@ public static partial class MsixManifest
                         new XElement(Uap + "DisplayName", Clip(protocol.Description ?? $"URL:{scheme} Protocol", 256)))));
             }
 
+            if (app == input.Applications[0])
+                extensions.AddRange(extra);
             if (extensions.Count > 0)
                 element.Add(new XElement(Foundation + "Extensions", extensions));
             applications.Add(element);
@@ -133,10 +143,17 @@ public static partial class MsixManifest
             capabilities.Add(new XElement(Foundation + "DeviceCapability", new XAttribute("Name", name)));
 
         var tested = Version.Parse(input.MinVersion) > new Version(10, 0, 26100, 0) ? input.MinVersion : "10.0.26100.0";
+        // Declare the prefixes of the extension namespaces in use (otherwise XLinq invents p1, p2).
+        var prefixes = new List<(string Prefix, XNamespace Namespace)> { ("uap", Uap), ("rescap", Rescap) };
+        foreach (var (prefix, ns) in new[] { ("desktop2", MsixExtensions.Desktop2), ("desktop6", MsixExtensions.Desktop6), ("com", MsixExtensions.Com) })
+        {
+            if (extra.Concat(packageExtensions).Any(e => e.DescendantsAndSelf().Any(d => d.Name.Namespace == ns)))
+                prefixes.Add((prefix, ns));
+        }
+
         var package = new XElement(Foundation + "Package",
-            new XAttribute(XNamespace.Xmlns + "uap", Uap),
-            new XAttribute(XNamespace.Xmlns + "rescap", Rescap),
-            new XAttribute("IgnorableNamespaces", "uap rescap"),
+            prefixes.Select(p => new XAttribute(XNamespace.Xmlns + p.Prefix, p.Namespace)),
+            new XAttribute("IgnorableNamespaces", string.Join(' ', prefixes.Select(p => p.Prefix))),
             new XElement(Foundation + "Identity",
                 new XAttribute("Name", input.IdentityName),
                 new XAttribute("Publisher", input.Publisher),
@@ -153,7 +170,8 @@ public static partial class MsixManifest
                     new XAttribute("MaxVersionTested", tested))),
             new XElement(Foundation + "Resources", new XElement(Foundation + "Resource", new XAttribute("Language", input.Language))),
             applications,
-            capabilities);
+            capabilities,
+            packageExtensions.Count > 0 ? new XElement(Foundation + "Extensions", packageExtensions) : null);
 
         var document = new XDocument(new XDeclaration("1.0", "utf-8", null), package);
         var builder = new StringBuilder();
@@ -176,8 +194,8 @@ public static partial class MsixManifest
         }
     }
 
-    private static bool SameFile(string program, string executable) =>
-        string.Equals(string.Join('\\', program.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries)), executable, StringComparison.OrdinalIgnoreCase);
+    private static bool SameFile(string root, string program, string executable) =>
+        string.Equals(root + string.Join('\\', program.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries)), executable, StringComparison.OrdinalIgnoreCase);
 
     private static string Clip(string text, int max) => text.Length <= max ? text : text[..max];
 
