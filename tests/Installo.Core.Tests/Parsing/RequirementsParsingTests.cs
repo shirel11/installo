@@ -266,6 +266,28 @@ public class RequirementsParsingTests
             """), ParseCodes.UnknownFeature);
     }
 
+    [Fact]
+    public void Driver_options_are_read()
+    {
+        var result = Parse("""
+            drivers:
+              - inf: a.inf
+                force: true
+              - inf: b.inf
+                stageOnly: true
+            """);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Severity.Error);
+        Assert.True(result.Project!.Drivers[0].Force);
+        Assert.False(result.Project.Drivers[0].StageOnly);
+        Assert.True(result.Project.Drivers[1].StageOnly);
+        Single(Parse("""
+            drivers:
+              - inf: a.inf
+                force: true
+                stageOnly: true
+            """), DriverCodes.ForceWithStageOnly);
+    }
+
     // ---- scripts: rollback and upgrade ----
 
     [Fact]

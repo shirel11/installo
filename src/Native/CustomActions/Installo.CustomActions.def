@@ -33,6 +33,9 @@ EXPORTS
     Installo_SqlRemoveSchedule
     Installo_SqlRemoveExecute
     Installo_SqlRemoveRollback
+    Installo_DriverSchedule
+    Installo_DriverExecute
+    Installo_DriverRollback
     Installo_InheritInstallDir
     Installo_Commit
     Installo_Checks

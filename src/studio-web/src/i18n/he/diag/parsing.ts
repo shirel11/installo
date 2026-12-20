@@ -83,6 +83,7 @@ export const heDiagParsing: Record<string, string> = {
   INS1087: "לדרישה מותאמת אישית (requirements.custom) אין condition, או שהתנאי אינו תקין.",
   INS1088: "inf של מנהל התקן אינו קובץ .inf בנתיב יחסי לתיקיית ההתקנה (בלי כונן, בלי .. ובלי התווים : * ? \" < > | [ ]).",
   INS1089: "drivers משמש בחבילה שאינה scope: perMachine. התקנת מנהל התקן דורשת הרשאות מנהל.",
+  INS1300: "מנהל התקן לא יכול להשתמש גם ב-force וגם ב-stageOnly: force משנה רק כשמנהל ההתקן מותקן על התקנים.",
   INS1100: "רשומת expect חייבת לכלול בדיוק סוג בדיקה אחד: file, registry, service, run, http, port, shortcut או environment. ההודעה המקורית מציעה את הסוג הקרוב.",
   INS1101: "expect[].after חייב להיות אחד מהשלבים install, upgrade או repair.",
   INS1102: "מספר ברשומת expect מחוץ לטווח: timeoutSeconds (1 עד 600), status של בדיקת http (100 עד 599) או port (1 עד 65535).",

@@ -289,6 +289,20 @@ UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 }  // namespace sqlremove
+namespace driver {
+// Device driver packages (driver.cpp).
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+struct Options {
+    bool force = false;      // DIIRFLAG_FORCE_INF: install even when the package is not a better match than the current driver
+    bool stageOnly = false;  // only add the package to the Driver Store, do not install it on devices
+};
+// The Options column ("force,stageOnly", any case, blanks allowed). Fails on an unknown option. Exposed for tests.
+Options ParseOptions(const std::wstring& text);
+// The first "oem<digits>.inf" in a path or in pnputil output, in lower case, or an empty string. Exposed for tests.
+std::wstring PublishedName(const std::wstring& text);
+}  // namespace driver
 namespace installdir {
 // Major upgrade: proposes the install folder of the installed older version (sets INSTALLDIR). Never fails the install.
 UINT Inherit(MSIHANDLE h);

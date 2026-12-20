@@ -235,7 +235,7 @@
     },
     "drivers": {
       "type": "array",
-      "description": "Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows.",
+      "description": "Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md.",
       "items": {
         "$ref": "#/$defs/driver"
       }
@@ -1950,7 +1950,9 @@
       "required": ["inf"],
       "properties": {
         "inf": { "type": "string", "description": "Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it)." },
-        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed." }
+        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. Without it the driver follows its .inf file." },
+        "force": { "type": "boolean", "default": false, "description": "Install the driver on matching devices even when it is not a better match than their current driver (DIIRFLAG_FORCE_INF)." },
+        "stageOnly": { "type": "boolean", "default": false, "description": "Only add the package to the Driver Store; Windows installs it when a matching device is connected. Cannot be combined with force." }
       }
     },
     "certificate": {

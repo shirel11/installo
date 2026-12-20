@@ -189,6 +189,9 @@ public sealed record NativeCustomActionSpecs
     /// <summary>SQL Server scripts.</summary>
     public IReadOnlyList<SqlScriptRowSpec> SqlScripts { get; init; } = [];
 
+    /// <summary>Device driver packages.</summary>
+    public IReadOnlyList<DriverRowSpec> Drivers { get; init; } = [];
+
     /// <summary>
     /// Adds the immediate action <see cref="NativeCustomActions.InheritInstallDirAction"/>, which sets INSTALLDIR to the install location of the older version
     /// found by FindRelatedProducts (major upgrade). Needs the DLL even when no other feature is used.

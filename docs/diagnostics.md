@@ -125,6 +125,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1087"></a>`INS1087` | Error | A `requirements.custom` entry has no `condition`, or the condition is not well formed. |
 | <a id="ins1088"></a>`INS1088` | Error | A driver `inf` is not a `.inf` file given as a path relative to the install folder (no drive, no `..`, none of `: * ? " < > \| [ ]`). |
 | <a id="ins1089"></a>`INS1089` | Error | `drivers` is used in a package that is not `scope: perMachine`: installing a driver needs administrator rights. |
+| <a id="ins1300"></a>`INS1300` | Error | A driver sets both `force` and `stageOnly`: `force` only matters when the driver is installed on devices. |
 | <a id="ins1110"></a>`INS1110` | Error | An `iniFiles` section or key name is blank or contains a line break. |
 | <a id="ins1111"></a>`INS1111` | Error or warning | An `iniFiles` entry has no `value` although its action needs one (error: Windows Installer cannot write an empty value), or has a `value` with `action: remove`, which ignores it (warning). |
 | <a id="ins1112"></a>`INS1112` | Error | `iniFiles[].file` is not a relative file name: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
@@ -320,9 +321,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3074"></a>`INS3074` | Error | Two requirements produce the same launch condition. |
 | <a id="ins3075"></a>`INS3075` | Error | The `inf` file of a `drivers` entry is not among the installed files. |
 | <a id="ins3076"></a>`INS3076` | Warning | A script uses `when: upgrade`, but `product.productCode` is fixed (minor upgrade or patch mode), so there is no major upgrade and the script never runs. |
-| <a id="ins3077"></a>`INS3077` | Error | More than 12 `drivers`: that is all the reserved sequence numbers hold. |
-| <a id="ins3078"></a>`INS3078` | Info | Drivers are added with `pnputil` as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
-| <a id="ins3080"></a>`INS3080` | Error | The installed path of a driver is too long for the 255 characters of the data passed to the driver action. |
+| <a id="ins3078"></a>`INS3078` | Info | Drivers are added to the Driver Store as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
 | <a id="ins3090"></a>`INS3090` | Info | `ui.screens.features` is set, but no feature is both optional and visible (not `required`, not `hidden`), so the features screen is never shown. |
 | <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
 | <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |

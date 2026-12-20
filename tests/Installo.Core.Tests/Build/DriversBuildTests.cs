@@ -7,7 +7,7 @@ namespace Installo.Core.Tests.Build;
 /// <summary>Rows planned for the <c>drivers</c> section and for the rollback and upgrade keys of <c>scripts</c>.</summary>
 public sealed class DriversBuildTests : BuildTestBase
 {
-    private const int JScript = 5, Deferred = 1024, Rollback = 256, Continue = 64, NoImpersonate = 2048;
+    private const int Deferred = 1024, Rollback = 256, Continue = 64, NoImpersonate = 2048;
 
     public DriversBuildTests()
     {
@@ -34,59 +34,58 @@ public sealed class DriversBuildTests : BuildTestBase
 
     // ---- drivers ----
 
-    [Fact]
-    public void OneDriverBecomesFourInstallActionsAndTwoUninstallActions()
+    private static List<string?[]> DriverRows(string msi) =>
+        Query(msi, "SELECT `Driver`, `Component_`, `File`, `Inf`, `Options`, `UpgradeCode` FROM `InstalloDriver`", 6);
+
+    [NativeCaFact]
+    public void OneDriverBecomesARowOfTheNativeDriverTable()
     {
         var msi = BuildOk(WithDrivers(new DriverSpec(@"drv\device.inf"))).OutputPath!;
 
-        var undoData = Action(msi, "InstalloDriver1AddUndoData");
-        Assert.Equal("51", undoData.Type);
-        Assert.Equal("InstalloDriver1AddUndo", undoData.Source);
-        Assert.StartsWith(@"[INSTALLDIR]drv\device.inf|SOFTWARE\Installo\Drivers\{", undoData.Target, StringComparison.Ordinal);
-        Assert.EndsWith("}|drv/device.inf", undoData.Target, StringComparison.Ordinal);
-        Assert.Equal("NOT Installed", undoData.Condition);
+        var row = Assert.Single(DriverRows(msi));
+        Assert.Matches(@"^\[#[A-Za-z_][A-Za-z0-9_.]*\]$", row[2]);
+        Assert.Equal("drv/device.inf", row[3]);
+        Assert.Null(row[4]);
+        Assert.Equal("{8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93}", row[5]);
 
-        var undo = Action(msi, "InstalloDriver1AddUndo");
-        Assert.Equal(JScript | Deferred | Rollback | Continue | NoImpersonate, int.Parse(undo.Type));
-        Assert.Equal(("InstalloDriverScript", "RemoveDriver"), (undo.Source, undo.Target));
-        Assert.Equal("NOT Installed", undo.Condition);
+        // The driver follows the component of its .inf file.
+        var fileComponent = Assert.Single(Query(msi, $"SELECT `Component_` FROM `File` WHERE `File` = '{row[2]![2..^1]}'", 1));
+        Assert.Equal(fileComponent[0], row[1]);
 
-        var add = Action(msi, "InstalloDriver1Add");
-        Assert.Equal(JScript | Deferred | NoImpersonate, int.Parse(add.Type));
-        Assert.Equal(("InstalloDriverScript", "InstallDriver"), (add.Source, add.Target));
-        Assert.Equal("NOT Installed OR REINSTALL", add.Condition);
+        var schedule = Action(msi, "InstalloDriverSchedule");
+        Assert.Equal(("Installo_DriverSchedule", 5810), (schedule.Target, schedule.Sequence));
+        var rollback = Action(msi, "InstalloDriverRollback");
+        Assert.Equal(1 | Rollback | Deferred | NoImpersonate | 0x2000, int.Parse(rollback.Type));
+        Assert.Equal(5811, rollback.Sequence);
+        var exec = Action(msi, "InstalloDriverExec");
+        Assert.Equal(1 | Deferred | NoImpersonate | 0x2000, int.Parse(exec.Type));
+        Assert.Equal(("Installo_DriverExecute", 5812), (exec.Target, exec.Sequence));
 
-        var remove = Action(msi, "InstalloDriver1Remove");
-        Assert.Equal(JScript | Deferred | NoImpersonate, int.Parse(remove.Type));
-        Assert.Equal("RemoveDriver", remove.Target);
-        Assert.Equal("REMOVE~=\"ALL\" AND NOT UPGRADINGPRODUCTCODE", remove.Condition);
-
-        // The data is set right before the action; the rollback comes before the action it undoes.
-        Assert.Equal([5801, 5802, 5803, 5804], new[] { undoData.Sequence, undo.Sequence, Action(msi, "InstalloDriver1AddData").Sequence, add.Sequence });
-        Assert.Equal([2001, 2002], new[] { Action(msi, "InstalloDriver1RemoveData").Sequence, remove.Sequence });
-
-        // The script is stored in the MSI.
-        Assert.Contains(Query(msi, "SELECT `Name` FROM `Binary`", 1), r => r[0] == "InstalloDriverScript");
+        // No script custom action any more.
+        Assert.DoesNotContain(Query(msi, "SELECT `Name` FROM `Binary`", 1), r => r[0] == "InstalloDriverScript");
+        Assert.DoesNotContain(Query(msi, "SELECT `Type` FROM `CustomAction`", 1), r => (int.Parse(r[0]!) & 7) == 5);
     }
 
-    [Fact]
-    public void DriversRunAfterTheFilesAreInstalled()
+    [NativeCaFact]
+    public void DriversRunAfterInstallServicesAndBeforeStartServices()
     {
         var msi = BuildOk(WithDrivers(new DriverSpec(@"drv\device.inf"))).OutputPath!;
         var sequence = Query(msi, "SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`", 2).ToDictionary(r => r[0]!, r => int.Parse(r[1]!));
-        Assert.InRange(sequence["InstalloDriver1Add"], sequence["InstallFiles"] + 1, sequence["PublishProduct"] - 1);
-        Assert.InRange(sequence["InstalloDriver1Remove"], sequence["InstallInitialize"] + 1, sequence["RemoveFiles"] - 1);
+        // InstallServices is 5800 and StartServices 5900 (the standard sequence; a package without services may leave them out).
+        Assert.InRange(sequence["InstalloDriverExec"], Math.Max(sequence["InstallFiles"], 5800) + 1, 5899);
     }
 
-    [Fact]
-    public void FeatureConditionsAndSeveralDrivers()
+    [NativeCaFact]
+    public void FeatureOptionsAndManyDrivers()
     {
-        var msi = BuildOk(WithDrivers(new DriverSpec(@"drv\device.inf", "Main"), new DriverSpec(@"drv\device.inf"))).OutputPath!;
-        Assert.Equal("&Main=3 AND (!Main<>3 OR REINSTALL)", Action(msi, "InstalloDriver1Add").Condition);
-        Assert.Equal("&Main=3 AND !Main<>3", Action(msi, "InstalloDriver1AddUndo").Condition);
-        Assert.Equal("&Main=2 AND !Main=3 AND NOT UPGRADINGPRODUCTCODE", Action(msi, "InstalloDriver1Remove").Condition);
-        Assert.Equal(5804 + 1, Action(msi, "InstalloDriver2AddUndoData").Sequence);
-        Assert.Equal(2003, Action(msi, "InstalloDriver2RemoveData").Sequence);
+        var drivers = Enumerable.Range(0, 20).Select(i => new DriverSpec(@"drv\device.inf") { StageOnly = i == 0 }).Prepend(new DriverSpec(@"drv\device.inf", "Main") { Force = true });
+        var msi = BuildOk(WithDrivers([.. drivers])).OutputPath!;
+        var rows = DriverRows(msi);
+        Assert.Equal(21, rows.Count);
+        Assert.Equal("force", rows[0][4]);
+        Assert.StartsWith("c_driver_", rows[0][1], StringComparison.Ordinal);
+        Assert.Contains(Query(msi, "SELECT `Feature_`, `Component_` FROM `FeatureComponents`", 2), r => r[0] == "Main" && r[1] == rows[0][1]);
+        Assert.Equal("stageOnly", rows[1][4]);
     }
 
     [Fact]
@@ -94,7 +93,6 @@ public sealed class DriversBuildTests : BuildTestBase
     {
         var msi = BuildOk(NewProject()).OutputPath!;
         Assert.DoesNotContain(Query(msi, "SELECT `Action` FROM `CustomAction`", 1), r => r[0]!.StartsWith("InstalloDriver", StringComparison.Ordinal));
-        Assert.DoesNotContain(Query(msi, "SELECT `Name` FROM `Binary`", 1), r => r[0] == "InstalloDriverScript");
     }
 
     [Fact]
@@ -104,33 +102,14 @@ public sealed class DriversBuildTests : BuildTestBase
         Assert.Contains(Errors(Build(WithDrivers(new DriverSpec(@"drv\device.inf", "Nope")))), d => d.Message.Contains("Nope", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void TooManyDriversIsAnError()
-    {
-        var result = Build(WithDrivers(Enumerable.Repeat(new DriverSpec(@"drv\device.inf"), 13).ToArray()));
-        Assert.Contains(Errors(result), d => d.Code == DriverCodes.TooMany);
-        var twelve = BuildOk(WithDrivers(Enumerable.Repeat(new DriverSpec(@"drv\device.inf"), 12).ToArray()), "twelve.msi").OutputPath!;
-        Assert.Equal(5848, Action(twelve, "InstalloDriver12Add").Sequence);
-    }
-
-    [Fact]
+    [NativeCaFact]
     public void DriverPackageHasANote()
     {
         var result = BuildOk(WithDrivers(new DriverSpec(@"drv\device.inf")));
         Assert.Contains(result.Diagnostics, d => d.Code == DriverCodes.Notes && d.Severity == Severity.Info);
     }
 
-    [Fact]
-    public void DriverScriptHasTheThreeEntryPoints()
-    {
-        Assert.Contains("function InstallDriver()", PackagePlanner.DriverScript, StringComparison.Ordinal);
-        Assert.Contains("function RemoveDriver()", PackagePlanner.DriverScript, StringComparison.Ordinal);
-        Assert.Contains("/add-driver", PackagePlanner.DriverScript, StringComparison.Ordinal);
-        Assert.Contains("/delete-driver", PackagePlanner.DriverScript, StringComparison.Ordinal);
-        Assert.Contains(@"oem\d+\.inf", PackagePlanner.DriverScript, StringComparison.Ordinal);
-    }
-
-    [Fact]
+    [NativeCaFact]
     public void DriverPackageHasNoIceErrors()
     {
         string cub;
@@ -145,7 +124,7 @@ public sealed class DriversBuildTests : BuildTestBase
 
         var project = NewProject(p => p with
         {
-            Drivers = [new DriverSpec(@"drv\device.inf"), new DriverSpec(@"drv\device.inf", "Main")],
+            Drivers = [new DriverSpec(@"drv\device.inf"), new DriverSpec(@"drv\device.inf", "Main") { StageOnly = true }],
             Scripts = [new ScriptSpec(@"scripts\setup.ps1") { Rollback = @"scripts\undo.ps1", When = [ScriptPhase.Install, ScriptPhase.Uninstall] }],
         });
         var result = BuildOk(project);
