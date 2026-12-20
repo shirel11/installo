@@ -188,6 +188,43 @@ public sealed class SqlBuildTests : BuildTestBase
     }
 
     [NativeCaFact]
+    public void Rollback_script_version_and_database_check_reach_the_table()
+    {
+        var schema = WriteScript("010-orders.sql");
+        var undo = WriteScript("010-orders.undo.sql", "DROP TABLE [dbo].[T]\r\n");
+        var sql = new SqlSpec
+        {
+            Connections = [new SqlConnectionSpec("main", "s", "d") { VersionTable = "acme.Versions" }],
+            Scripts = [new SqlScriptSpec("main") { File = schema, Rollback = undo, Version = "10", IfDatabaseExists = true }],
+        };
+        var msi = BuildOk(NewProject(p => p with { Sql = sql })).OutputPath!;
+
+        var row = Query(msi, "SELECT `RollbackBinary`, `Version`, `VersionTable`, `IfDatabaseExists` FROM `InstalloSql`", 4).Single();
+        Assert.StartsWith("sqlrollback_1", row[0], StringComparison.Ordinal);
+        Assert.Equal("10|acme.Versions|Yes", string.Join("|", row[1..]));
+        using var db = MsiDatabase.OpenReadOnly(msi);
+        var found = db.Query($"SELECT `Data` FROM `Binary` WHERE `Name` = '{row[0]}'").ToList();
+        using var record = Assert.Single(found);
+        Assert.StartsWith("DROP TABLE", System.Text.Encoding.UTF8.GetString(record.ReadStream(1).ToArray()), StringComparison.Ordinal);
+    }
+
+    [NativeCaFact]
+    public void Same_file_name_and_version_twice_is_an_error_and_a_missing_rollback_file_too()
+    {
+        var a = WriteScript("a/010.sql");
+        var b = WriteScript("b/010.sql");
+        var twice = new SqlSpec
+        {
+            Connections = [new SqlConnectionSpec("c", "s", "d")],
+            Scripts = [new SqlScriptSpec("c") { File = a, Version = "1" }, new SqlScriptSpec("c") { File = b, Version = "1" }],
+        };
+        Assert.Contains(Errors(Build(NewProject(p => p with { Sql = twice }))), d => d.Code == SqlCodes.DuplicateVersion);
+
+        var noRollback = new SqlSpec { Connections = [new SqlConnectionSpec("c", "s", "d")], Scripts = [new SqlScriptSpec("c") { File = a, Rollback = "sql/nope.sql" }] };
+        Assert.Contains(Errors(Build(NewProject(p => p with { Sql = noRollback }))), d => d.Code == SqlCodes.ScriptFileUnreadable);
+    }
+
+    [NativeCaFact]
     public void Missing_script_file_and_unpackaged_installed_file_are_errors()
     {
         var missing = new SqlSpec { Connections = [new SqlConnectionSpec("c", "s", "d")], Scripts = [new SqlScriptSpec("c") { File = "sql/nope.sql" }] };

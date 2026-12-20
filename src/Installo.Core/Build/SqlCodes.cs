@@ -27,6 +27,15 @@ public static class SqlCodes
     /// <summary>Warning: a declared connection is not used by any script.</summary>
     public const string UnusedConnection = "INS1187";
 
+    /// <summary>A script <c>version</c> is empty, longer than 64 characters or has a line break, or a <c>versionTable</c> is not <c>name</c> or <c>schema.name</c>.</summary>
+    public const string InvalidVersion = "INS1188";
+
+    /// <summary>A script <c>rollback</c> is not a <c>.sql</c> file.</summary>
+    public const string InvalidRollback = "INS1189";
+
+    /// <summary>Two scripts of one connection have the same file name and <c>version</c>, so the version table cannot tell them apart.</summary>
+    public const string DuplicateVersion = "INS3290";
+
     /// <summary>A script file (<c>file</c>) could not be read from the build machine.</summary>
     public const string ScriptFileUnreadable = "INS3210";
 

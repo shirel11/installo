@@ -1240,7 +1240,7 @@
     },
     "firewallRule": {
       "type": "object",
-      "description": "A firewall rule. Needs a program, a port, or both.",
+      "description": "A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.",
       "additionalProperties": false,
       "required": [
         "name"
@@ -1260,16 +1260,18 @@
             "string",
             "integer"
           ],
-          "description": "Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any."
+          "description": "Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp."
         },
         "protocol": {
           "enum": [
             "tcp",
             "udp",
-            "any"
+            "any",
+            "icmpv4",
+            "icmpv6"
           ],
           "default": "tcp",
-          "description": "Protocol."
+          "description": "Protocol. A port needs tcp or udp."
         },
         "direction": {
           "enum": [
@@ -1291,6 +1293,36 @@
         "feature": {
           "type": "string",
           "description": "Id of the owning feature."
+        },
+        "action": {
+          "enum": [
+            "allow",
+            "block"
+          ],
+          "default": "allow",
+          "description": "Allow or block the matching traffic."
+        },
+        "icmpTypes": {
+          "type": "string",
+          "description": "ICMP type:code pairs for protocol icmpv4 or icmpv6, for example \"8:*\" (echo request) or \"3:4,11:*\". Omit for all types."
+        },
+        "service": {
+          "type": "string",
+          "description": "Short name of a Windows service: the rule applies only to that service."
+        },
+        "localAddresses": {
+          "type": "string",
+          "description": "Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any."
+        },
+        "interfaceTypes": {
+          "type": "string",
+          "default": "all",
+          "description": "all, or a comma list of lan, wireless, remoteAccess."
+        },
+        "edgeTraversal": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only."
         }
       }
     },
@@ -1696,7 +1728,8 @@
         "passwordProperty": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties." },
         "encrypt": { "type": "boolean", "default": true, "description": "Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused." },
         "trustServerCertificate": { "type": "boolean", "default": false, "description": "Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server." },
-        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows." }
+        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password)." },
+        "versionTable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(\\.[A-Za-z_][A-Za-z0-9_]{0,127})?$", "default": "dbo.InstalloScriptVersions", "description": "Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing." }
       }
     },
     "sqlScript": {
@@ -1715,7 +1748,10 @@
           "default": ["install"]
         },
         "continueOnError": { "type": "boolean", "default": false, "description": "Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given." },
-        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." }
+        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." },
+        "rollback": { "type": "string", "description": "A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started." },
+        "version": { "type": ["string", "integer"], "description": "Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again." },
+        "ifDatabaseExists": { "type": "boolean", "default": false, "description": "Skip the script when the database does not exist (checked in master before createDatabase)." }
       }
     },
     "etwManifest": {

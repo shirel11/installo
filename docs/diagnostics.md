@@ -49,9 +49,9 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1015"></a>`INS1015` | Error | A literal secret was written where an environment variable name is required. |
 | <a id="ins1016"></a>`INS1016` | Error | The config edit format is not given and cannot be inferred from the file extension. |
 | <a id="ins1017"></a>`INS1017` | Error | A JSON pointer does not start with '/'. |
-| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has neither a program nor a port. |
+| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has no program, port, service, ICMP protocol or remote addresses. |
 | <a id="ins1019"></a>`INS1019` | Error | A firewall port is not a number, a range or a comma list. |
-| <a id="ins1020"></a>`INS1020` | Error | A firewall rule uses protocol any together with a port. |
+| <a id="ins1020"></a>`INS1020` | Error | A firewall rule sets a port with a protocol other than tcp or udp. |
 | <a id="ins1021"></a>`INS1021` | Error | Firewall profiles are not all or a comma list of domain, private, public. |
 | <a id="ins1022"></a>`INS1022` | Error | A permission entry does not have exactly one of path, registry or service. |
 | <a id="ins1023"></a>`INS1023` | Error | A permission right is not allowed for the target kind. |
@@ -234,9 +234,14 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1185"></a>`INS1185` | Error | A `sql` script needs exactly one of `file` and `installedFile`, and it must be a `.sql` file; an `installedFile` must be a relative path with no drive, no `..` and none of the characters Windows does not allow. |
 | <a id="ins1186"></a>`INS1186` | Error | A `sql` script has a `when` value other than `install`, `uninstall` or `repair`. |
 | <a id="ins1187"></a>`INS1187` | Warning | A `sql` connection is not used by any script. |
+| <a id="ins1188"></a>`INS1188` | Error | A `sql` script `version` is empty, longer than 64 characters or has a line break, or a connection `versionTable` is not `name` or `schema.name`. |
+| <a id="ins1189"></a>`INS1189` | Error | A `sql` script `rollback` is not a `.sql` file. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
+| <a id="ins1290"></a>`INS1290` | Error | A firewall rule has `icmpTypes` without protocol icmpv4 or icmpv6, or the list is not type:code pairs such as `8:*`. |
+| <a id="ins1291"></a>`INS1291` | Error | A firewall rule has `interfaceTypes` other than `all` or a comma list of lan, wireless, remoteAccess. |
+| <a id="ins1292"></a>`INS1292` | Error | A firewall rule sets `edgeTraversal` but is not an inbound allow rule. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -412,6 +417,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3262"></a>`INS3262` | Error | `upgrade.replace: changed` with an uninstall script that has `duringUpgrade: true`: the old product is removed after the new version is installed, so the script would run after the new files exist. |
 | <a id="ins3263"></a>`INS3263` | Error | `upgrade.replace: changed` with an `instrumentation` item that has `duringUpgrade: true`: the old product would unregister what the new version just registered. |
 | <a id="ins3264"></a>`INS3264` | Warning | The native custom action DLL was not found, so an upgrade installs into the default folder in classic dialogs and silent installs instead of the folder of the installed version (the modern UI is not affected). |
+| <a id="ins3290"></a>`INS3290` | Error | Two `sql` scripts of one connection have the same file name and `version`, so the version table cannot tell them apart. |
 
 ## INS4xxx: Upgrade Guard
 

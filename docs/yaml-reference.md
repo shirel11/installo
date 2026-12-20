@@ -1413,7 +1413,8 @@ A SQL Server connection.
 | `passwordProperty` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]*$` | auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties. |
 | `encrypt` | boolean | no | `true` | - | Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused. |
 | `trustServerCertificate` | boolean | no | `false` | - | Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server. |
-| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows. |
+| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password). |
+| `versionTable` | string | no | `"dbo.InstalloScriptVersions"` | pattern `^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z_][A-Za-z0-9_]{0,127})?$` | Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing. |
 
 No other keys are allowed.
 
@@ -1431,6 +1432,9 @@ A SQL script.
 | `when` | list of string | no | `install` | items: `install`, `uninstall`, `repair` | When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted. |
 | `continueOnError` | boolean | no | `false` | - | Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given. |
 | `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature. |
+| `rollback` | string | no | - | - | A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started. |
+| `version` | string or integer | no | - | - | Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again. |
+| `ifDatabaseExists` | boolean | no | `false` | - | Skip the script when the database does not exist (checked in master before createDatabase). |
 
 No other keys are allowed.
 

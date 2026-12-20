@@ -23,6 +23,9 @@ public sealed record SqlConnectionSpec(string Id, string Server, string Database
 
     /// <summary>Create the database on install when it does not exist (it is never dropped on uninstall; it is dropped on rollback only when this install created it and the login is a Windows one).</summary>
     public bool CreateDatabase { get; init; }
+
+    /// <summary>Table that records which script versions ran (<c>name</c> or <c>schema.name</c>); null means <c>dbo.InstalloScriptVersions</c>.</summary>
+    public string? VersionTable { get; init; }
 }
 
 /// <summary>A SQL script run against a <see cref="SqlConnectionSpec"/>.</summary>
@@ -43,6 +46,15 @@ public sealed record SqlScriptSpec(string Connection)
 
     /// <summary>Feature whose install state decides (null: the main feature).</summary>
     public string? Feature { get; init; }
+
+    /// <summary>Script file on the build machine, relative to the YAML file, run when the install fails after this script started (embedded, like <see cref="File"/>).</summary>
+    public string? Rollback { get; init; }
+
+    /// <summary>Run the script once per version: it is skipped when the connection's version table already records this script and version.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>Skip the script when the database does not exist.</summary>
+    public bool IfDatabaseExists { get; init; }
 }
 
 /// <summary>SQL Server scripts (YAML <c>sql:</c>).</summary>

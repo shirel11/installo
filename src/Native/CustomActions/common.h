@@ -273,9 +273,16 @@ namespace sql {
 UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
-// Splits a script into batches at lines that contain only GO (any case, surrounding white space allowed), like sqlcmd. A GO inside a block
-// comment, a string, a bracketed or a double quoted identifier is not a separator. Empty batches are dropped. Exposed for tests.
-std::vector<std::wstring> SplitBatches(const std::wstring& script);
+// One batch of a script and how often it runs ("GO 5" runs the batch before it five times).
+struct Batch {
+    std::wstring text;
+    unsigned count = 1;
+};
+// Splits a script into batches at lines that contain only GO or GO n (any case, surrounding white space allowed), like sqlcmd. A GO inside a block
+// comment, a string, a bracketed or a double quoted identifier is not a separator. Empty batches are dropped. Fails on GO 0. Exposed for tests.
+std::vector<Batch> SplitBatches(const std::wstring& script);
+// "[schema].[name]" of a version table ("name" or "schema.name", letters, digits and '_'; empty gives dbo.InstalloScriptVersions). Exposed for tests.
+std::wstring QuotedVersionTable(const std::wstring& table);
 // Text of a script file: UTF-8 or UTF-16 with a byte order mark, else UTF-8 when valid, else the ANSI code page. Exposed for tests.
 std::wstring DecodeScript(const std::string& bytes);
 // The preferred installed ODBC driver ("ODBC Driver 18 for SQL Server", then 17, then "SQL Server"), or an empty string. Exposed for tests.
@@ -286,7 +293,8 @@ std::wstring ConnectionString(const Record& record, const std::wstring& driver, 
 bool WhenIncludes(const std::wstring& when, const std::wstring& phase);
 // Drops items whose When does not include their Phase, puts the "save" record first and the items in Position order. Exposed for tests.
 std::vector<Record> FilterAndOrder(const std::vector<Record>& records);
-// Copy without the script text, the password and the generic "Password" key: this is what a rollback script may contain. Exposed for tests.
+// Copy without the script text and the generic "Password" key; the password ("Secret") stays only when the record has a rollback script
+// ("RollbackScript"), which needs it. This is what the rollback data may contain. Exposed for tests.
 std::vector<Record> StripForRollback(const std::vector<Record>& records);
 }  // namespace sql
 namespace sqlremove {

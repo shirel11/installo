@@ -53,8 +53,23 @@ public sealed record SqlScriptRowSpec(string Id, string Component, int Position,
     /// <summary>Installed script: a <c>[#FileKey]</c> reference.</summary>
     public string? InstalledFile { get; init; }
 
-    /// <summary>Display name of the script for log messages (the file name).</summary>
+    /// <summary>Display name of the script for log messages (the file name). Also the script key in the version table.</summary>
     public string Name { get; init; } = "";
+
+    /// <summary>Rollback script: name of its Binary table row.</summary>
+    public string? RollbackBinaryName { get; init; }
+
+    /// <summary>Rollback script: the file whose bytes become the Binary stream.</summary>
+    public FileInfo? RollbackScriptFile { get; init; }
+
+    /// <summary>Run once per version: the version recorded in <see cref="VersionTable"/>; null runs the script every time.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>Version table (<c>name</c> or <c>schema.name</c>); null means <c>dbo.InstalloScriptVersions</c>.</summary>
+    public string? VersionTable { get; init; }
+
+    /// <summary>Skip the script when the database does not exist.</summary>
+    public bool IfDatabaseExists { get; init; }
 
     internal object?[] ToRow()
     {
@@ -97,11 +112,21 @@ public sealed record SqlScriptRowSpec(string Id, string Component, int Position,
             throw new ArgumentException($"'{Id}' has an embedded script without a file.");
         }
 
+        if ((RollbackBinaryName is null) != (RollbackScriptFile is null))
+        {
+            throw new ArgumentException($"'{Id}' needs both the binary name and the file of its rollback script.");
+        }
+
+        if (Version is { } version && (version.Length is 0 or > 64 || version.Any(char.IsControl)))
+        {
+            throw new ArgumentException($"'{Id}' has an invalid version.");
+        }
+
         return
         [
             Id, Component, Position.ToString("D4", System.Globalization.CultureInfo.InvariantCulture), Connection, Server, Database, SqlAuth ? "Sql" : "Windows", User,
             PasswordProperty, YesNo(Encrypt), YesNo(TrustServerCertificate), YesNo(CreateDatabase), string.Join(',', Phases), YesNo(ContinueOnError),
-            BinaryName, InstalledFile, Name,
+            BinaryName, InstalledFile, Name, RollbackBinaryName, Version, VersionTable, YesNo(IfDatabaseExists),
         ];
     }
 }

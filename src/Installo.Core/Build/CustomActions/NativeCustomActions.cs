@@ -276,7 +276,8 @@ public static partial class NativeCustomActions
 
         var tables = new List<TableRows>
         {
-            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile }), .. extraBinary], false),
+            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile }),
+                .. specs.SqlScripts.Where(s => s.RollbackBinaryName is not null).Select(s => new object?[] { s.RollbackBinaryName, s.RollbackScriptFile }), .. extraBinary], false),
             new(MsiTables.CustomAction, customActions, false),
             new(MsiTables.InstallExecuteSequence, sequence, false),
         };
@@ -297,7 +298,7 @@ public static partial class NativeCustomActions
     //   path:     a file path; only one [#FileKey] reference is allowed.
     //   literal:  copied unchanged, a [PROPERTY] there would never be replaced, so it is an error.
     /// <summary>Columns whose <c>[PROPERTY]</c> references are expanded by the deferred action (the C++ side lists the same names in <c>KindOf</c>).</summary>
-    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url", "PhysicalPath", "Bindings", "Server", "Database", "User"];
+    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "LocalAddresses", "Account", "Url", "PhysicalPath", "Bindings", "Server", "Database", "User"];
 
     /// <summary>Columns that hold a path: plain text or one <c>[#FileKey]</c> reference.</summary>
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
@@ -328,6 +329,9 @@ public static partial class NativeCustomActions
             Path("firewall rule", s.Id, "Program", s.Program);
             Literal("firewall rule", s.Id, "Port", s.Port);
             Expanded("firewall rule", s.Id, "RemoteAddresses", s.RemoteAddresses);
+            Expanded("firewall rule", s.Id, "LocalAddresses", s.LocalAddresses);
+            Literal("firewall rule", s.Id, "IcmpTypes", s.IcmpTypes);
+            Literal("firewall rule", s.Id, "Service", s.Service);
         }
 
         foreach (var s in specs.ServiceRights)
@@ -382,6 +386,9 @@ public static partial class NativeCustomActions
             Literal("SQL script", s.Id, "Binary", s.BinaryName);
             Path("SQL script", s.Id, "File", s.InstalledFile);
             Literal("SQL script", s.Id, "Name", s.Name);
+            Literal("SQL script", s.Id, "RollbackBinary", s.RollbackBinaryName);
+            Literal("SQL script", s.Id, "Version", s.Version);
+            Literal("SQL script", s.Id, "VersionTable", s.VersionTable);
         }
 
         return problems;
@@ -442,14 +449,26 @@ public static partial class NativeCustomActions
     {
         Check(s.Id, s.Component, "firewall rule");
         Required(s.Name, "Name", s.Id);
-        if (string.IsNullOrWhiteSpace(s.Program) && string.IsNullOrWhiteSpace(s.Port))
+        var icmp = s.Protocol is FirewallProtocol.IcmpV4 or FirewallProtocol.IcmpV6;
+        if (string.IsNullOrWhiteSpace(s.Program) && string.IsNullOrWhiteSpace(s.Port) && string.IsNullOrWhiteSpace(s.Service) && !icmp
+            && string.IsNullOrWhiteSpace(s.RemoteAddresses))
         {
-            throw Invalid(s.Id, "needs a program or a port");
+            throw Invalid(s.Id, "needs a program, a port, a service, an ICMP protocol or remote addresses");
         }
 
-        if (!string.IsNullOrWhiteSpace(s.Port) && s.Protocol == FirewallProtocol.Any)
+        if (!string.IsNullOrWhiteSpace(s.Port) && s.Protocol is not (FirewallProtocol.Tcp or FirewallProtocol.Udp))
         {
             throw Invalid(s.Id, "sets a port, so the protocol must be TCP or UDP");
+        }
+
+        if (!string.IsNullOrWhiteSpace(s.IcmpTypes) && !icmp)
+        {
+            throw Invalid(s.Id, "sets ICMP types, so the protocol must be ICMPv4 or ICMPv6");
+        }
+
+        if (s.EdgeTraversal && (s.Direction != FirewallDirection.In || !s.Allow))
+        {
+            throw Invalid(s.Id, "allows edge traversal, which needs an inbound allow rule");
         }
 
         if (s.Profiles == 0 || (s.Profiles & ~FirewallProfiles.All) != 0)
@@ -457,11 +476,25 @@ public static partial class NativeCustomActions
             throw Invalid(s.Id, "has an invalid profile set");
         }
 
+        var interfaces = s.InterfaceTypes.Split(',', StringSplitOptions.TrimEntries);
+        if (!(interfaces is ["All"] || interfaces.All(i => i is "Lan" or "Wireless" or "RemoteAccess")))
+        {
+            throw Invalid(s.Id, "has invalid interface types (use All, or a comma list of Lan, Wireless, RemoteAccess)");
+        }
+
         var profiles = s.Profiles == FirewallProfiles.All
             ? "All"
             : string.Join(',', Enum.GetValues<FirewallProfiles>().Where(p => p != FirewallProfiles.All && s.Profiles.HasFlag(p)));
-        var protocol = s.Protocol switch { FirewallProtocol.Tcp => "TCP", FirewallProtocol.Udp => "UDP", _ => "Any" };
-        return [s.Id, s.Component, s.Name, s.Description, s.Program, s.Port, protocol, s.Direction.ToString(), s.Allow ? "Allow" : "Block", profiles, s.RemoteAddresses];
+        var protocol = s.Protocol switch
+        {
+            FirewallProtocol.Tcp => "TCP",
+            FirewallProtocol.Udp => "UDP",
+            FirewallProtocol.IcmpV4 => "ICMPv4",
+            FirewallProtocol.IcmpV6 => "ICMPv6",
+            _ => "Any",
+        };
+        return [s.Id, s.Component, s.Name, s.Description, s.Program, s.Port, protocol, s.Direction.ToString(), s.Allow ? "Allow" : "Block", profiles, s.RemoteAddresses,
+            s.IcmpTypes, s.Service, s.LocalAddresses, s.InterfaceTypes, s.EdgeTraversal ? "Yes" : "No"];
     }
 
     private static object?[] Row(ServiceRightSpec s)
@@ -566,6 +599,11 @@ public static partial class NativeCustomActions
         if (s.BinaryName is not null && !IsIdentifier(s.BinaryName))
         {
             throw Invalid(s.Id, $"has the binary name '{s.BinaryName}', which is not a valid MSI identifier");
+        }
+
+        if (s.RollbackBinaryName is not null && !IsIdentifier(s.RollbackBinaryName))
+        {
+            throw Invalid(s.Id, $"has the rollback binary name '{s.RollbackBinaryName}', which is not a valid MSI identifier");
         }
 
         return s.ToRow();

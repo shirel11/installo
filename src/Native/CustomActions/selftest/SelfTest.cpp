@@ -615,14 +615,14 @@ static void IisTests() {
 // ---------------------------------------------------------------- SQL scripts (no connection is made)
 
 static bool Batches(const wchar_t* script, std::initializer_list<const wchar_t*> expected) {
-    const std::vector<std::wstring> actual = sql::SplitBatches(script);
+    const std::vector<sql::Batch> actual = sql::SplitBatches(script);
     if (actual.size() != expected.size()) {
         return false;
     }
 
     size_t i = 0;
     for (const wchar_t* text : expected) {
-        if (actual[i++] != text) {
+        if (actual[i++].text != text) {
             return false;
         }
     }
@@ -649,6 +649,19 @@ static void SqlTests() {
     Report(Batches(L"SELECT '/*'\nGO\nSELECT 2", {L"SELECT '/*'\n", L"SELECT 2"}), "sql: a comment opener inside a string does not start a comment");
     Report(Batches(L"\xFEFFGO\nSELECT 1", {L"SELECT 1"}), "sql: a byte order mark before GO is ignored");
     Report(Batches(L"SELECT 1\rGO\rSELECT 2", {L"SELECT 1\r", L"SELECT 2"}), "sql: CR only line ends");
+    const auto repeated = sql::SplitBatches(L"INSERT t DEFAULT VALUES\nGO 5\nSELECT 1\n  go\t3 \nSELECT 2");
+    Report(repeated.size() == 3 && repeated[0].count == 5 && repeated[1].count == 3 && repeated[2].count == 1 && repeated[0].text == L"INSERT t DEFAULT VALUES\n",
+           "sql: GO n repeats the batch n times");
+    Report(Batches(L"SELECT 1\nGO x\nSELECT 2", {L"SELECT 1\nGO x\nSELECT 2"}), "sql: GO followed by a word is no separator");
+    Report(Batches(L"SELECT 1\nGO5\nSELECT 2", {L"SELECT 1\nGO5\nSELECT 2"}), "sql: GO glued to a number is no separator");
+    Report(Throws([] { sql::SplitBatches(L"SELECT 1\nGO 0\n"); }), "sql: GO 0 is refused");
+    Report(Throws([] { sql::SplitBatches(L"SELECT 1\nGO 100001\n"); }), "sql: a huge GO count is refused");
+    Report(sql::QuotedVersionTable(L"") == L"[dbo].[InstalloScriptVersions]" && sql::QuotedVersionTable(L"acme.Migrations") == L"[acme].[Migrations]" &&
+               sql::QuotedVersionTable(L"Versions") == L"[Versions]",
+           "sql: version table names are quoted");
+    Report(Throws([] { sql::QuotedVersionTable(L"a.b.c"); }) && Throws([] { sql::QuotedVersionTable(L"dbo.x]; DROP TABLE y--"); }) &&
+               Throws([] { sql::QuotedVersionTable(L"dbo."); }) && Throws([] { sql::QuotedVersionTable(L"1abc"); }),
+           "sql: bad version table names are refused");
 
     // File text decoding.
     Report(sql::DecodeScript("SELECT 1") == L"SELECT 1", "sql: plain ASCII");
@@ -738,6 +751,11 @@ static void SqlTests() {
     const std::wstring rollback = EncodeData(sql::StripForRollback({full}));
     Report(rollback.find(L"hunter2") == std::wstring::npos && rollback.find(L"secret script") == std::wstring::npos && rollback.find(L"Server=srv") != std::wstring::npos,
            "sql: the rollback data has no password and no script text");
+    full.Set(L"RollbackScript", L"DROP TABLE t");
+    const std::vector<Record> withRollback = sql::StripForRollback({full});
+    Report(withRollback[0].Get(L"RollbackScript") == L"DROP TABLE t" && withRollback[0].Get(L"Secret") == L"hunter2" && !withRollback[0].Has(L"Password") &&
+               !withRollback[0].Has(L"Script"),
+           "sql: a rollback script keeps its text and the password it needs");
 }
 
 // ---------------------------------------------------------------- Folder of the installed older version
@@ -1022,6 +1040,7 @@ int main() {
     }
 
     CertificateTests(cer, pfx, password);
+    FirewallTests();
     IisTests();
     SqlTests();
     CheckEngineTests();
@@ -1029,4 +1048,3 @@ int main() {
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }
-    FirewallTests();

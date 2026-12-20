@@ -620,6 +620,7 @@ Good to know:
 
 - Scripts run as LocalSystem by default, and a failing script rolls the install back. Prefer [install steps](#checks-and-install-steps) for work with folders and user choices.
 - IIS must be turned on before the install. SQL needs the server reachable from the target computer; passwords come from hidden properties and are never stored.
+- SQL scripts can carry a `rollback` script, run once per `version` (recorded in a table in the database), skip a missing database (`ifDatabaseExists`) and repeat a batch with `GO n`. See [SQL scripts](sql.md#run-once-per-version).
 - Firewall rules can also block, cover ICMP (`protocol: icmpv4` with `icmpTypes: "8:*"`), apply to one service (`service:`), and limit local addresses, interface types and edge traversal. See the [cookbook](cookbook.md#windows-service-with-a-virtual-account-and-firewall).
 - Properties are plain text in the MSI. Never keep passwords or tokens there.
 
