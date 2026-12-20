@@ -23,4 +23,14 @@ public static class TransformCodes
     public const string InvalidRequest = "INS6110";
     /// <summary>A property was given an empty value, which removes it from the Property table.</summary>
     public const string PropertyRemoved = "INS6111";
+    /// <summary>The YAML <c>transforms:</c> section is not valid.</summary>
+    public const string InvalidTransformSection = "INS1386";
+    /// <summary>A registry value that a transform removes or changes is not in the MSI.</summary>
+    public const string RegistryValueNotFound = "INS6150";
+    /// <summary>A shortcut that a transform removes is not in the MSI.</summary>
+    public const string ShortcutNotFound = "INS6151";
+    /// <summary>A file that a transform disables is not in the MSI, or the name matches more than one file.</summary>
+    public const string FileNotFound = "INS6152";
+    /// <summary>A disabled file shares its component with other files, which are disabled too.</summary>
+    public const string FileSharesComponent = "INS6153";
 }

@@ -122,6 +122,15 @@ public sealed record InstalloProject(
 
     /// <summary>Merge modules (.msm) merged into the package.</summary>
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
+
+    /// <summary>Set when the project builds a merge module (.msm, YAML <c>module:</c>) instead of a product package.</summary>
+    public ModuleSpec? Module { get; init; }
+
+    /// <summary>A patch (.msp) to build after the MSI, or null.</summary>
+    public PatchSpec? Patch { get; init; }
+
+    /// <summary>Transforms (.mst) to build after the MSI.</summary>
+    public IReadOnlyList<TransformSpec> Transforms { get; init; } = [];
     /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>
     public InstancesSpec Instances { get; init; } = new();
 

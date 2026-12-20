@@ -19,6 +19,21 @@ internal sealed record ModuleDependencyRow(string RequiredId, string? RequiredVe
 /// <summary>A ModuleExclusion row.</summary>
 internal sealed record ModuleExclusionRow(string ExcludedId, string? MinVersion, string? MaxVersion);
 
+/// <summary>A ModuleConfiguration row: an item the author of the consuming package can set.</summary>
+/// <param name="Name">Item name, used as <c>[=Name]</c> in ModuleSubstitution values.</param>
+/// <param name="Format">0 text, 1 key, 2 integer, 3 bitfield.</param>
+/// <param name="ContextData">For a bitfield, the mask of the bits the item changes.</param>
+/// <param name="DefaultValue">Value used when the package gives none.</param>
+/// <param name="Attributes">2 (NonNullable): the item must have a value.</param>
+internal sealed record ModuleConfigurationItem(string Name, int Format, string? ContextData, string? DefaultValue, int Attributes);
+
+/// <summary>A ModuleSubstitution row: a cell of the module whose value comes from configuration items.</summary>
+/// <param name="Table">Table of the cell.</param>
+/// <param name="Row">Primary key values of the row, separated by semicolons.</param>
+/// <param name="Column">Column of the cell.</param>
+/// <param name="Value">New value, with <c>[=Name]</c> references to items.</param>
+internal sealed record ModuleSubstitutionRow(string Table, string Row, string Column, string? Value);
+
 /// <summary>What the merge needs from a .msm file, read through msi.dll.</summary>
 internal sealed class MergeModuleData
 {
@@ -56,11 +71,11 @@ internal sealed class MergeModuleData
     /// <summary>ModuleExclusion rows.</summary>
     public List<ModuleExclusionRow> Exclusions { get; } = [];
 
-    /// <summary>Number of ModuleSubstitution rows.</summary>
-    public int SubstitutionRows { get; set; }
+    /// <summary>ModuleSubstitution rows.</summary>
+    public List<ModuleSubstitutionRow> Substitutions { get; } = [];
 
-    /// <summary>Number of ModuleConfiguration rows.</summary>
-    public int ConfigurationRows { get; set; }
+    /// <summary>ModuleConfiguration rows.</summary>
+    public List<ModuleConfigurationItem> Configuration { get; } = [];
 
     /// <summary>Component keys listed by ModuleComponents.</summary>
     public List<string> ModuleComponents { get; } = [];
@@ -99,7 +114,7 @@ internal static class MergeModuleReader
     /// <summary>Tables of a module that are never merged as they are: module metadata, and package-level tables the package builds itself.</summary>
     private static readonly HashSet<string> NotMerged = new(StringComparer.Ordinal)
     {
-        "ModuleSignature", "ModuleComponents", "ModuleDependency", "ModuleExclusion", "ModuleSubstitution", "ModuleConfiguration",
+        "_Validation", "ModuleSignature", "ModuleComponents", "ModuleDependency", "ModuleExclusion", "ModuleSubstitution", "ModuleConfiguration",
         "ModuleIgnoreTable", "ModuleInstallExecuteSequence", "ModuleInstallUISequence", "ModuleAdminExecuteSequence",
         "ModuleAdminUISequence", "ModuleAdvtExecuteSequence", "Media", "Feature", "FeatureComponents", "Upgrade", "MergeModule.CABinet",
     };
@@ -168,8 +183,15 @@ internal static class MergeModuleReader
             module.Exclusions.Add(new ModuleExclusionRow(row[0]!, row[1], row[2]));
         }
 
-        module.SubstitutionRows = db.ReadRows("ModuleSubstitution", "Table").Count;
-        module.ConfigurationRows = db.ReadRows("ModuleConfiguration", "Name").Count;
+        foreach (var row in db.ReadRows("ModuleSubstitution", "Table", "Row", "Column", "Value"))
+        {
+            module.Substitutions.Add(new ModuleSubstitutionRow(row[0]!, row[1] ?? "", row[2]!, row[3]));
+        }
+
+        foreach (var row in db.ReadRows("ModuleConfiguration", "Name", "Format", "ContextData", "DefaultValue", "Attributes"))
+        {
+            module.Configuration.Add(new ModuleConfigurationItem(row[0]!, ToInt(row[1]) ?? 0, row[2], row[3], ToInt(row[4]) ?? 0));
+        }
         foreach (var row in db.ReadRows("ModuleComponents", "Component"))
         {
             module.ModuleComponents.Add(row[0]!);

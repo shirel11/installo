@@ -61,7 +61,15 @@ public static partial class MsiBuilder
             Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 
             temporary = Path.Combine(intermediate, "installo-" + Guid.NewGuid().ToString("N") + ".msi");
-            MsiPackageWriter.Write(plan, temporary, intermediate);
+            if (project.Module is null)
+            {
+                MsiPackageWriter.Write(plan, temporary, intermediate);
+            }
+            else if (!MergeModuleWriter.Write(plan, project, temporary, intermediate, diagnostics))
+            {
+                return new BuildResult(false, null, diagnostics);
+            }
+
             File.Move(temporary, output, overwrite: true);
             temporary = null;
             return new BuildResult(true, output, diagnostics);
