@@ -826,6 +826,7 @@ static void CheckEngineTests() {
     // the roots a step refuses
     Report(IsRefusedRoot(L"C:\\"), "refused: drive root");
     Report(IsRefusedRoot(L"C:"), "refused: drive without slash");
+    Report(IsRefusedRoot(L"C:Contoso"), "refused: drive-relative folder");
     Report(IsRefusedRoot(L"\\\\server\\share"), "refused: UNC share root");
     Report(IsRefusedRoot(L"C:\\Windows"), "refused: Windows folder");
     Report(IsRefusedRoot(L"C:\\Windows\\System32\\drivers"), "refused: below Windows");

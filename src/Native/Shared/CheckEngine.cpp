@@ -670,6 +670,12 @@ bool IsRefusedRoot(const std::wstring& rawPath)
         return true;
     }
 
+    // "C:" and "C:folder" are relative to the current folder of that drive, so they could point anywhere.
+    if (path.size() >= 2 && path[1] == L':' && (path.size() == 2 || path[2] != L'\\'))
+    {
+        return true;
+    }
+
     // Normalise to a canonical full path (collapses "." and ".." and "\\?\").
     wchar_t full[2 * MAX_PATH]{};
     const DWORD n = GetFullPathNameW(path.c_str(), static_cast<DWORD>(sizeof(full) / sizeof(full[0])), full, nullptr);
