@@ -142,10 +142,19 @@ public sealed partial class CustomActionBuildTests : BuildTestBase
         var dll = Path.Combine(Project, "kernel.dll");
         File.Copy(Path.Combine(Environment.SystemDirectory, "kernel32.dll"), dll);
 
-        var good = BuildOk(With(new CustomActionSpec("Wait", CustomActionKind.Dll, "kernel.dll", "Sleep", CustomActionExecution.Immediate))).OutputPath!;
+        // The system kernel32.dll matches the machine the tests run on, so build for that platform.
+        var arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64;
+        var host = arm64 ? Platform.Arm64 : Platform.X64;
+        InstalloProject OnHost(string entry) => NewProject(p => p with
+        {
+            Platform = host,
+            CustomActions = [new CustomActionSpec("Wait", CustomActionKind.Dll, "kernel.dll", entry, CustomActionExecution.Immediate)],
+        });
+
+        var good = BuildOk(OnHost("Sleep")).OutputPath!;
         Assert.Equal((1, "Wait", "Sleep"), Action(good, "Wait"));
 
-        var missing = Build(With(new CustomActionSpec("Wait", CustomActionKind.Dll, "kernel.dll", "Sleeep", CustomActionExecution.Immediate)));
+        var missing = Build(OnHost("Sleeep"));
         Assert.Contains(Errors(missing), d => d.Code == CustomActionCodes.BadDll && d.Message.Contains("Did you mean 'Sleep'", StringComparison.Ordinal));
 
         var x86 = Build(NewProject(p => p with
@@ -153,7 +162,7 @@ public sealed partial class CustomActionBuildTests : BuildTestBase
             Platform = Platform.X86,
             CustomActions = [new CustomActionSpec("Wait", CustomActionKind.Dll, "kernel.dll", "Sleep", CustomActionExecution.Immediate)],
         }));
-        Assert.Contains(Errors(x86), d => d.Code == CustomActionCodes.BadDll && d.Message.Contains("x64", StringComparison.Ordinal));
+        Assert.Contains(Errors(x86), d => d.Code == CustomActionCodes.BadDll && d.Message.Contains(arm64 ? "arm64" : "x64", StringComparison.Ordinal));
     }
 
     [Fact]
