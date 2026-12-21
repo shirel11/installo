@@ -194,7 +194,7 @@ configEdits:
       p: urn:acme-config
 ```
 
-An ensure edit needs a simple absolute XPath (`/a/b[@key='v']/@attr`); missing elements are created with their key attributes and indented like their siblings. On uninstall, an added item and whatever ensure created are removed again, but only while the file is still there (a permanent or shared file); `set` and `remove` are not undone. A failed install restores the file byte for byte.
+An ensure edit needs a simple absolute XPath (`/a/b[@key='v']/@attr`); missing elements are created with their key attributes and indented like their siblings. On uninstall, an item that add inserted (not one that was already there) and whatever ensure created are removed again, but only while the file is still there (a permanent or shared file); `set` and `remove` are not undone. A failed install restores the file byte for byte.
 
 ## File associations, URL protocols and context menu
 

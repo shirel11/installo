@@ -1035,7 +1035,13 @@ std::vector<Engine::Related> Engine::FindRelatedBundles() const
         DWORD n = _countof(name);
         if (RegEnumKeyExW(key, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
         if (!EqualsNoCase(RegText(key, name, L"InstalloBundleUpgradeCode"), manifest.bundleUpgradeCode)) continue;
-        Related r{name, RegText(key, name, L"DisplayVersion"), RegText(key, name, L"InstalloBundleCache")};
+        Related r{name, RegText(key, name, L"DisplayVersion"), RegText(key, name, L"InstalloBundleCache"), {}};
+        const std::wstring owns = RegText(key, name, L"InstalloBundlePackages") + L",";
+        for (size_t at = 0, comma; (comma = owns.find(L',', at)) != std::wstring::npos; at = comma + 1)
+        {
+            if (comma > at) r.owns.push_back(owns.substr(at, comma - at));
+        }
+
         Log(L"related bundle %s, version %s", r.key.c_str(), r.version.c_str());
         out.push_back(std::move(r));
     }
@@ -1059,7 +1065,7 @@ std::wstring Engine::CacheDir() const
     return dir + L"\\Installo\\Bundles\\" + manifest.bundleId;
 }
 
-bool Engine::Register(std::wstring& error)
+bool Engine::Register(const std::vector<std::wstring>& owns, std::wstring& error)
 {
     const std::wstring dir = CacheDir();
     if (dir.empty())
@@ -1108,6 +1114,9 @@ bool Engine::Register(std::wstring& error)
     text(L"InstallDate", Timestamp().substr(0, 8));
     text(L"InstalloBundleUpgradeCode", manifest.bundleUpgradeCode);
     text(L"InstalloBundleCache", dir);
+    std::wstring packages;
+    for (const auto& id : owns) packages += (packages.empty() ? L"" : L",") + id;
+    text(L"InstalloBundlePackages", packages);
     if (rc == ERROR_SUCCESS) rc = RegSetValueExW(key, L"NoRepair", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&one), sizeof(one));
     RegCloseKey(key);
     if (rc != ERROR_SUCCESS)
@@ -1169,6 +1178,21 @@ uint32_t Engine::RunChain()
     }
 
     // What this run does with each package, decided up front so the step count is right.
+    // The chain packages this bundle installed (in this version, an earlier run of it, or an older version it upgrades). Only those are
+    // removed by /uninstall: a package that was on the machine before the bundle came may be used by something else.
+    std::vector<std::wstring> owns;
+    for (const auto& r : related)
+    {
+        if (uninstall && !EqualsNoCase(r.key, manifest.bundleId)) continue;
+        for (const auto& id : r.owns)
+        {
+            for (const auto& p : manifest.chain)
+            {
+                if (EqualsNoCase(p.id, id) && !IdListed(owns, p.id)) owns.push_back(p.id);
+            }
+        }
+    }
+
     std::vector<std::pair<const Prereq*, ChainAction>> plan;
     if (uninstall)
     {
@@ -1176,6 +1200,7 @@ uint32_t Engine::RunChain()
         {
             const Prereq& p = *it;
             const wchar_t* why = IdListed(options.keep, p.id) ? L"kept, a newer version of the bundle owns it"
+                : !IdListed(owns, p.id) ? L"left installed, it was there before the bundle"
                 : !Detected(p) ? L"not installed"
                 : p.kind == L"exe" && p.uninstallArgs.empty() ? L"left installed, it has no uninstall arguments"
                 : nullptr;
@@ -1345,7 +1370,12 @@ uint32_t Engine::RunChain()
     {
         Step(++step, Tr(Str::StepRegister));
         std::wstring error;
-        if (!Register(error))
+        for (const auto& d : done)
+        {
+            if (!IdListed(owns, d.first->id)) owns.push_back(d.first->id);
+        }
+
+        if (!Register(owns, error))
         {
             rollback();
             Fail(kExitFailure, Err(Str::RegisterFailed, {error}));

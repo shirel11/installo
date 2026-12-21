@@ -5,7 +5,7 @@
 A chained setup.exe behaves like one product:
 
 - **One entry in Apps & Features.** The bundle registers itself; the MSIs of the chain are hidden behind it unless you set `visible: true`.
-- **Uninstall** from Apps & Features removes the chain in reverse order.
+- **Uninstall** from Apps & Features removes the chain in reverse order: only the packages the bundle installed itself. A package that was already on the machine before the bundle stays, since other software may use it.
 - **Upgrade.** A newer setup.exe finds the older version (same bundle UpgradeCode), installs the new chain, then lets the old version remove what the new chain no longer has.
 - **No downgrade.** When a newer version is installed, setup.exe stops with exit code 1638 and a clear message.
 - **Rollback.** When a vital package fails, the packages installed by this run are removed again, newest first.

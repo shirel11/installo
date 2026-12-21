@@ -352,10 +352,10 @@ private:
     bool Detected(const Prereq& p) const;
     uint32_t RunPackage(const Prereq& p, ChainAction action, const std::wstring& path);
     std::wstring ChainLog(const std::wstring& id) const;
-    struct Related { std::wstring key, version, cache; };
+    struct Related { std::wstring key, version, cache; std::vector<std::wstring> owns; };  // owns: chain ids that bundle installed
     std::vector<Related> FindRelatedBundles() const;
     std::wstring CacheDir() const;
-    bool Register(std::wstring& error);
+    bool Register(const std::vector<std::wstring>& owns, std::wstring& error);
     void Unregister();
     uint32_t InstallPrereq(const Prereq& p, const std::wstring& payloadPath);
     void Step(int n, const std::wstring& title);

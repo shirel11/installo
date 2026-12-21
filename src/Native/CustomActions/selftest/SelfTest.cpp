@@ -124,6 +124,10 @@ static void JsonActionTests() {
     const std::string added = jsonedit::EditText(doc, "/Urls", "add", "String", "b", nullptr);
     Report(added.find("[\"a\",\"b\"]") != std::string::npos, "json: add appends to an array");
     Report(jsonedit::EditText(added, "/Urls", "add", "String", "b", nullptr) == added, "json: add does not duplicate an equal item");
+    jsonedit::EditText(doc, "/Urls", "add", "String", "b", &created);
+    Report(created, "json: add that inserts is remembered for uninstall");
+    jsonedit::EditText(added, "/Urls", "add", "String", "b", &created);
+    Report(!created, "json: add of an item that is already there is not undone on uninstall");
     Report(jsonedit::UndoText(added, "/Urls", "Add", "String", "b") == doc, "json: uninstall removes the added item");
     Report(jsonedit::EditText(doc, "/Hosts", "add", "Json", "{ \"h\": 1 }", nullptr).find("\"Hosts\": [{ \"h\": 1 }]") != std::string::npos,
            "json: add creates a missing array");

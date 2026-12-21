@@ -321,9 +321,15 @@ internal sealed partial class PackagePlanner
                 return;
             }
 
-            if ((spec.Before ?? spec.After) is { } neighbour && byId.TryGetValue(neighbour, out var other))
+            if (spec.After is { } neighbour && byId.TryGetValue(neighbour, out var other))
             {
                 Place(other);
+            }
+
+            // An action placed before this one shares its gap and takes the lower number, so it goes first.
+            foreach (var earlier in specs.Where(s => s.Before == spec.Id))
+            {
+                Place(earlier);
             }
 
             if (spec.Kind == CustomActionKind.SetDirectory && !_dirIds.Contains(spec.Source))
@@ -341,12 +347,12 @@ internal sealed partial class PackagePlanner
                 {
                     if (spec.Sequence != CustomActionSequence.Ui)
                     {
-                        PlaceInSequence(MsiTables.InstallExecuteSequence, spec, condition);
+                        PlaceInSequence(MsiTables.InstallExecuteSequence, spec, condition, byId);
                     }
 
                     if (spec.Sequence != CustomActionSequence.Execute)
                     {
-                        PlaceInSequence(MsiTables.InstallUISequence, spec, condition);
+                        PlaceInSequence(MsiTables.InstallUISequence, spec, condition, byId);
                     }
                 }
             }
@@ -373,35 +379,10 @@ internal sealed partial class PackagePlanner
         }
     }
 
-    private void PlaceInSequence(TableDefinition table, CustomActionSpec spec, string? condition)
+    private void PlaceInSequence(TableDefinition table, CustomActionSpec spec, string? condition, IReadOnlyDictionary<string, CustomActionSpec> own)
     {
         var immediate = spec.Execute == CustomActionExecution.Immediate;
-        var uninstallOnly = spec.When.Count > 0 && spec.When.All(w => w == ScriptPhase.Uninstall);
-        string neighbour;
-        bool before;
-        if (spec.Before is not null)
-        {
-            (neighbour, before) = (spec.Before, true);
-        }
-        else if (spec.After is not null)
-        {
-            (neighbour, before) = (spec.After, false);
-        }
-        else if (immediate)
-        {
-            (neighbour, before) = ("CostFinalize", false);
-        }
-        else if (uninstallOnly)
-        {
-            // Before the files are removed, so the product is still complete when the action runs.
-            (neighbour, before) = ("RemoveFiles", true);
-        }
-        else
-        {
-            // After the files, registry values and services are in place.
-            (neighbour, before) = ("PublishProduct", false);
-        }
-
+        var (neighbour, before) = Anchor(spec, own, 0);
         var sequence = AddSlot(table, spec.Id, condition, neighbour, before, upperBound: null, spec);
         if (sequence is null || immediate || table != MsiTables.InstallExecuteSequence)
         {
@@ -415,6 +396,33 @@ internal sealed partial class PackagePlanner
             Report(Severity.Error, CustomActionCodes.InvalidPlacement,
                 $"The custom action '{spec.Id}' is {spec.Execute.ToString().ToLowerInvariant()}, so it must run between InstallInitialize and InstallFinalize; '{(before ? "before" : "after")}: {neighbour}' puts it at {sequence}.", spec);
         }
+    }
+
+    /// <summary>
+    /// The action a custom action is placed next to, and whether before it. An action before another custom action of this section takes that
+    /// action's own place (that action is sequenced later and gets the next free number), since the gap right before it is usually empty.
+    /// </summary>
+    private static (string Neighbour, bool Before) Anchor(CustomActionSpec spec, IReadOnlyDictionary<string, CustomActionSpec> own, int depth)
+    {
+        if (spec.Before is { } target)
+        {
+            // depth: a cycle of 'before' references is reported by the caller; stop following it here.
+            return own.TryGetValue(target, out var other) && depth < own.Count ? Anchor(other, own, depth + 1) : (target, true);
+        }
+
+        if (spec.After is not null)
+        {
+            return (spec.After, false);
+        }
+
+        if (spec.Execute == CustomActionExecution.Immediate)
+        {
+            return ("CostFinalize", false);
+        }
+
+        // Uninstall only: before the files are removed, so the product is still complete. Otherwise after the files, registry values and
+        // services are in place.
+        return spec.When.Count > 0 && spec.When.All(w => w == ScriptPhase.Uninstall) ? ("RemoveFiles", true) : ("PublishProduct", false);
     }
 
     /// <summary>

@@ -81,6 +81,21 @@ public sealed partial class CustomActionBuildTests : BuildTestBase
     }
 
     [Fact]
+    public void BeforeAnotherCustomActionTakesItsPlaceInAnyOrder()
+    {
+        var msi = BuildOk(With(
+            Exe("Migrate", CustomActionExecution.Deferred),
+            Exe("MigrateUndo", CustomActionExecution.Rollback) with { Before = "Migrate" },
+            Exe("Later", CustomActionExecution.Deferred) with { Before = "Last" },
+            Exe("Last", CustomActionExecution.Deferred) with { After = "Migrate" })).OutputPath!;
+
+        var seq = Sequence(msi);
+        Assert.True(seq["MigrateUndo"] < seq["Migrate"], "the rollback action is before the action it undoes");
+        Assert.True(seq["Migrate"] < seq["Later"] && seq["Later"] < seq["Last"], "a 'before' placed earlier in YAML than its target still lands before it");
+        Assert.True(seq["Last"] < seq["InstallFinalize"]);
+    }
+
+    [Fact]
     public void WhenAndFeatureBuildTheCondition()
     {
         var msi = BuildOk(With(Exe("A") with { When = [ScriptPhase.Install, ScriptPhase.Uninstall], Condition = "VersionNT >= 603" })).OutputPath!;

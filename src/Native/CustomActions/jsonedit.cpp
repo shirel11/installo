@@ -5,8 +5,8 @@
 //   ensure  the value is created only when the pointer does not exist yet; an existing value is kept.
 //   add     the value is appended to the array at the pointer (created when missing), unless an equal item is already there.
 //   remove  the member or item at the pointer is removed; nothing happens when it does not exist.
-// Uninstall (only when the file is still there, for example a permanent file, and not while a major upgrade replaces the product): an added
-// item is removed again, and a value that ensure created (remembered in the protected product key) is removed. set and remove are not undone.
+// Uninstall (only when the file is still there, for example a permanent file, and not while a major upgrade replaces the product): an item that
+// add inserted is removed again (not one that was already there), and a value that ensure created (remembered in the protected product key) is removed. set and remove are not undone.
 //
 // Supported subset: standard JSON plus the two extensions appsettings.json files use, // and /* */ comments and trailing commas.
 // The editor never re-serialises the document. It parses the text only to learn where each value sits, then replaces
@@ -796,6 +796,10 @@ std::string EditText(const std::string& text, const std::string& pointer, const 
 
     if (verb == "add") {
         const std::string item = BuildValue(valueType, value);
+        if (created != nullptr) {
+            *created = true;  // reset below when an equal item is already there
+        }
+
         if (location.node == nullptr) {
             return SetValue(text, pointer, "Json", "[" + item + "]");
         }
@@ -807,6 +811,10 @@ std::string EditText(const std::string& text, const std::string& pointer, const 
         const std::string wanted = Canonical(item);
         for (const Node& existing : location.node->items) {
             if (Canonical(text.substr(existing.start, existing.end - existing.start)) == wanted) {
+                if (created != nullptr) {
+                    *created = false;
+                }
+
                 return text;
             }
         }
@@ -859,8 +867,9 @@ void Apply(MSIHANDLE h, const Record& r) {
     if (r.Get(L"Op") == L"remove") {
         // Uninstall: undo add and ensure, only in a file that is still there and not while an upgrade replaces the product.
         std::wstring created;
-        const bool undo = EqualsIgnoreCase(r.Get(L"Action"), L"Add") ||
-                          (EqualsIgnoreCase(r.Get(L"Action"), L"Ensure") && propstore::ReadValue(r.Require(L"ProductCode"), kCreatedKey, id, created));
+        // Only what this product put there: an item that was in the file before is left alone.
+        const bool undo = (EqualsIgnoreCase(r.Get(L"Action"), L"Add") || EqualsIgnoreCase(r.Get(L"Action"), L"Ensure")) &&
+                          propstore::ReadValue(r.Require(L"ProductCode"), kCreatedKey, id, created);
         if (!undo || r.Get(L"Phase") == L"upgrade" || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
             return;
         }

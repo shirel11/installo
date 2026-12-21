@@ -9,8 +9,8 @@
 // elements get the indentation of their siblings.
 // The file is opened once through a verified handle (see VerifiedFile): no links, one hard link, a folder that Users cannot write to. Its bytes
 // are loaded into MSXML from a memory stream and the result is written back through the same handle.
-// Uninstall (only when the file is still there, for example a permanent file, and not while a major upgrade replaces the product): an added
-// element is removed again, and what ensure created (remembered in the protected product key) is removed. set and remove are not undone.
+// Uninstall (only when the file is still there, for example a permanent file, and not while a major upgrade replaces the product): an element
+// that add inserted is removed again (not one that was already there), and what ensure created (remembered in the protected product key) is removed. set and remove are not undone.
 // Journal: the original bytes are saved to <token>.<idx>.bak before the file is changed; rollback writes them back through a verified handle.
 #include "common.h"
 
@@ -566,8 +566,9 @@ void Apply(MSIHANDLE h, const Record& r) {
     ComScope com;
     if (r.Get(L"Op") == L"remove") {
         std::wstring created;
-        const bool undo = EqualsIgnoreCase(action, L"Add") ||
-                          (EqualsIgnoreCase(action, L"Ensure") && propstore::ReadValue(r.Require(L"ProductCode"), kCreatedKey, id, created));
+        // Only what this product put there: an item that was in the file before is left alone.
+        const bool undo = (EqualsIgnoreCase(action, L"Add") || EqualsIgnoreCase(action, L"Ensure")) &&
+                          propstore::ReadValue(r.Require(L"ProductCode"), kCreatedKey, id, created);
         if (!undo || r.Get(L"Phase") == L"upgrade" || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
             return;
         }
@@ -657,6 +658,9 @@ int EditXml(const std::string& input, const std::wstring& action, const std::wst
                 fragment->cloneNode(VARIANT_TRUE, &copy);
                 AppendIndented(document.Get(), parent.Get(), copy.Get());
                 ++changed;
+                if (created != nullptr) {
+                    *created = true;
+                }
             }
         }
     } else if (EqualsIgnoreCase(action, L"Remove")) {
