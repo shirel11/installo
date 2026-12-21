@@ -9,6 +9,8 @@ using Installo.Core.Msi;
 namespace Installo.Core.Tests.Build;
 
 /// <summary>Rows planned for the <c>customActions</c> section, and .NET actions run through a real MSI session (no install).</summary>
+// Alone: the .NET tests open real installer sessions and start dotnet processes, which time out under the full parallel load.
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed partial class CustomActionBuildTests : BuildTestBase
 {
     private InstalloProject With(params CustomActionSpec[] actions) => NewProject(p => p with { CustomActions = actions });
