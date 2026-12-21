@@ -83,6 +83,6 @@ Installo Studio is a visual editor for the same YAML file. It does not have its 
 Honest limits, so you can choose the right tool:
 
 - It writes MSI files. It does not write other installer formats. MSIX output exists as an extra, with limits that are reported.
-- It has no managed (.NET) custom actions.
+- C# custom actions run in a separate `dotnet` process, so the target machine needs the .NET runtime (a bundle can install it). See [custom actions](custom-actions.md).
 - Patches (MSP) and transforms exist as commands for IT admins. See [For IT admins](it-admins.md). They are less proven than the core build.
 - It is pre-1.0. Details can still change. See the [status](../README.md#status).
