@@ -32,9 +32,9 @@ MSI is the format IT departments trust, but authoring it usually means WiX XML, 
 | **What gets installed** | Files with globs and exclusions, optional features, shortcuts, file types, URL protocols and context menus, services, registry, environment, firewall, URL reservations, scheduled tasks, permissions, config file edits, scripts, custom actions (native or C#), drivers, COM, IIS, SQL, fonts, certificates, ETW and performance counters, merge modules, multiple instances. All declarative, with rollback. |
 | **Installer experience** | A modern native UI inside the MSI (light and dark, per-monitor DPI, right to left, eleven languages) with a classic fallback. Custom pages with typed fields and validation, rules on screens, footer buttons, different screens for a new install and an upgrade. |
 | **Checks and install steps** | Checks that stop a wrong choice before anything changes (folder contains, free space, port, address, script), and steps that copy a folder the user chose, create folders, write files, run programs or close an app, removed again on uninstall. |
-| **Prerequisites** | A `setup.exe` bootstrapper that installs .NET, VC++, WebView2, the Windows App SDK or your own installers first, with detection rules and pinned hashes. System requirements with clear messages. |
+| **Prerequisites** | A `setup.exe` bootstrapper that installs .NET, VC++, WebView2, the Windows App SDK or your own installers first, with detection rules and pinned hashes, and chains your own MSIs, patches and installers in order with one Apps & Features entry, upgrade and rollback. System requirements with clear messages. |
 | **Quality** | ICE validation, Upgrade Guard, a trial of the real installer window (`installo try`), install, upgrade, repair and uninstall in Windows Sandbox with your own assertions (`installo test`), install log analysis and `installo doctor`. |
-| **Delivery** | Signing in the right order (certificate store, PFX, Azure Artifact Signing, custom command), Intune package, winget manifests, IT deployment guide, SBOM, PSADT, answer file, ADMX, MSIX, built-in updates with a signed feed, transforms and patches. CLI, MSBuild SDK, GitHub Action, Azure DevOps task. |
+| **Delivery** | Signing in the right order (certificate store, PFX, Azure Artifact Signing, custom command), Intune package, winget manifests, IT deployment guide, SBOM, PSADT, answer file, ADMX, MSIX, built-in updates with a signed feed, transforms and patches (from the CLI or defined in YAML), merge module (`.msm`) output. CLI, MSBuild SDK, GitHub Action, Azure DevOps task. |
 
 ## A minimal example
 
@@ -147,7 +147,7 @@ A short, factual overview; check the vendors for current details.
 | Managed custom actions | Yes, C# out of process (.NET 8+) | Yes | Yes | Limited |
 | Maturity | Pre-1.0 | Established | Established | Established |
 
-Choose Installo for a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need a fully customizable multi-package bootstrapper today.
+Choose Installo for a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need a long track record today, or a bootstrapper with a fully custom user interface.
 
 ## Status
 
@@ -155,7 +155,7 @@ Pre-1.0 and not yet released: no NuGet package, installer or editor extension to
 
 - **Working and covered by tests:** parsing and linting, the MSI builder, ICE validation, the Upgrade Guard, signing, outputs, system changes, the modern UI, custom pages, checks and steps, prerequisites and `setup.exe`, the Sandbox test, `installo log`, `installo doctor`, `installo serve`, and the Studio web UI with unit and accessibility tests.
 - **Not verified by CI:** the Sandbox test and repackaging need Windows Sandbox, which hosted runners do not have. The VS Code and Visual Studio hosts have unit tests but no end-to-end tests in CI.
-- **Newer and less proven than the core build:** custom actions (the C# ones are tested in a real Windows Installer session, not yet in a full install), transforms and patches.
+- **Newer and less proven than the core build:** custom actions, bundle chains, merge module output, YAML patches and transforms, native driver install, and the deeper MSIX, IIS, SQL, firewall and config edit options. C# custom actions, config edits and firewall rules passed an install, repair and uninstall run in Windows Sandbox. Drivers, MSIX, IIS, SQL and bundle chains are covered by unit tests but not yet installed on a real machine.
 
 ## Contributing
 

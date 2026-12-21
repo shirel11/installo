@@ -165,7 +165,7 @@ npm run dev    # then open http://localhost:5173/?demo=1&locale=he
 | <span dir="ltr">Managed custom actions</span> | כן, <span dir="ltr">C#</span> בתהליך נפרד (<span dir="ltr">.NET 8+</span>) | כן | כן | מוגבל |
 | בשלות | לפני 1.0 | ותיק | ותיק | ותיק |
 
-<span dir="ltr">Installo</span> מתאים כשרוצים הגדרה קטנה, קריאה ומנוהלת בגרסאות, שדרוגים בטוחים ובנייה שמתאימה ל-<span dir="ltr">CI</span>. כלי אחר מתאים יותר כשצריך היום <span dir="ltr">bootstrapper</span> מרובה חבילות שאפשר להתאים לגמרי.
+<span dir="ltr">Installo</span> מתאים כשרוצים הגדרה קטנה, קריאה ומנוהלת בגרסאות, שדרוגים בטוחים ובנייה שמתאימה ל-<span dir="ltr">CI</span>. כלי אחר מתאים יותר כשצריך היום כלי עם ותק ארוך, או <span dir="ltr">bootstrapper</span> עם ממשק משתמש מותאם לגמרי.
 
 ## מצב הפרויקט
 
@@ -173,7 +173,7 @@ npm run dev    # then open http://localhost:5173/?demo=1&locale=he
 
 - **עובד ומכוסה בבדיקות:** קריאה ו-<span dir="ltr">lint</span>, בניית ה-<span dir="ltr">MSI</span>, בדיקת <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלטים, שינויים במערכת, הממשק המודרני, עמודים משלכם, בדיקות ושלבים, תוכנות נדרשות ו-<span dir="ltr">`setup.exe`</span>, בדיקת ה-<span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span>, <span dir="ltr">`installo serve`</span>, וממשק ה-<span dir="ltr">web</span> של <span dir="ltr">Studio</span> עם בדיקות יחידה ונגישות.
 - **לא נבדק ב-<span dir="ltr">CI</span>:** בדיקת ה-<span dir="ltr">Sandbox</span> והאריזה מחדש צריכות <span dir="ltr">Windows Sandbox</span>, שאין בשרתי הבנייה המתארחים. למארחי <span dir="ltr">VS Code</span> ו-<span dir="ltr">Visual Studio</span> יש בדיקות יחידה, אבל אין בדיקות מקצה לקצה ב-<span dir="ltr">CI</span>.
-- **חדשים יותר ופחות מוכחים מהבנייה עצמה:** <span dir="ltr">custom actions</span> (אלה שב-<span dir="ltr">C#</span> נבדקו ב-<span dir="ltr">Session</span> אמיתי של <span dir="ltr">Windows Installer</span>, עדיין לא בהתקנה מלאה), <span dir="ltr">transforms</span> ו-<span dir="ltr">patches</span>.
+- **חדשים יותר ופחות מוכחים מהבנייה עצמה:** <span dir="ltr">custom actions</span>, שרשור חבילות ב-<span dir="ltr">setup.exe</span>, בניית <span dir="ltr">merge module</span>, <span dir="ltr">patches</span> ו-<span dir="ltr">transforms</span> ב-<span dir="ltr">YAML</span>, התקנת דרייברים נייטיבית, והאפשרויות החדשות של <span dir="ltr">MSIX</span>, <span dir="ltr">IIS</span>, <span dir="ltr">SQL</span>, <span dir="ltr">firewall</span> ועריכת קובצי הגדרות. <span dir="ltr">Custom actions</span> ב-<span dir="ltr">C#</span>, עריכת קובצי הגדרות וכללי <span dir="ltr">firewall</span> עברו התקנה, תיקון והסרה ב-<span dir="ltr">Windows Sandbox</span>. דרייברים, <span dir="ltr">MSIX</span>, <span dir="ltr">IIS</span>, <span dir="ltr">SQL</span> ושרשור החבילות מכוסים בבדיקות יחידה, אבל עדיין לא הותקנו על מחשב אמיתי.
 
 ## תרומה לפרויקט
 
