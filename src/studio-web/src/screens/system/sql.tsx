@@ -114,6 +114,9 @@ export function SqlSection() {
                 <BoolField path={[...base, "encrypt"]} label={t("sql.encrypt")} helpKey="help.sql.connections.encrypt" defaultValue />
                 <BoolField path={[...base, "trustServerCertificate"]} label={t("sql.trust")} helpKey="help.sql.connections.trustServerCertificate" />
                 <BoolField path={[...base, "createDatabase"]} label={t("sql.create")} helpKey="help.sql.connections.createDatabase" />
+                <Grid>
+                  <TextField path={[...base, "versionTable"]} label={t("sql.versionTable")} helpKey="help.sql.connections.versionTable" ltr placeholder="dbo.InstalloScriptVersions" />
+                </Grid>
                 {it.encrypt === false && <p className={sys.warn} role="status">{t("sql.encryptOff")}</p>}
                 {it.trustServerCertificate === true && <p className={sys.warn} role="status">{t("sql.trustOn")}</p>}
               </Advanced>
@@ -155,11 +158,16 @@ export function SqlSection() {
                   { value: "repair", label: t("scripts.whenRepair") },
                 ]}
               />
+              <Grid>
+                <TextField path={[...base, "rollback"]} label={t("sql.rollback")} helpKey="help.sql.scripts.rollback" ltr placeholder="sql/001-schema-undo.sql" />
+              </Grid>
               <BoolField path={[...base, "continueOnError"]} label={t("sql.continueOnError")} helpKey="help.sql.scripts.continueOnError" />
-              <Advanced>
+              <Advanced forceOpen={it.version !== undefined || it.ifDatabaseExists !== undefined}>
                 <Grid>
+                  <TextField path={[...base, "version"]} label={t("sql.version")} helpKey="help.sql.scripts.version" hint={t("sql.versionHint")} ltr placeholder="1" />
                   <TextField path={[...base, "feature"]} label={t("sql.feature")} helpKey="help.sql.scripts.feature" ltr />
                 </Grid>
+                <BoolField path={[...base, "ifDatabaseExists"]} label={t("sql.ifDatabaseExists")} helpKey="help.sql.scripts.ifDatabaseExists" />
               </Advanced>
             </>
           );

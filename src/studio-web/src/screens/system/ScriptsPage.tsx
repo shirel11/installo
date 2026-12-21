@@ -6,7 +6,7 @@ import type { StringKey } from "../../i18n";
 import { useStore, useStudio, useT } from "../../state/context";
 import { space, typeScale } from "../../theme/tokens";
 import { joinSummary, str, Suggestions, useInstalledFiles } from "./kit";
-import { BoolField, ListSection } from "./parts";
+import { BoolField, ListSection, MapEditor } from "./parts";
 
 const useStyles = makeStyles({
   fieldset: { border: "none", margin: 0, padding: 0, minWidth: 0 },
@@ -79,21 +79,56 @@ export function ScriptsPage() {
         summary={(it) => (str(it.path) ? joinSummary(str(it.path), str(it.value) ? `= ${str(it.value)}` : undefined) : undefined)}
         removeLabel={(name) => t("system.remove", { name })}
       >
-        {(_, i) => (
-          <>
-            <Grid>
-              <TextField path={["configEdits", i, "file"]} label={t("cfg.file")} helpKey="help.configEdits.file" ltr required placeholder="appsettings.json" list="config-files" />
-              <TextField path={["configEdits", i, "path"]} label={t("cfg.path")} helpKey="help.configEdits.path" ltr required placeholder="/Logging/Level" />
-              <TextField path={["configEdits", i, "value"]} label={t("cfg.value")} helpKey="help.configEdits.value" ltr />
-            </Grid>
-            <Advanced>
+        {(it, i) => {
+          const format = str(it.format) || (/\.json$/i.test(str(it.file)) ? "json" : "xml");
+          const remove = str(it.action) === "remove";
+          return (
+            <>
               <Grid>
-                <SelectField path={["configEdits", i, "format"]} label={t("cfg.format")} helpKey="help.configEdits.format" emptyLabel={t("cfg.formatAuto")} options={["json", "xml"].map((x) => ({ value: x, label: x }))} />
-                <SelectField path={["configEdits", i, "type"]} label={t("cfg.type")} helpKey="help.configEdits.type" options={["string", "number", "boolean", "null", "raw"].map((x) => ({ value: x, label: x }))} />
+                <TextField path={["configEdits", i, "file"]} label={t("cfg.file")} helpKey="help.configEdits.file" ltr required placeholder="appsettings.json" list="config-files" />
+                <TextField path={["configEdits", i, "path"]} label={t("cfg.path")} helpKey="help.configEdits.path" ltr required placeholder="/Logging/Level" />
+                <SelectField
+                  path={["configEdits", i, "action"]}
+                  label={t("cfg.action")}
+                  helpKey="help.configEdits.action"
+                  emptyLabel={t("cfg.actSet")}
+                  options={[
+                    { value: "ensure", label: t("cfg.actEnsure") },
+                    { value: "add", label: t("cfg.actAdd") },
+                    { value: "remove", label: t("cfg.actRemove") },
+                  ]}
+                />
+                {(!remove || it.value !== undefined) && <TextField path={["configEdits", i, "value"]} label={t("cfg.value")} helpKey="help.configEdits.value" ltr />}
               </Grid>
-            </Advanced>
-          </>
-        )}
+              <Advanced forceOpen={it.namespaces !== undefined}>
+                <Grid>
+                  <SelectField path={["configEdits", i, "format"]} label={t("cfg.format")} helpKey="help.configEdits.format" emptyLabel={t("cfg.formatAuto")} options={["json", "xml"].map((x) => ({ value: x, label: x }))} />
+                  <SelectField path={["configEdits", i, "type"]} label={t("cfg.type")} helpKey="help.configEdits.type" options={["string", "number", "boolean", "null", "raw"].map((x) => ({ value: x, label: x }))} />
+                </Grid>
+                {(format === "xml" || it.namespaces !== undefined) && (
+                  <div role="group" aria-label={t("cfg.namespaces")}>
+                    <strong>{t("cfg.namespaces")}</strong>
+                    <MapEditor
+                      path={["configEdits", i, "namespaces"]}
+                      listLabel={t("cfg.namespaces")}
+                      emptyText={t("cfg.nsEmpty")}
+                      addLabel={t("cfg.nsAdd")}
+                      newName="p"
+                      nameLabel={t("cfg.nsPrefix")}
+                      valueLabel={t("cfg.nsUri")}
+                      nameHelp="help.configEdits.namespaces"
+                      valueHelp="help.configEdits.namespaceUri"
+                      namePattern={/^[A-Za-z_][A-Za-z0-9_.-]*$/}
+                      nameInvalid={t("cfg.nsPrefixInvalid")}
+                      rowLabel={(name) => t("cfg.nsRow", { name })}
+                      removeLabel={(name) => t("system.remove", { name })}
+                    />
+                  </div>
+                )}
+              </Advanced>
+            </>
+          );
+        }}
       </ListSection>
 
       <ListSection

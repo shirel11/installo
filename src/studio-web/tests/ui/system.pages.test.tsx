@@ -231,7 +231,7 @@ describe("Firewall and network page", () => {
     expect(screen.getByText(/No URL reservations yet/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a firewall rule" }));
     const card = await group("Rule 1");
-    expect(await within(card).findByText("A rule needs a program, a port, or both.")).toBeInTheDocument();
+    expect(await within(card).findByText("A rule needs a program, a port, a service, an ICMP protocol or remote addresses.")).toBeInTheDocument();
     await fill(card, /^Rule name/, "Acme web");
     await fill(await group("Acme web"), /^Port/, "8080");
     const rule = await group("Acme web");
