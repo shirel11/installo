@@ -9,13 +9,22 @@ public enum ConfigFormat
     Xml,
 }
 
-/// <summary>Sets a value in an installed config file (YAML <c>configEdits:</c>).</summary>
+/// <summary>Changes an installed config file (YAML <c>configEdits:</c>).</summary>
 /// <param name="File">Installed file relative to INSTALLDIR.</param>
 /// <param name="Format">json or xml (inferred from the extension when omitted).</param>
 /// <param name="Path">JSON pointer or XPath.</param>
-/// <param name="Value">Value; may reference properties like <c>[DB_SERVER]</c>.</param>
+/// <param name="Value">Value; may reference properties like <c>[DB_SERVER]</c>. For an XML add edit, one XML element.</param>
 /// <param name="Type">JSON only: string, number, boolean, null or raw.</param>
-public sealed record ConfigEditSpec(string File, ConfigFormat Format, string Path, string Value, string Type = "string");
+/// <param name="Action">set (default), ensure, add or remove.</param>
+/// <param name="Namespaces">XML only: prefix to namespace URI, for the prefixes the XPath uses.</param>
+public sealed record ConfigEditSpec(
+    string File,
+    ConfigFormat Format,
+    string Path,
+    string Value,
+    string Type = "string",
+    string Action = "set",
+    IReadOnlyDictionary<string, string>? Namespaces = null);
 
 /// <summary>What a <see cref="PermissionSpec"/> applies to.</summary>
 public enum PermissionTarget

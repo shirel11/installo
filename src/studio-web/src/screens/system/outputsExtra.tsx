@@ -66,7 +66,7 @@ export function MsixOutput({ bare }: { bare?: boolean } = {}) {
           <Grid>
             <TextField path={["outputs", "msix", "publisher"]} label={t("out.msixPublisher")} helpKey="help.outputs.msix.publisher" hint={t("out.msixPublisherHint")} ltr required placeholder="CN=Acme Ltd, O=Acme Ltd, C=US" />
           </Grid>
-          <Advanced>
+          <Advanced forceOpen={["layout", "bundle", "appInstaller"].some((k) => v[k] !== undefined)}>
             <Grid>
               <TextField path={["outputs", "msix", "identityName"]} label={t("out.msixIdentity")} helpKey="help.outputs.msix.identityName" ltr placeholder="Acme.Agent" />
               <TextField path={["outputs", "msix", "publisherDisplayName"]} label={t("out.msixPublisherName")} helpKey="help.outputs.msix.publisherDisplayName" />
@@ -84,6 +84,21 @@ export function MsixOutput({ bare }: { bare?: boolean } = {}) {
                   return bad ? t("out.msixCapabilityInvalid", { name: bad }) : undefined;
                 }}
               />
+              <SelectField
+                path={["outputs", "msix", "layout"]}
+                label={t("out.msixLayout")}
+                helpKey="help.outputs.msix.layout"
+                emptyLabel={t("out.msixLayoutVfs")}
+                options={[{ value: "root", label: t("out.msixLayoutRoot") }]}
+              />
+              <ListTextField path={["outputs", "msix", "bundle"]} label={t("out.msixBundle")} helpKey="help.outputs.msix.bundle" hint={t("out.msixBundleHint")} ltr alwaysList placeholder="../arm64/Acme-arm64.msix" />
+            </Grid>
+            <strong>{t("out.msixAppInstaller")}</strong>
+            <p className={sys.note}>{t("out.msixAppInstallerNote")}</p>
+            <Grid>
+              <TextField path={["outputs", "msix", "appInstaller", "uri"]} label={t("out.msixAppInstallerUri")} helpKey="help.outputs.msix.appInstaller.uri" ltr placeholder="https://example.com/acme/Acme.appinstaller" />
+              <TextField path={["outputs", "msix", "appInstaller", "packageUri"]} label={t("out.msixPackageUri")} helpKey="help.outputs.msix.appInstaller.packageUri" ltr placeholder="https://example.com/acme/Acme.msix" />
+              <NumberField path={["outputs", "msix", "appInstaller", "hoursBetweenUpdateChecks"]} label={t("out.msixUpdateHours")} helpKey="help.outputs.msix.appInstaller.hoursBetweenUpdateChecks" hint={t("out.msixUpdateHoursHint")} min={0} max={255} invalidText={t("out.msixUpdateHoursInvalid")} />
             </Grid>
             <div>
               <Button onClick={() => store.edit((d) => d.replace(["outputs", "msix"], true))}>{t("out.msixDefaultsBtn")}</Button>

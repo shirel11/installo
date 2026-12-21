@@ -5,6 +5,7 @@ import { ItemCard, ItemList } from "../components/ItemCard";
 import { Grid, Only, Screen, Section } from "../components/layout";
 import { useStore, useStudio, useT } from "../state/context";
 import { OutputsSection } from "./build/OutputsSection";
+import { PatchesSections } from "./build/PatchesSection";
 import { SigningSection } from "./build/SigningSection";
 import { UpdatesSection } from "./build/UpdatesSection";
 import { ExpectSection } from "./system/expect";
@@ -118,6 +119,7 @@ export function BuildScreen() {
       </Only>
       <Only keys={["profiles"]}><ProfilesSection /></Only>
       <Only keys={["expect"]}><ExpectSection /></Only>
+      <PatchesSections />
     </Screen>
   );
 }

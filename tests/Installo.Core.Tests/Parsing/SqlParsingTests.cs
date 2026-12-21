@@ -89,6 +89,31 @@ public class SqlParsingTests
     }
 
     [Fact]
+    public void Reads_rollback_version_and_if_database_exists()
+    {
+        var result = Parse("""
+            sql:
+              connections: [ { id: a, server: s, database: d, versionTable: acme.Versions } ]
+              scripts: [ { connection: a, file: x.sql, rollback: x.undo.sql, version: 3, ifDatabaseExists: true } ]
+            """);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Severity.Error);
+        var script = result.Project!.Sql.Scripts[0];
+        Assert.Equal(("x.undo.sql", "3", true), (script.Rollback, script.Version, script.IfDatabaseExists));
+        Assert.Equal("acme.Versions", result.Project.Sql.Connections[0].VersionTable);
+    }
+
+    [Theory]
+    [InlineData("connections: [ { id: a, server: s, database: d, versionTable: 'a.b.c' } ]\n  scripts: [ { connection: a, file: x.sql } ]", SqlCodes.InvalidVersion)]
+    [InlineData("connections: [ { id: a, server: s, database: d, versionTable: 'x]; drop' } ]\n  scripts: [ { connection: a, file: x.sql } ]", SqlCodes.InvalidVersion)]
+    [InlineData("connections: [ { id: a, server: s, database: d } ]\n  scripts: [ { connection: a, file: x.sql, version: '  ' } ]", SqlCodes.InvalidVersion)]
+    [InlineData("connections: [ { id: a, server: s, database: d } ]\n  scripts: [ { connection: a, file: x.sql, rollback: undo.txt } ]", SqlCodes.InvalidRollback)]
+    public void Bad_version_and_rollback_are_reported(string body, string code)
+    {
+        var diagnostic = Single(Parse("sql:\n  " + body), code);
+        Assert.True(diagnostic.Location?.Line > 0);
+    }
+
+    [Fact]
     public void A_single_when_text_is_a_one_item_list()
     {
         var result = Parse("""

@@ -1,7 +1,7 @@
 import { Advanced, Grid } from "../../components/layout";
 import { TextField } from "../../components/fields";
 import { useT } from "../../state/context";
-import { BoolField, ListSection, NumberField, text, useItemsAt, useSystemStyles } from "./parts";
+import { BoolField, ListSection, MapEditor, NumberField, text, useItemsAt, useSystemStyles } from "./parts";
 
 /** The keys that ETW manifests and performance counter manifests share. */
 function ManifestFields({ base, kind }: { base: Array<string | number>; kind: "etw" | "perf" }) {
@@ -85,11 +85,26 @@ export function MergeModulesSection() {
               <TextField path={["mergeModules", i, "feature"]} label={t("mm.feature")} helpKey="help.mergeModules.feature" hint={t("mm.featureHint")} ltr />
             </Grid>
             {text(it.file) !== "" && !/\.msm$/i.test(text(it.file)) && <p className={sys.warn} role="status">{t("mm.notMsm")}</p>}
-            <Advanced>
+            <Advanced forceOpen={it.configuration !== undefined}>
               <Grid>
                 <TextField path={["mergeModules", i, "directory"]} label={t("mm.directory")} helpKey="help.mergeModules.directory" hint={t("mm.directoryHint")} ltr placeholder="INSTALLDIR" />
                 <NumberField path={["mergeModules", i, "language"]} label={t("mm.language")} helpKey="help.mergeModules.language" hint={t("mm.languageHint")} min={0} max={65535} invalidText={t("mm.languageInvalid")} />
               </Grid>
+              <strong>{t("mm.configuration")}</strong>
+              <p className={sys.note}>{t("mm.configurationNote")}</p>
+              <MapEditor
+                path={["mergeModules", i, "configuration"]}
+                listLabel={t("mm.configuration")}
+                emptyText={t("mm.configurationEmpty")}
+                addLabel={t("mm.configurationAdd")}
+                newName="Item"
+                nameLabel={t("mm.configurationName")}
+                valueLabel={t("mm.configurationValue")}
+                nameHelp="help.mergeModules.configuration"
+                valueHelp="help.mergeModules.configuration.value"
+                rowLabel={(name) => name}
+                removeLabel={(name) => t("system.remove", { name })}
+              />
             </Advanced>
           </>
         )}

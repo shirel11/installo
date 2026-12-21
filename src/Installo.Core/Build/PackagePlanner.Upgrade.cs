@@ -21,12 +21,12 @@ internal sealed partial class PackagePlanner
     /// <summary>The released MSI whose File.Sequence numbers are kept; null for none.</summary>
     public string? BaselineMsi { get; init; }
 
-    /// <summary>True when <c>product.productCode</c> is a fixed GUID (minor upgrade / patch mode).</summary>
-    private bool FixedProductCode => _project.Product.ProductCode is { } code && code != Guid.Empty;
+    /// <summary>True when <c>product.productCode</c> is a fixed GUID (minor upgrade / patch mode), or for a merge module, which has no upgrade rules of its own.</summary>
+    private bool FixedProductCode => _project.Module is not null || _project.Product.ProductCode is { } code && code != Guid.Empty;
 
     /// <summary>The fixed ProductCode when there is one, otherwise the derived one.</summary>
     private string ChooseProductCode(string derived) =>
-        FixedProductCode ? DeterministicGuid.ToMsiString(_project.Product.ProductCode!.Value) : derived;
+        _project.Product.ProductCode is { } code && code != Guid.Empty ? DeterministicGuid.ToMsiString(code) : derived;
 
     private void LoadBaselineSequences()
     {
@@ -148,7 +148,7 @@ internal sealed partial class PackagePlanner
 
     private void CheckFixedProductCode()
     {
-        if (!FixedProductCode)
+        if (!FixedProductCode || _project.Module is not null)
         {
             return;
         }

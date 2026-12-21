@@ -320,6 +320,8 @@ requirements:
 
 Downloads are pinned by SHA-256 or by signer, and setup.exe verifies afterwards that the software is really there. Details: [Requirements](requirements.md), [Drivers](drivers.md), [Security](security.md#setupexe-bootstrapper), [Cookbook: prerequisites](cookbook.md#prerequisites-net-and-vc).
 
+To ship other MSIs, patches or installers together with yours in one setup.exe, with one Apps & Features entry, upgrades and rollback, list them in `bundle.chain` (YAML): see [Bundles](bundles.md).
+
 ## Installer screens
 
 The pages people click through when they install. The **Installer screens** group has three pages: **Screens** (the designer and the flow board), **Look and languages** and **Translations**. The **Strip | Board** switch at the top of **Screens** chooses between two views of the same screens:
@@ -574,7 +576,8 @@ Everything the installer changes on the computer besides copying files. All of i
 | **Scheduled tasks** | Tasks from a Task Scheduler XML file. | `scheduledTasks` |
 | **Permissions** | Who may read, write or run what: simple levels, detailed rights or SDDL, with warnings for dangerous grants. | `permissions` |
 | **Config files and scripts** | Edits to installed JSON or XML files, and scripts run at install, uninstall or repair. | `configEdits`, `scripts` |
-| **Drivers** | Device drivers installed with `pnputil`. | `drivers` |
+| **Custom actions** (advanced) | Your own code: a native DLL function, a stored program, a C# method, or a property or directory setter. See [Custom actions](custom-actions.md). | `customActions` |
+| **Drivers** | Device drivers added to the Driver Store and installed on matching devices. | `drivers` |
 | **Upgrades and properties** | How new versions replace old ones, and installer properties. | `upgrade`, `properties` |
 | **IIS** (advanced) | Application pools and sites. | `iis` |
 | **SQL** (advanced) | SQL Server scripts through ODBC. | `sql` |
@@ -620,6 +623,10 @@ Good to know:
 
 - Scripts run as LocalSystem by default, and a failing script rolls the install back. Prefer [install steps](#checks-and-install-steps) for work with folders and user choices.
 - IIS must be turned on before the install. SQL needs the server reachable from the target computer; passwords come from hidden properties and are never stored.
+- IIS sites and applications can also set authentication, default documents, compression, request limits, handlers, modules and URL Rewrite rules. See [IIS](iis.md#site-and-application-settings).
+- SQL scripts can carry a `rollback` script, run once per `version` (recorded in a table in the database), skip a missing database (`ifDatabaseExists`) and repeat a batch with `GO n`. See [SQL scripts](sql.md#run-once-per-version).
+- Firewall rules can also block, cover ICMP (`protocol: icmpv4` with `icmpTypes: "8:*"`), apply to one service (`service:`), and limit local addresses, interface types and edge traversal. See the [cookbook](cookbook.md#windows-service-with-a-virtual-account-and-firewall).
+- Config edits can also `ensure` a value (only when missing), `add` an array item or XML element, and `remove` a value; XML paths can use `namespaces`. See the [cookbook](cookbook.md#add-ensure-and-remove-config-entries).
 - Properties are plain text in the MSI. Never keep passwords or tokens there.
 
 Details: [Scripts](scripts.md), [IIS](iis.md), [SQL scripts](sql.md), [COM](com.md), [Instances](instances.md), [Instrumentation](instrumentation.md), [Drivers](drivers.md), [Security](security.md).
@@ -691,6 +698,8 @@ outputs:
   wingetPackageId: Acme.Agent
   guide: true
 ```
+
+The MSIX places the files under `VFS` at their install folder, puts HKLM and HKCU values into `Registry.dat` and `User.dat`, and declares services, COM servers and firewall rules in the manifest. It can be bundled with other architectures (`.msixbundle`) and published with an `.appinstaller` file for automatic updates. What has no MSIX form (drivers, SQL, scripts, checks and steps, IIS) is listed as INS64xx warnings.
 
 See [MSIX](msix.md) and [For IT admins](it-admins.md) for transforms and patches.
 

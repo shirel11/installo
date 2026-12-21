@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# MSIX sample: one YAML gives an MSI and an MSIX with VFS files, registry hives, a packaged service and a firewall rule.
+# Put a real program at app/Notes.exe first (any .exe works for packing). See README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Notes
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 2A6F0C93-58D1-4E7B-B2A4-9C3E1F7D0B68
+  description: Shows what the MSIX output converts.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+shortcuts:
+  - name: Installo Notes
+    target: Notes.exe
+
+registry:
+  - root: HKLM
+    key: Software\Installo Samples\Notes
+    name: Mode
+    value: fast
+  - root: HKCU
+    key: Software\Installo Samples\Notes
+    name: Theme
+    value: dark
+
+services:
+  - name: InstalloNotesSync
+    executable: Notes.exe
+    account: LocalSystem
+    start: manual
+
+firewall:
+  - name: Installo Notes sync
+    program: Notes.exe
+    port: "8085"
+    protocol: tcp
+
+outputs:
+  msix:
+    publisher: CN=Installo Samples
+    # bundle: [../msix-arm64/out/Installo Notes.msix]
+    appInstaller:
+      uri: https://downloads.example.test/notes/Installo Notes.appinstaller
+      hoursBetweenUpdateChecks: 24

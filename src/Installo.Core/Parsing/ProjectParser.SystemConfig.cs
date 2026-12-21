@@ -11,6 +11,12 @@ public static partial class ProjectParser
 
     private enum ConfigValueType { String, Number, Boolean, Null, Raw }
 
+    private enum ConfigEditAction { Set, Ensure, Add, Remove }
+
+    // What an ensure edit can create: /step/p:step[@key='value']/... with an optional last step @attribute (see xmledit.cpp).
+    [System.Text.RegularExpressions.GeneratedRegex("""^(/[\w.\-]+(:[\w.\-]+)?(\[@[\w.\-]+(:[\w.\-]+)?=('[^']*'|"[^"]*")\])*)+(/@[\w.\-]+(:[\w.\-]+)?)?$""")]
+    private static partial System.Text.RegularExpressions.Regex SimpleXPathPattern();
+
 
     private static ScheduledTaskModel? ReadScheduledTask(ParseContext ctx, YamlNode item)
     {
@@ -32,12 +38,14 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "configEdits[]", "file", "format", "path", "value", "type");
+        var map = new MapReader(ctx, node, "configEdits[]", "file", "format", "path", "value", "type", "action", "namespaces");
         var file = map.String("file", required: true);
         var path = map.String("path", required: true);
         var type = map.Enum("type", ConfigValueType.String);
+        var action = map.Enum("action", ConfigEditAction.Set);
         var value = map.String("value", allowEmpty: true);
-        if (value is null && type != ConfigValueType.Null)
+        var valueOptional = type == ConfigValueType.Null || action == ConfigEditAction.Remove;
+        if (value is null && !valueOptional)
         {
             map.Missing("value");
         }
@@ -69,9 +77,109 @@ public static partial class ProjectParser
             ValidateConfigValue(ctx, type, value, valueNode);
         }
 
-        return file is null || path is null || format is null || (value is null && type != ConfigValueType.Null)
+        var namespaces = ReadConfigNamespaces(ctx, map, format);
+        if (format is { } f && path is not null && !CheckConfigAction(ctx, map, f, action, path, value, namespaces))
+        {
+            return null;
+        }
+
+        return file is null || path is null || format is null || (value is null && !valueOptional)
             ? null
-            : ctx.At(new ConfigEditSpec(file, format.Value, path, value ?? "", MapReader.Display(type)), item);
+            : ctx.At(new ConfigEditSpec(file, format.Value, path, value ?? "", MapReader.Display(type), MapReader.Display(action), namespaces), item);
+    }
+
+    private static Dictionary<string, string>? ReadConfigNamespaces(ParseContext ctx, MapReader map, ConfigFormat? format)
+    {
+        if (map.Map("namespaces") is not { } node)
+        {
+            return null;
+        }
+
+        if (format == ConfigFormat.Json)
+        {
+            ctx.Error(ParseCodes.ConfigNamespaces, "'namespaces' is for XML edits only.", node);
+            return null;
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, uriNode) in node.Children)
+        {
+            var prefix = (key as YamlScalarNode)?.Value ?? "";
+            var uri = (uriNode as YamlScalarNode)?.Value ?? "";
+            if (!IsNcName(prefix) || prefix.StartsWith("xml", StringComparison.OrdinalIgnoreCase))
+            {
+                ctx.Error(ParseCodes.ConfigNamespaces, $"'{prefix}' is not a valid namespace prefix (a name such as 'p' or 'cfg', not starting with 'xml').", key);
+            }
+            else if (uri.Length == 0 || uri.Contains(';') || uri.Contains('"') || uri.Any(char.IsWhiteSpace))
+            {
+                ctx.Error(ParseCodes.ConfigNamespaces, $"The namespace of '{prefix}' must be a URI without spaces, ';' or '\"'.", uriNode);
+            }
+            else
+            {
+                result[prefix] = uri;
+            }
+        }
+
+        return result;
+    }
+
+    private static bool IsNcName(string text)
+    {
+        try
+        {
+            return text.Length > 0 && System.Xml.XmlConvert.VerifyNCName(text) == text;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
+    }
+
+    private static bool CheckConfigAction(
+        ParseContext ctx, MapReader map, ConfigFormat format, ConfigEditAction action, string path, string? value, Dictionary<string, string>? namespaces)
+    {
+        var pathNode = map.Get("path")!;
+        if (format == ConfigFormat.Json)
+        {
+            if (action != ConfigEditAction.Set && path.EndsWith("/-", StringComparison.Ordinal))
+            {
+                ctx.Error(ParseCodes.ConfigEditAction,
+                    $"'{path}' ends with '-' (append), which only a set edit can use. An add edit names the array itself, for example /Urls.", pathNode);
+                return false;
+            }
+
+            return true;
+        }
+
+        if (action == ConfigEditAction.Ensure && !SimpleXPathPattern().IsMatch(path))
+        {
+            ctx.Error(ParseCodes.ConfigEditAction,
+                $"An ensure edit needs a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value, not '{path}'.", pathNode);
+            return false;
+        }
+
+        if (action == ConfigEditAction.Add && value is not null && !IsOneXmlElement(value, namespaces))
+        {
+            ctx.Error(ParseCodes.ConfigEditAction,
+                "The value of an XML add edit must be one XML element, for example <add key=\"Mode\" value=\"Live\" />.", map.Get("value")!);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsOneXmlElement(string value, Dictionary<string, string>? namespaces)
+    {
+        var declarations = string.Concat((namespaces ?? []).Select(n => $" xmlns:{n.Key}=\"{n.Value}\""));
+        try
+        {
+            var wrapper = System.Xml.Linq.XElement.Parse($"<installo-fragment{declarations}>{value}</installo-fragment>");
+            return wrapper.Elements().Count() == 1 && wrapper.Nodes().All(n => n is System.Xml.Linq.XElement || (n is System.Xml.Linq.XText text && string.IsNullOrWhiteSpace(text.Value)));
+        }
+        catch (System.Xml.XmlException)
+        {
+            return false;
+        }
     }
 
     private static ConfigFormat? InferFormat(string file) =>

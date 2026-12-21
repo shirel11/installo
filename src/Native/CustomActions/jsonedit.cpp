@@ -1,6 +1,12 @@
-// JSON file value set.
+// JSON file edits.
 // Table InstalloJsonEdit: JsonEdit, Component_, File, Pointer (RFC 6901, for example /Logging/LogLevel/Default),
-// Value, ValueType (String | Number | Boolean | Null | Json).
+// Value, ValueType (String | Number | Boolean | Null | Json), Action:
+//   set     the value at the pointer is replaced or created (default).
+//   ensure  the value is created only when the pointer does not exist yet; an existing value is kept.
+//   add     the value is appended to the array at the pointer (created when missing), unless an equal item is already there.
+//   remove  the member or item at the pointer is removed; nothing happens when it does not exist.
+// Uninstall (only when the file is still there, for example a permanent file, and not while a major upgrade replaces the product): an item that
+// add inserted is removed again (not one that was already there), and a value that ensure created (remembered in the protected product key) is removed. set and remove are not undone.
 //
 // Supported subset: standard JSON plus the two extensions appsettings.json files use, // and /* */ comments and trailing commas.
 // The editor never re-serialises the document. It parses the text only to learn where each value sits, then replaces
@@ -8,6 +14,7 @@
 // Missing objects along the pointer are created. The pointer token "-" appends to an array. Encodings: UTF-8 (with or without BOM) and UTF-16 LE with BOM.
 // Journal: the original file is copied to <idx>.bak before it is changed; rollback copies it back.
 #include <cstdio>
+#include <functional>
 #include <string>
 
 #include "common.h"
@@ -563,6 +570,141 @@ bool ParseIndex(const std::string& token, size_t& index) {
     return true;
 }
 
+// The node at the pointer, with its container and position; node is null when a segment does not exist.
+struct Location {
+    const Node* node = nullptr;
+    const Node* parent = nullptr;
+    size_t index = 0;
+};
+
+Location Resolve(const Node& root, const std::vector<std::string>& tokens, const std::string& pointer) {
+    Location location;
+    const Node* current = &root;
+    for (const std::string& token : tokens) {
+        location.parent = current;
+        bool found = false;
+        if (current->kind == Kind::Object) {
+            for (size_t i = 0; i < current->members.size() && !found; ++i) {
+                if (current->members[i].key == token) {
+                    location.index = i;
+                    current = &current->members[i].value;
+                    found = true;
+                }
+            }
+        } else if (current->kind == Kind::Array) {
+            size_t index = 0;
+            if (ParseIndex(token, index) && index < current->items.size()) {
+                location.index = index;
+                current = &current->items[index];
+                found = true;
+            }
+        } else {
+            Fail(L"The JSON pointer '" + FromUtf8(pointer) + L"' goes through a value that is not an object or array (at '" + FromUtf8(token) + L"').");
+        }
+
+        if (!found) {
+            return Location{};
+        }
+    }
+
+    location.node = current;
+    return location;
+}
+
+// Skips white space and comments from pos (not beyond end).
+size_t SkipBlank(const std::string& text, size_t pos, size_t end) {
+    while (pos < end) {
+        const char c = text[pos];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            ++pos;
+        } else if (c == '/' && pos + 1 < end && text[pos + 1] == '/') {
+            while (pos < end && text[pos] != '\n') {
+                ++pos;
+            }
+        } else if (c == '/' && pos + 1 < end && text[pos + 1] == '*') {
+            const size_t close = text.find("*/", pos + 2);
+            pos = close == std::string::npos ? end : close + 2;
+        } else {
+            break;
+        }
+    }
+
+    return pos;
+}
+
+// Removes the member or item at index from its container, with its comma and, when it stands on its own line, that line.
+std::string RemoveChild(const std::string& text, const Node& parent, size_t index) {
+    const bool isObject = parent.kind == Kind::Object;
+    const size_t count = isObject ? parent.members.size() : parent.items.size();
+    const auto startOf = [&](size_t i) { return isObject ? parent.members[i].keyStart : parent.items[i].start; };
+    const auto endOf = [&](size_t i) { return isObject ? parent.members[i].value.end : parent.items[i].end; };
+    std::string result = text;
+    if (count == 1) {
+        result.replace(parent.start + 1, parent.end - parent.start - 2, "");
+        return result;
+    }
+
+    if (index + 1 < count) {
+        size_t start = startOf(index);
+        const size_t lineStart = text.rfind('\n', start == 0 ? 0 : start - 1);
+        const size_t from = lineStart == std::string::npos ? 0 : lineStart + 1;
+        if (text.find_first_not_of(" \t", from) == start) {
+            start = from;
+        }
+
+        size_t end = SkipBlank(text, endOf(index), parent.end);
+        if (end < parent.end && text[end] == ',') {
+            ++end;
+        }
+
+        while (end < parent.end && (text[end] == ' ' || text[end] == '\t')) {
+            ++end;
+        }
+
+        if (start == from && end < parent.end && text[end] == '\r') {
+            ++end;
+        }
+
+        if (start == from && end < parent.end && text[end] == '\n') {
+            ++end;
+        }
+
+        result.erase(start, end - start);
+        return result;
+    }
+
+    // The last child: remove the comma before it, so a trailing comma after it stays as it was.
+    const size_t comma = SkipBlank(text, endOf(index - 1), parent.end);
+    result.erase(comma, endOf(index) - comma);
+    return result;
+}
+
+// The JSON text without white space and comments outside strings, to compare two values.
+std::string Canonical(const std::string& text) {
+    std::string out;
+    bool inString = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (inString) {
+            out += c;
+            if (c == '\\' && i + 1 < text.size()) {
+                out += text[++i];
+            } else if (c == '"') {
+                inString = false;
+            }
+        } else if (c == '"') {
+            inString = true;
+            out += c;
+        } else if (c == '/' && i + 1 < text.size() && (text[i + 1] == '/' || text[i + 1] == '*')) {
+            i = SkipBlank(text, i, text.size()) - 1;
+        } else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+            out += c;
+        }
+    }
+
+    return out;
+}
+
 }  // namespace
 
 std::string SetValue(const std::string& text, const std::string& pointer, const std::string& valueType, const std::string& value) {
@@ -622,16 +764,129 @@ std::string SetValue(const std::string& text, const std::string& pointer, const 
     return result;
 }
 
+std::string EditText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value,
+                     bool* created) {
+    const std::string verb = action.empty() ? "set" : Lower(action);
+    if (created != nullptr) {
+        *created = false;
+    }
+
+    if (verb == "set") {
+        return SetValue(text, pointer, valueType, value);
+    }
+
+    const std::vector<std::string> tokens = ParsePointer(pointer);
+    const Node root = Parser(text).ParseDocument();
+    const Location location = Resolve(root, tokens, pointer);
+    if (verb == "ensure") {
+        if (location.node != nullptr) {
+            return text;
+        }
+
+        if (created != nullptr) {
+            *created = true;
+        }
+
+        return SetValue(text, pointer, valueType, value);
+    }
+
+    if (verb == "remove") {
+        return location.node == nullptr ? text : RemoveChild(text, *location.parent, location.index);
+    }
+
+    if (verb == "add") {
+        const std::string item = BuildValue(valueType, value);
+        if (created != nullptr) {
+            *created = true;  // reset below when an equal item is already there
+        }
+
+        if (location.node == nullptr) {
+            return SetValue(text, pointer, "Json", "[" + item + "]");
+        }
+
+        if (location.node->kind != Kind::Array) {
+            Fail(L"The JSON pointer '" + FromUtf8(pointer) + L"' of an add edit does not point to an array.");
+        }
+
+        const std::string wanted = Canonical(item);
+        for (const Node& existing : location.node->items) {
+            if (Canonical(text.substr(existing.start, existing.end - existing.start)) == wanted) {
+                if (created != nullptr) {
+                    *created = false;
+                }
+
+                return text;
+            }
+        }
+
+        std::string result = text;
+        InsertItem(result, *location.node, DetectLayout(text), [&](const std::string&) { return item; });
+        return result;
+    }
+
+    Fail(L"Unknown JSON edit action '" + FromUtf8(action) + L"' (use set, ensure, add or remove).");
+}
+
+std::string UndoText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value) {
+    const std::vector<std::string> tokens = ParsePointer(pointer);
+    const Node root = Parser(text).ParseDocument();
+    const Location location = Resolve(root, tokens, pointer);
+    if (location.node == nullptr) {
+        return text;
+    }
+
+    const std::string verb = Lower(action);
+    if (verb == "ensure") {
+        return RemoveChild(text, *location.parent, location.index);
+    }
+
+    if (verb == "add" && location.node->kind == Kind::Array) {
+        const std::string wanted = Canonical(BuildValue(valueType, value));
+        for (size_t i = 0; i < location.node->items.size(); ++i) {
+            const Node& item = location.node->items[i];
+            if (Canonical(text.substr(item.start, item.end - item.start)) == wanted) {
+                return RemoveChild(text, *location.node, i);
+            }
+        }
+    }
+
+    return text;
+}
+
 namespace {
 
+constexpr const wchar_t* kCreatedKey = L"ConfigEdits";
+
 void Apply(MSIHANDLE h, const Record& r) {
-    if (r.Get(L"Op") != L"install") {
+    const std::wstring file = r.Require(L"File");
+    const std::string pointer = ToUtf8(r.Require(L"Pointer"));
+    const std::string action = ToUtf8(r.Get(L"Action").empty() ? L"Set" : r.Get(L"Action"));
+    const std::string type = ToUtf8(r.Get(L"ValueType"));
+    const std::string value = ToUtf8(r.Get(L"Value"));
+    const std::wstring id = r.Require(L"JsonEdit");
+    if (r.Get(L"Op") == L"remove") {
+        // Uninstall: undo add and ensure, only in a file that is still there and not while an upgrade replaces the product.
+        std::wstring created;
+        // Only what this product put there: an item that was in the file before is left alone.
+        const bool undo = (EqualsIgnoreCase(r.Get(L"Action"), L"Add") || EqualsIgnoreCase(r.Get(L"Action"), L"Ensure")) &&
+                          propstore::ReadValue(r.Require(L"ProductCode"), kCreatedKey, id, created);
+        if (!undo || r.Get(L"Phase") == L"upgrade" || GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            return;
+        }
+
+        EditFileText(file, journal::PathFor(r, L"bak"), true, [&](const std::string& text) { return UndoText(text, pointer, action, type, value); });
+        LogInfo(h, L"JSON edit undone in '" + file + L"' at " + r.Get(L"Pointer"));
         return;
     }
 
-    const std::wstring file = r.Require(L"File");
-    EditFile(file, r.Require(L"Pointer"), ToUtf8(r.Get(L"ValueType")), ToUtf8(r.Get(L"Value")), journal::PathFor(r, L"bak"), true);
-    LogInfo(h, L"JSON value set in '" + file + L"' at " + r.Get(L"Pointer"));
+    bool created = false;
+    EditFileText(file, journal::PathFor(r, L"bak"), true,
+                 [&](const std::string& text) { return EditText(text, pointer, action, type, value, &created); });
+    if (created) {
+        propstore::WriteValue(r.Require(L"ProductCode"), kCreatedKey, id, L"created");
+    }
+
+    LogInfo(h, L"JSON edit (" + r.Get(L"Action") + L") in '" + file + L"' at " + r.Get(L"Pointer"));
 }
 
 void Undo(MSIHANDLE h, const Record& r) {
@@ -651,6 +906,12 @@ void Undo(MSIHANDLE h, const Record& r) {
 
 void EditFile(const std::wstring& file, const std::wstring& pointer, const std::string& valueType, const std::string& value,
               const std::wstring& backup, bool requireProtectedFolder) {
+    const std::string utf8Pointer = ToUtf8(pointer);
+    EditFileText(file, backup, requireProtectedFolder, [&](const std::string& text) { return SetValue(text, utf8Pointer, valueType, value); });
+}
+
+void EditFileText(const std::wstring& file, const std::wstring& backup, bool requireProtectedFolder,
+                  const std::function<std::string(const std::string&)>& edit) {
     // One handle for check, backup, read and write: the file cannot be swapped for a link in between.
     const VerifiedFile target = VerifiedFile::Open(file, requireProtectedFolder);
     const std::string bytes = target.ReadAll();
@@ -674,7 +935,7 @@ void EditFile(const std::wstring& file, const std::wstring& pointer, const std::
 
     std::string updated;
     try {
-        updated = SetValue(text, ToUtf8(pointer), valueType, value);
+        updated = edit(text);
     } catch (const Error& e) {
         Fail(L"'" + file + L"': " + e.message);
     }
@@ -694,8 +955,8 @@ void EditFile(const std::wstring& file, const std::wstring& pointer, const std::
 
 UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{
-        L"JsonEdit", L"InstalloJsonEdit", {L"JsonEdit", L"Component_", L"File", L"Pointer", L"Value", L"ValueType"},
-        L"InstalloJsonEditExec", L"InstalloJsonEditRollback", true};
+        L"JsonEdit", L"InstalloJsonEdit", {L"JsonEdit", L"Component_", L"File", L"Pointer", L"Value", L"ValueType", L"Action"},
+        L"InstalloJsonEditExec", L"InstalloJsonEditRollback", false, false, true};
     return RunSchedule(h, spec);
 }
 

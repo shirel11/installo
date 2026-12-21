@@ -57,6 +57,9 @@ internal sealed partial class PackagePlanner
                 CreateDatabase = connection.CreateDatabase,
                 Phases = phases,
                 ContinueOnError = script.ContinueOnError,
+                Version = script.Version,
+                VersionTable = script.Version is null ? null : connection.VersionTable,
+                IfDatabaseExists = script.IfDatabaseExists,
             };
 
             if (script.File is not null)
@@ -82,6 +85,25 @@ internal sealed partial class PackagePlanner
 
                 _nativeTargets.Add(($"The SQL script '{script.InstalledFile}'", installed.Source.RelPath, true));
                 spec = spec with { InstalledFile = $"[#{installed.Key}]", Name = Fit(Path.GetFileName(script.InstalledFile!), 255, what) };
+            }
+
+            if (script.Rollback is not null)
+            {
+                var full = Path.GetFullPath(Path.IsPathRooted(script.Rollback) ? script.Rollback : Path.Combine(_project.ProjectDirectory, script.Rollback));
+                if (!TryReadSqlScript(full, script.Rollback, $"The rollback script '{script.Rollback}'", out var rollbackFile))
+                {
+                    continue;
+                }
+
+                _hashedFiles.Add(full);
+                spec = spec with { RollbackBinaryName = Claim(_otherIds, $"sqlrollback_{position}"), RollbackScriptFile = rollbackFile };
+            }
+
+            if (spec.Version is not null && result.Any(r => r.Connection == spec.Connection && r.Version == spec.Version && string.Equals(r.Name, spec.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                Report(Severity.Error, SqlCodes.DuplicateVersion,
+                    $"{what} has version '{spec.Version}', and another script of the connection '{spec.Connection}' has the same file name and version. The version table records file name and version, so give one of them another version or file name.");
+                continue;
             }
 
             result.Add(spec);

@@ -18,6 +18,8 @@ public static partial class NativeCustomActions
             CheckControl(problems, "IIS item", s.Id, "Account", s.Account, expanded: true);
             CheckLiteral(problems, "IIS item", s.Id, "PasswordProperty", s.PasswordProperty);
             CheckLiteral(problems, "IIS item", s.Id, "RecycleAt", s.RecycleAt);
+            CheckLiteral(problems, "IIS item", s.Id, "Section", s.Section);
+            CheckControl(problems, "IIS item", s.Id, "Setting", s.Setting, expanded: false); // regular expressions may hold '[': not a reference here
         }
     }
 
@@ -61,13 +63,22 @@ public static partial class NativeCustomActions
                 }
 
                 break;
+            case IisItemKind.Config:
+                Required(s.Section, "Section", s.Id);
+                Required(s.Setting, "Setting", s.Id);
+                if (!s.Setting!.StartsWith("set|", StringComparison.Ordinal) && !s.Setting.StartsWith("add|", StringComparison.Ordinal))
+                {
+                    throw Invalid(s.Id, "needs a setting that starts with set| or add|");
+                }
+
+                break;
         }
 
         return
         [
             s.Id, s.Component, s.Kind.ToString(), s.Name, s.Path, s.PhysicalPath, s.AppPool, s.Bindings, s.Runtime, s.Pipeline, s.Identity, s.Account,
             s.PasswordProperty, s.StartMode, s.IdleMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            s.RecycleMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture), s.RecycleAt, s.Reuse ? "Reuse" : "Fail",
+            s.RecycleMinutes?.ToString(System.Globalization.CultureInfo.InvariantCulture), s.RecycleAt, s.Reuse ? "Reuse" : "Fail", s.Section, s.Setting,
         ];
     }
 }

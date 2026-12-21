@@ -114,8 +114,8 @@ internal sealed partial class PackagePlanner
             BuildServices();
             BuildNativeActions();
             BuildScripts();
+            BuildCustomActions();
             BuildRequirements();
-            BuildDrivers();
             BuildInstrumentation();
             BuildCom();
             BuildPermissions();
@@ -150,6 +150,7 @@ internal sealed partial class PackagePlanner
         BuildIconRows();
         BuildSequences();
         MergeModuleSequences();
+        SequenceCustomActions();
         BuildMedia();
         CheckCodepage();
         if (HasErrors)

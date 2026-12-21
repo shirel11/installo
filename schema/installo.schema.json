@@ -187,9 +187,62 @@
     },
     "mergeModules": {
       "type": "array",
-      "description": "Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported.",
+      "description": "Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration.",
       "items": {
         "$ref": "#/$defs/mergeModule"
+      }
+    },
+    "module": {
+      "type": "object",
+      "description": "Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it.",
+      "additionalProperties": false,
+      "required": ["id", "guid", "version", "manufacturer"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 34, "description": "Module identifier (an MSI identifier)." },
+        "guid": { "type": "string", "description": "The module GUID: keep it the same for every version of the module." },
+        "version": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "description": { "type": "string" },
+        "language": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Module language (LCID). 0 is language neutral." },
+        "dependencies": { "type": "array", "description": "Modules that must also be merged (ModuleDependency).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } },
+        "exclusions": { "type": "array", "description": "Modules that must not be merged with this one (ModuleExclusion).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } }
+      }
+    },
+    "patch": {
+      "type": "object",
+      "description": "Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK).",
+      "additionalProperties": false,
+      "required": ["baselines"],
+      "properties": {
+        "baselines": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Earlier MSIs the patch updates, relative to the YAML file." },
+        "output": { "type": "string", "description": "The .msp path. Next to the MSI, with the .msp extension, when omitted." },
+        "family": { "type": "string", "default": "InstalloPatch" },
+        "sequence": { "type": "string", "description": "Patch sequence (a version) within the family. The product version when omitted." },
+        "supersede": { "type": "boolean", "default": true, "description": "The patch replaces earlier patches of the family." },
+        "classification": { "enum": ["Update", "Hotfix", "Security Update", "Critical Update", "Service Pack", "Update Rollup"], "default": "Update" },
+        "alignProductCode": { "type": "boolean", "default": false, "description": "The baselines and the target share one ProductCode (a small update)." },
+        "allowRemoval": { "type": "boolean", "default": true },
+        "displayName": { "type": "string" },
+        "description": { "type": "string" },
+        "moreInfoUrl": { "type": "string" }
+      }
+    },
+    "transforms": {
+      "type": "array",
+      "description": "Transforms (.mst) written next to the MSI, for administrators who customize the package.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "description": "File name of the transform, without .mst." },
+          "appliesTo": { "enum": ["exact", "family", "any"], "default": "exact" },
+          "properties": { "type": "object", "additionalProperties": { "type": ["string", "integer", "boolean"] }, "description": "Public property values." },
+          "features": { "type": "object", "additionalProperties": { "type": ["string", "integer"] }, "description": "Feature states by id: off or on, or an install level (0 to 32767)." },
+          "registry": { "type": "object", "additionalProperties": false, "properties": { "set": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } }, "remove": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } } } },
+          "shortcuts": { "type": "object", "additionalProperties": false, "properties": { "remove": { "type": "array", "items": { "type": "string" } } } },
+          "files": { "type": "object", "additionalProperties": false, "properties": { "disable": { "type": "array", "items": { "type": "string" }, "description": "Files not to install: a path below INSTALLDIR or a unique file name." } } }
+        }
       }
     },
     "fonts": {
@@ -220,6 +273,11 @@
         "$ref": "#/$defs/script"
       }
     },
+    "customActions": {
+      "type": "array",
+      "description": "Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md.",
+      "items": { "$ref": "#/$defs/customAction" }
+    },
     "checks": {
       "type": "array",
       "description": "Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md.",
@@ -235,7 +293,7 @@
     },
     "drivers": {
       "type": "array",
-      "description": "Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows.",
+      "description": "Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md.",
       "items": {
         "$ref": "#/$defs/driver"
       }
@@ -330,13 +388,25 @@
     },
     "bundle": {
       "type": "object",
-      "description": "setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites exist and bundle.enabled is true (or this section sets offline, fileName or accent).",
+      "description": "setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain).",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean", "default": false, "description": "Build a setup.exe that installs the prerequisites, next to the MSI. Default: off (MSI only), unless offline, fileName or accent is set." },
         "offline": { "type": "boolean", "default": false, "description": "Embed every prerequisite so setup.exe works without internet." },
         "fileName": { "type": "string", "pattern": "^[^\\\\/:*?\"<>|]+\\.[eE][xX][eE]$", "description": "Output file name, default <ProductName>-<Version>-<platform>-setup.exe." },
-        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." }
+        "accent": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color." },
+        "upgradeCode": { "type": "string", "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$", "description": "Identity of the chained bundle across versions (Apps & Features, upgrades, downgrade check). Default: derived from product.upgradeCode." },
+        "chain": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Packages setup.exe installs in this order after the prerequisites: other .msi, .msp and .exe files, and product (the main MSI, last when not listed). With a chain, setup.exe has one Apps & Features entry, upgrades older versions, refuses a downgrade and rolls back this run when a vital package fails. See docs/bundles.md.",
+          "items": {
+            "oneOf": [
+              { "const": "product", "description": "The main MSI of this project." },
+              { "$ref": "#/$defs/chainPackage" }
+            ]
+          }
+        }
       }
     }
   },
@@ -629,6 +699,52 @@
         "label": { "type": "string", "minLength": 1, "description": "Button text." },
         "run": { "enum": ["test-sql", "test-port", "test-http", "test-path"], "description": "Built-in check to run." },
         "arguments": { "type": "string", "description": "Check arguments with [PROPERTY] references, for example Server=[DB_SERVER],[DB_PORT];User=[DB_USER];Password=[DB_PASS];Auth=[DB_AUTH]." }
+      }
+    },
+    "chainPackage": {
+      "type": "object",
+      "description": "A package: name plus exactly one of source or url (with sha256).",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Name shown in the progress window." },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "Stable id (default: the name in lower case with dashes). Keep it across versions: an upgrade keeps the packages whose id is still in the chain." },
+        "source": { "type": "string", "description": ".msi, .msp or .exe file embedded in setup.exe (relative to the project folder)." },
+        "url": { "type": "string", "pattern": "^https://", "description": "https download link; needs sha256. Embedded instead when bundle.offline is true." },
+        "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "type": { "enum": ["msi", "msp", "exe"], "description": "Package type (default: from the file extension)." },
+        "arguments": { "type": "string", "description": "exe: install arguments. msi and msp: extra msiexec arguments after /qn /norestart." },
+        "uninstallArguments": { "type": "string", "description": "exe only: arguments that remove it (rollback and uninstall). Without them the exe stays installed." },
+        "repairArguments": { "type": "string", "description": "exe only: arguments that repair it. Without them /repair skips it." },
+        "properties": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] }, "propertyNames": { "pattern": "^[A-Z_][A-Z0-9_.]{0,71}$" }, "description": "msi and msp only: public properties for msiexec." },
+        "successCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Exit codes that mean success (default 0, 3010, 1641)." },
+        "rebootCodes": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "Success codes that need a restart (default 3010, 1641)." },
+        "detect": {
+          "description": "Rules that tell whether it is installed. Default: an msi by its ProductCode, an msp by its patch code; an exe without rules is always run.",
+          "oneOf": [
+            { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "all": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } },
+                "any": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/prerequisiteRule" } }
+              }
+            }
+          ]
+        },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Install only when every given condition holds.",
+          "properties": {
+            "arch": { "oneOf": [ { "enum": ["x86", "x64", "arm64"] }, { "type": "array", "minItems": 1, "items": { "enum": ["x86", "x64", "arm64"] } } ], "description": "Windows architecture." },
+            "minOsBuild": { "type": "integer", "minimum": 1, "description": "Lowest Windows build number, for example 19041." },
+            "property": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]{0,71}(=.*)?$", "description": "NAME (given and not empty) or NAME=value (ignoring case) on the setup.exe command line." }
+          }
+        },
+        "vital": { "type": "boolean", "default": true, "description": "A failure stops setup and rolls back the packages this run installed. false: logged and setup goes on." },
+        "visible": { "type": "boolean", "default": false, "description": "msi only: keep its own Apps & Features entry. Default: it is hidden behind the bundle entry (ARPSYSTEMCOMPONENT=1). An exe registers itself as it always does." }
       }
     },
     "prerequisiteRule": {
@@ -1096,7 +1212,7 @@
           "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
         },
         "msix": {
-          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder.",
+          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md.",
           "default": false,
           "oneOf": [
             { "type": "boolean" },
@@ -1128,7 +1244,29 @@
                   "type": "string",
                   "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$",
                   "default": "10.0.17763.0",
-                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809."
+                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services."
+                },
+                "layout": {
+                  "type": "string",
+                  "enum": ["vfs", "root"],
+                  "default": "vfs",
+                  "description": "vfs: the files go below VFS in the folder that matches the install folder (VFS\\ProgramFilesX64\\<Manufacturer>\\<Product>), so the program finds them at its usual path. root: the files go to the package root."
+                },
+                "bundle": {
+                  "type": "array",
+                  "description": "Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one <name>.msixbundle with this package.",
+                  "items": { "type": "string" }
+                },
+                "appInstaller": {
+                  "type": "object",
+                  "description": "Write <name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.",
+                  "additionalProperties": false,
+                  "required": ["uri"],
+                  "properties": {
+                    "uri": { "type": "string", "description": "Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path." },
+                    "packageUri": { "type": "string", "description": "Where the package is published. Default: the package file name next to uri." },
+                    "hoursBetweenUpdateChecks": { "type": "integer", "minimum": 0, "maximum": 255, "default": 24, "description": "Hours between update checks when the app starts (0 checks at every start)." }
+                  }
                 }
               }
             }
@@ -1221,7 +1359,14 @@
         "appPool": { "type": "string", "description": "Application pool of the site (a pool of this section or an existing one). Omit for the IIS default." },
         "bindings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/iisBinding" }, "description": "Bindings of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it)." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
       }
     },
     "iisApplication": {
@@ -1235,12 +1380,105 @@
         "appPool": { "type": "string", "description": "Application pool (applications only). Omit to use the pool of the site." },
         "type": { "enum": ["application", "virtualDirectory"], "default": "application", "description": "application, or a virtual directory below the root application of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "An application or virtual directory with this path that exists before the install: fail or reuse." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
+      }
+    },
+    "iisAuthentication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.",
+      "properties": {
+        "anonymous": { "type": "boolean", "description": "Anonymous authentication." },
+        "windows": { "type": "boolean", "description": "Windows authentication (needs the IIS-WindowsAuthentication feature)." },
+        "basic": { "type": "boolean", "description": "Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only)." }
+      }
+    },
+    "iisCompression": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Compression of responses. Omit a key to keep what IIS has.",
+      "properties": {
+        "static": { "type": "boolean", "description": "Compress static files (needs IIS-HttpCompressionStatic)." },
+        "dynamic": { "type": "boolean", "description": "Compress dynamic responses (needs IIS-HttpCompressionDynamic)." }
+      }
+    },
+    "iisRequestLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Request filtering limits. Omit a key to keep what IIS has.",
+      "properties": {
+        "maxAllowedContentLength": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Largest request body in bytes (IIS default 30000000)." },
+        "maxUrl": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest URL (IIS default 4096)." },
+        "maxQueryString": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest query string (IIS default 2048)." }
+      }
+    },
+    "iisHandler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path"],
+      "description": "A handler mapping. Needs type or modules.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "path": { "type": "string", "minLength": 1, "description": "Request path pattern such as *.acme." },
+        "verb": { "type": "string", "default": "*", "description": "Verbs, * for all." },
+        "type": { "type": "string", "description": "Managed handler type such as Acme.Handler, Acme." },
+        "modules": { "type": "string", "description": "Native modules such as IsapiModule or FastCgiModule." },
+        "scriptProcessor": { "type": "string", "description": "Script processor for IsapiModule or FastCgiModule." },
+        "resourceType": { "enum": ["unspecified", "file", "directory", "either"], "description": "What the path must be on disk." },
+        "preCondition": { "type": "string", "description": "Precondition such as integratedMode." }
+      }
+    },
+    "iisModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "description": "A managed module.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "type": { "type": "string", "minLength": 1, "description": "Type such as Acme.Audit, Acme." },
+        "preCondition": { "type": "string", "description": "Precondition such as managedHandler." }
+      }
+    },
+    "iisRewriteRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "description": "A URL Rewrite rule (inbound).",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "url": { "type": "string", "minLength": 1, "description": "Regular expression matched against the URL path, for example (.*)." },
+        "action": { "enum": ["rewrite", "redirect", "abortRequest"], "default": "rewrite", "description": "What a match does." },
+        "to": { "type": "string", "description": "Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest." },
+        "redirectType": { "enum": ["permanent", "found", "seeOther", "temporary"], "default": "permanent", "description": "Redirect only: the status code (301, 302, 303, 307)." },
+        "ignoreCase": { "type": "boolean", "default": true, "description": "Match case-insensitively." },
+        "appendQueryString": { "type": "boolean", "default": true, "description": "Keep the query string on the target." },
+        "stopProcessing": { "type": "boolean", "default": false, "description": "Stop processing further rules when this one matches." },
+        "conditions": {
+          "type": "array",
+          "description": "Conditions that must all match.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input", "pattern"],
+            "properties": {
+              "input": { "type": "string", "description": "Server variable such as {HTTPS}." },
+              "pattern": { "type": "string", "description": "Regular expression." },
+              "negate": { "type": "boolean", "default": false, "description": "Match when the pattern does not." }
+            }
+          }
+        }
       }
     },
     "firewallRule": {
       "type": "object",
-      "description": "A firewall rule. Needs a program, a port, or both.",
+      "description": "A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.",
       "additionalProperties": false,
       "required": [
         "name"
@@ -1260,16 +1498,18 @@
             "string",
             "integer"
           ],
-          "description": "Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any."
+          "description": "Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp."
         },
         "protocol": {
           "enum": [
             "tcp",
             "udp",
-            "any"
+            "any",
+            "icmpv4",
+            "icmpv6"
           ],
           "default": "tcp",
-          "description": "Protocol."
+          "description": "Protocol. A port needs tcp or udp."
         },
         "direction": {
           "enum": [
@@ -1291,6 +1531,36 @@
         "feature": {
           "type": "string",
           "description": "Id of the owning feature."
+        },
+        "action": {
+          "enum": [
+            "allow",
+            "block"
+          ],
+          "default": "allow",
+          "description": "Allow or block the matching traffic."
+        },
+        "icmpTypes": {
+          "type": "string",
+          "description": "ICMP type:code pairs for protocol icmpv4 or icmpv6, for example \"8:*\" (echo request) or \"3:4,11:*\". Omit for all types."
+        },
+        "service": {
+          "type": "string",
+          "description": "Short name of a Windows service: the rule applies only to that service."
+        },
+        "localAddresses": {
+          "type": "string",
+          "description": "Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any."
+        },
+        "interfaceTypes": {
+          "type": "string",
+          "default": "all",
+          "description": "all, or a comma list of lan, wireless, remoteAccess."
+        },
+        "edgeTraversal": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only."
         }
       }
     },
@@ -1447,6 +1717,11 @@
           "maximum": 65535,
           "default": 0,
           "description": "Language id (LCID) the module must have. 0 accepts the module language."
+        },
+        "configuration": {
+          "type": "object",
+          "description": "Values for a configurable module (ModuleConfiguration), by item name. Items left out take their default value.",
+          "additionalProperties": { "type": ["string", "integer", "boolean"] }
         }
       }
     },
@@ -1682,6 +1957,45 @@
         "publicKey": { "type": "string", "description": "Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file." }
       }
     },
+    "customAction": {
+      "type": "object",
+      "description": "A custom action. Set exactly one of dll, exe, dotnet, setProperty, setDirectory.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "oneOf": [
+        { "required": ["dll", "entry"] },
+        { "required": ["exe"] },
+        { "required": ["dotnet", "entry"] },
+        { "required": ["setProperty", "value"] },
+        { "required": ["setDirectory", "value"] }
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,59}$", "description": "Action name, unique, at most 60 characters. Other actions can be placed before or after it. Names starting with Installo are reserved." },
+        "dll": { "type": "string", "pattern": "\\.[dD][lL][lL]$", "description": "Native DLL (path relative to the YAML file), stored in the package. It must match the package platform and export entry undecorated." },
+        "exe": { "type": "string", "pattern": "\\.[eE][xX][eE]$", "description": "Executable (path relative to the YAML file), stored in the package and not installed. A non-zero exit code fails the install unless continueOnError." },
+        "dotnet": { "type": "string", "pattern": "\\.[dD][lL][lL]$", "description": ".NET assembly (path relative to the YAML file, usually in bin\\Release\\net8.0). Its whole folder is packed (at most 16 MB). It runs in a separate dotnet process on .NET 8 or later." },
+        "setProperty": { "type": "string", "description": "Property to set (immediate)." },
+        "setDirectory": { "type": "string", "description": "Directory id to set, for example INSTALLDIR (immediate)." },
+        "entry": { "type": "string", "description": "dll: exported function name. dotnet: Namespace.Type.Method of a 'public static ActionResult Method(Session session)'." },
+        "arguments": { "type": "string", "description": "exe: command line arguments; [PROPERTY] references are expanded." },
+        "value": { "type": "string", "description": "setProperty, setDirectory: the formatted value, for example [CommonAppDataFolder]Contoso\\." },
+        "execute": { "type": "string", "enum": ["immediate", "deferred", "rollback", "commit"], "description": "immediate: while the sequence runs, as the user; reads and sets properties, must not change the system. deferred (default for dll, exe, dotnet): in the install script with the rights of the install. rollback: only when the install fails and rolls back. commit: only after the install succeeded." },
+        "sequence": { "type": "string", "enum": ["execute", "ui", "both"], "default": "execute", "description": "Sequence table. ui and both are for immediate actions only; both runs the action once." },
+        "before": { "type": "string", "description": "Run right before this action (a standard action such as InstallFiles, or the id of another custom action)." },
+        "after": { "type": "string", "description": "Run right after this action. Default: after CostFinalize (immediate), after PublishProduct (deferred), before RemoveFiles (deferred with when: uninstall)." },
+        "when": {
+          "description": "Phases in which the action runs (one value or a list). Default: every time the sequence runs; use condition to narrow it.",
+          "oneOf": [ { "type": "string", "enum": ["install", "upgrade", "uninstall", "repair"] }, { "type": "array", "items": { "type": "string", "enum": ["install", "upgrade", "uninstall", "repair"] } } ]
+        },
+        "condition": { "type": "string", "description": "Extra MSI condition, combined with when using AND." },
+        "feature": { "type": "string", "description": "With when: the phases refer to this feature (installed, removed). Without when: runs only when this feature is installed or being installed." },
+        "impersonate": { "type": "boolean", "default": false, "description": "Deferred, rollback and commit: run as the installing user instead of LocalSystem." },
+        "continueOnError": { "type": "boolean", "default": false, "description": "Do not fail the install when the action fails." },
+        "data": { "type": "string", "description": "Deferred, rollback and commit: formatted text passed as CustomActionData, for example DIR=[INSTALLDIR];SERVER=[DB_SERVER]. In .NET read it with session.GetData(\"DIR\"). Hidden from the log." },
+        "duringUpgrade": { "type": "boolean", "default": false, "description": "With when: uninstall, also run when a major upgrade removes the old version." },
+        "dotnetVersion": { "type": "integer", "minimum": 8, "description": "dotnet: the .NET major version the code needs. Default: read from the assembly." }
+      }
+    },
     "sqlConnection": {
       "type": "object",
       "description": "A SQL Server connection.",
@@ -1696,7 +2010,8 @@
         "passwordProperty": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties." },
         "encrypt": { "type": "boolean", "default": true, "description": "Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused." },
         "trustServerCertificate": { "type": "boolean", "default": false, "description": "Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server." },
-        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows." }
+        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password)." },
+        "versionTable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(\\.[A-Za-z_][A-Za-z0-9_]{0,127})?$", "default": "dbo.InstalloScriptVersions", "description": "Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing." }
       }
     },
     "sqlScript": {
@@ -1715,7 +2030,10 @@
           "default": ["install"]
         },
         "continueOnError": { "type": "boolean", "default": false, "description": "Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given." },
-        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." }
+        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." },
+        "rollback": { "type": "string", "description": "A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started." },
+        "version": { "type": ["string", "integer"], "description": "Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again." },
+        "ifDatabaseExists": { "type": "boolean", "default": false, "description": "Skip the script when the database does not exist (checked in master before createDatabase)." }
       }
     },
     "etwManifest": {
@@ -1950,7 +2268,9 @@
       "required": ["inf"],
       "properties": {
         "inf": { "type": "string", "description": "Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it)." },
-        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed." }
+        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. Without it the driver follows its .inf file." },
+        "force": { "type": "boolean", "default": false, "description": "Install the driver on matching devices even when it is not a better match than their current driver (DIIRFLAG_FORCE_INF)." },
+        "stageOnly": { "type": "boolean", "default": false, "description": "Only add the package to the Driver Store; Windows installs it when a matching device is connected. Cannot be combined with force." }
       }
     },
     "certificate": {
@@ -2036,7 +2356,7 @@
     },
     "configEdit": {
       "type": "object",
-      "description": "Sets a value in an installed JSON or XML file.",
+      "description": "Changes an installed JSON or XML file: sets a value (default), ensures it exists, adds an array item or XML element, or removes a value.",
       "additionalProperties": false,
       "required": [
         "file",
@@ -2066,7 +2386,7 @@
             "number",
             "boolean"
           ],
-          "description": "New value. May reference properties such as [LOG_LEVEL]. Optional for type null."
+          "description": "New value. May reference properties such as [LOG_LEVEL]. For an XML add edit, one XML element such as <add key=\"Mode\" value=\"Live\" />. Optional for type null and for remove."
         },
         "type": {
           "enum": [
@@ -2078,6 +2398,24 @@
           ],
           "default": "string",
           "description": "JSON value type."
+        },
+        "action": {
+          "enum": [
+            "set",
+            "ensure",
+            "add",
+            "remove"
+          ],
+          "default": "set",
+          "description": "set: writes the value (creates missing JSON objects; the XPath must match). ensure: writes the value only when the path is missing (XML: a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value); uninstall removes what it created. add: appends the value to the JSON array or XML element the path names, unless an equal item is already there; uninstall removes it. remove: removes the member, item, element or attribute; nothing happens when it is missing. Uninstall undoes add and ensure only while the file is still there (for example a permanent file); set and remove are not undone."
+        },
+        "namespaces": {
+          "type": "object",
+          "description": "XML only: prefixes used in the XPath (and in an add element), mapped to namespace URIs. Example: { p: urn:my-config }, then path /p:config/p:setting.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },

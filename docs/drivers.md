@@ -1,6 +1,6 @@
 # Drivers
 
-The `drivers:` section installs device driver packages with `pnputil`. Per-machine packages only (INS1089).
+The `drivers:` section adds device driver packages to the Windows Driver Store and installs them on matching devices. Per-machine packages only (INS1089).
 
 ```yaml
 files:
@@ -10,26 +10,35 @@ drivers:
   - inf: device.inf
   - inf: tools\other.inf
     feature: Tools
+    force: true
+  - inf: usb\dongle.inf
+    stageOnly: true          # used when the device is plugged in
 ```
 
 | Field | Meaning |
 |---|---|
 | `inf` | Required. A `.inf` file relative to the install folder (INS1088). The file, its `.sys` and its `.cat` must be part of `files` (INS3075). |
-| `feature` | Optional feature id: the driver is added with the feature and removed when the feature is removed. |
+| `feature` | Optional feature id: the driver is added with the feature and removed when the feature is removed. Without it the driver follows its `.inf` file. |
+| `force` | Install on matching devices even when the package is not a better match than their current driver (`DIIRFLAG_FORCE_INF`). |
+| `stageOnly` | Only add the package to the Driver Store. Windows installs it when a matching device is connected. Not together with `force` (INS1300). |
 
 ## What happens
 
+The work is done by the native custom action DLL (`driver.cpp`), like firewall rules and URL reservations: an immediate scheduler, a rollback action and a deferred action that runs as LocalSystem after `InstallServices` and before `StartServices`. There is no limit on the number of drivers.
+
 | Step | Action |
 |---|---|
-| Install and repair | `pnputil /add-driver "<inf>" /install` (deferred, LocalSystem). The published name Windows gives the package (`oem12.inf`) is stored in `HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}`, one value per inf. |
-| Failed install | The rollback action removes the driver again. It runs only for a fresh install, so a failed repair keeps a driver that was there before. |
-| Uninstall | `pnputil /delete-driver oemNN.inf /uninstall`, then the registry value is deleted. |
-| Major upgrade | The old version does not remove the driver; the new version adds its package again and deletes the previous published package when the name changed. |
+| Install and repair | `DiInstallDriver` adds the package and installs it on matching devices (`SetupCopyOEMInf` only stages it with `stageOnly`). The published name Windows gives the package (`oem12.inf`) is stored in `HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}`, one value per inf. |
+| Restart | When Windows reports that a restart is needed, the install asks for one at the end (`MsiSetMode REBOOTATEND`, exit code 3010). |
+| Failed install | The rollback action removes the package again when this install added it. |
+| Uninstall | `DiUninstallDriver` removes the package from the devices and from the Driver Store, then the registry value is deleted. |
+| Major upgrade | The old version does not remove the driver; the new version adds its package and removes the previous published package when the name changed. |
 
-The actions are a JScript custom action stored in the MSI (Binary table `InstalloDriverScript`), because it must read the pnputil output to learn the published name. Sequence slots: install 5801 to 5849 (at most 12 drivers, INS3077), uninstall 2001 to 2099.
+An x86 package on 64-bit Windows cannot call the driver functions from the 32-bit installer process, so it runs the 64-bit `pnputil` (through `Sysnative`) instead. `force` is ignored there.
 
 ## Limits
 
 - The driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer (INS3078).
-- Exit code 3010 (restart required) counts as success; the restart is not requested.
-- An x86 package on 64-bit Windows uses the 64-bit `pnputil` through `Sysnative`.
+- A rollback does not bring back a driver removed by a failed uninstall, and removing the package of a previous version is not undone either.
+- The native custom action DLL must be built (`src\Native\CustomActions\build-native.ps1`).
+- MSIX packages cannot contain drivers (INS6450).

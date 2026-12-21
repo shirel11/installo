@@ -73,11 +73,13 @@
     <ClCompile Include="certificate.cpp" />
     <ClCompile Include="checks.cpp" />
     <ClCompile Include="common.cpp" />
+    <ClCompile Include="driver.cpp" />
     <ClCompile Include="exports.cpp" />
     <ClCompile Include="firewall.cpp" />
     <ClCompile Include="iis.cpp" />
     <ClCompile Include="installdir.cpp" />
     <ClCompile Include="jsonedit.cpp" />
+    <ClCompile Include="managed.cpp" />
     <ClCompile Include="propstore.cpp" />
     <ClCompile Include="safefile.cpp" />
     <ClCompile Include="scheduledtask.cpp" />
@@ -91,6 +93,7 @@
     <ClInclude Include="certificate.h" />
     <ClInclude Include="com.h" />
     <ClInclude Include="common.h" />
+    <ClInclude Include="managed.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Installo.CustomActions.def" />

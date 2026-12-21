@@ -2,12 +2,13 @@ import { Checkbox, makeStyles } from "@fluentui/react-components";
 import { Advanced, Grid, Screen } from "../../components/layout";
 import { HelpButton, SelectField, TextField, pathKey } from "../../components/fields";
 import type { PathSegment } from "../../doc/yamlDoc";
+import type { StringKey } from "../../i18n";
 import { useStore, useStudio, useT } from "../../state/context";
 import { space } from "../../theme/tokens";
 import { useMemo } from "react";
 import { choiceGroup } from "../../state/references";
 import { joinSummary, str, Suggestions, useInstalledFiles, useKitStyles } from "./kit";
-import { ListSection } from "./parts";
+import { BoolField, ListSection, useItems } from "./parts";
 import { isValidPortList } from "./portRules";
 
 const useStyles = makeStyles({
@@ -17,34 +18,37 @@ const useStyles = makeStyles({
 });
 
 const PROFILES = ["domain", "private", "public"] as const;
+const INTERFACES = ["lan", "wireless", "remoteAccess"] as const;
 
-/** The network profiles a rule applies to. All three (the default) removes the key; a subset is written as a comma list. */
-function ProfilesField({ i }: { i: number }) {
+/**
+ * A key that is "all" (the default) or a comma list of some of `values`, as check boxes: all of them removes the key,
+ * a subset is written as a comma list. Used for the network profiles and the network types of a rule.
+ */
+function CommaChecksField({ i, name, values, labels, label, helpKey }: { i: number; name: string; values: readonly string[]; labels: Record<string, string>; label: string; helpKey: StringKey }) {
   const store = useStore();
-  const t = useT();
   const { doc } = useStudio();
   const styles = useStyles();
-  const path: PathSegment[] = ["firewall", i, "profiles"];
-  const raw = str(doc.get(path)).toLowerCase();
-  const chosen = raw === "" || raw === "all" ? [...PROFILES] : raw.split(",").map((x) => x.trim());
-  const labels = { domain: t("fw.prof.domain"), private: t("fw.prof.private"), public: t("fw.prof.public") };
+  const path: PathSegment[] = ["firewall", i, name];
+  const raw = str(doc.get(path));
+  const canonical = (x: string) => values.find((v) => v.toLowerCase() === x.toLowerCase()) ?? x;
+  const chosen = raw === "" || raw.toLowerCase() === "all" ? [...values] : raw.split(",").map((x) => canonical(x.trim()));
   const toggle = (p: string, on: boolean) => {
     const set = new Set(chosen);
     if (on) set.add(p);
     else set.delete(p);
-    const next = PROFILES.filter((x) => set.has(x));
-    // A rule must apply somewhere: unchecking the last network is ignored.
+    const next = values.filter((x) => set.has(x));
+    // A rule must apply somewhere: unchecking the last one is ignored.
     if (next.length === 0) return;
-    store.edit((d) => (next.length === 3 ? (d.has(path) ? d.remove(path) : []) : d.set(path, next.join(","))));
+    store.edit((d) => (next.length === values.length ? (d.has(path) ? d.remove(path) : []) : d.set(path, next.join(","))));
   };
   return (
     <fieldset className={styles.fieldset} data-path={pathKey(path)} onFocus={() => store.setActivePath(path)}>
-      <legend className={styles.legend}>{t("fw.profiles")}</legend>
+      <legend className={styles.legend}>{label}</legend>
       <div className={styles.checks}>
-        {PROFILES.map((p) => (
+        {values.map((p) => (
           <Checkbox key={p} label={labels[p]} checked={chosen.includes(p)} onChange={(_, d) => toggle(p, d.checked === true)} />
         ))}
-        <HelpButton path={path} helpKey="help.firewall.profiles" label={t("fw.profiles")} />
+        <HelpButton path={path} helpKey={helpKey} label={label} />
       </div>
     </fieldset>
   );
@@ -75,9 +79,11 @@ export function FirewallPage() {
   const kit = useKitStyles();
   const programs = useInstalledFiles(/\.exe$/i);
   const ports = usePortChoices(t);
+  const services = useItems("services").map((s) => str(s.name)).filter((x) => x !== "");
   return (
     <Screen title={t("nav.firewall")} intro={t("page.firewall.intro")}>
       <Suggestions id="firewall-programs" values={programs} />
+      <Suggestions id="firewall-services" values={services} />
       <ListSection
         section="firewall"
         title={t("fw.section")}
@@ -87,19 +93,27 @@ export function FirewallPage() {
         cardTitle={(it, i) => str(it.name) || t("fw.card", { n: i + 1 })}
         summary={(it) =>
           joinSummary(
+            str(it.action) === "block" ? t("fw.actBlock") : undefined,
             str(it.direction) === "out" ? t("fw.dirOut") : t("fw.dirIn"),
             (str(it.protocol) || "tcp").toUpperCase(),
             str(it.port) ? t("fw.sumPort", { port: str(it.port) }) : undefined,
             str(it.program),
+            str(it.service),
           )
         }
         removeLabel={(name) => t("system.remove", { name })}
       >
-        {(it, i) => (
+        {(it, i) => {
+          const protocol = str(it.protocol) || "tcp";
+          const icmp = protocol === "icmpv4" || protocol === "icmpv6";
+          const portable = protocol === "tcp" || protocol === "udp";
+          const inboundAllow = str(it.direction) !== "out" && str(it.action) !== "block";
+          const hasTarget = [it.program, it.port, it.service, it.remoteAddresses].some((v) => str(v) !== "") || icmp;
+          return (
           <>
             <Grid>
               <TextField path={["firewall", i, "name"]} label={t("fw.name")} helpKey="help.firewall.name" required />
-              <TextField path={["firewall", i, "port"]} label={t("fw.port")} helpKey="help.firewall.port" ltr placeholder="8080" choices={ports} choicesOnly validate={(v) => (isValidPortList(v) ? undefined : t("fw.portInvalid"))} />
+              {(portable || str(it.port) !== "") && <TextField path={["firewall", i, "port"]} label={t("fw.port")} helpKey="help.firewall.port" ltr placeholder="8080" choices={ports} choicesOnly validate={(v) => (isValidPortList(v) ? undefined : t("fw.portInvalid"))} />}
               <TextField path={["firewall", i, "program"]} label={t("fw.program")} helpKey="help.firewall.program" ltr list="firewall-programs" />
               <SelectField
                 path={["firewall", i, "direction"]}
@@ -120,20 +134,35 @@ export function FirewallPage() {
                   { value: "tcp", label: t("fw.protoTcp") },
                   { value: "udp", label: t("fw.protoUdp") },
                   { value: "any", label: t("fw.protoAny") },
+                  { value: "icmpv4", label: t("fw.protoIcmp4") },
+                  { value: "icmpv6", label: t("fw.protoIcmp6") },
                 ]}
               />
+              <SelectField
+                path={["firewall", i, "action"]}
+                label={t("fw.action")}
+                helpKey="help.firewall.action"
+                emptyLabel={t("fw.actAllow")}
+                options={[{ value: "block", label: t("fw.actBlock") }]}
+              />
+              {(icmp || str(it.icmpTypes) !== "") && <TextField path={["firewall", i, "icmpTypes"]} label={t("fw.icmpTypes")} helpKey="help.firewall.icmpTypes" ltr placeholder="8:*" />}
             </Grid>
-            {str(it.program) === "" && str(it.port) === "" && <p className={kit.warn} role="status">{t("fw.needsTarget")}</p>}
+            {!hasTarget && <p className={kit.warn} role="status">{t("fw.needsTarget")}</p>}
             {/* Keys that are already in the file are shown, even when Advanced is off. */}
-            <Advanced forceOpen={it.profiles !== undefined || it.remoteAddresses !== undefined || it.feature !== undefined}>
-              <ProfilesField i={i} />
+            <Advanced forceOpen={["profiles", "remoteAddresses", "feature", "service", "localAddresses", "interfaceTypes", "edgeTraversal"].some((k) => it[k] !== undefined)}>
+              <CommaChecksField i={i} name="profiles" values={PROFILES} labels={{ domain: t("fw.prof.domain"), private: t("fw.prof.private"), public: t("fw.prof.public") }} label={t("fw.profiles")} helpKey="help.firewall.profiles" />
+              <CommaChecksField i={i} name="interfaceTypes" values={INTERFACES} labels={{ lan: t("fw.if.lan"), wireless: t("fw.if.wireless"), remoteAccess: t("fw.if.remoteAccess") }} label={t("fw.interfaceTypes")} helpKey="help.firewall.interfaceTypes" />
               <Grid>
+                <TextField path={["firewall", i, "service"]} label={t("fw.service")} helpKey="help.firewall.service" ltr list="firewall-services" />
                 <TextField path={["firewall", i, "remoteAddresses"]} label={t("fw.remoteAddresses")} helpKey="help.firewall.remoteAddresses" ltr placeholder="LocalSubnet" />
+                <TextField path={["firewall", i, "localAddresses"]} label={t("fw.localAddresses")} helpKey="help.firewall.localAddresses" ltr placeholder="LocalSubnet" />
                 <TextField path={["firewall", i, "feature"]} label={t("fw.feature")} helpKey="help.firewall.feature" ltr />
               </Grid>
+              {(inboundAllow || it.edgeTraversal !== undefined) && <BoolField path={["firewall", i, "edgeTraversal"]} label={t("fw.edgeTraversal")} helpKey="help.firewall.edgeTraversal" />}
             </Advanced>
           </>
-        )}
+          );
+        }}
       </ListSection>
       <ListSection
         section="urlReservations"

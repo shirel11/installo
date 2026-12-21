@@ -217,7 +217,7 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "iis.sites[]", "name", "path", "appPool", "bindings", "existing", "feature");
+        var map = new MapReader(ctx, node, "iis.sites[]", ["name", "path", "appPool", "bindings", "existing", "feature", .. IisSettingKeys]);
         var name = map.String("name", required: true);
         if (name is not null && !IisNamePattern.IsMatch(name))
         {
@@ -250,6 +250,7 @@ public static partial class ProjectParser
         }
 
         var existing = map.Enum("existing", IisExisting.Fail);
+        var settings = ReadIisWebSettings(ctx, map);
         return name is null || path is null
             ? null
             : new IisSiteSpec(name, path)
@@ -258,6 +259,7 @@ public static partial class ProjectParser
                 Bindings = bindings,
                 Existing = MapReader.Display(existing),
                 Feature = IisFeature(ctx, map, featureIds),
+                Settings = settings,
             };
     }
 
@@ -373,7 +375,7 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "iis.applications[]", "site", "path", "physicalPath", "appPool", "type", "existing", "feature");
+        var map = new MapReader(ctx, node, "iis.applications[]", ["site", "path", "physicalPath", "appPool", "type", "existing", "feature", .. IisSettingKeys]);
         var site = map.String("site", required: true);
         if (site is not null && !IisNamePattern.IsMatch(site))
         {
@@ -395,6 +397,7 @@ public static partial class ProjectParser
         }
 
         var existing = map.Enum("existing", IisExisting.Fail);
+        var settings = ReadIisWebSettings(ctx, map);
         return site is null || path is null || physical is null
             ? null
             : new IisApplicationSpec(site, path, physical)
@@ -403,6 +406,7 @@ public static partial class ProjectParser
                 Type = MapReader.Display(type),
                 Existing = MapReader.Display(existing),
                 Feature = IisFeature(ctx, map, featureIds),
+                Settings = settings,
             };
     }
 }

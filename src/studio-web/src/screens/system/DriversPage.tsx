@@ -2,7 +2,7 @@ import { Advanced, Grid, Screen } from "../../components/layout";
 import { TextField } from "../../components/fields";
 import { useStudio, useT } from "../../state/context";
 import { str, Suggestions, useInstalledFiles, useKitStyles } from "./kit";
-import { ListSection } from "./parts";
+import { BoolField, ListSection } from "./parts";
 
 /** Device drivers installed with the product. The driver files must be part of the installed files. */
 export function DriversPage() {
@@ -25,16 +25,19 @@ export function DriversPage() {
         summary={(it) => (str(it.feature) ? t("drv.sumFeature", { feature: str(it.feature) }) : t("drv.sum"))}
         removeLabel={(name) => t("system.remove", { name })}
       >
-        {(_, i) => (
+        {(it, i) => (
           <>
             <Grid>
               <TextField path={["drivers", i, "inf"]} label={t("drv.inf")} helpKey="help.drivers.inf" ltr required placeholder="drv\device.inf" list="driver-files" />
             </Grid>
             <p className={kit.note}>{t("drv.filesNote")}</p>
-            <Advanced>
+            <Advanced forceOpen={it.force !== undefined || it.stageOnly !== undefined}>
               <Grid>
                 <TextField path={["drivers", i, "feature"]} label={t("drv.feature")} helpKey="help.drivers.feature" ltr />
               </Grid>
+              <BoolField path={["drivers", i, "force"]} label={t("drv.force")} helpKey="help.drivers.force" />
+              <BoolField path={["drivers", i, "stageOnly"]} label={t("drv.stageOnly")} helpKey="help.drivers.stageOnly" />
+              {it.force === true && it.stageOnly === true && <p className={kit.warn} role="status">{t("drv.forceAndStage")}</p>}
             </Advanced>
           </>
         )}

@@ -1,7 +1,8 @@
 import { Advanced, Grid } from "../../components/layout";
 import { SelectField, TextField } from "../../components/fields";
 import { useT } from "../../state/context";
-import { BoolField, GuidField, ListSection, ListTextField, NumberField, NumberOrPropertyField, PasswordPropertyField, text, useItemsAt, useSystemStyles } from "./parts";
+import type { PathSegment } from "../../doc/yamlDoc";
+import { BoolField, GuidField, ListSection, ListTextField, NumberField, NumberOrPropertyField, PasswordPropertyField, TriStateField, text, useItemsAt, useSystemStyles } from "./parts";
 
 const POOL_IDENTITIES = ["ApplicationPoolIdentity", "LocalService", "NetworkService", "LocalSystem"];
 const POOL_PASSWORD = /^[A-Z_][A-Z0-9_.]*$/;
@@ -21,6 +22,183 @@ const existingOptions = (t: ReturnType<typeof useT>) => [
   { value: "fail", label: t("iis.existingFail") },
   { value: "reuse", label: t("iis.existingReuse") },
 ];
+
+const MAX_LIMIT = 4294967295;
+const WEB_KEYS = ["authentication", "defaultDocuments", "compression", "requestLimits", "handlers", "modules", "rewriteRules"];
+/** True when a site or an application already has one of the shared web settings (its "More options" then opens). */
+const hasWebSettings = (it: Record<string, unknown>): boolean => WEB_KEYS.some((k) => it[k] !== undefined);
+
+/**
+ * The settings a site and an application share: authentication, default documents, compression, request limits,
+ * handler mappings, managed modules and URL Rewrite rules. `base` is the path of the site or the application.
+ */
+function WebSettings({ base, item }: { base: PathSegment[]; item: Record<string, unknown> }) {
+  const t = useT();
+  const sys = useSystemStyles();
+  const tri = [
+    { value: "", label: t("iisx.default") },
+    { value: "true", label: t("iisx.on") },
+    { value: "false", label: t("iisx.off") },
+  ];
+  const rules = Array.isArray(item.rewriteRules) ? item.rewriteRules : [];
+  return (
+    <>
+      <div role="group" aria-label={t("iisx.auth")}>
+        <Grid>
+          <TriStateField path={[...base, "authentication", "anonymous"]} label={t("iisx.anonymous")} helpKey="help.iis.auth.anonymous" options={tri} />
+          <TriStateField path={[...base, "authentication", "windows"]} label={t("iisx.windows")} helpKey="help.iis.auth.windows" options={tri} />
+          <TriStateField path={[...base, "authentication", "basic"]} label={t("iisx.basic")} helpKey="help.iis.auth.basic" options={tri} />
+        </Grid>
+      </div>
+      <Grid>
+        <TriStateField path={[...base, "compression", "static"]} label={t("iisx.compressionStatic")} helpKey="help.iis.compression.static" options={tri} />
+        <TriStateField path={[...base, "compression", "dynamic"]} label={t("iisx.compressionDynamic")} helpKey="help.iis.compression.dynamic" options={tri} />
+        <ListTextField path={[...base, "defaultDocuments"]} label={t("iisx.defaultDocuments")} helpKey="help.iis.defaultDocuments" hint={t("iisx.defaultDocumentsHint")} ltr alwaysList placeholder="index.html" />
+        <NumberField path={[...base, "requestLimits", "maxAllowedContentLength"]} label={t("iisx.maxContent")} helpKey="help.iis.limits.maxAllowedContentLength" min={1} max={MAX_LIMIT} invalidText={t("iisx.limitInvalid")} />
+        <NumberField path={[...base, "requestLimits", "maxUrl"]} label={t("iisx.maxUrl")} helpKey="help.iis.limits.maxUrl" min={1} max={MAX_LIMIT} invalidText={t("iisx.limitInvalid")} />
+        <NumberField path={[...base, "requestLimits", "maxQueryString"]} label={t("iisx.maxQuery")} helpKey="help.iis.limits.maxQueryString" min={1} max={MAX_LIMIT} invalidText={t("iisx.limitInvalid")} />
+      </Grid>
+
+      <ListSection
+        inline
+        section="handlers"
+        path={[...base, "handlers"]}
+        title={t("iisx.handlers")}
+        emptyText={t("iisx.handlersEmpty")}
+        addLabel={t("iisx.handlerAdd")}
+        newItem={() => ({ name: "", path: "" })}
+        cardTitle={(h, n) => text(h.name) || t("iisx.handlerCard", { n: n + 1 })}
+        removeLabel={(name) => t("system.remove", { name })}
+      >
+        {(_, n) => {
+          const hp = [...base, "handlers", n];
+          return (
+            <Grid>
+              <TextField path={[...hp, "name"]} label={t("iisx.name")} helpKey="help.iis.handler.name" ltr required placeholder="AcmeHandler" />
+              <TextField path={[...hp, "path"]} label={t("iisx.hPath")} helpKey="help.iis.handler.path" ltr required placeholder="*.acme" />
+              <TextField path={[...hp, "verb"]} label={t("iisx.hVerb")} helpKey="help.iis.handler.verb" ltr placeholder="*" />
+              <TextField path={[...hp, "type"]} label={t("iisx.hType")} helpKey="help.iis.handler.type" ltr placeholder="Acme.Handler, Acme" />
+              <TextField path={[...hp, "modules"]} label={t("iisx.hModules")} helpKey="help.iis.handler.modules" ltr placeholder="FastCgiModule" />
+              <TextField path={[...hp, "scriptProcessor"]} label={t("iisx.hScriptProcessor")} helpKey="help.iis.handler.scriptProcessor" ltr />
+              <SelectField
+                path={[...hp, "resourceType"]}
+                label={t("iisx.hResourceType")}
+                helpKey="help.iis.handler.resourceType"
+                options={[
+                  { value: "unspecified", label: t("iisx.rtUnspecified") },
+                  { value: "file", label: t("iisx.rtFile") },
+                  { value: "directory", label: t("iisx.rtDirectory") },
+                  { value: "either", label: t("iisx.rtEither") },
+                ]}
+              />
+              <TextField path={[...hp, "preCondition"]} label={t("iisx.preCondition")} helpKey="help.iis.handler.preCondition" ltr placeholder="integratedMode" />
+            </Grid>
+          );
+        }}
+      </ListSection>
+
+      <ListSection
+        inline
+        section="modules"
+        path={[...base, "modules"]}
+        title={t("iisx.modules")}
+        emptyText={t("iisx.modulesEmpty")}
+        addLabel={t("iisx.moduleAdd")}
+        newItem={() => ({ name: "", type: "" })}
+        cardTitle={(m, n) => text(m.name) || t("iisx.moduleCard", { n: n + 1 })}
+        removeLabel={(name) => t("system.remove", { name })}
+      >
+        {(_, n) => {
+          const mp = [...base, "modules", n];
+          return (
+            <Grid>
+              <TextField path={[...mp, "name"]} label={t("iisx.name")} helpKey="help.iis.module.name" ltr required placeholder="AcmeAudit" />
+              <TextField path={[...mp, "type"]} label={t("iisx.mType")} helpKey="help.iis.module.type" ltr required placeholder="Acme.Audit, Acme" />
+              <TextField path={[...mp, "preCondition"]} label={t("iisx.preCondition")} helpKey="help.iis.module.preCondition" ltr placeholder="managedHandler" />
+            </Grid>
+          );
+        }}
+      </ListSection>
+
+      <ListSection
+        inline
+        section="rewriteRules"
+        path={[...base, "rewriteRules"]}
+        title={t("iisx.rules")}
+        emptyText={t("iisx.rulesEmpty")}
+        addLabel={t("iisx.ruleAdd")}
+        newItem={() => ({ name: "", url: "(.*)", to: "" })}
+        cardTitle={(r, n) => text(r.name) || t("iisx.ruleCard", { n: n + 1 })}
+        removeLabel={(name) => t("system.remove", { name })}
+      >
+        {(r, n) => {
+          const rp = [...base, "rewriteRules", n];
+          const action = text(r.action) || "rewrite";
+          return (
+            <>
+              <Grid>
+                <TextField path={[...rp, "name"]} label={t("iisx.name")} helpKey="help.iis.rule.name" ltr required placeholder="ForceHttps" />
+                <TextField path={[...rp, "url"]} label={t("iisx.rUrl")} helpKey="help.iis.rule.url" ltr required placeholder="(.*)" />
+                <SelectField
+                  path={[...rp, "action"]}
+                  label={t("iisx.rAction")}
+                  helpKey="help.iis.rule.action"
+                  emptyLabel={t("iisx.actRewrite")}
+                  options={[
+                    { value: "redirect", label: t("iisx.actRedirect") },
+                    { value: "abortRequest", label: t("iisx.actAbort") },
+                  ]}
+                />
+                {(action !== "abortRequest" || r.to !== undefined) && <TextField path={[...rp, "to"]} label={t("iisx.rTo")} helpKey="help.iis.rule.to" ltr required placeholder="https://{HTTP_HOST}/{R:1}" />}
+                {(action === "redirect" || r.redirectType !== undefined) && (
+                  <SelectField
+                    path={[...rp, "redirectType"]}
+                    label={t("iisx.rRedirectType")}
+                    helpKey="help.iis.rule.redirectType"
+                    emptyLabel={t("iisx.redirPermanent")}
+                    options={[
+                      { value: "found", label: t("iisx.redirFound") },
+                      { value: "seeOther", label: t("iisx.redirSeeOther") },
+                      { value: "temporary", label: t("iisx.redirTemporary") },
+                    ]}
+                  />
+                )}
+              </Grid>
+              <BoolField path={[...rp, "ignoreCase"]} label={t("iisx.rIgnoreCase")} helpKey="help.iis.rule.ignoreCase" defaultValue />
+              <BoolField path={[...rp, "appendQueryString"]} label={t("iisx.rAppendQuery")} helpKey="help.iis.rule.appendQueryString" defaultValue />
+              <BoolField path={[...rp, "stopProcessing"]} label={t("iisx.rStop")} helpKey="help.iis.rule.stopProcessing" />
+              <ListSection
+                inline
+                section="conditions"
+                path={[...rp, "conditions"]}
+                title={t("iisx.conditions")}
+                emptyText={t("iisx.condEmpty")}
+                addLabel={t("iisx.condAdd")}
+                newItem={() => ({ input: "", pattern: "" })}
+                cardTitle={(c, k) => text(c.input) || t("iisx.condCard", { n: k + 1 })}
+                removeLabel={(name) => t("system.remove", { name })}
+              >
+                {(_, k) => {
+                  const cp = [...rp, "conditions", k];
+                  return (
+                    <>
+                      <Grid>
+                        <TextField path={[...cp, "input"]} label={t("iisx.cInput")} helpKey="help.iis.condition.input" ltr required placeholder="{HTTPS}" />
+                        <TextField path={[...cp, "pattern"]} label={t("iisx.cPattern")} helpKey="help.iis.condition.pattern" ltr required placeholder="^OFF$" />
+                      </Grid>
+                      <BoolField path={[...cp, "negate"]} label={t("iisx.cNegate")} helpKey="help.iis.condition.negate" />
+                    </>
+                  );
+                }}
+              </ListSection>
+            </>
+          );
+        }}
+      </ListSection>
+      {rules.length > 0 && <p className={sys.note}>{t("iisx.rulesNote")}</p>}
+    </>
+  );
+}
 
 /** IIS: application pools, new sites with their bindings, and applications below a site. */
 export function IisSection() {
@@ -122,7 +300,7 @@ export function IisSection() {
         cardTitle={(it, i) => text(it.name) || t("site.card", { n: i + 1 })}
         removeLabel={(name) => t("system.remove", { name })}
       >
-        {(_, i) => {
+        {(it, i) => {
           const base = ["iis", "sites", i];
           return (
             <>
@@ -170,11 +348,12 @@ export function IisSection() {
                   );
                 }}
               </ListSection>
-              <Advanced>
+              <Advanced forceOpen={hasWebSettings(it)}>
                 <Grid>
                   <SelectField path={[...base, "existing"]} label={t("iis.existing")} helpKey="help.iis.site.existing" emptyLabel={t("iis.existingFail")} options={existing.slice(1)} />
                   <TextField path={[...base, "feature"]} label={t("ext.feature")} helpKey="help.iis.feature" ltr />
                 </Grid>
+                <WebSettings base={base} item={it} />
               </Advanced>
             </>
           );
@@ -209,11 +388,12 @@ export function IisSection() {
                 />
                 {!vdir && <TextField path={[...base, "appPool"]} label={t("site.appPool")} helpKey="help.iis.app.appPool" ltr list="iis-pools" />}
               </Grid>
-              <Advanced>
+              <Advanced forceOpen={hasWebSettings(it)}>
                 <Grid>
                   <SelectField path={[...base, "existing"]} label={t("iis.existing")} helpKey="help.iis.app.existing" emptyLabel={t("iis.existingFail")} options={existing.slice(1)} />
                   <TextField path={[...base, "feature"]} label={t("ext.feature")} helpKey="help.iis.feature" ltr />
                 </Grid>
+                <WebSettings base={base} item={it} />
               </Advanced>
             </>
           );

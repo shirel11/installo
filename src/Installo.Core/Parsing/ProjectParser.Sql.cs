@@ -10,6 +10,7 @@ public static partial class ProjectParser
 {
     private static readonly Regex SqlConnectionIdPattern = new("^[A-Za-z][A-Za-z0-9_]{0,39}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex SqlPropertyNamePattern = new("^[A-Z_][A-Z0-9_.]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SqlVersionTablePattern = new("^[A-Za-z_][A-Za-z0-9_]{0,127}(\\.[A-Za-z_][A-Za-z0-9_]{0,127})?$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly string[] SqlWhenValues = ["install", "uninstall", "repair"];
 
@@ -60,7 +61,7 @@ public static partial class ProjectParser
         }
 
         var map = new MapReader(ctx, node, "sql.connections[]", "id", "server", "database", "auth", "userProperty", "passwordProperty",
-            "encrypt", "trustServerCertificate", "createDatabase");
+            "encrypt", "trustServerCertificate", "createDatabase", "versionTable");
         var ok = true;
         var id = map.String("id", required: true);
         if (id is null)
@@ -120,6 +121,13 @@ public static partial class ProjectParser
         var encrypt = map.Bool("encrypt", true);
         var trust = map.Bool("trustServerCertificate", false);
         var create = map.Bool("createDatabase", false);
+        var versionTable = map.String("versionTable");
+        if (versionTable is not null && !SqlVersionTablePattern.IsMatch(versionTable))
+        {
+            ctx.Error(SqlCodes.InvalidVersion, $"Invalid versionTable '{versionTable}'. Use name or schema.name made of letters, digits and '_' (for example dbo.SchemaVersions).", map.Get("versionTable")!);
+            ok = false;
+        }
+
         return ok ? new SqlConnectionSpec(id!, server!, database!)
         {
             Auth = auth,
@@ -128,6 +136,7 @@ public static partial class ProjectParser
             Encrypt = encrypt,
             TrustServerCertificate = trust,
             CreateDatabase = create,
+            VersionTable = versionTable,
         } : null;
     }
 
@@ -138,7 +147,8 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "sql.scripts[]", "connection", "file", "installedFile", "when", "continueOnError", "feature");
+        var map = new MapReader(ctx, node, "sql.scripts[]", "connection", "file", "installedFile", "when", "continueOnError", "feature", "rollback", "version",
+            "ifDatabaseExists");
         var connection = map.String("connection", required: true);
         var file = map.String("file");
         var installed = map.String("installedFile");
@@ -190,6 +200,21 @@ public static partial class ProjectParser
             when.Add("install");
         }
 
+        var rollback = map.String("rollback");
+        if (rollback is not null && !rollback.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Error(SqlCodes.InvalidRollback, $"'rollback' value '{rollback}' must be a .sql file next to the YAML file (it is stored inside the MSI).", map.Get("rollback")!);
+            ok = false;
+        }
+
+        var version = map.String("version");
+        if (version is not null && (version.Trim().Length == 0 || version.Length > 64 || version.Any(char.IsControl)))
+        {
+            ctx.Error(SqlCodes.InvalidVersion, $"Invalid version '{version}'. Use a short text such as 3 or 2.1.0 (at most 64 characters, no line breaks).", map.Get("version")!);
+            ok = false;
+        }
+
+        var ifDatabaseExists = map.Bool("ifDatabaseExists", false);
         var continueOnError = map.Bool("continueOnError", false);
         var feature = CheckFeature(ctx, map, featureIds);
         return ok ? new SqlScriptSpec(connection!)
@@ -199,6 +224,9 @@ public static partial class ProjectParser
             When = when,
             ContinueOnError = continueOnError,
             Feature = feature,
+            Rollback = rollback,
+            Version = version?.Trim(),
+            IfDatabaseExists = ifDatabaseExists,
         } : null;
     }
 }

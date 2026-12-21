@@ -58,7 +58,7 @@ public static partial class ProjectParser
         var map = new MapReader(ctx, root, "", "schemaVersion", "product", "platform", "scope", "installDir", "files",
             "shortcuts", "registry", "environment", "services", "features", "upgrade", "properties",
             "ui", "signing", "outputs", "firewall", "urlReservations", "scheduledTasks", "configEdits", "permissions",
-            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "checks", "steps", "requirements", "drivers", "com", "instrumentation", "mergeModules", "instances", "sql", "updates", "assets", "texts");
+            "pages", "prerequisites", "bundle", "fileAssociations", "protocols", "contextMenu", "expect", "fonts", "certificates", "iis", "iniFiles", "eventLogs", "scripts", "customActions", "checks", "steps", "requirements", "drivers", "com", "instrumentation", "mergeModules", "instances", "sql", "updates", "assets", "texts", "module", "patch", "transforms");
 
         var schemaVersion = ReadSchemaVersion(ctx, map);
         var scope = map.Enum("scope", InstallScope.PerMachine);
@@ -66,7 +66,10 @@ public static partial class ProjectParser
         var installDir = map.String("installDir") ?? InstalloProject.DefaultInstallDir;
 
         var productMap = map.Map("product");
-        var product = productMap is null
+        var module = ReadModule(ctx, map);
+        var product = module is not null
+            ? ModuleProduct(module)
+            : productMap is null
             ? MissingProduct(map)
             : ReadProduct(ctx, new MapReader(ctx, productMap, "product", "name", "manufacturer", "version", "upgradeCode",
                 "description", "icon", "license", "helpUrl", "supportUrl", "language", "productCode"));
@@ -126,6 +129,7 @@ public static partial class ProjectParser
         var iniFiles = ReadIniFiles(ctx, map.Seq("iniFiles"), featureIds);
         var eventLogs = ReadEventLogs(ctx, map.Seq("eventLogs"), featureIds);
         var scripts = ReadScripts(ctx, map.Seq("scripts"), featureIds);
+        var customActions = ReadCustomActions(ctx, map.Seq("customActions"), featureIds);
         var checks = ReadChecks(ctx, map.Seq("checks"), true, pages);
         var steps = ReadSteps(ctx, map.Seq("steps"));
         var requirements = ReadRequirements(ctx, map.Map("requirements"), scope);
@@ -136,6 +140,8 @@ public static partial class ProjectParser
         var instances = ReadInstances(ctx, map.Map("instances"), properties);
         var sql = ReadSql(ctx, map.Map("sql"), featureIds);
         var updates = ReadUpdates(ctx, map.Map("updates"));
+        var patch = ReadPatch(ctx, map.Map("patch"));
+        var transforms = ReadTransforms(ctx, map.Seq("transforms"));
 
         // Properties the project defines: 'properties', the ids of page fields and the instance property.
         var defined = new HashSet<string>(properties.Keys, StringComparer.Ordinal);
@@ -152,7 +158,10 @@ public static partial class ProjectParser
         return new InstalloProject(schemaVersion, product, platform, scope, installDir, files, shortcuts, registry,
             environment, services, features, upgrade, properties, directory)
         {
-            Ui = ui,
+            Ui = module is null ? ui : ui with { Style = UiStyle.None },
+            Module = module,
+            Patch = patch,
+            Transforms = transforms,
             Signing = signing,
             Outputs = outputs,
             Firewall = firewall,
@@ -173,6 +182,7 @@ public static partial class ProjectParser
             IniFiles = iniFiles,
             EventLogs = eventLogs,
             Scripts = scripts,
+            CustomActions = customActions,
             Checks = checks,
             Steps = steps,
             Requirements = requirements,

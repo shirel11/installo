@@ -49,9 +49,9 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1015"></a>`INS1015` | Error | A literal secret was written where an environment variable name is required. |
 | <a id="ins1016"></a>`INS1016` | Error | The config edit format is not given and cannot be inferred from the file extension. |
 | <a id="ins1017"></a>`INS1017` | Error | A JSON pointer does not start with '/'. |
-| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has neither a program nor a port. |
+| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has no program, port, service, ICMP protocol or remote addresses. |
 | <a id="ins1019"></a>`INS1019` | Error | A firewall port is not a number, a range or a comma list. |
-| <a id="ins1020"></a>`INS1020` | Error | A firewall rule uses protocol any together with a port. |
+| <a id="ins1020"></a>`INS1020` | Error | A firewall rule sets a port with a protocol other than tcp or udp. |
 | <a id="ins1021"></a>`INS1021` | Error | Firewall profiles are not all or a comma list of domain, private, public. |
 | <a id="ins1022"></a>`INS1022` | Error | A permission entry does not have exactly one of path, registry or service. |
 | <a id="ins1023"></a>`INS1023` | Error | A permission right is not allowed for the target kind. |
@@ -63,10 +63,12 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1040"></a>`INS1040` | Error | A prerequisite id is not in the catalog. The message suggests the closest id and lists the valid ones. |
 | <a id="ins1041"></a>`INS1041` | Error | The same prerequisite is listed twice. |
 | <a id="ins1042"></a>`INS1042` | Error | `bundle.fileName` is not a plain file name ending in `.exe`. |
-| <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites`, so no `setup.exe` is built. |
+| <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites` and no `chain`, so no `setup.exe` is built. |
 | <a id="ins1044"></a>`INS1044` | Error | A custom prerequisite is malformed: it needs exactly one of `source`, `url` (with `sha256`) or `driver`; `sha256` must be 64 hex digits; `url` must be https; `type` must be `exe`, `msi` or `msu`; `driver` must be an `.inf`; the exit codes must be numbers. |
 | <a id="ins1045"></a>`INS1045` | Error | A detect rule of a custom prerequisite is malformed (unknown kind, missing `key`, `minVersion` and `equals` together, an `msiProduct` rule without exactly one GUID, `all` and `any` together, and so on). |
 | <a id="ins1046"></a>`INS1046` | Error | `bundle.accent` is not a color in the form `#RRGGBB`. |
+| <a id="ins1270"></a>`INS1270` | Error | A `bundle.chain` item is not valid: no `name`, not exactly one of `source` or `url`, a `url` without `sha256`, an unknown type, `uninstallArguments` or `repairArguments` on an msi or msp, `properties` on an exe, a bad `when` or property name, or a `bundle.upgradeCode` that is not a GUID. See [Bundles](bundles.md). |
+| <a id="ins1271"></a>`INS1271` | Error | Two `bundle.chain` items have the same id, or `product` is listed twice. |
 | <a id="ins1090"></a>`INS1090` | Error | An `iis.appPools` entry is not valid: bad name, `managedRuntime`, `pipeline`, `startMode` or `identity`, a recycle time that is not `HH:mm`, or a minutes value that is too large. |
 | <a id="ins1091"></a>`INS1091` | Error | An application pool password problem: an account identity without `password`, a password that is not a `[PROPERTY]` reference (never write the password in the file), or a password on a built-in identity. |
 | <a id="ins1092"></a>`INS1092` | Error | An `iis.sites` or `iis.applications` entry is not valid: bad site name, URL path or physical path (it must be a folder below the install folder), or an application pool on a virtual directory. |
@@ -125,6 +127,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1087"></a>`INS1087` | Error | A `requirements.custom` entry has no `condition`, or the condition is not well formed. |
 | <a id="ins1088"></a>`INS1088` | Error | A driver `inf` is not a `.inf` file given as a path relative to the install folder (no drive, no `..`, none of `: * ? " < > \| [ ]`). |
 | <a id="ins1089"></a>`INS1089` | Error | `drivers` is used in a package that is not `scope: perMachine`: installing a driver needs administrator rights. |
+| <a id="ins1300"></a>`INS1300` | Error | A driver sets both `force` and `stageOnly`: `force` only matters when the driver is installed on devices. |
 | <a id="ins1110"></a>`INS1110` | Error | An `iniFiles` section or key name is blank or contains a line break. |
 | <a id="ins1111"></a>`INS1111` | Error or warning | An `iniFiles` entry has no `value` although its action needs one (error: Windows Installer cannot write an empty value), or has a `value` with `action: remove`, which ignores it (warning). |
 | <a id="ins1112"></a>`INS1112` | Error | `iniFiles[].file` is not a relative file name: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
@@ -182,6 +185,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1195"></a>`INS1195` | Error | `outputs.msix.publisher` is not a distinguished name such as `CN=Acme Ltd`. |
 | <a id="ins1196"></a>`INS1196` | Error | An `outputs.msix.capabilities` entry is not a capability name (letters and digits, starting with a letter). |
 | <a id="ins1197"></a>`INS1197` | Error | `outputs.msix.minVersion` is not four numbers such as `10.0.17763.0`. |
+| <a id="ins1301"></a>`INS1301` | Error | `outputs.msix.appInstaller` has a `uri` or `packageUri` that is not an absolute `https`, `http` or `file` URI, or `hoursBetweenUpdateChecks` outside 0 to 255. |
 | <a id="ins1198"></a>`INS1198` | Error | A rule in `actions` of a screen or page has no `on`, or an `on` that is not `enter`, `next`, `change` or `click`. |
 | <a id="ins1199"></a>`INS1199` | Error | The `target` of a rule is wrong: `change` needs the id of a field and `click` the id of a link on the same screen; `enter` and `next` take no `target`. |
 | <a id="ins1200"></a>`INS1200` | Error | A rule has none or more than one action key (`open`, `run`, `goto`, `copy`, `set`, `message`), or a key that belongs to another action (`args` and `wait` need `run`, `value` needs `set`, `title` and `kind` need `message`). |
@@ -234,9 +238,39 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1185"></a>`INS1185` | Error | A `sql` script needs exactly one of `file` and `installedFile`, and it must be a `.sql` file; an `installedFile` must be a relative path with no drive, no `..` and none of the characters Windows does not allow. |
 | <a id="ins1186"></a>`INS1186` | Error | A `sql` script has a `when` value other than `install`, `uninstall` or `repair`. |
 | <a id="ins1187"></a>`INS1187` | Warning | A `sql` connection is not used by any script. |
+| <a id="ins1380"></a>`INS1380` | Error | A product-only section (`product`, `features`, `upgrade`, `ui`, `pages`, `prerequisites`, `bundle`, `updates`, `instances`, `mergeModules`, `outputs`, `patch`, `transforms`, `checks`) is next to `module:`. |
+| <a id="ins1381"></a>`INS1381` | Error | `module:` has a missing or invalid `id` (an MSI identifier, at most 34 characters), `guid`, `version`, `manufacturer` or `language`. |
+| <a id="ins1382"></a>`INS1382` | Error | A `module.dependencies` or `module.exclusions` entry has an invalid `id`, `language` or version. |
+| <a id="ins1383"></a>`INS1383` | Error | `mergeModules[].configuration` is not a map of item names to values. |
+| <a id="ins1385"></a>`INS1385` | Error | `patch:` has no `baselines`, or an invalid `family`, `sequence` (a version) or `classification`. |
+| <a id="ins1386"></a>`INS1386` | Error | A `transforms` entry has a missing, invalid or repeated `name`, an unknown `appliesTo`, a private property, an invalid feature state or registry root, or changes nothing. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
+| <a id="ins1360"></a>`INS1360` | Error | A `customActions` entry does not set exactly one of `dll`, `exe`, `dotnet`, `setProperty`, `setDirectory`. |
+| <a id="ins1361"></a>`INS1361` | Error | A custom action `id` is missing, not a valid action name, longer than 60 characters, starts with the reserved `Installo`, or is used twice. Also an invalid `setProperty` or `setDirectory` name. |
+| <a id="ins1362"></a>`INS1362` | Error | A key does not fit the kind: `dll` and `dotnet` need `entry`, the setters need `value`, `exe` takes `arguments`; or `arguments` has a control character. |
+| <a id="ins1363"></a>`INS1363` | Error | `setProperty` and `setDirectory` actions are always immediate. |
+| <a id="ins1364"></a>`INS1364` | Error | `sequence: ui` or `both` on an action that is not immediate. |
+| <a id="ins1365"></a>`INS1365` | Error | `before` and `after` are both set, name an invalid action, the action itself, an action that is not in the sequence table, or put a deferred action outside InstallInitialize to InstallFinalize. Also a `setDirectory` of an unknown directory. |
+| <a id="ins1366"></a>`INS1366` | Error | `customActions[].when` is empty, repeats a value, has an unknown value, or lists both `install` and `upgrade`. |
+| <a id="ins1367"></a>`INS1367` | Error | `customActions[].condition` is not a well formed MSI condition. |
+| <a id="ins1368"></a>`INS1368` | Error | `entry` is not a valid export name (`dll`) or not `Namespace.Type.Method` (`dotnet`). |
+| <a id="ins1369"></a>`INS1369` | Error | `data` or `impersonate` on an immediate action: they are for deferred, rollback and commit actions. |
+| <a id="ins1370"></a>`INS1370` | Error | The file of a `dll`, `exe` or `dotnet` action has an invalid path or the wrong extension. |
+| <a id="ins1371"></a>`INS1371` | Error | `dotnetVersion` on an action that is not `dotnet`, or lower than 8. |
+| <a id="ins1188"></a>`INS1188` | Error | A `sql` script `version` is empty, longer than 64 characters or has a line break, or a connection `versionTable` is not `name` or `schema.name`. |
+| <a id="ins1189"></a>`INS1189` | Error | A `sql` script `rollback` is not a `.sql` file. |
+| <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
+| <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
+| <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
+| <a id="ins1290"></a>`INS1290` | Error | A firewall rule has `icmpTypes` without protocol icmpv4 or icmpv6, or the list is not type:code pairs such as `8:*`. |
+| <a id="ins1291"></a>`INS1291` | Error | A firewall rule has `interfaceTypes` other than `all` or a comma list of lan, wireless, remoteAccess. |
+| <a id="ins1292"></a>`INS1292` | Error | A firewall rule sets `edgeTraversal` but is not an inbound allow rule. |
+| <a id="ins1293"></a>`INS1293` | Error | A config edit has `namespaces` on a JSON file, or a prefix or URI that is not valid. |
+| <a id="ins1294"></a>`INS1294` | Error | A config edit's `action` does not fit its path or value: a JSON pointer ending in `-` outside a set edit, an XML ensure edit whose XPath is not a simple absolute path, or an XML add edit whose value is not one element. |
+| <a id="ins1295"></a>`INS1295` | Error | A setting of an IIS site or application is not valid (authentication, default documents, compression, request limits, handlers or modules), or is listed twice. |
+| <a id="ins1296"></a>`INS1296` | Error | A URL Rewrite rule is not valid: a rewrite or redirect without `to`, an abortRequest with `to`, or `redirectType` on a rule that does not redirect. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -313,6 +347,12 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3063"></a>`INS3063` | Error | A driver prerequisite has no `.cat` catalog file next to the `.inf`. Windows refuses a driver package without a signed catalog. |
 | <a id="ins3064"></a>`INS3064` | Warning | The driver catalog is not Authenticode signed. The driver fails to install on machines with Secure Boot or driver signature enforcement. |
 | <a id="ins3065"></a>`INS3065` | Error | A catalog prerequisite download has no pinned SHA-256 and also no accepted signers or expected product, so `setup.exe` could not verify it. |
+| <a id="ins3270"></a>`INS3270` | Error | The `source` file of a `bundle.chain` package does not exist. |
+| <a id="ins3271"></a>`INS3271` | Error | The ProductCode of a chain msi or of the main MSI, or the patch code of a chain msp, cannot be read. |
+| <a id="ins3272"></a>`INS3272` | Warning | An exe chain package has no `detect` rules, so it runs on every install and is never seen as installed. |
+| <a id="ins3273"></a>`INS3273` | Warning | An exe chain package has no `uninstallArguments`, so a rollback or an uninstall of the bundle leaves it on the machine. |
+| <a id="ins3274"></a>`INS3274` | Warning | A chain msi has the same UpgradeCode as the main product, so installing one removes the other. |
+| <a id="ins3275"></a>`INS3275` | Warning | A chain msp names no target ProductCode and has no `detect` rules, so it is applied on every run. |
 | <a id="ins3070"></a>`INS3070` | Info | The `blocks` of the standard screens (`ui.screens`) are used only by the modern UI. The classic dialogs, which are the fallback, apply only `hidden` (folder screen). |
 | <a id="ins3071"></a>`INS3071` | Info | A page with `blocks` is too tall for one classic dialog, so the classic UI (the fallback) shows it split into several dialogs (titles with " (2)", " (3)"). The modern UI scrolls and is not affected. |
 | <a id="ins3072"></a>`INS3072` | Error | `requirements.architecture` contradicts `platform`: a package built for x64 or arm64 cannot require 32-bit Windows, and an arm64 package cannot require x64. |
@@ -320,9 +360,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3074"></a>`INS3074` | Error | Two requirements produce the same launch condition. |
 | <a id="ins3075"></a>`INS3075` | Error | The `inf` file of a `drivers` entry is not among the installed files. |
 | <a id="ins3076"></a>`INS3076` | Warning | A script uses `when: upgrade`, but `product.productCode` is fixed (minor upgrade or patch mode), so there is no major upgrade and the script never runs. |
-| <a id="ins3077"></a>`INS3077` | Error | More than 12 `drivers`: that is all the reserved sequence numbers hold. |
-| <a id="ins3078"></a>`INS3078` | Info | Drivers are added with `pnputil` as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
-| <a id="ins3080"></a>`INS3080` | Error | The installed path of a driver is too long for the 255 characters of the data passed to the driver action. |
+| <a id="ins3078"></a>`INS3078` | Info | Drivers are added to the Driver Store as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
 | <a id="ins3090"></a>`INS3090` | Info | `ui.screens.features` is set, but no feature is both optional and visible (not `required`, not `hidden`), so the features screen is never shown. |
 | <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
 | <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
@@ -375,7 +413,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
 | <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
 | <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
-| <a id="ins3202"></a>`INS3202` | Error | A merge module is configurable (`ModuleSubstitution` or `ModuleConfiguration` has rows). Configurable modules are not supported. |
+| <a id="ins3202"></a>`INS3202` | Error | A `ModuleSubstitution` row of a configurable module targets a row or column that Installo does not merge. |
 | <a id="ins3203"></a>`INS3203` | Error | A module needs another module (`ModuleDependency`) that is not in `mergeModules`, or whose version is too low. |
 | <a id="ins3204"></a>`INS3204` | Error | A module excludes (`ModuleExclusion`) another module that is merged. |
 | <a id="ins3205"></a>`INS3205` | Error | A module row has the same key as an existing row with different data, a file key is already in use, or the same module is merged twice. |
@@ -383,6 +421,9 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3207"></a>`INS3207` | Error | The `MergeModule.CABinet` of a module is missing, cannot be extracted, or lacks a file of the `File` table. |
 | <a id="ins3208"></a>`INS3208` | Error | A module sequence action cannot be placed: unknown `BaseAction`, no free sequence number, a fixed number already in use, or the action name already exists. |
 | <a id="ins3209"></a>`INS3209` | Warning | A property of a merge module was not merged because the package already defines it with another value. |
+| <a id="ins3380"></a>`INS3380` | Error | A section cannot be part of a merge module (`module:`), for example a user interface or a table that only a product can carry. The product that merges the module can add it. |
+| <a id="ins3381"></a>`INS3381` | Error | `mergeModules[].configuration` names an item the module does not have (`ModuleConfiguration`). |
+| <a id="ins3382"></a>`INS3382` | Error | A configurable module item is required and has no value, or a value is not an integer for an integer or bitfield item, or empties a column that cannot be empty. |
 | <a id="ins3190"></a>`INS3190` | Error | The `installDir` of an instance is not valid, or starts with another folder or has another number of subfolders than the top level `installDir` (the instance transform only renames folders). |
 | <a id="ins3191"></a>`INS3191` | Error | An instance transform could not be created or embedded in the MSI. |
 | <a id="ins3192"></a>`INS3192` | Warning | An instance installs into the same folder as the default instance or another instance, so they overwrite each other's files. |
@@ -412,6 +453,15 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3262"></a>`INS3262` | Error | `upgrade.replace: changed` with an uninstall script that has `duringUpgrade: true`: the old product is removed after the new version is installed, so the script would run after the new files exist. |
 | <a id="ins3263"></a>`INS3263` | Error | `upgrade.replace: changed` with an `instrumentation` item that has `duringUpgrade: true`: the old product would unregister what the new version just registered. |
 | <a id="ins3264"></a>`INS3264` | Warning | The native custom action DLL was not found, so an upgrade installs into the default folder in classic dialogs and silent installs instead of the folder of the installed version (the modern UI is not affected). |
+| <a id="ins3360"></a>`INS3360` | Error | The file of a `dll`, `exe` or `dotnet` custom action does not exist. |
+| <a id="ins3361"></a>`INS3361` | Error | A `dll` custom action is not a valid native DLL, is a .NET assembly (use `dotnet`), has another architecture than the package, or does not export `entry`. |
+| <a id="ins3362"></a>`INS3362` | Error | A `dotnet` custom action needs the native custom action DLL or the managed host `Installo.ManagedActions.dll`, and one of them was not found. |
+| <a id="ins3363"></a>`INS3363` | Error | A custom action value, arguments or condition is longer than the 255 characters the MSI tables allow. |
+| <a id="ins3364"></a>`INS3364` | Error | More than 32 immediate `dotnet` custom actions. |
+| <a id="ins3365"></a>`INS3365` | Error | A `dotnet` custom action is not a .NET assembly, targets .NET Framework, or has an invalid `.runtimeconfig.json`. |
+| <a id="ins3366"></a>`INS3366` | Error | The folder of a `dotnet` custom action packs to more than 16 MB. |
+| <a id="ins3367"></a>`INS3367` | Error | The `before`/`after` references of custom actions form a cycle, or there is no free sequence number next to the neighbour. |
+| <a id="ins3290"></a>`INS3290` | Error | Two `sql` scripts of one connection have the same file name and `version`, so the version table cannot tell them apart. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -444,6 +494,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4130"></a>`INS4130` | Info | A site looks like an ASP.NET Core app. IIS needs the ASP.NET Core Hosting Bundle (the ASP.NET Core Module) on the target computer. The prerequisite catalog has the runtime only, so add the bundle as a custom prerequisite (see [IIS hosting](iis.md)). |
 | <a id="ins4131"></a>`INS4131` | Info | IIS must be turned on before the package is installed. The message lists the DISM feature names. |
 | <a id="ins4132"></a>`INS4132` | Warning | An ASP.NET Core site uses an application pool with a managed runtime. Use `managedRuntime: none`. |
+| <a id="ins4133"></a>`INS4133` | Info | URL Rewrite rules need the IIS URL Rewrite module on the target computer. |
 | <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
 | <a id="ins4120"></a>`INS4120` | Warning | A certificate is added to `LocalMachine\Root`: every user and service on the machine trusts everything it issues. |
 | <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |
@@ -487,6 +538,10 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4250"></a>`INS4250` | Warning | The product has `updates` but no `signing` section, so the updater cannot check the Authenticode signature of the downloaded MSI. Only the feed signature and the SHA-256 protect it. |
 | <a id="ins4251"></a>`INS4251` | Warning | The updater files are packaged as found; this build does not sign them. Ship a signed updater build. |
 | <a id="ins4252"></a>`INS4252` | Warning | The package can be installed per user, so the updater and its configuration sit in a folder the user can write to. |
+| <a id="ins4360"></a>`INS4360` | Info | The prerequisite for the .NET runtime that `dotnet` custom actions need was added to the bundle. |
+| <a id="ins4361"></a>`INS4361` | Warning | A deferred custom action runs as LocalSystem in a per-user package. Set `impersonate: true`. |
+| <a id="ins4363"></a>`INS4363` | Info | A deferred custom action has no rollback action in the package, so its changes stay when a later step fails. |
+| <a id="ins4364"></a>`INS4364` | Warning | `dotnet` custom actions need the .NET runtime, but no bundle is built, so nothing installs it. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 
@@ -536,22 +591,22 @@ The MSIX output (`outputs.msix`, `installo outputs --msix`). See [msix.md](msix.
 | <a id="ins6407"></a>`INS6407` | Error | The package folder could not be written. |
 | <a id="ins6409"></a>`INS6409` | Warning | A file uses a name the MSIX reserves (`AppxManifest.xml`, `AppxBlockMap.xml`, `[Content_Types].xml`, `Assets\Square44x44Logo.png` and the other generated logos) and is left out. |
 | <a id="ins6410"></a>`INS6410` | Info | `product.icon` is not set or not a usable `.ico`, so the logos are a plain colored square. |
-| <a id="ins6412"></a>`INS6412` | Info | Files are placed at the package root, not under `VFS`. |
+| <a id="ins6412"></a>`INS6412` | Info | Files are placed at the package root, not under `VFS` (`layout: root`). |
 | <a id="ins6413"></a>`INS6413` | Info | The install scope is not used: an MSIX installs per user. |
 | <a id="ins6414"></a>`INS6414` | Info | An MSIX has no features; the files of all features are included. |
 | <a id="ins6415"></a>`INS6415` | Info | A program that only serves a file association or protocol became an application without a Start menu entry. |
 | <a id="ins6420"></a>`INS6420` | Info | A shortcut was not converted: its target is not an installed `.exe`, it is a desktop or startup shortcut, or it has arguments or a start-in folder. |
 | <a id="ins6423"></a>`INS6423` | Info | Extra verbs, arguments and icons of file associations and protocols are not converted. |
-| <a id="ins6430"></a>`INS6430` | Warning | `services` are not part of the MSIX. |
-| <a id="ins6431"></a>`INS6431` | Warning | `registry` values are not written. |
+| <a id="ins6430"></a>`INS6430` | Warning | A service is not declared (its account is not LocalSystem, LocalService or NetworkService, or its executable is not in the package), or is declared without its arguments, dependencies, recovery or delayed start. |
+| <a id="ins6431"></a>`INS6431` | Warning | Registry values are not in the package: not below `SOFTWARE`, not HKLM or HKCU, with an installer reference such as `[INSTALLDIR]`, or not a valid value of their type. |
 | <a id="ins6432"></a>`INS6432` | Warning | `environment` changes are not applied. |
 | <a id="ins6433"></a>`INS6433` | Warning | `scripts` do not run. |
 | <a id="ins6434"></a>`INS6434` | Warning | `iis` is not applied. |
 | <a id="ins6435"></a>`INS6435` | Warning | `certificates` are not added to the stores. |
 | <a id="ins6436"></a>`INS6436` | Warning | `fonts` are not registered. |
-| <a id="ins6437"></a>`INS6437` | Warning | `com` registration is not part of the package. |
+| <a id="ins6437"></a>`INS6437` | Warning | A COM class is not declared (a .NET class, or its server is not in the package), or type libraries and interfaces are not registered. |
 | <a id="ins6438"></a>`INS6438` | Warning | ETW providers and performance counters (`instrumentation`) are not registered. |
-| <a id="ins6439"></a>`INS6439` | Warning | `firewall` rules and `urlReservations` are not created. |
+| <a id="ins6439"></a>`INS6439` | Warning | A firewall rule is not declared (no program, the program is not in the package, or it limits remote addresses), or `urlReservations` are not created. |
 | <a id="ins6440"></a>`INS6440` | Warning | `scheduledTasks` are not created. |
 | <a id="ins6441"></a>`INS6441` | Warning | `permissions` are not applied. |
 | <a id="ins6442"></a>`INS6442` | Warning | `configEdits` and `iniFiles` are not applied. |
@@ -561,6 +616,13 @@ The MSIX output (`outputs.msix`, `installo outputs --msix`). See [msix.md](msix.
 | <a id="ins6446"></a>`INS6446` | Warning | `prerequisites` are not installed. |
 | <a id="ins6447"></a>`INS6447` | Warning | `instances` are not supported. |
 | <a id="ins6448"></a>`INS6448` | Info | The installer UI, properties, features and upgrade settings do not exist in an MSIX. |
+| <a id="ins6450"></a>`INS6450` | Warning | `drivers` are not installed: an MSIX cannot contain drivers. |
+| <a id="ins6451"></a>`INS6451` | Warning | `sql` scripts do not run. |
+| <a id="ins6452"></a>`INS6452` | Warning | `checks` and `steps` do not run: an MSIX has no custom actions. |
+| <a id="ins6453"></a>`INS6453` | Info | Services (`desktop6:Service`), COM servers (`com:ComServer`) or firewall rules (`desktop2:FirewallRules`) are declared in the manifest. Services add the `packagedServices` capability (and `localSystemServices`), raise the minimum Windows version to 10.0.19041.0, and need an administrator to install the package. |
+| <a id="ins6454"></a>`INS6454` | Info | Registry values are in the package: HKLM in `Registry.dat`, HKCU in `User.dat`. |
+| <a id="ins6455"></a>`INS6455` | Error | The `.msixbundle` was not written: a package listed in `bundle` does not exist, or `makeappx bundle` failed. |
+| <a id="ins6456"></a>`INS6456` | Info | The `.appinstaller` file was written. |
 
 Signing the MSIX uses the same codes as the MSI (INS5001 to INS5005). A publisher that differs from the certificate subject shows up as INS5003 with the `signtool` message.
 
@@ -578,6 +640,10 @@ Transforms (`installo transform`):
 | `INS6109` | Warning | ICE validation of the transformed package was skipped (no `darice.cub`). |
 | `INS6110` | Error | Nothing to change was requested. |
 | `INS6111` | Info | An empty value removes the property. |
+| `INS6150` | Error | A YAML transform removes a registry value that is not in the MSI. |
+| `INS6151` | Error | A YAML transform removes a shortcut that is not in the MSI. |
+| `INS6152` | Error | A YAML transform disables a file that is not in the MSI, or a file name that is not unique. |
+| `INS6153` | Warning | A disabled file shares its component with other files, so those are not installed either. |
 
 Patches (`installo patch`):
 
@@ -599,6 +665,7 @@ Patches (`installo patch`):
 | `INS6220` | Error | The patch could not be applied to an administrative image of the baseline. |
 | `INS6221` | Error | The patched administrative image differs from an image of the target. |
 | `INS6222` | Warning | Offline patch validation could not run. |
+| `INS6250` | Error | `patch.alignProductCode` is set but the baselines have different ProductCodes. |
 
 ## INS7xxx: Sandbox lifecycle test
 

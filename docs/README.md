@@ -24,8 +24,10 @@ If you have never built an MSI before, read in this order: [Getting started](get
 | Build one project for dev, staging and prod | [Profiles](profiles.md) |
 | Stop the install when the computer does not fit | [Requirements](requirements.md) |
 | Install .NET, VC++ or your own prerequisite first | [Cookbook: prerequisites](cookbook.md#prerequisites-net-and-vc) and [Drivers](drivers.md) |
+| Ship several MSIs, patches or exes as one setup.exe | [Bundles](bundles.md) |
 | Design the installer screens and the path between them | [User guide: installer screens](user-guide.md#installer-screens) and [Installer screens as blocks](ui-blocks.md) |
 | Check a user's choice, copy a folder or run a program during the install | [Checks and steps](steps.md) |
+| Run your own code: a native DLL function, a program or a C# method | [Custom actions](custom-actions.md) |
 | Try the installer window before you build | [Try the installer](ui-blocks.md#try-the-installer) |
 | Prove that install, repair and uninstall work | [Testing](testing.md) |
 | Build in CI, MSBuild or Azure DevOps | [MSBuild](msbuild.md), [Cookbook: CI](cookbook.md), [Azure DevOps task](../ci/azure-devops/README.md) |
@@ -53,7 +55,7 @@ If you have never built an MSI before, read in this order: [Getting started](get
 
 ## Feature guides
 
-[Scripts](scripts.md), [Checks and steps](steps.md), [COM registration](com.md), [IIS hosting](iis.md), [SQL scripts](sql.md), [Instrumentation](instrumentation.md), [Merge modules](merge-modules.md), [Multiple instances](instances.md), [MSIX](msix.md), [Explain an MSI](explain.md).
+[Scripts](scripts.md), [Custom actions](custom-actions.md), [Checks and steps](steps.md), [COM registration](com.md), [IIS hosting](iis.md), [SQL scripts](sql.md), [Instrumentation](instrumentation.md), [Merge modules](merge-modules.md), [Multiple instances](instances.md), [MSIX](msix.md), [Explain an MSI](explain.md).
 
 ## Contributing and internals
 

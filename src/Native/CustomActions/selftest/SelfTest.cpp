@@ -10,6 +10,7 @@
 #include "../steps.cpp"  // the step logic lives in an unnamed namespace: the test is compiled together with it
 
 #include <sddl.h>
+#include <algorithm>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -111,6 +112,80 @@ static void JsonTests() {
 }
 
 // ---------------------------------------------------------------- CustomActionData
+
+static const std::string config = "<configuration>\n  <appSettings>\n    <add key=\"A\" value=\"1\"/>\n  </appSettings>\n</configuration>";
+static void JsonActionTests() {
+    const std::string doc = "{\n  \"Urls\": [\"a\"],\n  \"Mode\": \"x\",\n  // keep\n  \"Port\": 80\n}\n";
+    bool created = true;
+    Report(jsonedit::EditText(doc, "/Mode", "ensure", "String", "y", &created) == doc && !created, "json: ensure keeps an existing value");
+    const std::string ensured = jsonedit::EditText(doc, "/Log/Level", "Ensure", "String", "Info", &created);
+    Report(created && ensured.find("\"Log\": {") != std::string::npos && ensured.find("\"Level\": \"Info\"") != std::string::npos, "json: ensure creates a missing value");
+    Report(jsonedit::UndoText(ensured, "/Log/Level", "Ensure", "String", "Info").find("Level") == std::string::npos, "json: uninstall removes what ensure created");
+    const std::string added = jsonedit::EditText(doc, "/Urls", "add", "String", "b", nullptr);
+    Report(added.find("[\"a\",\"b\"]") != std::string::npos, "json: add appends to an array");
+    Report(jsonedit::EditText(added, "/Urls", "add", "String", "b", nullptr) == added, "json: add does not duplicate an equal item");
+    jsonedit::EditText(doc, "/Urls", "add", "String", "b", &created);
+    Report(created, "json: add that inserts is remembered for uninstall");
+    jsonedit::EditText(added, "/Urls", "add", "String", "b", &created);
+    Report(!created, "json: add of an item that is already there is not undone on uninstall");
+    Report(jsonedit::UndoText(added, "/Urls", "Add", "String", "b") == doc, "json: uninstall removes the added item");
+    Report(jsonedit::EditText(doc, "/Hosts", "add", "Json", "{ \"h\": 1 }", nullptr).find("\"Hosts\": [{ \"h\": 1 }]") != std::string::npos,
+           "json: add creates a missing array");
+    Report(Throws([&] { jsonedit::EditText(doc, "/Mode", "add", "String", "z", nullptr); }), "json: add to a value that is not an array is refused");
+    Report(jsonedit::EditText(doc, "/Mode", "remove", "", "", nullptr) == "{\n  \"Urls\": [\"a\"],\n  // keep\n  \"Port\": 80\n}\n",
+           "json: remove takes the whole line and keeps the comment of the next member");
+    Report(jsonedit::EditText(doc, "/Port", "remove", "", "", nullptr) == "{\n  \"Urls\": [\"a\"],\n  \"Mode\": \"x\"\n}\n",
+           "json: removing the last member removes the comma before it (and its comment)");
+    Report(jsonedit::EditText("{\"a\":1,\"b\":2}", "/a", "remove", "", "", nullptr) == "{\"b\":2}", "json: remove in compact text");
+    Report(jsonedit::EditText(doc, "/Urls/0", "remove", "", "", nullptr).find("\"Urls\": []") != std::string::npos, "json: remove an array item");
+    Report(jsonedit::EditText(doc, "/Nope", "remove", "", "", nullptr) == doc, "json: removing a missing member changes nothing");
+}
+
+// MSXML saves with CRLF line ends; the checks compare LF text.
+static std::string Lf(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+    return text;
+}
+
+static void XmlActionTests() {
+    std::string out;
+    bool created = false;
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/appSettings/add[@key='A']/@value", L"2", L"", out, &created) == 0 && Lf(out) == config && !created,
+           "xml: ensure keeps an existing node");
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/appSettings/add[@key='B']/@value", L"2", L"", out, &created) == 1 && created &&
+               Lf(out).find("<add key=\"B\" value=\"2\"/>") != std::string::npos && Lf(out).find("\n    <add key=\"B\"") != std::string::npos,
+           "xml: ensure creates the element with its predicate and the attribute, indented like its siblings");
+    std::string undone;
+    xmledit::UndoBytes(out, L"Ensure", L"/configuration/appSettings/add[@key='B']/@value", L"2", L"", undone);
+    Report(Lf(undone).find("key=\"B\"") != std::string::npos && Lf(undone).find("value=\"2\"") == std::string::npos, "xml: uninstall removes the attribute ensure created");
+    Report(xmledit::EditXml(config, L"Ensure", L"/configuration/system.web/compilation/@debug", L"false", L"", out, &created) == 1 &&
+               Lf(out).find("<system.web>") != std::string::npos && Lf(out).find("<compilation debug=\"false\"/>") != std::string::npos,
+           "xml: ensure creates nested missing elements");
+    Report(Throws([&] { xmledit::EditXml(config, L"Ensure", L"//add[@key='C']", L"", L"", out, nullptr); }), "xml: ensure refuses a path that is not simple");
+    Report(Throws([&] { xmledit::EditXml(config, L"Ensure", L"/other/x", L"", L"", out, nullptr); }), "xml: ensure refuses another document element");
+
+    Report(xmledit::EditXml(config, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\" />", L"", out, nullptr) == 1 &&
+               Lf(out).find("\n    <add key=\"C\" value=\"3\"/>\n  </appSettings>") != std::string::npos,
+           "xml: add appends the element with the indentation of its siblings");
+    std::string again;
+    Report(xmledit::EditXml(out, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\"/>", L"", again, nullptr) == 0 && Lf(again) == Lf(out),
+           "xml: add does not duplicate an equal element");
+    xmledit::UndoBytes(out, L"Add", L"/configuration/appSettings", L"<add key=\"C\" value=\"3\"/>", L"", undone);
+    Report(Lf(undone).find("key=\"C\"") == std::string::npos && Lf(undone).find("key=\"A\"") != std::string::npos, "xml: uninstall removes the added element");
+    Report(Throws([&] { xmledit::EditXml(config, L"Add", L"/configuration/appSettings", L"<a/><b/>", L"", out, nullptr); }), "xml: add needs exactly one element");
+    Report(Throws([&] { xmledit::EditXml(config, L"Add", L"/configuration/nope", L"<a/>", L"", out, nullptr); }), "xml: add needs a parent");
+
+    Report(xmledit::EditXml(config, L"Remove", L"//add[@key='A']", L"", L"", out, nullptr) == 1 && Lf(out).find("<add") == std::string::npos &&
+               Lf(out).find("<appSettings>\n  </appSettings>") != std::string::npos,
+           "xml: remove takes the element and its indentation");
+    Report(xmledit::EditXml(config, L"Remove", L"//add/@value", L"", L"", out, nullptr) == 1 && Lf(out).find("<add key=\"A\"/>") != std::string::npos,
+           "xml: remove an attribute");
+    Report(xmledit::EditXml(config, L"Remove", L"//nothing", L"", L"", out, nullptr) == 0 && Lf(out) == config, "xml: removing nothing changes nothing");
+
+    const std::string ns = "<c xmlns=\"urn:x\">\n  <s/>\n</c>";
+    Report(xmledit::EditXml(ns, L"Ensure", L"/p:c/p:s/p:item[@id='1']", L"v", L"p=urn:x", out, nullptr) == 1 && Lf(out).find("<item id=\"1\">v</item>") != std::string::npos,
+           "xml: ensure with a namespace prefix creates elements in that namespace");
+}
 
 static void DataTests() {
     const std::wstring us(1, kFieldSeparator);
@@ -549,6 +624,19 @@ static void CertificateTests(const std::wstring& cerPath, const std::wstring& pf
     CertCloseStore(memory, 0);
 }
 
+// ---------------------------------------------------------------- Firewall data (no rule is touched)
+
+static void FirewallTests() {
+    Report(firewall::ParseProtocol(L"") == 6 && firewall::ParseProtocol(L"udp") == 17 && firewall::ParseProtocol(L"Any") == 256, "firewall: tcp, udp, any");
+    Report(firewall::ParseProtocol(L"ICMPv4") == 1 && firewall::ParseProtocol(L"ICMPv6") == 58, "firewall: icmp protocol numbers");
+    Report(Throws([] { firewall::ParseProtocol(L"GRE"); }), "firewall: unknown protocol is refused");
+    Report(firewall::IsValidIcmpTypes(L"8:*") && firewall::IsValidIcmpTypes(L"3:4,11:*") && firewall::IsValidIcmpTypes(L"255:255"), "firewall: icmp type lists");
+    Report(!firewall::IsValidIcmpTypes(L"") && !firewall::IsValidIcmpTypes(L"8") && !firewall::IsValidIcmpTypes(L"256:*") && !firewall::IsValidIcmpTypes(L"8:*:1")
+               && !firewall::IsValidIcmpTypes(L"a:*") && !firewall::IsValidIcmpTypes(L"8:,"), "firewall: bad icmp type lists are refused");
+    Report(firewall::InterfaceTypesText(L"") == L"All" && firewall::InterfaceTypesText(L"Lan,Wireless") == L"Lan,Wireless", "firewall: interface types");
+    Report(Throws([] { firewall::InterfaceTypesText(L"Lan,Bluetooth"); }), "firewall: unknown interface type is refused");
+}
+
 // ---------------------------------------------------------------- IIS data (no IIS is touched)
 
 static void IisTests() {
@@ -596,20 +684,49 @@ static void IisTests() {
     iis::OrderRecords(remove);
     Report(remove[0].Get(L"Kind") == L"VDir" && remove[1].Get(L"Kind") == L"App" && remove[2].Get(L"Kind") == L"Site" && remove[3].Get(L"Kind") == L"Pool",
            "iis: removal order is the reverse");
+
+    std::vector<Record> settings{make(L"install", L"Config", L"s"), make(L"install", L"Site", L"s")};
+    iis::OrderRecords(settings);
+    Report(settings[0].Get(L"Kind") == L"Site" && settings[1].Get(L"Kind") == L"Config", "iis: settings come after their site");
+    std::vector<Record> unsettings{make(L"remove", L"Site", L"s"), make(L"remove", L"Config", L"s")};
+    iis::OrderRecords(unsettings);
+    Report(unsettings[0].Get(L"Kind") == L"Config", "iis: settings are removed before their site");
+
+    const wchar_t* anonymous = L"system.webServer/security/authentication/anonymousAuthentication";
+    const iis::Setting set = iis::ParseSetting(anonymous, L"set||enabled=false");
+    Report(set.op == L"set" && set.element.empty() && set.values.size() == 1 && set.values[0].first == L"enabled" && set.values[0].second == L"false",
+           "iis: a set setting");
+    const iis::Setting limits = iis::ParseSetting(L"system.webServer/security/requestFiltering", L"set|requestLimits|maxUrl=4096");
+    Report(limits.element == L"requestLimits" && limits.values[0].second == L"4096", "iis: a set setting of a child element");
+    const iis::Setting rule = iis::ParseSetting(L"system.webServer/rewrite/rules",
+                                                L"add||rule|end|name=Https|stopProcessing=true|match/url=(.*)%7Cx%25|conditions/#0/input={HTTPS}|conditions/#0/pattern=off");
+    Report(rule.itemName == L"rule" && !rule.first && rule.values.size() == 5 && rule.values[0].second == L"Https" && rule.values[2].first == L"match/url" &&
+               rule.values[2].second == L"(.*)|x%" && rule.values[3].first == L"conditions/#0/input",
+           "iis: a rewrite rule with an escaped pattern and a condition");
+    const iis::Setting document = iis::ParseSetting(L"system.webServer/defaultDocument", L"add|files|add|first|value=index.html");
+    Report(document.first && document.element == L"files", "iis: a default document goes first");
+    Report(Throws([&] { iis::ParseSetting(L"system.applicationHost/sites", L"set||id=1"); }), "iis: a section outside the allow list is refused");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"set|other|enabled=true"); }), "iis: an element that may not be set is refused");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"add||add|end|name=x"); }), "iis: adding to a section without a collection is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||rule|end|name=x"); }), "iis: a wrong item name is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|name="); }), "iis: an item without its key is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|na me=x"); }), "iis: a malformed attribute name is refused");
+    Report(Throws([&] { iis::ParseSetting(L"system.webServer/handlers", L"add||add|end|match/url=x"); }), "iis: the key must be an attribute of the item");
+    Report(Throws([&] { iis::ParseSetting(anonymous, L"set||enabled=a%zz"); }), "iis: a bad escape is refused");
 }
 
 
 // ---------------------------------------------------------------- SQL scripts (no connection is made)
 
 static bool Batches(const wchar_t* script, std::initializer_list<const wchar_t*> expected) {
-    const std::vector<std::wstring> actual = sql::SplitBatches(script);
+    const std::vector<sql::Batch> actual = sql::SplitBatches(script);
     if (actual.size() != expected.size()) {
         return false;
     }
 
     size_t i = 0;
     for (const wchar_t* text : expected) {
-        if (actual[i++] != text) {
+        if (actual[i++].text != text) {
             return false;
         }
     }
@@ -636,6 +753,19 @@ static void SqlTests() {
     Report(Batches(L"SELECT '/*'\nGO\nSELECT 2", {L"SELECT '/*'\n", L"SELECT 2"}), "sql: a comment opener inside a string does not start a comment");
     Report(Batches(L"\xFEFFGO\nSELECT 1", {L"SELECT 1"}), "sql: a byte order mark before GO is ignored");
     Report(Batches(L"SELECT 1\rGO\rSELECT 2", {L"SELECT 1\r", L"SELECT 2"}), "sql: CR only line ends");
+    const auto repeated = sql::SplitBatches(L"INSERT t DEFAULT VALUES\nGO 5\nSELECT 1\n  go\t3 \nSELECT 2");
+    Report(repeated.size() == 3 && repeated[0].count == 5 && repeated[1].count == 3 && repeated[2].count == 1 && repeated[0].text == L"INSERT t DEFAULT VALUES\n",
+           "sql: GO n repeats the batch n times");
+    Report(Batches(L"SELECT 1\nGO x\nSELECT 2", {L"SELECT 1\nGO x\nSELECT 2"}), "sql: GO followed by a word is no separator");
+    Report(Batches(L"SELECT 1\nGO5\nSELECT 2", {L"SELECT 1\nGO5\nSELECT 2"}), "sql: GO glued to a number is no separator");
+    Report(Throws([] { sql::SplitBatches(L"SELECT 1\nGO 0\n"); }), "sql: GO 0 is refused");
+    Report(Throws([] { sql::SplitBatches(L"SELECT 1\nGO 100001\n"); }), "sql: a huge GO count is refused");
+    Report(sql::QuotedVersionTable(L"") == L"[dbo].[InstalloScriptVersions]" && sql::QuotedVersionTable(L"acme.Migrations") == L"[acme].[Migrations]" &&
+               sql::QuotedVersionTable(L"Versions") == L"[Versions]",
+           "sql: version table names are quoted");
+    Report(Throws([] { sql::QuotedVersionTable(L"a.b.c"); }) && Throws([] { sql::QuotedVersionTable(L"dbo.x]; DROP TABLE y--"); }) &&
+               Throws([] { sql::QuotedVersionTable(L"dbo."); }) && Throws([] { sql::QuotedVersionTable(L"1abc"); }),
+           "sql: bad version table names are refused");
 
     // File text decoding.
     Report(sql::DecodeScript("SELECT 1") == L"SELECT 1", "sql: plain ASCII");
@@ -725,9 +855,27 @@ static void SqlTests() {
     const std::wstring rollback = EncodeData(sql::StripForRollback({full}));
     Report(rollback.find(L"hunter2") == std::wstring::npos && rollback.find(L"secret script") == std::wstring::npos && rollback.find(L"Server=srv") != std::wstring::npos,
            "sql: the rollback data has no password and no script text");
+    full.Set(L"RollbackScript", L"DROP TABLE t");
+    const std::vector<Record> withRollback = sql::StripForRollback({full});
+    Report(withRollback[0].Get(L"RollbackScript") == L"DROP TABLE t" && withRollback[0].Get(L"Secret") == L"hunter2" && !withRollback[0].Has(L"Password") &&
+               !withRollback[0].Has(L"Script"),
+           "sql: a rollback script keeps its text and the password it needs");
 }
 
 // ---------------------------------------------------------------- Folder of the installed older version
+
+static void DriverTests() {
+    Report(driver::PublishedName(L"C:\\Windows\\INF\\OEM12.INF") == L"oem12.inf", "the published name is found in a path, in lower case");
+    Report(driver::PublishedName(L"Driver package added successfully.\r\nPublished Name: oem7.inf\r\n") == L"oem7.inf", "the published name is found in pnputil output");
+    Report(driver::PublishedName(L"oem.inf").empty() && driver::PublishedName(L"myoem3.inf").empty() && driver::PublishedName(L"oem3.infx").empty(),
+           "text that only looks like a published name is refused");
+    Report(driver::PublishedName(L"").empty(), "no published name in empty text");
+    const auto both = driver::ParseOptions(L" Force , stageonly ");
+    Report(both.force && both.stageOnly, "driver options are read in any case with blanks");
+    const auto none = driver::ParseOptions(L"");
+    Report(!none.force && !none.stageOnly, "no driver options by default");
+    Report(ThrowsText([] { driver::ParseOptions(L"force,reboot"); }, L"reboot"), "an unknown driver option is refused");
+}
 
 static void InstallDirTests() {
     const auto codes = installdir::ProductCodes(L"{01234567-89AB-CDEF-0123-456789ABCDEF};;1.2.3; {11111111-2222-3333-4444-555555555555} ;{bad}");
@@ -826,6 +974,7 @@ static void CheckEngineTests() {
     // the roots a step refuses
     Report(IsRefusedRoot(L"C:\\"), "refused: drive root");
     Report(IsRefusedRoot(L"C:"), "refused: drive without slash");
+    Report(IsRefusedRoot(L"C:Contoso"), "refused: drive-relative folder");
     Report(IsRefusedRoot(L"\\\\server\\share"), "refused: UNC share root");
     Report(IsRefusedRoot(L"C:\\Windows"), "refused: Windows folder");
     Report(IsRefusedRoot(L"C:\\Windows\\System32\\drivers"), "refused: below Windows");
@@ -981,7 +1130,10 @@ static void StepTests() {
 int main() {
     ComScope com;
     InstallDirTests();
+    DriverTests();
     JsonTests();
+    JsonActionTests();
+    XmlActionTests();
     DataTests();
     IdentityTests();
     TemplateTests();
@@ -1009,6 +1161,7 @@ int main() {
     }
 
     CertificateTests(cer, pfx, password);
+    FirewallTests();
     IisTests();
     SqlTests();
     CheckEngineTests();

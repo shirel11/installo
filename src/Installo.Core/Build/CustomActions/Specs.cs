@@ -11,6 +11,22 @@ public enum FirewallProtocol
 
     /// <summary>Any protocol (a port cannot be set).</summary>
     Any,
+
+    /// <summary>ICMP for IPv4 (protocol 1).</summary>
+    IcmpV4,
+
+    /// <summary>ICMP for IPv6 (protocol 58).</summary>
+    IcmpV6,
+}
+
+/// <summary>What a firewall rule does with matching traffic.</summary>
+public enum FirewallAction
+{
+    /// <summary>Allow the traffic.</summary>
+    Allow,
+
+    /// <summary>Block the traffic.</summary>
+    Block,
 }
 
 /// <summary>Traffic direction of a firewall rule.</summary>
@@ -52,6 +68,11 @@ public enum FirewallProfiles
 /// <param name="Profiles">Profiles the rule applies to.</param>
 /// <param name="RemoteAddresses">Optional remote address list (for example <c>LocalSubnet</c> or <c>10.0.0.0/8</c>).</param>
 /// <param name="Description">Optional description.</param>
+/// <param name="IcmpTypes">ICMP type:code list for an ICMP protocol, for example <c>8:*</c>; null means all types.</param>
+/// <param name="Service">Short name of the service the rule applies to; null means any.</param>
+/// <param name="LocalAddresses">Optional local address list.</param>
+/// <param name="InterfaceTypes">Interface types: <c>All</c> or a comma list of <c>Lan</c>, <c>Wireless</c>, <c>RemoteAccess</c>.</param>
+/// <param name="EdgeTraversal">Allow edge traversal (inbound allow rules only).</param>
 public sealed record FirewallRuleSpec(
     string Id,
     string Component,
@@ -63,7 +84,12 @@ public sealed record FirewallRuleSpec(
     bool Allow = true,
     FirewallProfiles Profiles = FirewallProfiles.All,
     string? RemoteAddresses = null,
-    string? Description = null);
+    string? Description = null,
+    string? IcmpTypes = null,
+    string? Service = null,
+    string? LocalAddresses = null,
+    string InterfaceTypes = "All",
+    bool EdgeTraversal = false);
 
 /// <summary>Account right that can be granted.</summary>
 public enum AccountRight
@@ -143,13 +169,18 @@ public enum JsonValueType
 /// <param name="Pointer">RFC 6901 JSON pointer such as <c>/Logging/LogLevel/Default</c>. Missing objects are created; <c>-</c> appends to an array.</param>
 /// <param name="Value">The value (text form).</param>
 /// <param name="ValueType">How <paramref name="Value"/> is written.</param>
+/// <param name="Action">
+/// Set (default); Ensure (only when the value is missing; uninstall removes what it created); Add (appends the value to an array unless an equal
+/// item is there; uninstall removes it); Remove (removes the member or item; nothing when it is missing).
+/// </param>
 public sealed record JsonEditSpec(
     string Id,
     string Component,
     string File,
     string Pointer,
     string Value,
-    JsonValueType ValueType = JsonValueType.String);
+    JsonValueType ValueType = JsonValueType.String,
+    string Action = "Set");
 
 /// <summary>Sets the text of every node an XPath selects in an XML file on install.</summary>
 /// <param name="Id">Row id.</param>
@@ -158,7 +189,8 @@ public sealed record JsonEditSpec(
 /// <param name="XPath">XPath 1.0 expression; must select at least one element, attribute or text node.</param>
 /// <param name="Value">New text of the selected nodes.</param>
 /// <param name="Namespaces">Optional prefix declarations for the XPath, <c>prefix=uri;prefix2=uri2</c>.</param>
-public sealed record XmlEditSpec(string Id, string Component, string File, string XPath, string Value, string? Namespaces = null);
+/// <param name="Action">Set, Ensure, Add or Remove (see <see cref="JsonEditSpec"/>); for Add, Value is one XML element.</param>
+public sealed record XmlEditSpec(string Id, string Component, string File, string XPath, string Value, string? Namespaces = null, string Action = "Set");
 
 /// <summary>All features to author. Empty lists produce no rows for that feature.</summary>
 public sealed record NativeCustomActionSpecs
@@ -188,6 +220,9 @@ public sealed record NativeCustomActionSpecs
 
     /// <summary>SQL Server scripts.</summary>
     public IReadOnlyList<SqlScriptRowSpec> SqlScripts { get; init; } = [];
+
+    /// <summary>Device driver packages.</summary>
+    public IReadOnlyList<DriverRowSpec> Drivers { get; init; } = [];
 
     /// <summary>
     /// Adds the immediate action <see cref="NativeCustomActions.InheritInstallDirAction"/>, which sets INSTALLDIR to the install location of the older version

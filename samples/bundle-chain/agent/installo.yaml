@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../../schema/installo.schema.json
+# A companion package chained by ../installo.yaml. Build it first: installo build installo.yaml --output out\ContosoAgent.msi
+schemaVersion: 1
+
+product:
+  name: Contoso Agent
+  manufacturer: Contoso Samples
+  version: 1.0.0
+  upgradeCode: 5D7E1C2A-3B4F-4A6D-8E9F-0A1B2C3D4E51
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Contoso Samples\\Agent"
+
+properties:
+  AGENT_MODE: client
+
+files:
+  - source: app/
+
+registry:
+  - root: HKLM
+    key: Software\Contoso Samples\Agent
+    name: Mode
+    value: "[AGENT_MODE]"
+    type: string

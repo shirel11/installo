@@ -31,6 +31,9 @@ public sealed class MsixTests : BuildTestBase
 
     private const string NoMakeAppx = @"C:\installo-tests\does-not-exist\makeappx.exe";
 
+    // The install folder [ProgramFiles]\[Manufacturer]\[ProductName] of a 64-bit package, as a package folder.
+    private const string Vfs = @"VFS\ProgramFilesX64\Test Co\Test App\";
+
     private static readonly MsixSpec Spec = new() { Publisher = "CN=Test Co" };
 
     private (InstalloProject Project, MsiInfo Info) Built(Func<InstalloProject, InstalloProject>? change = null)
@@ -122,7 +125,7 @@ public sealed class MsixTests : BuildTestBase
         Assert.Equal("10.0.17763.0", (string?)device.Attribute("MinVersion"));
 
         var app = Assert.Single(root.Element(Foundation + "Applications")!.Elements(Foundation + "Application"));
-        Assert.Equal("Tool.exe", (string?)app.Attribute("Executable"));
+        Assert.Equal(Vfs + "Tool.exe", (string?)app.Attribute("Executable"));
         Assert.Equal("Windows.FullTrustApplication", (string?)app.Attribute("EntryPoint"));
         var visual = app.Element(Uap + "VisualElements")!;
         Assert.Equal("Test App", (string?)visual.Attribute("DisplayName"));
@@ -204,14 +207,36 @@ public sealed class MsixTests : BuildTestBase
         var folder = Path.Combine(Root, "outputs");
         var result = MsixWriter.Write(project, info, folder, Spec, makeAppxPath: NoMakeAppx);
         var layout = Path.Combine(folder, MsixWriter.LayoutFolderName);
-        Assert.True(File.Exists(Path.Combine(layout, "Tool.exe")));
-        Assert.True(File.Exists(Path.Combine(layout, "readme.txt")));
-        Assert.True(File.Exists(Path.Combine(layout, "data", "deep", "inner.txt")));
-        Assert.False(File.Exists(Path.Combine(layout, "debug.pdb")));
+        Assert.True(File.Exists(Path.Combine(layout, Vfs, "Tool.exe")));
+        Assert.True(File.Exists(Path.Combine(layout, Vfs, "readme.txt")));
+        Assert.True(File.Exists(Path.Combine(layout, Vfs, "data", "deep", "inner.txt")));
+        Assert.False(File.Exists(Path.Combine(layout, Vfs, "debug.pdb")));
+        Assert.False(File.Exists(Path.Combine(layout, "Tool.exe")));
         Assert.Contains(layout, result.Files);
         Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.MakeAppxNotFound && d.Severity == Severity.Info);
-        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.PackageRootLayout);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == MsixCodes.PackageRootLayout);
     }
+
+    [Fact]
+    public void Root_layout_puts_the_files_at_the_package_root()
+    {
+        var (project, info) = Built();
+        var folder = Path.Combine(Root, "outputs");
+        var result = MsixWriter.Write(project, info, folder, Spec with { Layout = MsixLayout.Root }, makeAppxPath: NoMakeAppx);
+        Assert.True(File.Exists(Path.Combine(folder, MsixWriter.LayoutFolderName, "Tool.exe")));
+        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.PackageRootLayout);
+        var app = Assert.Single(Manifest(folder).Root!.Element(Foundation + "Applications")!.Elements(Foundation + "Application"));
+        Assert.Equal("Tool.exe", (string?)app.Attribute("Executable"));
+        Assert.Single(app.Descendants(Uap + "FileTypeAssociation"));
+    }
+
+    [Theory]
+    [InlineData(Platform.X86, InstallScope.PerMachine, InstalloProject.DefaultInstallDir, @"VFS\ProgramFilesX86\Test Co\Test App\")]
+    [InlineData(Platform.X64, InstallScope.PerUser, InstalloProject.DefaultInstallDir, @"VFS\Local AppData\Programs\Test Co\Test App\")]
+    [InlineData(Platform.X64, InstallScope.PerMachine, @"[CommonAppDataFolder]\Acme", @"VFS\Common AppData\Acme\")]
+    [InlineData(Platform.X64, InstallScope.PerMachine, @"[CommonFiles64Folder]\Acme\Shared", @"VFS\ProgramFilesCommonX64\Acme\Shared\")]
+    public void Install_folder_maps_to_its_vfs_folder(Platform platform, InstallScope scope, string installDir, string expected) =>
+        Assert.Equal(expected, MsixWriter.VfsRoot(NewProject(p => p with { Platform = platform, Scope = scope, InstallDir = installDir })));
 
     [Fact]
     public void Logos_are_scaled_from_the_largest_png_image_of_the_icon()
@@ -273,28 +298,191 @@ public sealed class MsixTests : BuildTestBase
     {
         var (project, info) = Built(p => p with
         {
-            Services = [new ServiceSpec("Svc", null, null, "Tool.exe", null, "LocalSystem", null, ServiceStart.Auto, [])],
-            Registry = [new RegistrySpec(RegistryRoot.Hklm, @"Software\Acme", "A", "1", RegistryValueType.String)],
+            Services = [new ServiceSpec("Svc", null, null, "Tool.exe", null, @"ACME\svc", null, ServiceStart.Auto, [])],
+            Registry = [new RegistrySpec(RegistryRoot.Hklm, @"System\Acme", "A", "1", RegistryValueType.String)],
             Environment = [new EnvironmentSpec("ACME_HOME", "x", EnvironmentAction.Set)],
-            Firewall = [new FirewallSpec("Acme in", Program: "Tool.exe")],
+            Firewall = [new FirewallSpec("Acme in", Port: "8080")],
+            Drivers = [new DriverSpec("Tool.exe")],
             Features = [new FeatureSpec("Main", "Main", null, true, true)],
         });
         var folder = Path.Combine(Root, "outputs");
         var result = MsixWriter.Write(project, info, folder, Spec, makeAppxPath: NoMakeAppx);
 
-        foreach (var code in new[] { MsixCodes.Services, MsixCodes.Registry, MsixCodes.Environment, MsixCodes.Network })
+        foreach (var code in new[] { MsixCodes.Services, MsixCodes.Registry, MsixCodes.Environment, MsixCodes.Network, MsixCodes.Drivers })
             Assert.Contains(result.Diagnostics, d => d.Code == code && d.Severity == Severity.Warning);
         Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.ScopeNotUsed && d.Severity == Severity.Info);
-        Assert.DoesNotContain(result.Diagnostics, d => d.Code == MsixCodes.Scripts);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code is MsixCodes.Scripts or MsixCodes.Extensions or MsixCodes.RegistryHive);
 
         var report = File.ReadAllText(Path.Combine(folder, MsixReport.FileName));
         Assert.Contains("TestCo.TestApp", report, StringComparison.Ordinal);
         Assert.Contains(MsixCodes.Services, report, StringComparison.Ordinal);
         Assert.Contains(MsixCodes.Registry, report, StringComparison.Ordinal);
         Assert.Contains(MsixCodes.Environment, report, StringComparison.Ordinal);
+        Assert.Contains(MsixCodes.Drivers, report, StringComparison.Ordinal);
         Assert.Contains(result.Files, f => f.EndsWith(MsixReport.FileName, StringComparison.Ordinal));
         Assert.DoesNotContain('\u2014', report);
         Assert.DoesNotContain('\u2013', report);
+    }
+
+    [Fact]
+    public void Sql_checks_and_steps_are_reported_as_not_run()
+    {
+        var project = NewProject(p => p with
+        {
+            Sql = new SqlSpec { Scripts = [new SqlScriptSpec("db") { File = "create.sql" }] },
+            Checks = [new CheckSpec(default, "x")],
+        });
+        var codes = MsixReport.Unsupported(project).Select(d => d.Code).ToList();
+        Assert.Contains(MsixCodes.Sql, codes);
+        Assert.Contains(MsixCodes.CustomActions, codes);
+    }
+
+    // The MSI is built without the machine parts (they need the native custom action DLL); only the MSIX writer sees them.
+    private (InstalloProject Project, MsiInfo Info) WithMachineParts(Platform platform = Platform.X64)
+    {
+        var (project, info) = Built(p => p with { Platform = platform });
+        return (AddMachineParts(project), info);
+    }
+
+    private static InstalloProject AddMachineParts(InstalloProject project) => project with
+    {
+        Services =
+        [
+            new ServiceSpec("AcmeSvc", "Acme", null, "Tool.exe", "-run", "LocalSystem", null, ServiceStart.Auto, []),
+            new ServiceSpec("AcmeLow", null, null, "Tool.exe", null, "NetworkService", null, ServiceStart.Manual, []),
+        ],
+        Com = new ComSpec
+        {
+            Classes =
+            [
+                new ComClassSpec(Guid.Parse("11111111-2222-3333-4444-555555555555"), "Tool.exe", ComServerType.LocalServer32, ProgId: "Acme.Tool.1", VersionIndependentProgId: "Acme.Tool"),
+                new ComClassSpec(Guid.Parse("21111111-2222-3333-4444-555555555555"), "Tool.exe", ComServerType.InprocServer32, ComThreadingModel.Both),
+            ],
+        },
+        Firewall =
+        [
+            new FirewallSpec("Acme in", Program: "Tool.exe", Port: "8080,9000-9010", Protocol: "tcp", Profiles: "domain,private"),
+            new FirewallSpec("Acme out", Program: "Tool.exe", Direction: "out", Protocol: "any"),
+        ],
+        Registry =
+        [
+            new RegistrySpec(RegistryRoot.Hklm, @"Software\Acme", "Mode", "fast", RegistryValueType.String),
+            new RegistrySpec(RegistryRoot.Hklm, @"Software\Acme", "Count", "0x10", RegistryValueType.Dword),
+            new RegistrySpec(RegistryRoot.Hkcu, @"Software\Acme", "List", "a\nb", RegistryValueType.MultiString),
+            new RegistrySpec(RegistryRoot.Hklm, @"Software\Acme", "Path", "[INSTALLDIR]", RegistryValueType.String),
+        ],
+    };
+
+    [Fact]
+    public void Services_com_servers_and_firewall_rules_are_declared_in_the_manifest()
+    {
+        var (project, info) = WithMachineParts();
+        var folder = Path.Combine(Root, "outputs");
+        var result = MsixWriter.Write(project, info, folder, Spec, makeAppxPath: NoMakeAppx);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Severity.Error);
+        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.Extensions && d.Severity == Severity.Info);
+        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.Services && d.Message.Contains("arguments", StringComparison.Ordinal));
+
+        var root = Manifest(folder).Root!;
+        var services = root.Descendants(MsixExtensions.Desktop6 + "Service").ToList();
+        Assert.Equal(["AcmeSvc", "AcmeLow"], services.Select(e => (string?)e.Attribute("Name")));
+        Assert.Equal(["localSystem", "networkService"], services.Select(e => (string?)e.Attribute("StartAccount")));
+        Assert.Equal(["auto", "manual"], services.Select(e => (string?)e.Attribute("StartupType")));
+        Assert.Equal(Vfs + "Tool.exe", (string?)services[0].Parent!.Attribute("Executable"));
+        var capabilities = root.Element(Foundation + "Capabilities")!.Elements(Rescap + "Capability").Select(c => (string?)c.Attribute("Name")).ToList();
+        Assert.Contains("packagedServices", capabilities);
+        Assert.Contains("localSystemServices", capabilities);
+        Assert.Equal(MsixExtensions.ServiceMinVersion, (string?)root.Descendants(Foundation + "TargetDeviceFamily").Single().Attribute("MinVersion"));
+
+        var com = root.Descendants(MsixExtensions.Com + "ComServer").Single();
+        Assert.Equal("11111111-2222-3333-4444-555555555555", (string?)com.Element(MsixExtensions.Com + "ExeServer")!.Element(MsixExtensions.Com + "Class")!.Attribute("Id"));
+        Assert.Equal("Both", (string?)com.Element(MsixExtensions.Com + "SurrogateServer")!.Element(MsixExtensions.Com + "Class")!.Attribute("ThreadingModel"));
+        Assert.Equal(["Acme.Tool.1", "Acme.Tool"], com.Elements(MsixExtensions.Com + "ProgId").Select(e => (string?)e.Attribute("Id")));
+
+        var rules = root.Descendants(MsixExtensions.Desktop2 + "Rule").ToList();
+        Assert.Equal(4, rules.Count); // two port ranges in; TCP and UDP out
+        Assert.Equal(("9000", "9010", "domainAndPrivate"), ((string?)rules[1].Attribute("LocalPortMin"), (string?)rules[1].Attribute("LocalPortMax"), (string?)rules[1].Attribute("Profile")));
+        Assert.Equal(["TCP", "UDP"], rules.Skip(2).Select(r => (string?)r.Attribute("IPProtocol")));
+
+        var ignorable = ((string?)root.Attribute("IgnorableNamespaces"))!.Split(' ');
+        Assert.Contains("desktop6", ignorable);
+        Assert.Contains("com", ignorable);
+    }
+
+    [Fact]
+    public void Registry_values_go_into_the_package_hives()
+    {
+        var (project, info) = WithMachineParts();
+        var folder = Path.Combine(Root, "outputs");
+        var result = MsixWriter.Write(project, info, folder, Spec, makeAppxPath: NoMakeAppx);
+        var layout = Path.Combine(folder, MsixWriter.LayoutFolderName);
+        foreach (var hive in new[] { "Registry.dat", "User.dat" })
+            Assert.Equal("regf"u8.ToArray(), File.ReadAllBytes(Path.Combine(layout, hive))[..4]);
+        Assert.Empty(Directory.GetFiles(layout, "*.LOG*"));
+        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.RegistryHive && d.Message.StartsWith("3 ", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Code == MsixCodes.Registry && d.Message.Contains("INSTALLDIR", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(RegistryValueType.Dword, "4294967295", -1)]
+    [InlineData(RegistryValueType.Dword, "0x10", 16)]
+    [InlineData(RegistryValueType.Qword, "5000000000", 5000000000L)]
+    public void Registry_numbers_are_converted(RegistryValueType type, string text, long expected)
+    {
+        Assert.True(MsixRegistry.TryConvert(new RegistrySpec(RegistryRoot.Hklm, "Software", "N", text, type), out var data, out _));
+        Assert.Equal(expected, Convert.ToInt64(data, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.False(MsixRegistry.TryConvert(new RegistrySpec(RegistryRoot.Hklm, "Software", "N", "abc", RegistryValueType.Dword), out _, out _));
+        Assert.True(MsixRegistry.TryConvert(new RegistrySpec(RegistryRoot.Hklm, "Software", "N", "01 ab-FF", RegistryValueType.Binary), out var bytes, out _));
+        Assert.Equal(new byte[] { 1, 0xAB, 0xFF }, bytes);
+    }
+
+    [Fact]
+    public void App_installer_file_points_to_the_package_and_checks_for_updates()
+    {
+        var input = new MsixManifestInput("Acme.Notes", "CN=Acme", "Acme", "1.2.3.0", "x64", "Notes", "en-us", "10.0.17763.0", ["runFullTrust"], []);
+        var xml = XDocument.Parse(MsixDistribution.AppInstallerXml(new AppInstallerSpec("https://example.test/notes/Notes.appinstaller", HoursBetweenUpdateChecks: 8), input, "Notes 1.msix"));
+        XNamespace ns = "http://schemas.microsoft.com/appx/appinstaller/2018";
+        Assert.Equal("1.2.3.0", (string?)xml.Root!.Attribute("Version"));
+        var main = xml.Root.Element(ns + "MainPackage")!;
+        Assert.Equal("https://example.test/notes/Notes%201.msix", (string?)main.Attribute("Uri"));
+        Assert.Equal("x64", (string?)main.Attribute("ProcessorArchitecture"));
+        Assert.Equal("8", (string?)xml.Root.Descendants(ns + "OnLaunch").Single().Attribute("HoursBetweenUpdateChecks"));
+
+        var bundle = XDocument.Parse(MsixDistribution.AppInstallerXml(new AppInstallerSpec("https://example.test/a.appinstaller", "https://cdn.example.test/a.msixbundle"), input, "a.msixbundle"));
+        var mainBundle = bundle.Root!.Element(ns + "MainBundle")!;
+        Assert.Equal("https://cdn.example.test/a.msixbundle", (string?)mainBundle.Attribute("Uri"));
+        Assert.Null(mainBundle.Attribute("ProcessorArchitecture"));
+    }
+
+    [Fact]
+    public void A_missing_bundle_package_is_an_error()
+    {
+        var diagnostics = new List<Diagnostic>();
+        var result = MsixDistribution.Bundle(NewProject(), Spec with { Bundle = ["nope.msix"] }, Path.Combine(Root, "a.msix"), "1.0.0.0", NoMakeAppx, diagnostics);
+        Assert.Null(result);
+        Assert.Contains(diagnostics, d => d.Code == MsixCodes.Bundle && d.Severity == Severity.Error);
+    }
+
+    [MakeAppxFact]
+    public void Makeappx_accepts_the_extensions_and_bundles_two_architectures_with_an_app_installer()
+    {
+        var (arm, armInfo) = WithMachineParts(Platform.X86);
+        var armFolder = Path.Combine(Root, "x86");
+        Assert.DoesNotContain(MsixWriter.Write(arm, armInfo, armFolder, Spec).Diagnostics, d => d.Severity == Severity.Error);
+        var armMsix = Path.ChangeExtension(armInfo.Path, ".msix");
+        var armCopy = Path.Combine(Root, "other-x86.msix");
+        File.Copy(armMsix, armCopy);
+
+        var (project, info) = WithMachineParts();
+        var folder = Path.Combine(Root, "outputs");
+        var result = MsixWriter.Write(project, info, folder, Spec with { Bundle = [armCopy], AppInstaller = new AppInstallerSpec("https://example.test/app.appinstaller") });
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == Severity.Error);
+        var bundle = Path.ChangeExtension(info.Path, ".msixbundle");
+        Assert.Contains(bundle, result.Files);
+        Assert.True(new FileInfo(bundle).Length > 0);
+        var installer = Path.ChangeExtension(info.Path, ".appinstaller");
+        Assert.Contains(installer, result.Files);
+        Assert.Contains("MainBundle", File.ReadAllText(installer), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -384,7 +572,7 @@ public sealed class MsixTests : BuildTestBase
 
         Assert.True(File.Exists(Path.Combine(unpacked, "AppxManifest.xml")));
         Assert.True(File.Exists(Path.Combine(unpacked, "AppxBlockMap.xml")));
-        Assert.True(File.Exists(Path.Combine(unpacked, "Tool.exe")));
+        Assert.True(File.Exists(Path.Combine(unpacked, Vfs, "Tool.exe")));
         Assert.True(File.Exists(Path.Combine(unpacked, "Assets", "StoreLogo.png")));
     }
 
@@ -418,6 +606,23 @@ public sealed class MsixTests : BuildTestBase
         Assert.Equal("Acme Ltd", msix.PublisherDisplayName);
         Assert.Equal(["runFullTrust", "internetClient"], msix.Capabilities);
         Assert.Equal("10.0.19041.0", msix.MinVersion);
+        Assert.Equal(MsixLayout.Vfs, msix.Layout);
+
+        var more = ProjectParser.Parse((head + """
+
+              msix:
+                publisher: CN=Acme
+                layout: root
+                bundle: [arm64/App.msix]
+                appInstaller:
+                  uri: https://example.test/app.appinstaller
+                  hoursBetweenUpdateChecks: 0
+            """).ReplaceLineEndings("\n"), path);
+        Assert.Empty(more.Diagnostics);
+        var extra = more.Project!.Outputs.Msix!;
+        Assert.Equal(MsixLayout.Root, extra.Layout);
+        Assert.Equal(["arm64/App.msix"], extra.Bundle);
+        Assert.Equal(new AppInstallerSpec("https://example.test/app.appinstaller", null, 0), extra.AppInstaller);
 
         var on = ProjectParser.Parse((head + "\n  msix: true\n").ReplaceLineEndings("\n"), path);
         Assert.Empty(on.Diagnostics);
@@ -433,6 +638,8 @@ public sealed class MsixTests : BuildTestBase
     [InlineData("publisher: Acme", ParseCodes.InvalidMsixPublisher)]
     [InlineData("capabilities: [run full]", ParseCodes.InvalidMsixCapability)]
     [InlineData("minVersion: 10.0", ParseCodes.InvalidMsixVersion)]
+    [InlineData("appInstaller: { uri: app.appinstaller }", ParseCodes.InvalidAppInstaller)]
+    [InlineData("appInstaller: { uri: 'https://a.test/x', hoursBetweenUpdateChecks: 300 }", ParseCodes.InvalidAppInstaller)]
     public void Parser_rejects_invalid_msix_values(string line, string code)
     {
         var publisher = line.StartsWith("publisher", StringComparison.Ordinal) ? "" : "publisher: CN=Acme";

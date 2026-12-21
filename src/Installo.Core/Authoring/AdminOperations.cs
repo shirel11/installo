@@ -45,7 +45,10 @@ public static class AdminOperations
         if (result.Success && validate)
         {
             progress?.Invoke("Validating on temporary administrative images (nothing is installed)...");
-            all.AddRange(PatchValidator.Validate(request.BaselineMsi, result.OutputPath!, request.TargetMsi));
+            foreach (var baseline in request.Baselines)
+            {
+                all.AddRange(PatchValidator.Validate(baseline, result.OutputPath!, request.TargetMsi));
+            }
         }
 
         return (result, all);

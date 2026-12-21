@@ -205,7 +205,7 @@ files:
 
 </div>
 
-הנתיבים יחסיים לתיקייה של `installo.yaml`. **מודולי מיזוג** (`.msm`) מתווספים באותו דף ([Merge modules](../merge-modules.md)).
+הנתיבים יחסיים לתיקייה של `installo.yaml`. **מודולי מיזוג** (`.msm`) מתווספים באותו דף ([Merge modules](../merge-modules.md)). למודול שניתן להגדרה מעבירים ערכים ב-`configuration:`, וקובץ YAML עם `module:` במקום `product:` בונה מודול מיזוג (`.msm`) במקום MSI.
 
 ### רכיבים אופציונליים
 
@@ -361,6 +361,8 @@ requirements:
 </div>
 
 הורדות מאומתות לפי SHA-256 או לפי החותם, ו-setup.exe מוודא אחר כך שהתוכנה באמת מותקנת. פרטים: [Requirements](../requirements.md), ‏[Drivers](../drivers.md), ‏[Security](../security.md#setupexe-bootstrapper), ‏[Cookbook: prerequisites](../cookbook.md#prerequisites-net-and-vc).
+
+כדי לשלוח קובצי MSI, תיקונים או תוכניות התקנה נוספים יחד עם שלכם ב-setup.exe אחד, עם רשומה אחת באפליקציות ותכונות, שדרוג וביטול, מפרטים אותם ב-`bundle.chain` (ב-YAML): ראו [חבילות משולבות](bundles.md).
 
 ## מסכי ההתקנה
 
@@ -644,7 +646,8 @@ steps:
 | **משימות מתוזמנות** | משימות מקובץ XML של Task Scheduler. | `scheduledTasks` |
 | **הרשאות** | מי רשאי לקרוא, לכתוב או להריץ מה: רמות פשוטות, הרשאות מפורטות או SDDL, עם אזהרות על הרשאות מסוכנות. | `permissions` |
 | **קובצי הגדרות וסקריפטים** | עריכה של קובצי JSON או XML מותקנים, וסקריפטים שרצים בהתקנה, בהסרה או בתיקון. | `configEdits`, `scripts` |
-| **דרייברים** | דרייברים של התקנים, שמותקנים עם `pnputil`. | `drivers` |
+| **Custom actions** (מתקדם) | קוד משלכם: פונקציה מ-DLL, תוכנה שנשמרת בחבילה, מתודה ב-C#, או קביעת מאפיין או תיקייה. ראו [Custom actions](../custom-actions.md). | `customActions` |
+| **דרייברים** | דרייברים של התקנים, שנוספים ל-Driver Store ומותקנים על ההתקנים המתאימים. | `drivers` |
 | **שדרוגים ומאפיינים** | איך גרסה חדשה מחליפה ישנה, ומאפייני המתקין. | `upgrade`, `properties` |
 | **אתרי IIS** (מתקדם) | מאגרי יישומים ואתרים. | `iis` |
 | **מסד נתונים SQL** (מתקדם) | סקריפטים של SQL Server דרך ODBC. | `sql` |
@@ -694,6 +697,10 @@ properties:
 
 - סקריפטים רצים כברירת מחדל כ-LocalSystem, וסקריפט שנכשל מחזיר את ההתקנה לאחור. לעבודה עם תיקיות ועם בחירות של המשתמש עדיף להשתמש ב[שלבי התקנה](#בדיקות-ושלבי-התקנה).
 - את IIS צריך להפעיל לפני ההתקנה. ‏SQL צריך שרת שנגיש מהמחשב שבו מתקינים; סיסמאות מגיעות ממאפיינים מוסתרים ואף פעם לא נשמרות.
+- אתר או אפליקציה של IIS יכולים גם לקבוע אימות (authentication), מסמכי ברירת מחדל, דחיסה, מגבלות בקשה, handlers, ‏modules וכללי URL Rewrite. ראו [IIS](../iis.md#site-and-application-settings).
+- סקריפט SQL יכול לכלול סקריפט `rollback` שרץ כשההתקנה נכשלת, לרוץ פעם אחת לכל `version` (נרשם בטבלה במסד הנתונים), לדלג כשהמסד לא קיים (`ifDatabaseExists`) ולחזור על batch עם `GO n`. ראו [SQL scripts](../sql.md#run-once-per-version).
+- כלל חומת אש יכול גם לחסום (`action: block`), לטפל ב-ICMP (‏`protocol: icmpv4` עם `icmpTypes: "8:*"`), לחול על שירות אחד (`service:`) ולהגביל כתובות מקומיות, סוגי ממשקים ו-edge traversal. ראו [Cookbook](../cookbook.md#windows-service-with-a-virtual-account-and-firewall).
+- עריכת קובץ הגדרות יכולה גם לוודא שערך קיים (`action: ensure`, נכתב רק כשהוא חסר), להוסיף פריט למערך או אלמנט XML ‏(`add`) ולמחוק ערך (`remove`). נתיבי XPath יכולים להשתמש ב-`namespaces`. ראו [Cookbook](../cookbook.md#add-ensure-and-remove-config-entries).
 - מאפיינים נשמרים ב-MSI כטקסט גלוי. אסור לשמור בהם סיסמאות או אסימונים.
 
 פרטים: [Scripts](../scripts.md), ‏[IIS](../iis.md), ‏[SQL scripts](../sql.md), ‏[COM](../com.md), ‏[Instances](../instances.md), ‏[Instrumentation](../instrumentation.md), ‏[Drivers](../drivers.md), ‏[Security](../security.md).
@@ -778,7 +785,9 @@ outputs:
 
 </div>
 
-ראו [MSIX](../msix.md), ולשינויים (transforms) ולתיקונים (patches): [For IT admins](../it-admins.md).
+ה-MSIX שם את הקבצים תחת `VFS` בתיקיית ההתקנה שלהם, מכניס ערכי HKLM ו-HKCU ל-`Registry.dat` ול-`User.dat`, ומגדיר ב-manifest שירותים, שרתי COM וכללי firewall. אפשר לאחד אותו עם ארכיטקטורות אחרות (`.msixbundle`) ולפרסם אותו עם קובץ `.appinstaller` לעדכונים אוטומטיים. מה שאין לו צורה ב-MSIX (דרייברים, SQL, סקריפטים, checks ו-steps, IIS) מופיע כאזהרות INS64xx.
+
+ראו [MSIX](../msix.md), ולשינויים (transforms) ולתיקונים (patches): [For IT admins](../it-admins.md). אפשר גם להגדיר אותם ב-YAML: `transforms:` כותב קובץ `.mst` לכל רשומה (מאפיינים, רכיבים, ערכי רישום, קיצורי דרך וקבצים), ו-`patch:` בונה קובץ `.msp` אחד מכמה גרסאות קודמות, יחד עם ה-MSI החדש.
 
 ### עדכונים
 
