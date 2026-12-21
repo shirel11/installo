@@ -157,6 +157,7 @@ public:
             internal::ProtectedDirectory(base + L"\\Managed");
             path_ = base + L"\\Managed\\" + token;
             internal::ProtectedDirectory(path_);
+            parents_ = {base + L"\\Managed", base};
         } else {
             wchar_t temp[MAX_PATH + 1]{};
             if (GetTempPathW(MAX_PATH + 1, temp) == 0) {
@@ -172,6 +173,10 @@ public:
         if (!path_.empty()) {
             DeleteTree(path_);
         }
+        // The shared parents go too once empty (RemoveDirectoryW fails while another action or product still uses them).
+        for (const auto& parent : parents_) {
+            RemoveDirectoryW(parent.c_str());
+        }
     }
     WorkFolder(const WorkFolder&) = delete;
     WorkFolder& operator=(const WorkFolder&) = delete;
@@ -179,6 +184,7 @@ public:
 
 private:
     std::wstring path_;
+    std::vector<std::wstring> parents_;
 };
 
 void WriteNewFile(const std::wstring& path, const std::string& bytes) {

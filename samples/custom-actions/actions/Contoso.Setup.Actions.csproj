@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- C# custom actions. Build with: dotnet build -c Release (the YAML points at bin\Release\net8.0). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Outside this repository, reference Installo.ManagedActions.dll next to installo.exe instead. -->
+    <ProjectReference Include="..\..\..\src\Installo.ManagedActions\Installo.ManagedActions.csproj" />
+  </ItemGroup>
+</Project>
