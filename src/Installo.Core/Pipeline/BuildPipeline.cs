@@ -291,6 +291,7 @@ public static class BuildPipeline
 
         // Bundle (setup.exe): after the MSI is signed (it embeds the signed MSI), and it is signed last.
         string? bundle = null;
+        project = Build.CustomActions.ManagedRuntimeRequirement.Apply(project, all);
         // Only on request (bundle.enabled): by default a build produces the MSI alone.
         if (project.Prerequisites.Count > 0 && !project.Bundle.Enabled)
             Progress("      No setup.exe: set bundle.enabled to true to build one that installs the prerequisites");

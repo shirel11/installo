@@ -31,7 +31,7 @@
 |---|---|
 | **כתיבה** | <span dir="ltr">YAML</span> עם <span dir="ltr">JSON Schema</span>, אבחון עם קודי <span dir="ltr">`INSxxxx`</span> ומספרי שורות והצעות "האם התכוונת ל...", משתנים, נכסים וטקסטים לתרגום, פרופילים לכל סביבה, תבניות לסוגי אפליקציות נפוצים, ייבוא מ-<span dir="ltr">WiX</span>, <span dir="ltr">Inno Setup</span>, פרויקטי התקנה של <span dir="ltr">Visual Studio</span> ו-<span dir="ltr">MSI</span>, ואריזה מחדש של כל <span dir="ltr">`setup.exe`</span>. |
 | **<span dir="ltr">Installo Studio</span>** | אפליקציית שולחן עבודה, הרחבה ל-<span dir="ltr">VS Code</span> והרחבה ל-<span dir="ltr">Visual Studio</span>. טפסים לכל חלק, מעצב מסכים <span dir="ltr">WYSIWYG</span>, **לוח זרימה** למסלול בין המסכים, חלונית בעיות עם תיקונים מהירים, חיפוש פקודות, וממשק באנגלית ובעברית. |
-| **מה מותקן** | קבצים עם תבניות והחרגות, רכיבים אופציונליים, קיצורי דרך, סוגי קבצים, פרוטוקולי <span dir="ltr">URL</span> ותפריטי לחצן ימני, שירותים, רג'יסטרי, משתני סביבה, חומת אש, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות, הרשאות, עריכת קובצי הגדרות, סקריפטים, דרייברים, <span dir="ltr">COM</span>, <span dir="ltr">IIS</span>, <span dir="ltr">SQL</span>, גופנים, תעודות, <span dir="ltr">ETW</span> ומוני ביצועים, מודולי מיזוג, ומופעים מרובים. הכול הצהרתי, עם החזרה לאחור. |
+| **מה מותקן** | קבצים עם תבניות והחרגות, רכיבים אופציונליים, קיצורי דרך, סוגי קבצים, פרוטוקולי <span dir="ltr">URL</span> ותפריטי לחצן ימני, שירותים, רג'יסטרי, משתני סביבה, חומת אש, הזמנות <span dir="ltr">URL</span>, משימות מתוזמנות, הרשאות, עריכת קובצי הגדרות, סקריפטים, <span dir="ltr">custom actions</span> (<span dir="ltr">native</span> או <span dir="ltr">C#</span>), דרייברים, <span dir="ltr">COM</span>, <span dir="ltr">IIS</span>, <span dir="ltr">SQL</span>, גופנים, תעודות, <span dir="ltr">ETW</span> ומוני ביצועים, מודולי מיזוג, ומופעים מרובים. הכול הצהרתי, עם החזרה לאחור. |
 | **חוויית ההתקנה** | ממשק מודרני מקורי בתוך ה-<span dir="ltr">MSI</span> (בהיר וכהה, מותאם לכל מסך, מימין לשמאל, אחת עשרה שפות) עם חלופה קלאסית. עמודים משלכם עם שדות ואימות, כללים במסכים, כפתורי תחתית, ומסכים שונים להתקנה חדשה ולשדרוג. |
 | **בדיקות ושלבי התקנה** | בדיקות שעוצרות בחירה שגויה לפני שמשהו משתנה (תיקייה שמכילה קבצים, מקום פנוי, פורט, כתובת, סקריפט), ושלבים שמעתיקים תיקייה שהמשתמש בחר, יוצרים תיקיות, כותבים קבצים, מריצים תוכנות או סוגרים אפליקציה, ומוסרים שוב בהסרה. |
 | **תוכנות נדרשות** | <span dir="ltr">`setup.exe`</span> שמתקין קודם את <span dir="ltr">.NET</span>, <span dir="ltr">VC++</span>, <span dir="ltr">WebView2</span>, <span dir="ltr">Windows App SDK</span> או מתקינים משלכם, עם כללי זיהוי וגיבובים מוצמדים. דרישות מערכת עם הודעות ברורות. |
@@ -162,10 +162,10 @@ npm run dev    # then open http://localhost:5173/?demo=1&locale=he
 | בדיקות בטיחות לשדרוג | <span dir="ltr">Upgrade Guard</span> | ידני | לפי היצרן | ידני |
 | ממשק מודרני בלי קוד | כן | עבודה מותאמת | ערכות נושא | חלונות בסיסיים |
 | בדיקת מחזור חיים ב-<span dir="ltr">Sandbox</span> | <span dir="ltr">`installo test`</span> | ידני | ידני | ידני |
-| <span dir="ltr">Managed custom actions</span> | לא | כן | כן | מוגבל |
+| <span dir="ltr">Managed custom actions</span> | כן, <span dir="ltr">C#</span> בתהליך נפרד (<span dir="ltr">.NET 8+</span>) | כן | כן | מוגבל |
 | בשלות | לפני 1.0 | ותיק | ותיק | ותיק |
 
-<span dir="ltr">Installo</span> מתאים כשרוצים הגדרה קטנה, קריאה ומנוהלת בגרסאות, שדרוגים בטוחים ובנייה שמתאימה ל-<span dir="ltr">CI</span>. כלי אחר מתאים יותר כשצריך היום <span dir="ltr">managed custom actions</span> או <span dir="ltr">bootstrapper</span> מרובה חבילות שאפשר להתאים לגמרי.
+<span dir="ltr">Installo</span> מתאים כשרוצים הגדרה קטנה, קריאה ומנוהלת בגרסאות, שדרוגים בטוחים ובנייה שמתאימה ל-<span dir="ltr">CI</span>. כלי אחר מתאים יותר כשצריך היום <span dir="ltr">bootstrapper</span> מרובה חבילות שאפשר להתאים לגמרי.
 
 ## מצב הפרויקט
 
@@ -173,7 +173,7 @@ npm run dev    # then open http://localhost:5173/?demo=1&locale=he
 
 - **עובד ומכוסה בבדיקות:** קריאה ו-<span dir="ltr">lint</span>, בניית ה-<span dir="ltr">MSI</span>, בדיקת <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלטים, שינויים במערכת, הממשק המודרני, עמודים משלכם, בדיקות ושלבים, תוכנות נדרשות ו-<span dir="ltr">`setup.exe`</span>, בדיקת ה-<span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span>, <span dir="ltr">`installo serve`</span>, וממשק ה-<span dir="ltr">web</span> של <span dir="ltr">Studio</span> עם בדיקות יחידה ונגישות.
 - **לא נבדק ב-<span dir="ltr">CI</span>:** בדיקת ה-<span dir="ltr">Sandbox</span> והאריזה מחדש צריכות <span dir="ltr">Windows Sandbox</span>, שאין בשרתי הבנייה המתארחים. למארחי <span dir="ltr">VS Code</span> ו-<span dir="ltr">Visual Studio</span> יש בדיקות יחידה, אבל אין בדיקות מקצה לקצה ב-<span dir="ltr">CI</span>.
-- **לא זמין:** <span dir="ltr">managed custom actions</span>. <span dir="ltr">Transforms</span> ו-<span dir="ltr">patches</span> חדשים יותר ופחות מוכחים מהבנייה עצמה.
+- **חדשים יותר ופחות מוכחים מהבנייה עצמה:** <span dir="ltr">custom actions</span> (אלה שב-<span dir="ltr">C#</span> נבדקו ב-<span dir="ltr">Session</span> אמיתי של <span dir="ltr">Windows Installer</span>, עדיין לא בהתקנה מלאה), <span dir="ltr">transforms</span> ו-<span dir="ltr">patches</span>.
 
 ## תרומה לפרויקט
 

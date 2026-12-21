@@ -50,6 +50,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| [`customActions`](#top-level-keys) | list of object ([customAction](#customaction)) | Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md. |
 | [`checks`](#top-level-keys) | list of object ([check](#check)) | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
 | [`steps`](#top-level-keys) | list of object ([step](#step)) | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | [`requirements`](#top-level-keys) | object ([requirements](#requirements)) | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
@@ -104,6 +105,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| `customActions` | list of object ([customAction](#customaction)) | no | - | - | Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md. |
 | `checks` | list of object ([check](#check)) | no | - | - | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
 | `steps` | list of object ([step](#step)) | no | - | - | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | `requirements` | object ([requirements](#requirements)) | no | - | - | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
@@ -904,6 +906,40 @@ Used by: `scripts.when`.
 Allowed values:
 
 `install`, `upgrade`, `uninstall`, `repair`
+
+## customAction
+
+Used by: `customActions`.
+
+A custom action. Set exactly one of dll, exe, dotnet, setProperty, setDirectory.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Za-z_][A-Za-z0-9_.]{0,59}$` | Action name, unique, at most 60 characters. Other actions can be placed before or after it. Names starting with Installo are reserved. |
+| `dll` | string | no | - | pattern `\.[dD][lL][lL]$` | Native DLL (path relative to the YAML file), stored in the package. It must match the package platform and export entry undecorated. |
+| `exe` | string | no | - | pattern `\.[eE][xX][eE]$` | Executable (path relative to the YAML file), stored in the package and not installed. A non-zero exit code fails the install unless continueOnError. |
+| `dotnet` | string | no | - | pattern `\.[dD][lL][lL]$` | .NET assembly (path relative to the YAML file, usually in bin\Release\net8.0). Its whole folder is packed (at most 16 MB). It runs in a separate dotnet process on .NET 8 or later. |
+| `setProperty` | string | no | - | - | Property to set (immediate). |
+| `setDirectory` | string | no | - | - | Directory id to set, for example INSTALLDIR (immediate). |
+| `entry` | string | no | - | - | dll: exported function name. dotnet: Namespace.Type.Method of a 'public static ActionResult Method(Session session)'. |
+| `arguments` | string | no | - | - | exe: command line arguments; [PROPERTY] references are expanded. |
+| `value` | string | no | - | - | setProperty, setDirectory: the formatted value, for example [CommonAppDataFolder]Contoso\. |
+| `execute` | string | no | - | `immediate`, `deferred`, `rollback`, `commit` | immediate: while the sequence runs, as the user; reads and sets properties, must not change the system. deferred (default for dll, exe, dotnet): in the install script with the rights of the install. rollback: only when the install fails and rolls back. commit: only after the install succeeded. |
+| `sequence` | string | no | `"execute"` | `execute`, `ui`, `both` | Sequence table. ui and both are for immediate actions only; both runs the action once. |
+| `before` | string | no | - | - | Run right before this action (a standard action such as InstallFiles, or the id of another custom action). |
+| `after` | string | no | - | - | Run right after this action. Default: after CostFinalize (immediate), after PublishProduct (deferred), before RemoveFiles (deferred with when: uninstall). |
+| `when` | string or list of string | no | - | `install`, `upgrade`, `uninstall`, `repair`; items: `install`, `upgrade`, `uninstall`, `repair` | Phases in which the action runs (one value or a list). Default: every time the sequence runs; use condition to narrow it. |
+| `condition` | string | no | - | - | Extra MSI condition, combined with when using AND. |
+| `feature` | string | no | - | - | With when: the phases refer to this feature (installed, removed). Without when: runs only when this feature is installed or being installed. |
+| `impersonate` | boolean | no | `false` | - | Deferred, rollback and commit: run as the installing user instead of LocalSystem. |
+| `continueOnError` | boolean | no | `false` | - | Do not fail the install when the action fails. |
+| `data` | string | no | - | - | Deferred, rollback and commit: formatted text passed as CustomActionData, for example DIR=[INSTALLDIR];SERVER=[DB_SERVER]. In .NET read it with session.GetData("DIR"). Hidden from the log. |
+| `duringUpgrade` | boolean | no | `false` | - | With when: uninstall, also run when a major upgrade removes the old version. |
+| `dotnetVersion` | integer | no | - | - | dotnet: the .NET major version the code needs. Default: read from the assembly. |
+
+Exactly one of these is required: `dll` and `entry` or `exe` or `dotnet` and `entry` or `setProperty` and `value` or `setDirectory` and `value`.
+
+No other keys are allowed.
 
 ## step
 

@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Installo.Core\Installo.Core.csproj" />
+    <!-- Built first; the tests pack its output folder as a .NET custom action. -->
+    <ProjectReference Include="..\Installo.ManagedActions.TestActions\Installo.ManagedActions.TestActions.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

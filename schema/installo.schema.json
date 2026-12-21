@@ -220,6 +220,11 @@
         "$ref": "#/$defs/script"
       }
     },
+    "customActions": {
+      "type": "array",
+      "description": "Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md.",
+      "items": { "$ref": "#/$defs/customAction" }
+    },
     "checks": {
       "type": "array",
       "description": "Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md.",
@@ -1680,6 +1685,45 @@
         "channel": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,31}$", "default": "stable", "description": "Release channel the product follows. The feed must be for the same channel. Use one feed file per channel." },
         "checkOnStart": { "type": "boolean", "default": true, "description": "Tell the application that it should ask the updater at start (stored in the updater configuration, read through the Installo.Updates library). The updater never starts by itself." },
         "publicKey": { "type": "string", "description": "Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file." }
+      }
+    },
+    "customAction": {
+      "type": "object",
+      "description": "A custom action. Set exactly one of dll, exe, dotnet, setProperty, setDirectory.",
+      "additionalProperties": false,
+      "required": ["id"],
+      "oneOf": [
+        { "required": ["dll", "entry"] },
+        { "required": ["exe"] },
+        { "required": ["dotnet", "entry"] },
+        { "required": ["setProperty", "value"] },
+        { "required": ["setDirectory", "value"] }
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,59}$", "description": "Action name, unique, at most 60 characters. Other actions can be placed before or after it. Names starting with Installo are reserved." },
+        "dll": { "type": "string", "pattern": "\\.[dD][lL][lL]$", "description": "Native DLL (path relative to the YAML file), stored in the package. It must match the package platform and export entry undecorated." },
+        "exe": { "type": "string", "pattern": "\\.[eE][xX][eE]$", "description": "Executable (path relative to the YAML file), stored in the package and not installed. A non-zero exit code fails the install unless continueOnError." },
+        "dotnet": { "type": "string", "pattern": "\\.[dD][lL][lL]$", "description": ".NET assembly (path relative to the YAML file, usually in bin\\Release\\net8.0). Its whole folder is packed (at most 16 MB). It runs in a separate dotnet process on .NET 8 or later." },
+        "setProperty": { "type": "string", "description": "Property to set (immediate)." },
+        "setDirectory": { "type": "string", "description": "Directory id to set, for example INSTALLDIR (immediate)." },
+        "entry": { "type": "string", "description": "dll: exported function name. dotnet: Namespace.Type.Method of a 'public static ActionResult Method(Session session)'." },
+        "arguments": { "type": "string", "description": "exe: command line arguments; [PROPERTY] references are expanded." },
+        "value": { "type": "string", "description": "setProperty, setDirectory: the formatted value, for example [CommonAppDataFolder]Contoso\\." },
+        "execute": { "type": "string", "enum": ["immediate", "deferred", "rollback", "commit"], "description": "immediate: while the sequence runs, as the user; reads and sets properties, must not change the system. deferred (default for dll, exe, dotnet): in the install script with the rights of the install. rollback: only when the install fails and rolls back. commit: only after the install succeeded." },
+        "sequence": { "type": "string", "enum": ["execute", "ui", "both"], "default": "execute", "description": "Sequence table. ui and both are for immediate actions only; both runs the action once." },
+        "before": { "type": "string", "description": "Run right before this action (a standard action such as InstallFiles, or the id of another custom action)." },
+        "after": { "type": "string", "description": "Run right after this action. Default: after CostFinalize (immediate), after PublishProduct (deferred), before RemoveFiles (deferred with when: uninstall)." },
+        "when": {
+          "description": "Phases in which the action runs (one value or a list). Default: every time the sequence runs; use condition to narrow it.",
+          "oneOf": [ { "type": "string", "enum": ["install", "upgrade", "uninstall", "repair"] }, { "type": "array", "items": { "type": "string", "enum": ["install", "upgrade", "uninstall", "repair"] } } ]
+        },
+        "condition": { "type": "string", "description": "Extra MSI condition, combined with when using AND." },
+        "feature": { "type": "string", "description": "With when: the phases refer to this feature (installed, removed). Without when: runs only when this feature is installed or being installed." },
+        "impersonate": { "type": "boolean", "default": false, "description": "Deferred, rollback and commit: run as the installing user instead of LocalSystem." },
+        "continueOnError": { "type": "boolean", "default": false, "description": "Do not fail the install when the action fails." },
+        "data": { "type": "string", "description": "Deferred, rollback and commit: formatted text passed as CustomActionData, for example DIR=[INSTALLDIR];SERVER=[DB_SERVER]. In .NET read it with session.GetData(\"DIR\"). Hidden from the log." },
+        "duringUpgrade": { "type": "boolean", "default": false, "description": "With when: uninstall, also run when a major upgrade removes the old version." },
+        "dotnetVersion": { "type": "integer", "minimum": 8, "description": "dotnet: the .NET major version the code needs. Default: read from the assembly." }
       }
     },
     "sqlConnection": {

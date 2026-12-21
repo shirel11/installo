@@ -96,6 +96,9 @@ public sealed record InstalloProject(
     /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
     public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
 
+    /// <summary>User custom actions: native DLL functions, stored executables, .NET methods and property or directory setters.</summary>
+    public IReadOnlyList<CustomActionSpec> CustomActions { get; init; } = [];
+
     /// <summary>Top-level validations of any value (YAML <c>checks</c>), run when the user presses Next on a screen and when the install starts.</summary>
     public IReadOnlyList<CheckSpec> Checks { get; init; } = [];
 

@@ -181,6 +181,19 @@ public static class NativeTables
         Text("Binary", 72, ColumnCategory.Text, nullable: true),
         Text("RollbackBinary", 72, ColumnCategory.Text, nullable: true));
 
+    /// <summary>
+    /// Table read for .NET custom actions (one row per action). An immediate action's numbered entry point finds its row by <c>Export</c>; the
+    /// <c>InstalloManagedSchedule</c> action reads the rows with <c>Deferred</c> = Yes and sets one CustomActionData property per action (named after it)
+    /// that carries the packed assembly from <c>Binary</c>, the <c>Entry</c> and the formatted <c>Data</c>.
+    /// </summary>
+    public static readonly TableDefinition ManagedAction = new("InstalloManagedAction",
+        Key("Action"),
+        Text("Export", 72, ColumnCategory.Text, nullable: true),
+        Text("Binary", 72, ColumnCategory.Identifier),
+        Text("Entry", 255, ColumnCategory.Text),
+        LongText("Data", ColumnCategory.Formatted, nullable: true),
+        Text("Deferred", 3, ColumnCategory.Text, set: "Yes;No"));
+
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);
 

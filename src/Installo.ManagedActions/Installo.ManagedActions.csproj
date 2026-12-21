@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The API that .NET custom actions are written against (Session, ActionResult) and the host that runs them. One assembly for both: the native
+    custom action DLL starts "dotnet Installo.ManagedActions.dll <pipe>", and the user's assembly references the same file. It targets the oldest
+    supported .NET so it runs wherever the action's own runtime is installed, and keeps a fixed AssemblyVersion so an action built against an
+    older package binds to the host Installo ships.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <RootNamespace>Installo.ManagedActions</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+    <PackageId>Installo.ManagedActions</PackageId>
+    <Description>Write Installo custom actions in C#: the Session API and the out-of-process host.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Installo.Core.Tests" />
+  </ItemGroup>
+
+</Project>

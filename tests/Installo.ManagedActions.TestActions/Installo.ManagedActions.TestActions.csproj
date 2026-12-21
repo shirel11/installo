@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sample .NET custom actions used by the Installo.Core tests (packed into test MSIs and run through the native host). Not shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Installo.ManagedActions\Installo.ManagedActions.csproj" />
+  </ItemGroup>
+
+</Project>

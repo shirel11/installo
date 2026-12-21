@@ -150,7 +150,9 @@ public static partial class NativeCustomActions
     public static IReadOnlyList<string> ExportedFunctionNames { get; } =
         [.. Features.SelectMany(f => new[] { $"Installo_{f.Name}Schedule", $"Installo_{f.Name}Execute", $"Installo_{f.Name}Rollback" }),
             .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport, InheritInstallDirExport,
-            ChecksExport, StepExecuteExport, StepRollbackExport, .. StepScheduleExports];
+            ChecksExport, StepExecuteExport, StepRollbackExport, .. StepScheduleExports,
+            .. Enumerable.Range(1, PackagePlanner.ManagedImmediateSlots).Select(PackagePlanner.ManagedImmediateExport),
+            PackagePlanner.ManagedScheduleExport, PackagePlanner.ManagedDeferredExport];
 
     /// <summary>
     /// Finds the built DLL for a package platform. Search order: <c>%INSTALLO_NATIVE_CA_DIR%\&lt;platform&gt;</c>,

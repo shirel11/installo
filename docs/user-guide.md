@@ -574,6 +574,7 @@ Everything the installer changes on the computer besides copying files. All of i
 | **Scheduled tasks** | Tasks from a Task Scheduler XML file. | `scheduledTasks` |
 | **Permissions** | Who may read, write or run what: simple levels, detailed rights or SDDL, with warnings for dangerous grants. | `permissions` |
 | **Config files and scripts** | Edits to installed JSON or XML files, and scripts run at install, uninstall or repair. | `configEdits`, `scripts` |
+| **Custom actions** (advanced) | Your own code: a native DLL function, a stored program, a C# method, or a property or directory setter. See [Custom actions](custom-actions.md). | `customActions` |
 | **Drivers** | Device drivers installed with `pnputil`. | `drivers` |
 | **Upgrades and properties** | How new versions replace old ones, and installer properties. | `upgrade`, `properties` |
 | **IIS** (advanced) | Application pools and sites. | `iis` |

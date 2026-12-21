@@ -237,6 +237,18 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
+| <a id="ins1360"></a>`INS1360` | Error | A `customActions` entry does not set exactly one of `dll`, `exe`, `dotnet`, `setProperty`, `setDirectory`. |
+| <a id="ins1361"></a>`INS1361` | Error | A custom action `id` is missing, not a valid action name, longer than 60 characters, starts with the reserved `Installo`, or is used twice. Also an invalid `setProperty` or `setDirectory` name. |
+| <a id="ins1362"></a>`INS1362` | Error | A key does not fit the kind: `dll` and `dotnet` need `entry`, the setters need `value`, `exe` takes `arguments`; or `arguments` has a control character. |
+| <a id="ins1363"></a>`INS1363` | Error | `setProperty` and `setDirectory` actions are always immediate. |
+| <a id="ins1364"></a>`INS1364` | Error | `sequence: ui` or `both` on an action that is not immediate. |
+| <a id="ins1365"></a>`INS1365` | Error | `before` and `after` are both set, name an invalid action, the action itself, an action that is not in the sequence table, or put a deferred action outside InstallInitialize to InstallFinalize. Also a `setDirectory` of an unknown directory. |
+| <a id="ins1366"></a>`INS1366` | Error | `customActions[].when` is empty, repeats a value, has an unknown value, or lists both `install` and `upgrade`. |
+| <a id="ins1367"></a>`INS1367` | Error | `customActions[].condition` is not a well formed MSI condition. |
+| <a id="ins1368"></a>`INS1368` | Error | `entry` is not a valid export name (`dll`) or not `Namespace.Type.Method` (`dotnet`). |
+| <a id="ins1369"></a>`INS1369` | Error | `data` or `impersonate` on an immediate action: they are for deferred, rollback and commit actions. |
+| <a id="ins1370"></a>`INS1370` | Error | The file of a `dll`, `exe` or `dotnet` action has an invalid path or the wrong extension. |
+| <a id="ins1371"></a>`INS1371` | Error | `dotnetVersion` on an action that is not `dotnet`, or lower than 8. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -412,6 +424,14 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3262"></a>`INS3262` | Error | `upgrade.replace: changed` with an uninstall script that has `duringUpgrade: true`: the old product is removed after the new version is installed, so the script would run after the new files exist. |
 | <a id="ins3263"></a>`INS3263` | Error | `upgrade.replace: changed` with an `instrumentation` item that has `duringUpgrade: true`: the old product would unregister what the new version just registered. |
 | <a id="ins3264"></a>`INS3264` | Warning | The native custom action DLL was not found, so an upgrade installs into the default folder in classic dialogs and silent installs instead of the folder of the installed version (the modern UI is not affected). |
+| <a id="ins3360"></a>`INS3360` | Error | The file of a `dll`, `exe` or `dotnet` custom action does not exist. |
+| <a id="ins3361"></a>`INS3361` | Error | A `dll` custom action is not a valid native DLL, is a .NET assembly (use `dotnet`), has another architecture than the package, or does not export `entry`. |
+| <a id="ins3362"></a>`INS3362` | Error | A `dotnet` custom action needs the native custom action DLL or the managed host `Installo.ManagedActions.dll`, and one of them was not found. |
+| <a id="ins3363"></a>`INS3363` | Error | A custom action value, arguments or condition is longer than the 255 characters the MSI tables allow. |
+| <a id="ins3364"></a>`INS3364` | Error | More than 32 immediate `dotnet` custom actions. |
+| <a id="ins3365"></a>`INS3365` | Error | A `dotnet` custom action is not a .NET assembly, targets .NET Framework, or has an invalid `.runtimeconfig.json`. |
+| <a id="ins3366"></a>`INS3366` | Error | The folder of a `dotnet` custom action packs to more than 16 MB. |
+| <a id="ins3367"></a>`INS3367` | Error | The `before`/`after` references of custom actions form a cycle, or there is no free sequence number next to the neighbour. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -487,6 +507,10 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4250"></a>`INS4250` | Warning | The product has `updates` but no `signing` section, so the updater cannot check the Authenticode signature of the downloaded MSI. Only the feed signature and the SHA-256 protect it. |
 | <a id="ins4251"></a>`INS4251` | Warning | The updater files are packaged as found; this build does not sign them. Ship a signed updater build. |
 | <a id="ins4252"></a>`INS4252` | Warning | The package can be installed per user, so the updater and its configuration sit in a folder the user can write to. |
+| <a id="ins4360"></a>`INS4360` | Info | The prerequisite for the .NET runtime that `dotnet` custom actions need was added to the bundle. |
+| <a id="ins4361"></a>`INS4361` | Warning | A deferred custom action runs as LocalSystem in a per-user package. Set `impersonate: true`. |
+| <a id="ins4363"></a>`INS4363` | Info | A deferred custom action has no rollback action in the package, so its changes stay when a later step fails. |
+| <a id="ins4364"></a>`INS4364` | Warning | `dotnet` custom actions need the .NET runtime, but no bundle is built, so nothing installs it. |
 
 Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
 

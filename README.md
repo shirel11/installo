@@ -29,7 +29,7 @@ MSI is the format IT departments trust, but authoring it usually means WiX XML, 
 |---|---|
 | **Authoring** | YAML with a JSON Schema, line-numbered `INSxxxx` diagnostics with "did you mean" hints, variables, assets and translatable texts, profiles per environment, templates for common app types, import from WiX, Inno Setup, Visual Studio setup projects and MSI, and repackaging of any `setup.exe`. |
 | **Installo Studio** | A desktop app, a VS Code extension and a Visual Studio extension. Forms for every section, a WYSIWYG screen designer, a **flow board** for the path through the screens, Problems panel with quick fixes, command palette, English and Hebrew interface. |
-| **What gets installed** | Files with globs and exclusions, optional features, shortcuts, file types, URL protocols and context menus, services, registry, environment, firewall, URL reservations, scheduled tasks, permissions, config file edits, scripts, drivers, COM, IIS, SQL, fonts, certificates, ETW and performance counters, merge modules, multiple instances. All declarative, with rollback. |
+| **What gets installed** | Files with globs and exclusions, optional features, shortcuts, file types, URL protocols and context menus, services, registry, environment, firewall, URL reservations, scheduled tasks, permissions, config file edits, scripts, custom actions (native or C#), drivers, COM, IIS, SQL, fonts, certificates, ETW and performance counters, merge modules, multiple instances. All declarative, with rollback. |
 | **Installer experience** | A modern native UI inside the MSI (light and dark, per-monitor DPI, right to left, eleven languages) with a classic fallback. Custom pages with typed fields and validation, rules on screens, footer buttons, different screens for a new install and an upgrade. |
 | **Checks and install steps** | Checks that stop a wrong choice before anything changes (folder contains, free space, port, address, script), and steps that copy a folder the user chose, create folders, write files, run programs or close an app, removed again on uninstall. |
 | **Prerequisites** | A `setup.exe` bootstrapper that installs .NET, VC++, WebView2, the Windows App SDK or your own installers first, with detection rules and pinned hashes. System requirements with clear messages. |
@@ -144,10 +144,10 @@ A short, factual overview; check the vendors for current details.
 | Upgrade safety checks | Upgrade Guard | Manual | See vendor | Manual |
 | Modern UI without code | Yes | Custom work | Themes | Basic dialogs |
 | Sandbox lifecycle test | `installo test` | Manual | Manual | Manual |
-| Managed custom actions | No | Yes | Yes | Limited |
+| Managed custom actions | Yes, C# out of process (.NET 8+) | Yes | Yes | Limited |
 | Maturity | Pre-1.0 | Established | Established | Established |
 
-Choose Installo for a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need managed custom actions or a fully customizable multi-package bootstrapper today.
+Choose Installo for a small, readable, versionable definition, safe upgrades and a CI-friendly build. Choose another tool when you need a fully customizable multi-package bootstrapper today.
 
 ## Status
 
@@ -155,7 +155,7 @@ Pre-1.0 and not yet released: no NuGet package, installer or editor extension to
 
 - **Working and covered by tests:** parsing and linting, the MSI builder, ICE validation, the Upgrade Guard, signing, outputs, system changes, the modern UI, custom pages, checks and steps, prerequisites and `setup.exe`, the Sandbox test, `installo log`, `installo doctor`, `installo serve`, and the Studio web UI with unit and accessibility tests.
 - **Not verified by CI:** the Sandbox test and repackaging need Windows Sandbox, which hosted runners do not have. The VS Code and Visual Studio hosts have unit tests but no end-to-end tests in CI.
-- **Not available:** managed custom actions. Transforms and patches are newer and less proven than the core build.
+- **Newer and less proven than the core build:** custom actions (the C# ones are tested in a real Windows Installer session, not yet in a full install), transforms and patches.
 
 ## Contributing
 
