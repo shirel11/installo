@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Nodes;
 using Installo.Studio.Theming;
 
@@ -51,6 +51,20 @@ internal static class HostMessages
             ["type"] = "notification",
             ["method"] = method,
             ["params"] = parameters is { } p ? JsonNode.Parse(p.GetRawText()) : null,
+        }.ToJsonString();
+
+    /// <summary>The commands this host runs for the web UI's command bar, its auto save setting and the recent projects (newest first).</summary>
+    public static string HostState(IEnumerable<string> commands, bool autoSave, IEnumerable<string> recent) =>
+        new JsonObject
+        {
+            ["type"] = "notification",
+            ["method"] = "installo/hostState",
+            ["params"] = new JsonObject
+            {
+                ["commands"] = new JsonArray(commands.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
+                ["autoSave"] = autoSave,
+                ["recent"] = new JsonArray(recent.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()),
+            },
         }.ToJsonString();
 
     private static JsonObject ThemeNode(ThemeMessage theme)

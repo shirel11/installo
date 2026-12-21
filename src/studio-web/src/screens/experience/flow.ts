@@ -1,10 +1,10 @@
 // Pure model of the installer flow shown on the Experience screen: which screens exist, in which order and why.
 import { str } from "../../doc/model";
 
-export type FieldType = "text" | "password" | "number" | "port" | "path" | "choice" | "checkbox" | "url" | "email";
+export type FieldType = "text" | "multiline" | "password" | "number" | "port" | "path" | "choice" | "checkbox" | "url" | "email";
 
 /** Field types the schema supports (`pageField.type`). */
-export const FIELD_TYPES: readonly FieldType[] = ["text", "password", "number", "port", "path", "choice", "checkbox", "url", "email"];
+export const FIELD_TYPES: readonly FieldType[] = ["text", "multiline", "password", "number", "port", "path", "choice", "checkbox", "url", "email"];
 
 export interface PageFieldModel {
   index: number;
@@ -17,12 +17,30 @@ export interface PageFieldModel {
   defaultValue: string | number | boolean | undefined;
 }
 
+/** In which flow a screen is shown (`flow:` of a screen or page): both (the default), a new install only, or an upgrade only. */
+export type FlowMode = "both" | "install" | "upgrade";
+export const FLOW_MODES: readonly FlowMode[] = ["both", "install", "upgrade"];
+
+/** The flow a screen map says; anything but `install` and `upgrade` is `both`. */
+export const flowOf = (o: unknown): FlowMode => {
+  const v = isObj(o) ? o.flow : undefined;
+  return v === "install" || v === "upgrade" ? v : "both";
+};
+
+/** The standard screens that take `flow:` (not progress, finish, fail, cancel or maintenance). Custom pages always do. The features screen takes it too, but it is edited with the files. */
+export const FLOW_SCREENS: readonly string[] = ["welcome", "license", "folder", "ready"];
+
+/** True when a screen with this flow is part of the flow the person previews. */
+export const inFlow = (mode: FlowMode, view: "install" | "upgrade"): boolean => mode === "both" || mode === view;
+
 export interface CustomPage {
   index: number;
   id: string;
   title: string;
   description: string;
   when: string;
+  /** In which flow the page is shown. */
+  flow: FlowMode;
   fields: PageFieldModel[];
   /** The page mapping as the document holds it (blocks, actions and anything else). */
   raw: Record<string, unknown>;
@@ -53,7 +71,7 @@ export function readPages(raw: Record<string, unknown>): CustomPage[] {
   return list.map((p, index) => {
     const o = isObj(p) ? p : {};
     const fields = (Array.isArray(o.fields) ? o.fields : []).map((f, fi) => readField(f, fi));
-    return { index, id: str(o.id), title: str(o.title), description: str(o.description), when: str(o.when), fields, raw: o };
+    return { index, id: str(o.id), title: str(o.title), description: str(o.description), when: str(o.when), flow: flowOf(o), fields, raw: o };
   });
 }
 

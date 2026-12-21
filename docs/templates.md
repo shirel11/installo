@@ -24,6 +24,6 @@ installo init --template service --name "Acme Agent" --manufacturer "Acme" --exe
 
 Notes:
 
-- Prerequisites make Installo build a `setup.exe` next to the MSI. Remove the section when you publish self-contained or link statically.
+- Prerequisites are only listed; a `setup.exe` is built next to the MSI only when you add `bundle: { enabled: true }`. Remove the section when you publish self-contained or link statically.
 - The ASP.NET Core Hosting Bundle and IIS itself must be on the server for `aspnetcore-iis` (see [iis.md](iis.md)).
 - The VSTO runtime is not in the prerequisite catalog. Add a custom prerequisite or rely on Office. The template registers the add-in for Excel; change `Excel` in the key for Word, Outlook or PowerPoint.

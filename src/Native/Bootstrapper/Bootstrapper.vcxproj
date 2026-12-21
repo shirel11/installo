@@ -84,6 +84,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Chain.cpp" />
     <ClCompile Include="Container.cpp" />
     <ClCompile Include="Crypto.cpp" />
     <ClCompile Include="Detect.cpp" />

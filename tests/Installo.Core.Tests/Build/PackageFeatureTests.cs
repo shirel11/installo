@@ -151,6 +151,41 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     }
 
     [BothNativeDllsFact]
+    public void ModernStyle_AnIcoLogoIsConvertedToPng_AndAnUnsupportedTypeListsTheSupportedOnes()
+    {
+        var png = Convert.FromBase64String(Png);
+        using var ico = new MemoryStream();
+        using (var w = new BinaryWriter(ico, Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write((ushort)0);
+            w.Write((ushort)1);
+            w.Write((ushort)1);
+            w.Write((byte)1);
+            w.Write((byte)1);
+            w.Write((ushort)0);
+            w.Write((ushort)1);
+            w.Write((ushort)32);
+            w.Write(png.Length);
+            w.Write(22);
+            w.Write(png);
+        }
+
+        Directory.CreateDirectory(Path.Combine(Project, "brand"));
+        File.WriteAllBytes(Path.Combine(Project, "brand", "logo.ico"), ico.ToArray());
+        File.WriteAllText(Path.Combine(Project, "brand", "logo.gif"), "gif");
+
+        var msi = BuildOk(NewProject(p => p with { Product = p.Product with { Icon = @"brand\logo.ico" }, Ui = new UiSpec(UiStyle.Modern, @"brand\logo.ico") })).OutputPath!;
+        Assert.StartsWith("\u0089PNG", ReadStream(msi, "MsiEmbeddedUI", "FileName", "logo.png", Encoding.Latin1), StringComparison.Ordinal);
+        // the product icon travels as it is, for the window and the taskbar of the installer
+        Assert.Equal(ico.Length, ReadStream(msi, "MsiEmbeddedUI", "FileName", "icon.ico", Encoding.Latin1).Length);
+
+        var gif = Build(NewProject(p => p with { Ui = new UiSpec(UiStyle.Modern, @"brand\logo.gif") }), "gif.msi");
+        var error = Assert.Single(Errors(gif), d => d.Code == BuildCodes.InvalidUiResource);
+        Assert.Contains(".ico", error.Message);
+        Assert.Contains(".bmp", error.Message);
+    }
+
+    [BothNativeDllsFact]
     public void Languages_EmbedOneStringsResourcePerLanguageAndAListInOneMsi()
     {
         var project = NewProject(p => p with
@@ -250,10 +285,13 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
     // ---------------------------------------------------------------- native custom actions
 
     [Fact]
-    public void NoNativeFeature_AddsNoBinaryOrCustomTables()
+    public void NoNativeFeature_AddsNoCustomTablesAndOnlyTheInheritInstallDirAction()
     {
+        // A major upgrade package embeds the DLL for the action that proposes the folder of the installed version (when the DLL is built),
+        // but no feature table and no scheduler, rollback, execute or commit action.
         var msi = BuildOk(NewProject()).OutputPath!;
-        Assert.DoesNotContain(Query(msi, "SELECT `Name` FROM `Binary`", 1), b => b[0] == NativeCustomActions.BinaryName);
+        var actions = Query(msi, "SELECT `Action` FROM `CustomAction` WHERE `Source` = '" + NativeCustomActions.BinaryName + "'", 1);
+        Assert.All(actions, a => Assert.Equal(NativeCustomActions.InheritInstallDirAction, a[0]));
         Assert.False(MsiHasTable(msi, "InstalloFirewall"));
         Assert.False(MsiHasTable(msi, "MsiLockPermissionsEx"));
     }
@@ -287,6 +325,24 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.Contains(Query(msi, "SELECT `Feature_`, `Component_` FROM `FeatureComponents`", 2), r => r[0] == "Main" && r[1] == component[0]);
 
         AssertNativeScaffold(msi, "Firewall");
+    }
+
+    [NativeCaFact]
+    public void Firewall_BlockIcmpAndServiceRulesReachTheTable()
+    {
+        var project = NewProject(p => p with
+        {
+            Firewall =
+            [
+                new FirewallSpec("Test ping", Protocol: "icmpv4", Action: "block", IcmpTypes: "8:*", InterfaceTypes: "lan,remoteAccess"),
+                new FirewallSpec("Test svc", Port: "443", Service: "AcmeSvc", LocalAddresses: "LocalSubnet", EdgeTraversal: true),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var rules = Query(msi, "SELECT `Name`, `Protocol`, `Action`, `IcmpTypes`, `Service`, `LocalAddresses`, `InterfaceTypes`, `EdgeTraversal` FROM `InstalloFirewall`", 8);
+        Assert.Equal("ICMPv4|Block|8:*|||Lan,RemoteAccess|No", string.Join("|", rules.Single(r => r[0] == "Test ping")[1..]));
+        Assert.Equal("TCP|Allow||AcmeSvc|LocalSubnet|All|Yes", string.Join("|", rules.Single(r => r[0] == "Test svc")[1..]));
     }
 
     private static void AssertNativeScaffold(string msi, string feature)
@@ -409,6 +465,27 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.Equal(xml[1], xmlRow[3]);
         AssertNativeScaffold(msi, "JsonEdit");
         AssertNativeScaffold(msi, "XmlEdit");
+    }
+
+    [NativeCaFact]
+    public void ConfigEdits_ActionAndNamespacesReachTheTables()
+    {
+        WriteProjectFile(@"app\app.config", "<configuration><a b=\"1\"/></configuration>");
+        var project = NewProject(p => p with
+        {
+            ConfigEdits =
+            [
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Urls", "http://x", Action: "add"),
+                new ConfigEditSpec("app.config", ConfigFormat.Xml, "/p:configuration/p:a", "", Action: "remove",
+                    Namespaces: new Dictionary<string, string> { ["p"] = "urn:a", ["q"] = "urn:b" }),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        Assert.Equal("Add", Query(msi, "SELECT `Action` FROM `InstalloJsonEdit`", 1).Single()[0]);
+        var xml = Query(msi, "SELECT `Action`, `Namespaces` FROM `InstalloXmlEdit`", 2).Single();
+        Assert.Equal("Remove", xml[0]);
+        Assert.Equal("p=urn:a;q=urn:b", xml[1]);
     }
 
     [NativeCaFact]

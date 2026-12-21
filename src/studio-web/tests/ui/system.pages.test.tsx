@@ -231,7 +231,7 @@ describe("Firewall and network page", () => {
     expect(screen.getByText(/No URL reservations yet/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add a firewall rule" }));
     const card = await group("Rule 1");
-    expect(await within(card).findByText("A rule needs a program, a port, or both.")).toBeInTheDocument();
+    expect(await within(card).findByText("A rule needs a program, a port, a service, an ICMP protocol or remote addresses.")).toBeInTheDocument();
     await fill(card, /^Rule name/, "Acme web");
     await fill(await group("Acme web"), /^Port/, "8080");
     const rule = await group("Acme web");
@@ -451,6 +451,25 @@ describe("Upgrades and properties page", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /older version/ }));
     await waitFor(() => expect(docOf(h.text()).has(["upgrade", "allowDowngrade"])).toBe(false));
     expect(docOf(h.text()).get(["upgrade", "baseline"])).toBe("releases\\Acme-1.0.0.msi");
+  });
+
+  it("chooses what an upgrade replaces: default all files, changed writes the key, back removes it", async () => {
+    const h = await renderWithStub(PROJECT("files: [a/]\n"));
+    await open(h, "upgrades");
+    const select = (await screen.findByRole("combobox", { name: /When upgrading, replace/ })) as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe("All files (remove the old version first)");
+    await userEvent.selectOptions(select, "Only files that changed");
+    await waitFor(() => expect(docOf(h.text()).get(["upgrade"])).toEqual({ replace: "changed" }));
+    await userEvent.selectOptions(select, "All files (remove the old version first)");
+    await waitFor(() => expect(docOf(h.text()).has(["upgrade", "replace"])).toBe(false));
+  });
+
+  it("shows replace: changed as selected and warns when combined with allowDowngrade", async () => {
+    const h = await renderWithStub(PROJECT("files: [a/]\nupgrade:\n  replace: changed\n  allowDowngrade: true\n"));
+    await open(h, "upgrades");
+    const select = (await screen.findByRole("combobox", { name: /When upgrading, replace/ })) as HTMLSelectElement;
+    expect(select.selectedOptions[0]?.textContent).toBe("Only files that changed");
+    expect(screen.getByText(/cannot be combined with installing an older version/)).toBeInTheDocument();
   });
 
   it("adds, renames, edits and removes a property; refuses bad and taken names; keeps comments", async () => {

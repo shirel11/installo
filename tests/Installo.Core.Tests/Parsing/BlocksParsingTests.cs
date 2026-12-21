@@ -263,8 +263,107 @@ public sealed class BlocksParsingTests : IDisposable
     }
 
     [Fact]
-    public void FieldOnAScreenWithoutInputs_Ins1068() =>
-        AssertError("ui:\n  screens:\n    finish:\n      blocks:\n        - field: { id: A }", PageParseCodes.FieldNotAllowedHere, 12);
+    public void FieldOnTheProgressScreen_Ins1068() =>
+        AssertError("ui:\n  screens:\n    progress:\n      blocks:\n        - part: progressBar\n        - field: { id: A }", PageParseCodes.FieldNotAllowedHere, 13);
+
+    [Fact]
+    public void FieldOnTheProgressScreen_MessageSaysWhy()
+    {
+        var d = Single(Parse("ui:\n  screens:\n    progress:\n      blocks:\n        - part: progressBar\n        - field: { id: A }"), PageParseCodes.FieldNotAllowedHere);
+        Assert.Contains("nobody can type", d.Message);
+    }
+
+    [Fact]
+    public void FieldOnTheFeaturesScreen_Ins1068() =>
+        AssertError("ui:\n  screens:\n    features:\n      blocks:\n        - part: featureList\n        - field: { id: A }", PageParseCodes.FieldNotAllowedHere, 13);
+
+    [Theory]
+    [InlineData("finish", "")]
+    [InlineData("fail", "")]
+    [InlineData("cancel", "")]
+    [InlineData("maint", "        - part: maintenanceOptions\n")]
+    public void FieldsOnTheMaintenanceAndResultScreensAreAllowedAndBecomeScreenFields(string screen, string required)
+    {
+        var r = Parse($"ui:\n  screens:\n    {screen}:\n      blocks:\n{required}        - field: {{ id: RESULT_{screen.ToUpperInvariant()}, type: checkbox, label: Send a report }}");
+        Assert.Empty(r.Diagnostics);
+        var field = Assert.Single(BlockWalker.Flatten(r.Project!.Ui.Screens!.Single().Blocks!), b => b.Kind == BlockKind.Field).Field!;
+        Assert.Equal(FieldType.Checkbox, field.Type);
+    }
+
+    [Theory]
+    [InlineData("finish", "")]
+    [InlineData("maint", "        - part: maintenanceOptions\n")]
+    public void ActionOnTheMaintenanceAndResultScreens_Ins1068(string screen, string required)
+    {
+        var d = Single(Parse($"ui:\n  screens:\n    {screen}:\n      blocks:\n{required}        - action: {{ label: Go, run: test-port }}"), PageParseCodes.FieldNotAllowedHere);
+        Assert.Contains("Actions fit only on", d.Message);
+    }
+
+    [Fact]
+    public void WelcomeHeroParts_AreParsedInAnyOrder()
+    {
+        var r = Parse("ui:\n  screens:\n    welcome:\n      blocks:\n        - part: logo\n        - part: title\n        - field: { id: W_OPT, type: checkbox, label: Opt in }\n        - part: subtitle\n        - part: hint");
+        Assert.Empty(r.Diagnostics);
+        var blocks = r.Project!.Ui.Screens!.Single().Blocks!;
+        Assert.Equal(["logo", "title", null, "subtitle", "hint"], blocks.Select(b => b.Part));
+    }
+
+    [Theory]
+    [InlineData("logo")]
+    [InlineData("title")]
+    [InlineData("subtitle")]
+    [InlineData("hint")]
+    public void WelcomeHeroPartOnAnotherScreen_Ins1065(string part) =>
+        AssertError($"ui:\n  screens:\n    ready:\n      blocks:\n        - part: {part}", PageParseCodes.InvalidPart, 12);
+
+    [Fact]
+    public void WelcomeHeroPartTwice_Ins1065() =>
+        AssertError("ui:\n  screens:\n    welcome:\n      blocks:\n        - part: hint\n        - part: hint", PageParseCodes.InvalidPart, 13);
+
+    [Fact]
+    public void LaunchAfterInstall_ShortFormIsAPathTickedByDefault()
+    {
+        var r = Parse("ui:\n  launchAfterInstall: bin/App.exe");
+        Assert.Empty(r.Diagnostics);
+        Assert.Equal("bin/App.exe", r.Project!.Ui.LaunchAfterInstall);
+        Assert.True(r.Project.Ui.LaunchChecked);
+        Assert.Null(r.Project.Ui.LaunchText);
+        Assert.Null(r.Project.Ui.LaunchWhen);
+        Assert.False(r.Project.Ui.LaunchCustomized);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_ObjectFormCanStartUnticked()
+    {
+        var r = Parse("properties:\n  OPEN_APP: '0'\nui:\n  launchAfterInstall:\n    path: bin/App.exe\n    checked: false\n    text: Open the app now\n    when: OPEN_APP = 1");
+        Assert.Empty(r.Diagnostics);
+        var ui = r.Project!.Ui;
+        Assert.Equal("bin/App.exe", ui.LaunchAfterInstall);
+        Assert.False(ui.LaunchChecked);
+        Assert.Equal("Open the app now", ui.LaunchText);
+        Assert.Equal("OPEN_APP = 1", ui.LaunchWhen);
+        Assert.True(ui.LaunchCustomized);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_ObjectWithPathOnlyIsNotCustomized()
+    {
+        var r = Parse("ui:\n  launchAfterInstall: { path: bin/App.exe }");
+        Assert.Empty(r.Diagnostics);
+        Assert.True(r.Project!.Ui.LaunchChecked);
+        Assert.False(r.Project.Ui.LaunchCustomized);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_ObjectWithoutPathOrWithAnUnknownKey_IsAnError()
+    {
+        Assert.Contains(Parse("ui:\n  launchAfterInstall: { checked: false }").Diagnostics, d => d.Severity == Severity.Error && d.Code == ParseCodes.MissingField);
+        Assert.Contains(Parse("ui:\n  launchAfterInstall: { path: a.exe, tick: no }").Diagnostics, d => d.Severity == Severity.Error);
+    }
+
+    [Fact]
+    public void LaunchAfterInstall_ConditionIsChecked() =>
+        AssertError("ui:\n  launchAfterInstall: { path: a.exe, when: \"A = = 1\" }", PageParseCodes.InvalidCondition, 9);
 
     [Fact]
     public void ActionOnAScreenWithoutInputs_Ins1068() =>
@@ -283,10 +382,10 @@ public sealed class BlocksParsingTests : IDisposable
         AssertError("pages:\n  - id: p\n    title: T\n    blocks:\n      - image: assets/missing.png", PageParseCodes.InvalidBlockResource, 12);
 
     [Fact]
-    public void ImageThatIsNotPng_Ins1069()
+    public void ImageOfAnUnsupportedType_Ins1069()
     {
-        File.WriteAllText(Path.Combine(_dir, "assets", "photo.jpg"), "x");
-        AssertError("pages:\n  - id: p\n    title: T\n    blocks:\n      - image: assets/photo.jpg", PageParseCodes.InvalidBlockResource, 12);
+        File.WriteAllText(Path.Combine(_dir, "assets", "photo.gif"), "x");
+        AssertError("pages:\n  - id: p\n    title: T\n    blocks:\n      - image: assets/photo.gif", PageParseCodes.InvalidBlockResource, 12);
     }
 
     [Fact]

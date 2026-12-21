@@ -1,12 +1,22 @@
 // IIS application pools, sites, applications and virtual directories through the IIS configuration API
 // (Microsoft.ApplicationHost.WritableAdminManager, ahadmin.h): the same API appcmd.exe and Microsoft.Web.Administration use, called in
 // process, so no command line is built and nothing a user typed can become part of a command.
-// Table InstalloIis: Iis, Component_, Kind (Pool|Site|App|VDir), Name, Path, PhysicalPath, AppPool, Bindings, Runtime, Pipeline, Identity,
-// Account, PasswordProperty, StartMode, IdleMinutes, RecycleMinutes, RecycleAt, Existing (Fail|Reuse).
+// Table InstalloIis: Iis, Component_, Kind (Pool|Site|App|VDir|Config), Name, Path, PhysicalPath, AppPool, Bindings, Runtime, Pipeline, Identity,
+// Account, PasswordProperty, StartMode, IdleMinutes, RecycleMinutes, RecycleAt, Existing (Fail|Reuse), Section, Setting.
 //   Pool:  Name = pool name, the other pool columns apply.
 //   Site:  Name = site name, PhysicalPath = folder, AppPool, Bindings = "protocol|ip|port|host|thumbprint|store|sni;...".
 //   App:   Name = site name, Path = "/app", PhysicalPath, AppPool.
 //   VDir:  Name = site name, Path = "/dir" (below the root application of the site), PhysicalPath.
+//   Config: one setting of a configuration Section (an allow list: authentication, default document, compression, request filtering,
+//          handlers, modules, URL Rewrite rules) at the location Name + Path (site, or site and application), written into applicationHost.config.
+//          Setting is fields separated by '|' ('%' and '|' inside a field are written %25 and %7C):
+//            set|<element>|<attribute>=<value>                         sets an attribute of the section or of a child element (a/b).
+//            add|<element>|<item>|<end or first>|<key>=<value>|...     adds a collection item unless one with that key exists. A name a/b sets an
+//                                                                        attribute of a child element of the item; a/#n/b one of the n-th new
+//                                                                        "add" item of the child collection a (rewrite rule conditions).
+//          Install: a set remembers the value it replaced (protected product key), an add marks the item as created by this product. A repair
+//          leaves settings this product made alone (an administrator may have tuned them). Uninstall: a set value that is still the one this
+//          product wrote gets the old value back (or is cleared when the old value was inherited); an added item is deleted.
 // Ownership: the registry value HKLM\SOFTWARE\Installo\Products\<ProductCode>\Iis\<kind|name> says "this product created that object". An
 // uninstall removes only objects with that value, so something that existed before the install (existing: reuse) is never removed. An
 // object that exists without the value makes an install fail unless Existing is Reuse.
@@ -209,6 +219,19 @@ public:
     ComPtr<IAppHostElement> Section(const wchar_t* name) {
         ComPtr<IAppHostElement> section;
         Check(manager_->GetAdminSection(Bstr(name), Bstr(kApplicationHost), &section), std::wstring(L"Could not read the IIS section ") + name);
+        return section;
+    }
+
+    // The section as seen at a location ("Site" or "Site/app"; "" is the server level). Writing to it writes a <location> in applicationHost.config.
+    ComPtr<IAppHostElement> SectionAt(const std::wstring& name, const std::wstring& location) {
+        ComPtr<IAppHostElement> section;
+        const std::wstring path = location.empty() ? std::wstring(kApplicationHost) : std::wstring(kApplicationHost) + L"/" + location;
+        const HRESULT hr = manager_->GetAdminSection(Bstr(name), Bstr(path), &section);
+        if (FAILED(hr)) {
+            const bool rewrite = name.rfind(L"system.webServer/rewrite/", 0) == 0;
+            FailHr(L"Could not read the IIS section " + name + (rewrite ? L" (URL Rewrite rules need the IIS URL Rewrite module, which is not installed)" : L""), hr);
+        }
+
         return section;
     }
 
@@ -731,7 +754,15 @@ void Create(Config& config, const Item& item, const Record& r, const std::wstrin
     }
 }
 
+void ApplySetting(MSIHANDLE h, const Record& r);
+void UndoSetting(MSIHANDLE h, const Record& r);
+
 void Apply(MSIHANDLE h, const Record& r) {
+    if (r.Get(L"Kind") == L"Config") {
+        ApplySetting(h, r);
+        return;
+    }
+
     const Item item = ReadItem(r);
     const std::wstring state = journal::PathFor(r, L"state");
     const std::wstring productCode = r.Get(L"ProductCode");
@@ -784,6 +815,11 @@ void Apply(MSIHANDLE h, const Record& r) {
 }
 
 void Undo(MSIHANDLE h, const Record& r) {
+    if (r.Get(L"Kind") == L"Config") {
+        UndoSetting(h, r);
+        return;
+    }
+
     std::string state;
     if (!journal::Read(journal::PathFor(r, L"state"), state)) {
         return;
@@ -812,10 +848,269 @@ void Undo(MSIHANDLE h, const Record& r) {
     }
 }
 
-// Rank of a record in execution order: pools first, then sites, applications and virtual directories (reversed when removing).
+// ---------------------------------------------------------------- settings (Kind Config)
+
+constexpr const wchar_t* kSettingsKey = L"IisSettings";  // previous values of set settings, below the protected product key
+
+std::wstring LocationOf(const Record& r) {
+    const std::wstring site = r.Require(L"Name");
+    if (!IsNameText(site)) {
+        Fail(L"The IIS site name '" + site + L"' is not valid.");
+    }
+
+    const std::wstring path = r.Get(L"Path");
+    if (path.empty() || path == L"/") {
+        return site;
+    }
+
+    if (!IsPathText(path)) {
+        Fail(L"The IIS path '" + path + L"' is not valid (it starts with '/', for example /acme).");
+    }
+
+    return site + path;
+}
+
+// "site/app" to "site", "site" to "" (the server level).
+std::wstring ParentLocation(const std::wstring& location) {
+    const size_t slash = location.rfind(L'/');
+    return slash == std::wstring::npos ? L"" : location.substr(0, slash);
+}
+
+std::wstring OwnerOf(const Setting& s, const std::wstring& location) {
+    const std::wstring& first = s.values.front().first;
+    return Lower(L"cfg|" + location + L"|" + s.section + L"|" + s.element + L"|" + (s.op == L"set" ? L"@" + first : s.values.front().second));
+}
+
+ComPtr<IAppHostElement> Navigate(IAppHostElement* start, const std::wstring& path) {
+    ComPtr<IAppHostElement> current = start;
+    if (!path.empty()) {
+        for (const std::wstring& name : Split(path, L'/')) {
+            current = Child(current.Get(), name.c_str());
+        }
+    }
+
+    return current;
+}
+
+void ClearValue(IAppHostElement* element, const std::wstring& name) {
+    ComPtr<IAppHostProperty> property;
+    Check(element->GetPropertyByName(Bstr(name), &property), L"Could not find the IIS setting " + name);
+    Check(property->Clear(), L"Could not clear the IIS setting " + name);
+}
+
+// Puts back the value a set setting replaced: cleared when that value is what the location inherits, so the location follows its parent again.
+void RestoreValue(Config& config, const Setting& s, const std::wstring& location, const std::wstring& previous) {
+    const std::wstring& name = s.values.front().first;
+    const ComPtr<IAppHostElement> element = Navigate(config.SectionAt(s.section, location).Get(), s.element);
+    const ComPtr<IAppHostElement> parent = Navigate(config.SectionAt(s.section, ParentLocation(location)).Get(), s.element);
+    if (EqualsIgnoreCase(Get(parent.Get(), name.c_str()), previous)) {
+        ClearValue(element.Get(), name);
+    } else {
+        Set(element.Get(), name.c_str(), previous);
+    }
+}
+
+ComPtr<IAppHostElementCollection> ItemsOf(Config& config, const Setting& s, const std::wstring& location) {
+    return CollectionOf(Navigate(config.SectionAt(s.section, location).Get(), s.element).Get());
+}
+
+int FindItem(IAppHostElementCollection* items, const Setting& s) {
+    return FindIndex(items, s.values.front().first.c_str(), s.values.front().second);
+}
+
+void AddItem(Config& config, const Setting& s, const std::wstring& location) {
+    const ComPtr<IAppHostElementCollection> items = ItemsOf(config, s, location);
+    ComPtr<IAppHostElement> item;
+    Check(items->CreateNewElement(Bstr(s.itemName), &item), L"Could not create an IIS " + s.itemName + L" item");
+
+    // New items of child collections (a/#n), in the order they are first named; added to their collection after their attributes are set.
+    std::vector<std::pair<std::wstring, ComPtr<IAppHostElement>>> created;
+    std::vector<ComPtr<IAppHostElementCollection>> owners;
+    for (const auto& [name, value] : s.values) {
+        std::vector<std::wstring> parts = Split(name, L'/');
+        const std::wstring attribute = parts.back();
+        parts.pop_back();
+        ComPtr<IAppHostElement> current = item;
+        std::wstring prefix;
+        for (const std::wstring& part : parts) {
+            prefix += L"/" + part;
+            if (part[0] != L'#') {
+                current = Child(current.Get(), part.c_str());
+                continue;
+            }
+
+            const auto found = std::find_if(created.begin(), created.end(), [&](const auto& c) { return c.first == prefix; });
+            if (found != created.end()) {
+                current = found->second;
+                continue;
+            }
+
+            const ComPtr<IAppHostElementCollection> collection = CollectionOf(current.Get());
+            ComPtr<IAppHostElement> child;
+            Check(collection->CreateNewElement(Bstr(L"add"), &child), L"Could not create an IIS item");
+            created.emplace_back(prefix, child);
+            owners.push_back(collection);
+            current = child;
+        }
+
+        Set(current.Get(), attribute.c_str(), value);
+    }
+
+    for (size_t i = 0; i < created.size(); ++i) {
+        Check(owners[i]->AddElement(created[i].second.Get(), -1), L"Could not add an IIS item");
+    }
+
+    Check(items->AddElement(item.Get(), s.first ? 0 : -1), L"Could not add the IIS " + s.itemName + L" '" + s.values.front().second + L"'");
+}
+
+std::wstring Describe(const Setting& s, const std::wstring& location) {
+    const auto& [name, value] = s.values.front();
+    return s.op == L"set" ? s.section + (s.element.empty() ? L"" : L"/" + s.element) + L"@" + name + L" at '" + location + L"'"
+                          : s.section + L" item '" + value + L"' at '" + location + L"'";
+}
+
+void ApplySetting(MSIHANDLE h, const Record& r) {
+    const Setting s = ParseSetting(r.Require(L"Section"), r.Require(L"Setting"));
+    const std::wstring location = LocationOf(r);
+    const std::wstring owner = OwnerOf(s, location);
+    const std::wstring what = Describe(s, location);
+    const std::wstring state = journal::PathFor(r, L"state");
+    const std::wstring productCode = r.Get(L"ProductCode");
+    const bool removing = r.Get(L"Op") == L"remove";
+    if (removing && !IisPresent()) {
+        journal::Write(state, "none");
+        Unmark(productCode, owner);
+        propstore::DeleteValue(productCode, kSettingsKey, owner);
+        return;
+    }
+
+    const bool owned = Owned(productCode, owner);
+    if (removing && !owned) {
+        journal::Write(state, "none");
+        return;
+    }
+
+    if (!removing && owned) {
+        journal::Write(state, "none");
+        LogInfo(h, L"IIS setting " + what + L" was made by this product before and is left as it is.");
+        return;
+    }
+
+    Config config;
+    const auto& [name, value] = s.values.front();
+    if (s.op == L"set") {
+        const ComPtr<IAppHostElement> element = Navigate(config.SectionAt(s.section, location).Get(), s.element);
+        const std::wstring current = Get(element.Get(), name.c_str());
+        if (removing) {
+            std::wstring previous;
+            if (!propstore::ReadValue(productCode, kSettingsKey, owner, previous) || !EqualsIgnoreCase(current, value)) {
+                journal::Write(state, "none");
+                LogInfo(h, L"IIS setting " + what + L" was changed after the install and is left as it is.");
+            } else {
+                journal::Write(state, "reverted\n" + ToUtf8(previous));
+                RestoreValue(config, s, location, previous);
+                config.Commit();
+                LogInfo(h, L"IIS setting " + what + L" set back to '" + previous + L"'.");
+            }
+
+            propstore::DeleteValue(productCode, kSettingsKey, owner);
+            Unmark(productCode, owner);
+            return;
+        }
+
+        journal::Write(state, "set\n" + ToUtf8(current));
+        propstore::WriteValue(productCode, kSettingsKey, owner, current);
+        Set(element.Get(), name.c_str(), value);
+        config.Commit();
+        MarkOwned(productCode, owner);
+        LogInfo(h, L"IIS setting " + what + L" set to '" + value + L"'.");
+        return;
+    }
+
+    const ComPtr<IAppHostElementCollection> items = ItemsOf(config, s, location);
+    const int index = FindItem(items.Get(), s);
+    if (removing) {
+        if (index >= 0) {
+            journal::Write(state, "removed");
+            DeleteAt(items.Get(), index);
+            config.Commit();
+            LogInfo(h, L"IIS " + what + L" removed.");
+        } else {
+            journal::Write(state, "none");
+        }
+
+        Unmark(productCode, owner);
+        return;
+    }
+
+    if (index >= 0) {
+        journal::Write(state, "none");
+        LogInfo(h, L"IIS " + what + L" already exists and is left as it is.");
+        return;
+    }
+
+    journal::Write(state, "added");
+    AddItem(config, s, location);
+    config.Commit();
+    MarkOwned(productCode, owner);
+    LogInfo(h, L"IIS " + what + L" added.");
+}
+
+void UndoSetting(MSIHANDLE h, const Record& r) {
+    std::string journalText;
+    if (!journal::Read(journal::PathFor(r, L"state"), journalText)) {
+        return;
+    }
+
+    const size_t newline = journalText.find('\n');
+    const std::string state = journalText.substr(0, newline);
+    const std::wstring saved = newline == std::string::npos ? L"" : FromUtf8(journalText.substr(newline + 1));
+    const Setting s = ParseSetting(r.Require(L"Section"), r.Require(L"Setting"));
+    const std::wstring location = LocationOf(r);
+    const std::wstring owner = OwnerOf(s, location);
+    const std::wstring productCode = r.Get(L"ProductCode");
+    const std::wstring what = Describe(s, location);
+    if (state == "none") {
+        return;
+    }
+
+    Config config;
+    if (state == "set") {
+        RestoreValue(config, s, location, saved);
+        config.Commit();
+        propstore::DeleteValue(productCode, kSettingsKey, owner);
+        Unmark(productCode, owner);
+    } else if (state == "reverted") {
+        Set(Navigate(config.SectionAt(s.section, location).Get(), s.element).Get(), s.values.front().first.c_str(), s.values.front().second);
+        config.Commit();
+        propstore::WriteValue(productCode, kSettingsKey, owner, saved);
+        MarkOwned(productCode, owner);
+    } else if (state == "added") {
+        const ComPtr<IAppHostElementCollection> items = ItemsOf(config, s, location);
+        const int index = FindItem(items.Get(), s);
+        if (index >= 0) {
+            DeleteAt(items.Get(), index);
+            config.Commit();
+        }
+
+        Unmark(productCode, owner);
+    } else if (state == "removed") {
+        const ComPtr<IAppHostElementCollection> items = ItemsOf(config, s, location);
+        if (FindItem(items.Get(), s) < 0) {
+            AddItem(config, s, location);
+            config.Commit();
+        }
+
+        MarkOwned(productCode, owner);
+    }
+
+    LogInfo(h, L"rollback: IIS " + what + L" restored.");
+}
+
+// Rank of a record in execution order: pools first, then sites, applications, virtual directories and settings (reversed when removing).
 int Rank(const Record& record) {
     const std::wstring kind = record.Get(L"Kind");
-    int rank = kind == L"Pool" ? 1 : kind == L"Site" ? 2 : kind == L"App" ? 3 : 4;
+    int rank = kind == L"Pool" ? 1 : kind == L"Site" ? 2 : kind == L"App" ? 3 : kind == L"VDir" ? 4 : 5;
     if (record.Get(L"Op") == L"remove") {
         rank = 10 - rank;
     }
@@ -824,6 +1119,140 @@ int Rank(const Record& record) {
 }
 
 }  // namespace
+
+namespace {
+
+// The sections a Config row may change, and what may be done in each: the element paths of set settings, and the collections items may be
+// added to (element path, item element name).
+struct AllowedSection {
+    const wchar_t* section;
+    std::vector<std::wstring> setElements;
+    const wchar_t* collection;  // nullptr: no add
+    const wchar_t* itemName;
+};
+
+const std::vector<AllowedSection>& AllowedSections() {
+    static const std::vector<AllowedSection> sections = {
+        {L"system.webServer/security/authentication/anonymousAuthentication", {L""}, nullptr, nullptr},
+        {L"system.webServer/security/authentication/windowsAuthentication", {L""}, nullptr, nullptr},
+        {L"system.webServer/security/authentication/basicAuthentication", {L""}, nullptr, nullptr},
+        {L"system.webServer/defaultDocument", {L""}, L"files", L"add"},
+        {L"system.webServer/urlCompression", {L""}, nullptr, nullptr},
+        {L"system.webServer/security/requestFiltering", {L"requestLimits"}, nullptr, nullptr},
+        {L"system.webServer/handlers", {}, L"", L"add"},
+        {L"system.webServer/modules", {}, L"", L"add"},
+        {L"system.webServer/rewrite/rules", {}, L"", L"rule"},
+    };
+    return sections;
+}
+
+std::wstring Unescape(const std::wstring& field) {
+    std::wstring result;
+    for (size_t i = 0; i < field.size(); ++i) {
+        if (field[i] != L'%') {
+            result += field[i];
+            continue;
+        }
+
+        const std::wstring code = i + 2 < field.size() ? field.substr(i + 1, 2) : L"";
+        if (code == L"25") {
+            result += L'%';
+        } else if (EqualsIgnoreCase(code, L"7C")) {
+            result += L'|';
+        } else {
+            Fail(L"An IIS setting has a '%' that is not %25 or %7C.");
+        }
+
+        i += 2;
+    }
+
+    return result;
+}
+
+// Attribute names and element paths: letters and digits, '/' between parts, "#n" for a new item of a child collection.
+bool IsNamePath(const std::wstring& name) {
+    if (name.empty() || name.size() > 128) {
+        return false;
+    }
+
+    for (const std::wstring& part : Split(name, L'/')) {
+        if (part.empty()) {
+            return false;
+        }
+
+        const bool index = part[0] == L'#';
+        const size_t start = index ? 1 : 0;
+        if (part.size() == start) {
+            return false;
+        }
+
+        for (size_t i = start; i < part.size(); ++i) {
+            const wchar_t c = part[i];
+            const bool ok = index ? (c >= L'0' && c <= L'9') : ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9'));
+            if (!ok) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+}  // namespace
+
+Setting ParseSetting(const std::wstring& section, const std::wstring& setting) {
+    const auto& allowed = AllowedSections();
+    const auto entry = std::find_if(allowed.begin(), allowed.end(), [&](const AllowedSection& a) { return section == a.section; });
+    if (entry == allowed.end()) {
+        Fail(L"The IIS section '" + section + L"' cannot be changed by a package.");
+    }
+
+    std::vector<std::wstring> fields;
+    for (const std::wstring& field : Split(setting, L'|')) {
+        fields.push_back(Unescape(field));
+    }
+
+    Setting s;
+    s.section = section;
+    s.op = fields.empty() ? L"" : fields[0];
+    size_t first = 0;
+    if (s.op == L"set" && fields.size() == 3) {
+        s.element = fields[1];
+        if (std::find(entry->setElements.begin(), entry->setElements.end(), s.element) == entry->setElements.end()) {
+            Fail(L"The IIS section '" + section + L"' has no settings '" + s.element + L"' a package may set.");
+        }
+
+        first = 2;
+    } else if (s.op == L"add" && fields.size() >= 5) {
+        s.element = fields[1];
+        s.itemName = fields[2];
+        s.first = fields[3] == L"first";
+        if (entry->collection == nullptr || s.element != entry->collection || s.itemName != entry->itemName || (fields[3] != L"first" && fields[3] != L"end")) {
+            Fail(L"The IIS section '" + section + L"' has no collection '" + s.element + L"' of " + s.itemName + L" items a package may add to.");
+        }
+
+        first = 4;
+    } else {
+        Fail(L"The IIS setting of section '" + section + L"' is malformed.");
+    }
+
+    for (size_t i = first; i < fields.size(); ++i) {
+        const size_t equals = fields[i].find(L'=');
+        const std::wstring name = equals == std::wstring::npos ? L"" : fields[i].substr(0, equals);
+        const std::wstring value = equals == std::wstring::npos ? L"" : fields[i].substr(equals + 1);
+        if (!IsNamePath(name) || (i == first && name.find(L'/') != std::wstring::npos) || !IsSafeText(value)) {
+            Fail(L"The IIS setting of section '" + section + L"' has a malformed value '" + fields[i] + L"'.");
+        }
+
+        s.values.emplace_back(name, value);
+    }
+
+    if (s.values.front().second.empty() && s.op == L"add") {
+        Fail(L"An IIS " + s.itemName + L" item of section '" + section + L"' needs a value for its key '" + s.values.front().first + L"'.");
+    }
+
+    return s;
+}
 
 std::vector<Binding> ParseBindings(const std::wstring& text) {
     std::vector<Binding> result;
@@ -981,7 +1410,7 @@ UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{
         L"Iis", L"InstalloIis",
         {L"Iis", L"Component_", L"Kind", L"Name", L"Path", L"PhysicalPath", L"AppPool", L"Bindings", L"Runtime", L"Pipeline", L"Identity", L"Account",
-         L"PasswordProperty", L"StartMode", L"IdleMinutes", L"RecycleMinutes", L"RecycleAt", L"Existing"},
+         L"PasswordProperty", L"StartMode", L"IdleMinutes", L"RecycleMinutes", L"RecycleAt", L"Existing", L"Section", L"Setting"},
         L"InstalloIisExec", L"InstalloIisRollback", false};
     const UINT rc = RunSchedule(h, spec);
     if (rc != ERROR_SUCCESS) {

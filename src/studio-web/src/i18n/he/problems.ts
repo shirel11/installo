@@ -3,6 +3,10 @@ import type { StringKey } from "../en";
 
 export const heProblems: Partial<Record<StringKey, string>> = {
   "diag.original": "ההודעה המקורית",
+  "diag.filesShow": "הצגת {count|קובץ אחד|כל # הקבצים}",
+  "diag.filesHide": "הסתרת הקבצים",
+  "diag.files": "קבצים ({count})",
+  "diag.filesMore": "ועוד {count}, לא מפורטים",
   "diag.ice": "כלל אימות ICE של Microsoft לא התקיים. הפרטים בהודעה המקורית.",
   "yaml.at": "שורה {line}, עמודה {column}",
   "yaml.ALIAS_PROPS": "לכינוי (alias) אי אפשר להוסיף תגית או עוגן.",

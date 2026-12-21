@@ -1,15 +1,16 @@
 import { Button, ProgressBar, Spinner, Tooltip, makeStyles } from "@fluentui/react-components";
 import { CheckmarkCircle16Filled, CheckmarkCircle20Filled, DismissCircle20Filled, DocumentCheckmark20Regular, Open16Regular, ShieldCheckmark20Regular } from "@fluentui/react-icons";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { Screen, Section } from "../../components/layout";
-import { DiagnosticText } from "../../components/DiagnosticText";
+import { DiagnosticFiles, DiagnosticText } from "../../components/DiagnosticText";
 import { ProblemActions, WhyText } from "../../shell/ProblemExtras";
 import { canBuild, runValidate } from "../../state/buildRunner";
+import { runSandboxTest } from "../../state/sandboxRunner";
 import type { ServerDiagnostic } from "../../state/buildTypes";
 import { useStore, useStudio, useT } from "../../state/context";
-import type { Problem, Severity } from "../../state/problems";
-import { diagnosticToProblem, rpcMessage, useQuickFixes, type QuickFix } from "../../state/serverTools";
+import { buildProblemsStale, type Problem, type Severity } from "../../state/problems";
+import { diagnosticToProblem, useQuickFixes, type QuickFix } from "../../state/serverTools";
 import { space, typeScale } from "../../theme/tokens";
 import { formatDuration, formatTime, useSeverityIcon, useShared } from "./shared";
 
@@ -25,18 +26,6 @@ const useStyles = makeStyles({
 
 const baseName = (p: string): string => p.replace(/\\/g, "/").split("/").pop() ?? p;
 
-interface SandboxResult {
-  started?: boolean;
-  success?: boolean;
-  logsFolder?: string;
-  steps?: Array<{ name: string; exitCode?: number; succeeded?: boolean; log?: string }>;
-  leftovers?: string[];
-  error?: string;
-  diagnostics?: ServerDiagnostic[];
-}
-
-type TestState = { status: "idle" } | { status: "running"; message?: string } | { status: "done"; result: SandboxResult } | { status: "error"; message: string };
-
 /** One diagnostic: severity, code, message, and the three things you can do about it. */
 function DiagnosticRow({ problem, fixes, goTo }: { problem: Problem; fixes: readonly QuickFix[]; goTo: boolean }) {
   const t = useT();
@@ -45,7 +34,7 @@ function DiagnosticRow({ problem, fixes, goTo }: { problem: Problem; fixes: read
   const styles = useStyles();
   const icons = useSeverityIcon();
   const [why, setWhy] = useState(false);
-  const canGo = goTo && (problem.path !== undefined || problem.offset !== undefined);
+  const canGo = goTo && (problem.path !== undefined || problem.page !== undefined || problem.offset !== undefined);
   return (
     <li className={sh.row}>
       <span className={sh.icon} role="img" aria-label={t(`severity.${problem.severity}` as never)}>{icons[problem.severity]}</span>
@@ -58,11 +47,12 @@ function DiagnosticRow({ problem, fixes, goTo }: { problem: Problem; fixes: read
       <span className={sh.actions}>
         {canGo && (
           <Button size="small" appearance="subtle" onClick={() => store.goToProblem(problem)}>
-            {problem.path ? t("res.goToField") : t("res.showInYaml")}
+            {problem.path || problem.page ? t("res.goToField") : t("res.showInYaml")}
           </Button>
         )}
         <ProblemActions problem={problem} fixes={fixes} whyOpen={why} onWhy={() => setWhy(!why)} />
       </span>
+      <div className={styles.why}><DiagnosticFiles message={problem.message} /></div>
       {why && <div className={styles.why}><WhyText problem={problem} /></div>}
     </li>
   );
@@ -75,7 +65,8 @@ function Diagnostics({ list, goTo }: { list: ServerDiagnostic[]; goTo: boolean }
   const styles = useStyles();
   const sh = useShared();
   const fixes = useQuickFixes();
-  const problems = useMemo(() => list.map((d, i) => diagnosticToProblem(d, `r${i}`, s.doc, s.text)), [list, s.doc, s.text]);
+  const yamlName = decodeURIComponent(s.uri.split("/").pop() ?? "") || "installo.yaml";
+  const problems = useMemo(() => list.map((d, i) => diagnosticToProblem(d, `r${i}`, s.doc, s.text, yamlName)), [list, s.doc, s.text, yamlName]);
   const groups: Array<{ sev: Severity; title: string }> = [
     { sev: "error", title: "res.errors" },
     { sev: "warning", title: "res.warnings" },
@@ -132,28 +123,10 @@ function SandboxTest() {
   const sh = useShared();
   const styles = useStyles();
   const icons = useSeverityIcon();
-  const [state, setState] = useState<TestState>({ status: "idle" });
+  const state = s.sandbox;
   const server = canBuild(store);
   const busy = s.build.status === "running" || state.status === "running";
-
-  useEffect(
-    () =>
-      store.client.onMessage((m) => {
-        if (m.type === "notification" && m.method === "installo/progress") {
-          const p = m.params as { operation?: string; message?: string };
-          if (p.operation === "test") setState((x) => (x.status === "running" ? { status: "running", message: p.message } : x));
-        }
-      }),
-    [store],
-  );
-
-  const run = () => {
-    setState({ status: "running" });
-    store.client.rpc<SandboxResult>("installo/test", s.uri ? { uri: s.uri } : {}).then(
-      (result) => setState({ status: "done", result }),
-      (e: unknown) => setState({ status: "error", message: rpcMessage(e) }),
-    );
-  };
+  const run = () => void runSandboxTest(store);
 
   const button = (
     <Button appearance="secondary" disabledFocusable={!server || busy} icon={state.status === "running" ? <Spinner size="tiny" /> : <ShieldCheckmark20Regular />} onClick={run}>
@@ -262,10 +235,12 @@ export function BuildResultsPage() {
               {last.success ? t("res.succeeded") : t("res.failed")}
             </p>
             <p className={sh.muted}>{t("res.when", { time: formatTime(last.finishedAt, s.locale), duration: formatDuration(last.durationMs) })}</p>
+            <p className={sh.muted}>{last.profile ? t("res.profile", { name: "" }) : t("res.profileDefault")}{last.profile && <bdi className="ltr">{last.profile}</bdi>}</p>
             {last.error && <p className={sh.error}>{last.error}</p>}
             {files.length > 0 && <OutputFiles files={files} />}
           </Section>
           <Section title={t("res.problemsTitle")}>
+            {buildProblemsStale(s) && <p className={sh.muted} role="status">{t("res.stale")}</p>}
             {last.diagnostics.length === 0 ? <p className={sh.muted}>{last.success ? t("res.noProblems") : t("res.noDetails")}</p> : <Diagnostics list={last.diagnostics} goTo />}
           </Section>
         </>

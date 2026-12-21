@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Driver sample. drv/ holds placeholders: put your signed driver (.inf, .sys, .cat) there before you build, then install in Windows Sandbox.
+# Needs the native custom action DLL (src\Native\CustomActions\build-native.ps1). See README.md.
+schemaVersion: 1
+
+product:
+  name: Installo Driver Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 7D2E9B41-6C08-4A5F-93E7-1B4C8D0A6F52
+  description: Adds a device driver to the Driver Store and installs it on matching devices.
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: drv/
+    target: drivers
+
+drivers:
+  - inf: drivers\device.inf          # installed on matching devices (DiInstallDriver); a restart is requested when Windows needs one
+  # - inf: drivers\dongle.inf        # stageOnly: used when the device is plugged in
+  #   stageOnly: true

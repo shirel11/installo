@@ -43,7 +43,7 @@ internal static class MsiPackageWriter
     /// Embedded instance transforms are storages inside the file, and msi.dll stamps those with the current time too:
     /// their creation and modification times are cleared. Does nothing when the file does not look like a compound file.
     /// </summary>
-    private static void FixRootEntryTime(string path, DateTime utc)
+    internal static void FixRootEntryTime(string path, DateTime utc)
     {
         const ulong signature = 0xE11AB1A1E011CFD0;
         const int endOfChain = -2;

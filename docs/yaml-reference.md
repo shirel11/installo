@@ -45,13 +45,19 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
-| [`mergeModules`](#top-level-keys) | list of object ([mergeModule](#mergemodule)) | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
+| [`mergeModules`](#top-level-keys) | list of object ([mergeModule](#mergemodule)) | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration. |
+| [`module`](#top-level-keys) | object | Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it. |
+| [`patch`](#top-level-keys) | object | Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK). |
+| [`transforms`](#top-level-keys) | list of object | Transforms (.mst) written next to the MSI, for administrators who customize the package. |
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | [`scripts`](#top-level-keys) | list of object ([script](#script)) | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| [`customActions`](#top-level-keys) | list of object ([customAction](#customaction)) | Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md. |
+| [`checks`](#top-level-keys) | list of object ([check](#check)) | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
+| [`steps`](#top-level-keys) | list of object ([step](#step)) | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | [`requirements`](#top-level-keys) | object ([requirements](#requirements)) | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
-| [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
+| [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -62,7 +68,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`instances`](#top-level-keys) | object ([instances](#instances)) | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | [`sql`](#top-level-keys) | object ([sql](#sql)) | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | [`updates`](#top-level-keys) | object ([updates](#updates)) | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
-| [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
+| [`bundle`](#top-level-keys) | object | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain). |
 
 ## Top-level keys
 
@@ -97,13 +103,19 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
-| `mergeModules` | list of object ([mergeModule](#mergemodule)) | no | - | - | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
+| `mergeModules` | list of object ([mergeModule](#mergemodule)) | no | - | - | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration. |
+| `module` | object | no | - | - | Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it. |
+| `patch` | object | no | - | - | Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK). |
+| `transforms` | list of object | no | - | - | Transforms (.mst) written next to the MSI, for administrators who customize the package. |
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
 | `scripts` | list of object ([script](#script)) | no | - | - | PowerShell scripts and executables that run during install, uninstall or repair. Each one is a deferred custom action that runs an installed file, as LocalSystem unless impersonate is true. A failing script (without ignoreExitCode) rolls the install back; its own changes are undone only when it has a rollback file. |
+| `customActions` | list of object ([customAction](#customaction)) | no | - | - | Your own custom actions: a function of a native DLL (dll), an executable stored in the package (exe), a .NET method (dotnet, run out of process by the Installo host; reference the Installo.ManagedActions package), or a property or directory setter. Deferred by default (setters are immediate). See docs/custom-actions.md. |
+| `checks` | list of object ([check](#check)) | no | - | - | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
+| `steps` | list of object ([step](#step)) | no | - | - | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | `requirements` | object ([requirements](#requirements)) | no | - | - | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
-| `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
+| `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -114,7 +126,127 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `instances` | object ([instances](#instances)) | no | - | - | Several instances of the product on one machine. Each instance is an embedded transform (id.mst) that changes ProductCode, UpgradeCode, ProductName, the install folder names and every component GUID, and sets the instance property. Install an instance with: msiexec /i app.msi MSINEWINSTANCE=1 TRANSFORMS=:id.mst. Repair or remove it with its own ProductCode. |
 | `sql` | object ([sql](#sql)) | no | - | - | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | `updates` | object ([updates](#updates)) | no | - | - | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
-| `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. Only used when prerequisites exist. |
+| `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain). |
+
+No other keys are allowed.
+
+### module
+
+Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module identifier (an MSI identifier). |
+| `guid` | string | yes | - | - | The module GUID: keep it the same for every version of the module. |
+| `version` | string | yes | - | - |  |
+| `manufacturer` | string | yes | - | - |  |
+| `description` | string | no | - | - |  |
+| `language` | integer | no | `0` | - | Module language (LCID). 0 is language neutral. |
+| `dependencies` | list of object | no | - | - | Modules that must also be merged (ModuleDependency). |
+| `exclusions` | list of object | no | - | - | Modules that must not be merged with this one (ModuleExclusion). |
+
+No other keys are allowed.
+
+### module.dependencies[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
+| `language` | integer | no | - | - |  |
+| `minVersion` | string | no | - | - |  |
+| `maxVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### module.exclusions[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
+| `language` | integer | no | - | - |  |
+| `minVersion` | string | no | - | - |  |
+| `maxVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### patch
+
+Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `baselines` | list of string | yes | - | at least 1 item(s) | Earlier MSIs the patch updates, relative to the YAML file. |
+| `output` | string | no | - | - | The .msp path. Next to the MSI, with the .msp extension, when omitted. |
+| `family` | string | no | `"InstalloPatch"` | - |  |
+| `sequence` | string | no | - | - | Patch sequence (a version) within the family. The product version when omitted. |
+| `supersede` | boolean | no | `true` | - | The patch replaces earlier patches of the family. |
+| `classification` | enum | no | `"Update"` | `Update`, `Hotfix`, `Security Update`, `Critical Update`, `Service Pack`, `Update Rollup` |  |
+| `alignProductCode` | boolean | no | `false` | - | The baselines and the target share one ProductCode (a small update). |
+| `allowRemoval` | boolean | no | `true` | - |  |
+| `displayName` | string | no | - | - |  |
+| `description` | string | no | - | - |  |
+| `moreInfoUrl` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | - | File name of the transform, without .mst. |
+| `appliesTo` | enum | no | `"exact"` | `exact`, `family`, `any` |  |
+| `properties` | map of text to string or integer or boolean | no | - | - | Public property values. |
+| `features` | map of text to string or integer | no | - | - | Feature states by id: off or on, or an install level (0 to 32767). |
+| `registry` | object | no | - | - |  |
+| `shortcuts` | object | no | - | - |  |
+| `files` | object | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `set` | list of object | no | - | - |  |
+| `remove` | list of object | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry.set[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
+| `key` | string | yes | - | - |  |
+| `name` | string | no | - | - |  |
+| `value` | string or integer | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry.remove[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
+| `key` | string | yes | - | - |  |
+| `name` | string | no | - | - |  |
+| `value` | string or integer | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].shortcuts
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `remove` | list of string | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].files
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `disable` | list of string | no | - | - | Files not to install: a path below INSTALLDIR or a unique file name. |
 
 No other keys are allowed.
 
@@ -161,13 +293,16 @@ No other keys are allowed.
 
 ### bundle
 
-setup.exe (bootstrapper) settings. Only used when prerequisites exist.
+setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain).
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
+| `enabled` | boolean | no | `false` | - | Build a setup.exe that installs the prerequisites, next to the MSI. Default: off (MSI only), unless offline, fileName or accent is set. |
 | `offline` | boolean | no | `false` | - | Embed every prerequisite so setup.exe works without internet. |
 | `fileName` | string | no | - | pattern `^[^\\/:*?"<>\|]+\.[eE][xX][eE]$` | Output file name, default &lt;ProductName>-&lt;Version>-&lt;platform>-setup.exe. |
 | `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the setup.exe window as #RRGGBB. Default: ui.accent, else the Windows accent color. |
+| `upgradeCode` | string | no | - | pattern `^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$` | Identity of the chained bundle across versions (Apps & Features, upgrades, downgrade check). Default: derived from product.upgradeCode. |
+| `chain` | list of constant or object ([chainPackage](#chainpackage)) | no | - | at least 1 item(s); items: `"product"` | Packages setup.exe installs in this order after the prerequisites: other .msi, .msp and .exe files, and product (the main MSI, last when not listed). With a chain, setup.exe has one Apps & Features entry, upgrades older versions, refuses a downgrade and rolls back this run when a vital package fails. See docs/bundles.md. |
 
 No other keys are allowed.
 
@@ -313,6 +448,7 @@ Upgrade behaviour.
 | `allowDowngrade` | boolean | no | `false` | - | Allow installing an older version over a newer one. |
 | `allowSameVersionUpgrade` | boolean | no | `false` | - | Allow reinstalling the same version as an upgrade. |
 | `baseline` | string | no | - | - | Previous released MSI (relative to this file) that the Upgrade Guard compares against. |
+| `replace` | enum | no | `"all"` | `all`, `changed` | Which files an upgrade replaces. all: the old version is removed first and every file of the new version is installed (default). changed: the new version is installed over the old one and the old product is removed afterwards, so Windows Installer replaces only the files that differ and keeps the others untouched. Needs the same component GUIDs in both versions, which Installo guarantees. Not combinable with allowDowngrade or with a fixed productCode; uninstall scripts and instrumentation with duringUpgrade are not allowed. See docs/upgrades.md. |
 
 No other keys are allowed.
 
@@ -325,12 +461,23 @@ Installer UI settings.
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `style` | enum | no | `"modern"` | `modern`, `classic`, `none` | modern is the embedded Direct2D UI (falls back to classic), classic is the standard dialogs, none shows only a progress bar. |
-| `logo` | string | no | - | - | PNG shown by the modern UI, relative to this file. Ignored when style is none. |
-| `launchAfterInstall` | string | no | - | - | Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page. |
+| `logo` | string | no | - | - | Image shown by the modern UI, relative to this file: .png, .ico (largest frame), .jpg, .jpeg or .bmp. Converted to PNG at build time. Ignored when style is none. |
+| `launchAfterInstall` | string or object | no | - | - | Installed file (relative to INSTALLDIR) offered as 'Launch now' on the finish page: a path, or an object with path, checked (default true), text and when. |
 | `accent` | string | no | - | pattern `^#[0-9A-Fa-f]{6}$` | Accent color of the modern installer screens as #RRGGBB (buttons, progress bar, focus). Default: the Windows accent color. Adjusted for contrast on the light or dark surface and ignored in high contrast. setup.exe uses it too when bundle.accent is not set. |
 | `languages` | list of enum | no | - | at least 1 item(s); items: `en`, `he`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, `ar`, `ja`, `zh-CN` | Languages of the modern UI, the first is the default. The UI shows the language that matches the user's Windows display language and falls back to the default. The classic dialogs use the default language only. See docs/languages.md. |
 | `strings` | map of text to map of text to string | no | - | - | Texts that replace built-in installer texts: language, then string key and text. Keys are listed in docs/languages.md; an unknown key is a warning. |
 | `screens` | object | no | - | - | Edits of the standard screens of the modern UI. A screen that is not listed keeps its default look. |
+
+No other keys are allowed.
+
+### ui.launchAfterInstall with `path`
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `path` | string | yes | - | - | Installed file, relative to INSTALLDIR, for example bin\App.exe. |
+| `checked` | boolean | no | `true` | - | Whether the checkbox starts ticked. false: the user has to tick it. |
+| `text` | string | no | - | - | Text of the checkbox (may be ${text:key}). Default: Launch &lt;product>. |
+| `when` | string | no | - | - | MSI condition: the checkbox is offered only when it holds. It may use the values of input fields on the finish screen. |
 
 No other keys are allowed.
 
@@ -364,9 +511,11 @@ Edits of one standard screen of the modern UI.
 | `title` | string | no | - | min length 1 | Replaces the screen title. |
 | `description` | string | no | - | - | Replaces the text under the title. |
 | `hidden` | boolean | no | `false` | - | Skips the screen (welcome, folder and ready only). |
+| `flow` | enum | no | `"both"` | `both`, `install`, `upgrade` | welcome, license, folder, features and ready only: shown in a new install only, in an upgrade only, or in both. An error on progress, finish, fail, cancel and maint. See docs/ui-blocks.md, Flows. |
 | `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Replaces the layout of the screen. Must keep the required parts of the screen. |
 | `card` | boolean | no | - | - | Put the blocks on the bordered card. Default: true for license and features, false for the other screens. |
 | `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
+| `actions` | list of object ([screenAction](#screenaction)) | no | - | - | Rules that run on a trigger (modern UI only). Not on the progress and features screens. See docs/ui-blocks.md, Actions. |
 
 No other keys are allowed.
 
@@ -374,7 +523,44 @@ No other keys are allowed.
 
 Used by: `ui.screens.welcome.blocks`, `ui.screens.welcome.blocks.blocks`, `ui.screens.welcome.blocks.columns`, `pages.blocks`.
 
-One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer or part says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.
+One piece of an installer screen. Exactly one of text, field, image, link, action, group, columns, spacer, part, button, divider, callout or list says what it is. Positions are automatic, so right to left, DPI scaling and screen readers keep working.
+
+## blockId
+
+Used by: `ui.screens.welcome.blocks.id`.
+
+Id of a block: lower case letters, digits, _ and -, at most 32 characters, unique on its screen. The target of an actions rule with on: click. Required on a button.
+
+## appearance
+
+Used by: `ui.screens.welcome.blocks.appearance`, `ui.screens.welcome.blocks.field.appearance`.
+
+Look of one block (docs/ui-blocks.md, Appearance). Every key is optional. Which keys apply to which kind of block is checked when the file is read: a key that does not apply is an error that names the key and the block.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `size` | number | no | - | - | Text size in points. |
+| `weight` | enum | no | - | `normal`, `semibold`, `bold` |  |
+| `italic` | boolean | no | - | - |  |
+| `underline` | boolean | no | - | - |  |
+| `color` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | Text color (the line color of a divider). |
+| `background` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | #RRGGBB (fixed) or a theme color name that follows the light and the dark theme. |
+| `border` | object ([color](#color)) | no | - | pattern `^(#[0-9A-Fa-f]{6}\|accent\|text\|dim\|success\|warning\|danger)$` | #RRGGBB (fixed) or a theme color name that follows the light and the dark theme. |
+| `borderWidth` | integer | no | - | - |  |
+| `radius` | integer | no | - | - |  |
+| `padding` | integer | no | - | - |  |
+| `align` | enum | no | - | `start`, `center`, `end` | start and end follow the reading direction. |
+| `width` | integer | no | - | - | Percent of the column. |
+| `spaceBefore` | integer | no | - | - | DIPs added to the standard 8 gap above. |
+| `spaceAfter` | integer | no | - | - | DIPs added to the standard 8 gap below. |
+
+No other keys are allowed.
+
+## color
+
+Used by: `ui.screens.welcome.blocks.appearance.color`, `ui.screens.welcome.blocks.appearance.background`, `ui.screens.welcome.blocks.appearance.border`.
+
+#RRGGBB (fixed) or a theme color name that follows the light and the dark theme.
 
 ## pageField
 
@@ -386,7 +572,7 @@ One input. Its value is stored in the public property named by id.
 |---|---|---|---|---|---|
 | `id` | string | yes | - | pattern `^[A-Z_][A-Z0-9_]{0,71}$` | Public property name (upper case), unique across all pages. |
 | `label` | string | no | - | - | Label next to the input. Defaults to the id. |
-| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email` |  |
+| `type` | enum | no | `"text"` | `text`, `password`, `number`, `port`, `path`, `choice`, `checkbox`, `url`, `email`, `multiline` |  |
 | `default` | string or number or boolean | no | - | - | Initial value. Ignored for password. For a checkbox use true or false. |
 | `required` | boolean | no | `false` | - | The page cannot continue while the field is empty. |
 | `when` | string | no | - | min length 1 | MSI condition. The field is shown only when it holds, for example DB_AUTH = "SQL". |
@@ -395,12 +581,46 @@ One input. Its value is stored in the public property named by id.
 | `min` | integer | no | - | - | Minimum of a number field (modern UI only). |
 | `max` | integer | no | - | - | Maximum of a number field (modern UI only). |
 | `hint` | string | no | - | - | Help text under the input. |
+| `rows` | integer | no | `3` | - | Visible lines of a multiline field. |
+| `checks` | list of object ([check](#check)) | no | - | - | Validations of the value of this field, run when the user presses Next and again when the install starts. The value tested is the field (no value key). |
+| `appearance` | object ([appearance](#appearance)) | no | - | - | Look of the label (blocks only, not on a page written with fields). |
+
+No other keys are allowed.
+
+## check
+
+Used by: `ui.screens.welcome.blocks.field.checks`, `checks`.
+
+A validation. Give exactly one kind: folderExists, fileExists, contains, notContains, empty, writable, freeSpaceMb, matches, equals, notEquals, portFree, reachable or script.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | no | - | pattern `^[a-z0-9_-]{1,32}$` | Optional name, unique among the checks. |
+| `message` | string | yes | - | - | Shown when the check fails. May be a ${text:key} reference and may use [PROPERTY]. |
+| `when` | string | no | - | - | MSI condition; the check is skipped when it does not hold. |
+| `severity` | enum | no | `"error"` | `error`, `warning` | A warning shows the message with Continue anyway and never fails a silent install. |
+| `value` | string | no | - | - | Top-level checks only: the text that is tested, for example [INSTALLDIR]. |
+| `on` | string | no | - | - | Top-level checks only: the screen (welcome, license, folder, features, ready) or the page id whose Next runs the check. Default ready. |
+| `folderExists` | boolean | no | - | - | The value is (true) or is not (false) an existing folder. |
+| `fileExists` | boolean | no | - | - | The value is (true) or is not (false) an existing file. |
+| `contains` | string or array | no | - | - | Every listed relative path (wildcards allowed) exists inside the folder. |
+| `notContains` | string or array | no | - | - | None of the listed relative paths exists inside the folder. |
+| `empty` | boolean | no | - | - | The folder is (true) or is not (false) empty. |
+| `writable` | constant | no | - | `true` | A file can be created in the folder. |
+| `freeSpaceMb` | integer | no | - | - | The drive of the path has at least this many megabytes free. |
+| `matches` | string | no | - | - | The value matches this regular expression. |
+| `equals` | string | no | - | - | The value equals this text (case-insensitive, [PROPERTY] allowed). |
+| `notEquals` | string | no | - | - | The value differs from this text (case-insensitive, [PROPERTY] allowed). |
+| `portFree` | constant | no | - | `true` | The TCP port number in the value is free on this machine. |
+| `reachable` | constant | no | - | `true` | An http(s) GET of the value answers below 400 within 5 seconds. |
+| `script` | string | no | - | - | A PowerShell file (write ${asset:Name}); the check passes when it exits with 0. Its last output line replaces message when not empty. |
+| `arguments` | string | no | - | - | Script only: arguments with [PROPERTY]; every space separated token becomes one quoted argument. Default: the value. |
 
 No other keys are allowed.
 
 ## pageAction
 
-Used by: `ui.screens.welcome.blocks.action`, `pages.actions`.
+Used by: `ui.screens.welcome.blocks.action`.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -415,6 +635,31 @@ No other keys are allowed.
 Used by: `ui.screens.welcome.buttons`, `pages.buttons`.
 
 A footer button: a standard one (button: back, next or cancel) or a custom one (id, text, action).
+
+## screenAction
+
+Used by: `ui.screens.welcome.actions`.
+
+One rule of an actions list: when the trigger happens (and when holds) the one action it names runs. Rules run in list order.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `on` | enum | yes | - | `enter`, `next`, `change`, `click` | enter: the screen is shown (also coming back with Back). next: the user leaves forward (Next, Install, or Finish), after validation. change: the value of the field in target changed (edit boxes: when they lose focus or Enter is pressed). click: the link in target was clicked. |
+| `target` | string | no | - | min length 1 | change: the id of a field on this screen. click: the id of a link on this screen. Not allowed with enter and next. |
+| `when` | string | no | - | min length 1 | MSI condition. The rule runs only when it holds (read right before the rule runs). |
+| `open` | string | no | - | min length 1 | An https address, or (finish screen only, after a successful install) the path of an installed file relative to the install folder, for example docs/ReleaseNotes.html (the build checks that the package installs it). Or ${asset:Name}: a single file that the installer carries and opens from a temporary copy, on any screen and any trigger (documents only, not programs or scripts; over 5 MB is a warning). [PROPERTY] references are replaced. |
+| `run` | string | no | - | min length 1 | A command started without a shell in the installer UI's user context (never elevated by Installo). Modern UI only. |
+| `args` | string | no | - | - | Arguments of run; [PROPERTY] references are replaced. |
+| `wait` | boolean | no | `false` | - | Wait for the command to end (the screen is busy meanwhile; a closing result screen closes after it). |
+| `goto` | string | no | - | min length 1 | A custom page id or a standard screen (welcome, license, folder, features, ready). Ends the rules of that trigger; on next it replaces the normal next screen. Not on finish, fail, cancel and maint. |
+| `copy` | string | no | - | min length 1 | Text put on the clipboard; [PROPERTY] references are replaced. |
+| `set` | string | no | - | pattern `^[A-Z_][A-Z0-9_]{0,39}$` | A public property to write on the UI side. Every when and [PROPERTY] text sees it, the screen is laid out again, and it is passed to the install with the field values. |
+| `value` | string | no | - | - | The value set writes (empty clears the property). [PROPERTY] references are replaced. |
+| `message` | string | no | - | min length 1 | A message box owned by the installer window with one OK button. [PROPERTY] references are replaced. |
+| `title` | string | no | - | - | Title of the message box (default: the product name). |
+| `kind` | enum | no | `"info"` | `info`, `warning`, `error` | Icon of the message box. |
+
+No other keys are allowed.
 
 ## signing
 
@@ -455,7 +700,7 @@ Extra deployment outputs.
 | `sbomFormat` | string | no | `"cycloneDx"` | `cycloneDx`, `spdx`, `both` | SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both. |
 | `psadt` | boolean | no | `false` | - | Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself. |
 | `answers` | boolean | no | `false` | - | Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty. |
-| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. |
+| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md. |
 | `admx` | object | no | - | - | Write Group Policy templates (admx\&lt;Product>.admx and admx\en-US\&lt;Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\Policies\&lt;Manufacturer>\&lt;Product> unless a key is given. |
 
 No other keys are allowed.
@@ -476,7 +721,22 @@ No other keys are allowed.
 | `identityName` | string | no | - | pattern `^[A-Za-z0-9][-.A-Za-z0-9]{1,48}[A-Za-z0-9]$` | Package identity name: 3 to 50 letters, digits, dots and hyphens. Default: &lt;Manufacturer>.&lt;Product> without other characters. |
 | `publisherDisplayName` | string | no | - | - | Publisher name shown to users. Default: the manufacturer. |
 | `capabilities` | list of string | no | `runFullTrust` | items: pattern `^[A-Za-z][A-Za-z0-9]*$` | Capability names, for example internetClient. runFullTrust is always added because every application runs with full trust. |
-| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. |
+| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services. |
+| `layout` | string | no | `"vfs"` | `vfs`, `root` | vfs: the files go below VFS in the folder that matches the install folder (VFS\ProgramFilesX64\&lt;Manufacturer>\&lt;Product>), so the program finds them at its usual path. root: the files go to the package root. |
+| `bundle` | list of string | no | - | - | Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one &lt;name>.msixbundle with this package. |
+| `appInstaller` | object | no | - | - | Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts. |
+
+No other keys are allowed.
+
+### outputs.msix.appInstaller
+
+Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `uri` | string | yes | - | - | Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path. |
+| `packageUri` | string | no | - | - | Where the package is published. Default: the package file name next to uri. |
+| `hoursBetweenUpdateChecks` | integer | no | `24` | - | Hours between update checks when the app starts (0 checks at every start). |
 
 No other keys are allowed.
 
@@ -531,18 +791,24 @@ No other keys are allowed.
 
 Used by: `firewall`.
 
-A firewall rule. Needs a program, a port, or both.
+A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `name` | string | yes | - | min length 1 | Rule display name. |
 | `program` | string | no | - | - | Installed program, relative to INSTALLDIR. |
-| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any. |
-| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any` | Protocol. |
+| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp. |
+| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any`, `icmpv4`, `icmpv6` | Protocol. A port needs tcp or udp. |
 | `direction` | enum | no | `"in"` | `in`, `out` | Traffic direction. |
 | `profiles` | string | no | `"all"` | - | all, or a comma list of domain, private, public. |
 | `remoteAddresses` | string | no | - | - | Remote scope, for example LocalSubnet. Omit for any. |
 | `feature` | string | no | - | - | Id of the owning feature. |
+| `action` | enum | no | `"allow"` | `allow`, `block` | Allow or block the matching traffic. |
+| `icmpTypes` | string | no | - | - | ICMP type:code pairs for protocol icmpv4 or icmpv6, for example "8:*" (echo request) or "3:4,11:*". Omit for all types. |
+| `service` | string | no | - | - | Short name of a Windows service: the rule applies only to that service. |
+| `localAddresses` | string | no | - | - | Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any. |
+| `interfaceTypes` | string | no | `"all"` | - | all, or a comma list of lan, wireless, remoteAccess. |
+| `edgeTraversal` | boolean | no | `false` | - | Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only. |
 
 No other keys are allowed.
 
@@ -656,15 +922,17 @@ No other keys are allowed.
 
 Used by: `configEdits`.
 
-Sets a value in an installed JSON or XML file.
+Changes an installed JSON or XML file: sets a value (default), ensures it exists, adds an array item or XML element, or removes a value.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `file` | string | yes | - | min length 1 | Installed file relative to INSTALLDIR. |
 | `format` | enum | no | - | `json`, `xml` | File format. Inferred from the extension when omitted (.json is JSON, .xml and .config are XML). |
 | `path` | string | yes | - | min length 1 | JSON pointer starting with '/' (json) or an XPath 1.0 expression (xml). |
-| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. Optional for type null. |
+| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. For an XML add edit, one XML element such as &lt;add key="Mode" value="Live" />. Optional for type null and for remove. |
 | `type` | enum | no | `"string"` | `string`, `number`, `boolean`, `null`, `raw` | JSON value type. |
+| `action` | enum | no | `"set"` | `set`, `ensure`, `add`, `remove` | set: writes the value (creates missing JSON objects; the XPath must match). ensure: writes the value only when the path is missing (XML: a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value); uninstall removes what it created. add: appends the value to the JSON array or XML element the path names, unless an equal item is already there; uninstall removes it. remove: removes the member, item, element or attribute; nothing happens when it is missing. Uninstall undoes add and ensure only while the file is still there (for example a permanent file); set and remove are not undone. |
+| `namespaces` | map of text to string | no | - | values: min length 1 | XML only: prefixes used in the XPath (and in an add element), mapped to namespace URIs. Example: { p: urn:my-config }, then path /p:config/p:setting. |
 
 No other keys are allowed.
 
@@ -708,6 +976,7 @@ A merge module (.msm) to merge into the package.
 | `feature` | string | no | - | - | Id of the feature that installs the module components. The first feature (the main feature) when omitted. |
 | `directory` | string | no | - | - | Where the module root folder goes: INSTALLDIR (default) or a folder path below it, for example shared\lib. |
 | `language` | integer | no | `0` | - | Language id (LCID) the module must have. 0 accepts the module language. |
+| `configuration` | map of text to string or integer or boolean | no | - | - | Values for a configurable module (ModuleConfiguration), by item name. Items left out take their default value. |
 
 No other keys are allowed.
 
@@ -790,6 +1059,82 @@ Allowed values:
 
 `install`, `upgrade`, `uninstall`, `repair`
 
+## customAction
+
+Used by: `customActions`.
+
+A custom action. Set exactly one of dll, exe, dotnet, setProperty, setDirectory.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[A-Za-z_][A-Za-z0-9_.]{0,59}$` | Action name, unique, at most 60 characters. Other actions can be placed before or after it. Names starting with Installo are reserved. |
+| `dll` | string | no | - | pattern `\.[dD][lL][lL]$` | Native DLL (path relative to the YAML file), stored in the package. It must match the package platform and export entry undecorated. |
+| `exe` | string | no | - | pattern `\.[eE][xX][eE]$` | Executable (path relative to the YAML file), stored in the package and not installed. A non-zero exit code fails the install unless continueOnError. |
+| `dotnet` | string | no | - | pattern `\.[dD][lL][lL]$` | .NET assembly (path relative to the YAML file, usually in bin\Release\net8.0). Its whole folder is packed (at most 16 MB). It runs in a separate dotnet process on .NET 8 or later. |
+| `setProperty` | string | no | - | - | Property to set (immediate). |
+| `setDirectory` | string | no | - | - | Directory id to set, for example INSTALLDIR (immediate). |
+| `entry` | string | no | - | - | dll: exported function name. dotnet: Namespace.Type.Method of a 'public static ActionResult Method(Session session)'. |
+| `arguments` | string | no | - | - | exe: command line arguments; [PROPERTY] references are expanded. |
+| `value` | string | no | - | - | setProperty, setDirectory: the formatted value, for example [CommonAppDataFolder]Contoso\. |
+| `execute` | string | no | - | `immediate`, `deferred`, `rollback`, `commit` | immediate: while the sequence runs, as the user; reads and sets properties, must not change the system. deferred (default for dll, exe, dotnet): in the install script with the rights of the install. rollback: only when the install fails and rolls back. commit: only after the install succeeded. |
+| `sequence` | string | no | `"execute"` | `execute`, `ui`, `both` | Sequence table. ui and both are for immediate actions only; both runs the action once. |
+| `before` | string | no | - | - | Run right before this action (a standard action such as InstallFiles, or the id of another custom action). |
+| `after` | string | no | - | - | Run right after this action. Default: after CostFinalize (immediate), after PublishProduct (deferred), before RemoveFiles (deferred with when: uninstall). |
+| `when` | string or list of string | no | - | `install`, `upgrade`, `uninstall`, `repair`; items: `install`, `upgrade`, `uninstall`, `repair` | Phases in which the action runs (one value or a list). Default: every time the sequence runs; use condition to narrow it. |
+| `condition` | string | no | - | - | Extra MSI condition, combined with when using AND. |
+| `feature` | string | no | - | - | With when: the phases refer to this feature (installed, removed). Without when: runs only when this feature is installed or being installed. |
+| `impersonate` | boolean | no | `false` | - | Deferred, rollback and commit: run as the installing user instead of LocalSystem. |
+| `continueOnError` | boolean | no | `false` | - | Do not fail the install when the action fails. |
+| `data` | string | no | - | - | Deferred, rollback and commit: formatted text passed as CustomActionData, for example DIR=[INSTALLDIR];SERVER=[DB_SERVER]. In .NET read it with session.GetData("DIR"). Hidden from the log. |
+| `duringUpgrade` | boolean | no | `false` | - | With when: uninstall, also run when a major upgrade removes the old version. |
+| `dotnetVersion` | integer | no | - | - | dotnet: the .NET major version the code needs. Default: read from the assembly. |
+
+Exactly one of these is required: `dll` and `entry` or `exe` or `dotnet` and `entry` or `setProperty` and `value` or `setDirectory` and `value`.
+
+No other keys are allowed.
+
+## step
+
+Used by: `steps`.
+
+An operation during the install. Give exactly one kind: copy, createFolder, delete, writeFile, run or closeApp.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | pattern `^[a-z0-9_-]{1,32}$` | Unique name; the manifest of what the step created is keyed by it. |
+| `at` | enum | no | `"afterFiles"` | `beforeFiles`, `afterFiles`, `end` | Where the step runs. |
+| `on` | [stepPhase](#stepphase) or list of [stepPhase](#stepphase) | no | - | see [stepPhase](#stepphase); at least 1 item(s); items: see [stepPhase](#stepphase) | The kinds of setup the step runs in: install (first install only), upgrade (an older version is replaced), repair, uninstall. One value or a list. Default install. |
+| `when` | string | no | - | - | MSI condition. |
+| `status` | string | no | - | - | Text on the progress screen. May be a ${text:key} reference. |
+| `onError` | enum | no | `"fail"` | `fail`, `continue` | fail rolls the install back; continue logs the failure. |
+| `copy` | string | no | - | - | A file or folder to copy (text with [PROPERTY]); needs to. |
+| `createFolder` | string | no | - | - | A folder to create, with its parents. |
+| `delete` | string | no | - | - | A file or the content of a folder to delete. Cannot be undone. |
+| `writeFile` | string | no | - | - | A text file to write; needs content. |
+| `run` | string | no | - | - | An installed file (.ps1, .exe, .cmd, .bat) or ${asset:Name} for a bundled .ps1. |
+| `closeApp` | string | no | - | - | The file name of a running program to close, for example Mill.exe. |
+| `to` | string | no | - | - | copy: the destination folder. A relative path is inside the install folder. |
+| `include` | string or array | no | - | - | copy, delete: only entries that match one of these patterns. |
+| `exclude` | string or array | no | - | - | copy, delete: skip entries that match one of these patterns. |
+| `overwrite` | enum | no | `"always"` | `always`, `never`, `newer` | copy, writeFile: what to do with an existing file. |
+| `onUninstall` | enum | no | `"remove"` | `remove`, `keep` | copy, createFolder, writeFile: remove what the step created when the product is removed, or keep it. |
+| `content` | string | no | - | - | writeFile: the text, with [PROPERTY]. |
+| `encoding` | enum | no | `"utf8"` | `utf8`, `utf8Bom`, `utf16`, `ansi` | writeFile: the encoding. |
+| `arguments` | string | no | - | - | run: arguments; every space separated token becomes one quoted argument. |
+| `rollback` | string | no | - | - | run: a file that undoes the step on rollback and uninstall. |
+| `rollbackArguments` | string | no | - | - | run: arguments of the rollback file. |
+| `asUser` | boolean | no | `false` | - | run: run as the installing user instead of LocalSystem. |
+
+No other keys are allowed.
+
+## stepPhase
+
+Used by: `steps.on`.
+
+Allowed values:
+
+`install`, `upgrade`, `repair`, `uninstall`
+
 ## requirements
 
 Used by: `requirements`.
@@ -847,7 +1192,9 @@ A device driver package.
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `inf` | string | yes | - | - | Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it). |
-| `feature` | string | no | - | - | Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. |
+| `feature` | string | no | - | - | Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. Without it the driver follows its .inf file. |
+| `force` | boolean | no | `false` | - | Install the driver on matching devices even when it is not a better match than their current driver (DIIRFLAG_FORCE_INF). |
+| `stageOnly` | boolean | no | `false` | - | Only add the package to the Driver Store; Windows installs it when a matching device is connected. Cannot be combined with force. |
 
 No other keys are allowed.
 
@@ -880,16 +1227,17 @@ A custom wizard page built from fields, or from blocks for a free layout. Give f
 | `description` | string | no | - | - | Text under the title. |
 | `when` | string | no | - | min length 1 | MSI condition. The page is shown only when it holds, for example &Server=3 (feature selected) or DB_AUTH = "SQL". |
 | `card` | boolean | no | `true` | - | Put the content on the bordered card. |
+| `flow` | enum | no | `"both"` | `both`, `install`, `upgrade` | Shown in a new install only, in an upgrade only (an older version was found), or in both. The page is skipped in the other setup in both directions. The values of the fields of an install-only page are remembered for the upgrade (never passwords). See docs/ui-blocks.md, Flows. |
 | `buttons` | list of object ([pageButton](#pagebutton)) | no | - | - | The footer buttons in visual order (leading side first). Absent or empty: the default set. See docs/ui-blocks.md, Buttons. |
 | `fields` | list of object ([pageField](#pagefield)) | no | - | at least 1 item(s) |  |
-| `actions` | list of object ([pageAction](#pageaction)) | no | - | - | Buttons that run a built-in check (modern UI only). |
+| `actions` | list of any | no | - | - | On a page written with fields: buttons that run a built-in check (modern UI only). On a page written with blocks: the rules that run on a trigger (see docs/ui-blocks.md, Actions); the test buttons are then action blocks. |
 | `blocks` | list of object ([block](#block)) | no | - | at least 1 item(s) | Layout of the page, top to bottom. Replaces fields and actions (use field and action blocks). See docs/ui-blocks.md. |
 
 No other keys are allowed.
 
 ## prerequisiteRule
 
-Used by: `prerequisites.detect`, `prerequisites.detect.all`, `prerequisites.detect.any`.
+Used by: `prerequisites.detect`, `prerequisites.detect.all`, `prerequisites.detect.any`, `bundle.chain.detect`, `bundle.chain.detect.all`, `bundle.chain.detect.any`.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
@@ -1031,6 +1379,13 @@ Used by: `iis.sites`.
 | `bindings` | list of object ([iisBinding](#iisbinding)) | yes | - | at least 1 item(s) | Bindings of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it). |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 
@@ -1050,6 +1405,110 @@ Used by: `iis.sites.bindings`.
 
 No other keys are allowed.
 
+## iisAuthentication
+
+Used by: `iis.sites.authentication`, `iis.applications.authentication`.
+
+Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `anonymous` | boolean | no | - | - | Anonymous authentication. |
+| `windows` | boolean | no | - | - | Windows authentication (needs the IIS-WindowsAuthentication feature). |
+| `basic` | boolean | no | - | - | Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only). |
+
+No other keys are allowed.
+
+## iisCompression
+
+Used by: `iis.sites.compression`, `iis.applications.compression`.
+
+Compression of responses. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `static` | boolean | no | - | - | Compress static files (needs IIS-HttpCompressionStatic). |
+| `dynamic` | boolean | no | - | - | Compress dynamic responses (needs IIS-HttpCompressionDynamic). |
+
+No other keys are allowed.
+
+## iisRequestLimits
+
+Used by: `iis.sites.requestLimits`, `iis.applications.requestLimits`.
+
+Request filtering limits. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `maxAllowedContentLength` | integer | no | - | - | Largest request body in bytes (IIS default 30000000). |
+| `maxUrl` | integer | no | - | - | Longest URL (IIS default 4096). |
+| `maxQueryString` | integer | no | - | - | Longest query string (IIS default 2048). |
+
+No other keys are allowed.
+
+## iisHandler
+
+Used by: `iis.sites.handlers`, `iis.applications.handlers`.
+
+A handler mapping. Needs type or modules.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `path` | string | yes | - | min length 1 | Request path pattern such as *.acme. |
+| `verb` | string | no | `"*"` | - | Verbs, * for all. |
+| `type` | string | no | - | - | Managed handler type such as Acme.Handler, Acme. |
+| `modules` | string | no | - | - | Native modules such as IsapiModule or FastCgiModule. |
+| `scriptProcessor` | string | no | - | - | Script processor for IsapiModule or FastCgiModule. |
+| `resourceType` | enum | no | - | `unspecified`, `file`, `directory`, `either` | What the path must be on disk. |
+| `preCondition` | string | no | - | - | Precondition such as integratedMode. |
+
+No other keys are allowed.
+
+## iisModule
+
+Used by: `iis.sites.modules`, `iis.applications.modules`.
+
+A managed module.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `type` | string | yes | - | min length 1 | Type such as Acme.Audit, Acme. |
+| `preCondition` | string | no | - | - | Precondition such as managedHandler. |
+
+No other keys are allowed.
+
+## iisRewriteRule
+
+Used by: `iis.sites.rewriteRules`, `iis.applications.rewriteRules`.
+
+A URL Rewrite rule (inbound).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `url` | string | yes | - | min length 1 | Regular expression matched against the URL path, for example (.*). |
+| `action` | enum | no | `"rewrite"` | `rewrite`, `redirect`, `abortRequest` | What a match does. |
+| `to` | string | no | - | - | Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest. |
+| `redirectType` | enum | no | `"permanent"` | `permanent`, `found`, `seeOther`, `temporary` | Redirect only: the status code (301, 302, 303, 307). |
+| `ignoreCase` | boolean | no | `true` | - | Match case-insensitively. |
+| `appendQueryString` | boolean | no | `true` | - | Keep the query string on the target. |
+| `stopProcessing` | boolean | no | `false` | - | Stop processing further rules when this one matches. |
+| `conditions` | list of object | no | - | - | Conditions that must all match. |
+
+No other keys are allowed.
+
+### iisRewriteRule.conditions[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `input` | string | yes | - | - | Server variable such as {HTTPS}. |
+| `pattern` | string | yes | - | - | Regular expression. |
+| `negate` | boolean | no | `false` | - | Match when the pattern does not. |
+
+No other keys are allowed.
+
 ## iisApplication
 
 Used by: `iis.applications`.
@@ -1063,6 +1522,13 @@ Used by: `iis.applications`.
 | `type` | enum | no | `"application"` | `application`, `virtualDirectory` | application, or a virtual directory below the root application of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | An application or virtual directory with this path that exists before the install: fail or reuse. |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 
@@ -1249,7 +1715,8 @@ A SQL Server connection.
 | `passwordProperty` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]*$` | auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties. |
 | `encrypt` | boolean | no | `true` | - | Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused. |
 | `trustServerCertificate` | boolean | no | `false` | - | Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server. |
-| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows. |
+| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password). |
+| `versionTable` | string | no | `"dbo.InstalloScriptVersions"` | pattern `^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z_][A-Za-z0-9_]{0,127})?$` | Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing. |
 
 No other keys are allowed.
 
@@ -1267,6 +1734,9 @@ A SQL script.
 | `when` | list of string | no | `install` | items: `install`, `uninstall`, `repair` | When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted. |
 | `continueOnError` | boolean | no | `false` | - | Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given. |
 | `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature. |
+| `rollback` | string | no | - | - | A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started. |
+| `version` | string or integer | no | - | - | Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again. |
+| `ifDatabaseExists` | boolean | no | `false` | - | Skip the script when the database does not exist (checked in master before createDatabase). |
 
 No other keys are allowed.
 
@@ -1282,5 +1752,53 @@ Built-in updates. The product is installed together with a small updater (Instal
 | `channel` | string | no | `"stable"` | pattern `^[a-z0-9][a-z0-9._-]{0,31}$` | Release channel the product follows. The feed must be for the same channel. Use one feed file per channel. |
 | `checkOnStart` | boolean | no | `true` | - | Tell the application that it should ask the updater at start (stored in the updater configuration, read through the Installo.Updates library). The updater never starts by itself. |
 | `publicKey` | string | yes | - | - | Public key file (PEM, ECDSA P-256 or RSA of 2048 bits or more), relative to the YAML file. Its text is stored in the updater configuration and verifies the feed signature. A file with a private key is refused. Keep the private key outside the repository and pass it to installo feed with --key-env or --key-file. |
+
+No other keys are allowed.
+
+## chainPackage
+
+Used by: `bundle.chain`.
+
+A package: name plus exactly one of source or url (with sha256).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Name shown in the progress window. |
+| `id` | string | no | - | pattern `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` | Stable id (default: the name in lower case with dashes). Keep it across versions: an upgrade keeps the packages whose id is still in the chain. |
+| `source` | string | no | - | - | .msi, .msp or .exe file embedded in setup.exe (relative to the project folder). |
+| `url` | string | no | - | pattern `^https://` | https download link; needs sha256. Embedded instead when bundle.offline is true. |
+| `sha256` | string | no | - | pattern `^[0-9a-fA-F]{64}$` |  |
+| `type` | enum | no | - | `msi`, `msp`, `exe` | Package type (default: from the file extension). |
+| `arguments` | string | no | - | - | exe: install arguments. msi and msp: extra msiexec arguments after /qn /norestart. |
+| `uninstallArguments` | string | no | - | - | exe only: arguments that remove it (rollback and uninstall). Without them the exe stays installed. |
+| `repairArguments` | string | no | - | - | exe only: arguments that repair it. Without them /repair skips it. |
+| `properties` | map of text to string or number or boolean | no | - | - | msi and msp only: public properties for msiexec. |
+| `successCodes` | list of integer or string | no | - | - | Exit codes that mean success (default 0, 3010, 1641). |
+| `rebootCodes` | list of integer or string | no | - | - | Success codes that need a restart (default 3010, 1641). |
+| `detect` | list of object ([prerequisiteRule](#prerequisiterule)) or object | no | - | at least 1 item(s); items: at least 1 entry | Rules that tell whether it is installed. Default: an msi by its ProductCode, an msp by its patch code; an exe without rules is always run. |
+| `when` | object | no | - | - | Install only when every given condition holds. |
+| `vital` | boolean | no | `true` | - | A failure stops setup and rolls back the packages this run installed. false: logged and setup goes on. |
+| `visible` | boolean | no | `false` | - | msi only: keep its own Apps & Features entry. Default: it is hidden behind the bundle entry (ARPSYSTEMCOMPONENT=1). An exe registers itself as it always does. |
+
+No other keys are allowed.
+
+### chainPackage.detect
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `all` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+| `any` | list of object ([prerequisiteRule](#prerequisiterule)) | no | - | at least 1 item(s); items: at least 1 entry |  |
+
+No other keys are allowed.
+
+### chainPackage.when
+
+Install only when every given condition holds.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `arch` | enum or list of enum | no | - | `x86`, `x64`, `arm64`; at least 1 item(s); items: `x86`, `x64`, `arm64` | Windows architecture. |
+| `minOsBuild` | integer | no | - | - | Lowest Windows build number, for example 19041. |
+| `property` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]{0,71}(=.*)?$` | NAME (given and not empty) or NAME=value (ignoring case) on the setup.exe command line. |
 
 No other keys are allowed.

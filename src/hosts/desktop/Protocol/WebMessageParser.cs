@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Installo.Studio.Documents;
 
 namespace Installo.Studio.Protocol;
@@ -29,7 +29,8 @@ internal static class WebMessageParser
             return type.GetString() switch
             {
                 "ready" => new ReadyMessage(),
-                "hostKey" => Str(root, "action") is "undo" or "redo" or "save" or "open" or "new" ? new HostKeyMessage(Str(root, "action")!) : null,
+                "hostKey" => Str(root, "action") is "undo" or "redo" or "save" or "saveAs" or "close" or "open" or "new" ? new HostKeyMessage(Str(root, "action")!) : null,
+                "hostCommand" => ParseHostCommand(root),
                 "hostDrop" => new HostDropMessage(),
                 "applyEdits" => ParseApplyEdits(root),
                 "rpc" => ParseRpc(root),
@@ -48,6 +49,31 @@ internal static class WebMessageParser
         {
             return null;
         }
+    }
+
+    private static readonly string[] HostCommands =
+        ["new", "open", "save", "saveAs", "close", "undo", "redo", "diff", "preview", "restartServer", "exit", "autoSave", "openRecent", "clearRecent"];
+
+    private static WebMessage? ParseHostCommand(JsonElement root)
+    {
+        if (Str(root, "action") is not { } action || !HostCommands.Contains(action))
+        {
+            return null;
+        }
+
+        bool? value = root.TryGetProperty("value", out JsonElement v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.ValueKind == JsonValueKind.True : null;
+        string? path = Str(root, "path");
+        if (action == "openRecent" && string.IsNullOrEmpty(path))
+        {
+            return null;
+        }
+
+        if (action == "autoSave" && value is null)
+        {
+            return null;
+        }
+
+        return new HostCommandMessage(action, path, value);
     }
 
     private static WebMessage? ParseApplyEdits(JsonElement root)
@@ -97,7 +123,27 @@ internal static class WebMessageParser
         }
 
         bool multiple = root.TryGetProperty("multiple", out JsonElement m) && m.ValueKind == JsonValueKind.True;
-        return new PickFilesMessage(id, kind == "folder", multiple);
+        return new PickFilesMessage(id, kind == "folder", multiple, ParseAccept(root));
+    }
+
+    /// <summary>The <c>accept</c> list of a file picker: extensions of letters and digits (at most 12, each at most 8 long). Anything else is dropped.</summary>
+    private static List<string> ParseAccept(JsonElement root)
+    {
+        var list = new List<string>();
+        if (!root.TryGetProperty("accept", out JsonElement a) || a.ValueKind != JsonValueKind.Array)
+        {
+            return list;
+        }
+
+        foreach (JsonElement e in a.EnumerateArray())
+        {
+            if (list.Count < 12 && e.ValueKind == JsonValueKind.String && e.GetString() is { Length: > 0 and <= 8 } ext && ext.All(char.IsAsciiLetterOrDigit))
+            {
+                list.Add(ext.ToLowerInvariant());
+            }
+        }
+
+        return list;
     }
 
     private static bool TryId(JsonElement root, out JsonElement id)

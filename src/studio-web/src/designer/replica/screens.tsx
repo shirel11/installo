@@ -1,6 +1,6 @@
 // Frame pieces and the layout of the nine standard screens and of custom pages. Every screen is a header, an optional card and a host that flows
 // the blocks (for a standard screen that has no blocks of its own: its built-in parts), so editing a screen never changes how it looks.
-import { Fragment, type CSSProperties } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { SCREEN_CARD } from "../../screens/experience/blocks";
 import { defaultStandard, type ButtonItem, type StdButton } from "../../screens/experience/buttons";
 import type { BuiltIn } from "../../screens/experience/flow";
@@ -8,61 +8,12 @@ import { Button, Mn } from "./bits";
 import { BlockList } from "./blocks";
 import { Wrap, abs, useEnv } from "./env";
 import { useStyles } from "./styles";
+import { screenTexts } from "./texts";
 import type { ReplicaScreen } from "./types";
 
 const FINISH_SCREENS: readonly string[] = ["finish", "fail", "cancel"];
 
-/** Title and subtitle a screen shows: the YAML text, or the built-in text of the native UI. */
-export function screenTexts(env: ReturnType<typeof useEnv>): { title: string; sub: string } {
-  const { screen, S, props } = env;
-  const action = props.action ?? "install";
-  const pick = (a: string, b: string, c: string) => (action === "repair" ? b : action === "remove" ? c : a);
-  let title = "";
-  let sub = "";
-  switch (screen.screen) {
-    case "welcome":
-      title = S.welcomeTitle;
-      sub = props.oldVersion !== undefined ? S.upgradeText : S.welcomeText;
-      break;
-    case "license":
-      title = S.licenseTitle;
-      sub = S.licenseSub;
-      break;
-    case "folder":
-      title = S.folderTitle;
-      sub = S.folderSub;
-      break;
-    case "ready":
-      title = pick(S.readyTitle, S.readyRepairTitle, S.readyRemoveTitle);
-      sub = pick(S.readySub, S.readyRepairSub, S.readyRemoveSub);
-      break;
-    case "maint":
-      title = S.maintTitle;
-      sub = S.maintSub;
-      break;
-    case "progress":
-      title = pick(S.progressInstall, S.progressRepair, S.progressRemove);
-      sub = S.progressSub;
-      break;
-    case "finish":
-      title = pick(S.doneInstall, S.doneRepair, S.doneRemove);
-      sub = S.doneSub;
-      break;
-    case "fail":
-      title = S.failTitle;
-      sub = S.failSub;
-      break;
-    case "cancel":
-      title = S.cancelledTitle;
-      sub = S.cancelledSub;
-      break;
-    case "custom":
-      return { title: env.ex(screen.title), sub: env.ex(screen.description) };
-  }
-  // The built-in subtitle stays, also on a screen with blocks, until `description` is written (an empty one removes it).
-  const own = screen.descriptionSet ?? screen.description !== "";
-  return { title: screen.title ? env.ex(screen.title) : title, sub: own ? env.ex(screen.description) : sub };
-}
+export { screenTexts };
 
 /** Where the blocks of a screen start (DIPs in the 640x480 client). Mirrors docs/ui-blocks.md "Native parity work". */
 interface Frame {
@@ -78,7 +29,7 @@ const CARD_FRAME: Frame = { x: 26, y: 98, w: 588, h: 300, padTop: 12, padStart: 
 const plain = (x: number, y: number, w: number, h: number): Frame => ({ x, y, w, h, padTop: 0, padStart: 0, innerW: w });
 const FRAMES: Record<BuiltIn | "custom", Frame> = {
   custom: CARD_FRAME,
-  welcome: plain(32, 268, 576, 112),
+  welcome: plain(32, 48, 576, 356),
   license: { x: 24, y: 96, w: 592, h: 304, padTop: 12, padStart: 12, innerW: 568 },
   folder: plain(40, 118, 560, 282),
   ready: plain(32, 130, 576, 270),
@@ -97,7 +48,7 @@ export function frameOf(screen: ReplicaScreen): Frame {
 function StatusIcon({ ok }: { ok: boolean }) {
   const s = useStyles();
   return (
-    <div className={s.statusIcon} style={{ insetInlineStart: 32, backgroundColor: ok ? "var(--ir-success)" : "var(--ir-error)" }} data-status={ok ? "ok" : "fail"} data-fixed="status" aria-hidden="true">
+    <div className={s.statusIcon} style={{ insetInlineStart: 32, backgroundColor: ok ? "var(--ir-success)" : "var(--ir-error)" }} data-status={ok ? "ok" : "fail"} data-fixed="status" data-builtin="status" aria-hidden="true">
       <svg width="40" height="40" viewBox="0 0 40 40">
         <path d={ok ? "M11.2 20.8 17.6 27.2 29.6 13.6" : "M12.8 12.8 27.2 27.2M27.2 12.8 12.8 27.2"} fill="none" stroke="var(--ir-status-glyph)" strokeWidth="3" />
       </svg>
@@ -110,54 +61,57 @@ export function Header({ title, sub, x }: { title: string; sub: string; x: numbe
   const w = 640 - x - 32;
   return (
     <>
-      <div className={s.title} style={abs(x, 24, w, 30)} data-edit="title">
+      <div className={s.title} style={abs(x, 24, w, 30)} data-edit="title" data-builtin="title">
         {title}
       </div>
-      <div className={s.sub} style={abs(x, 58, w, 18)} data-edit="description">
+      <div className={s.sub} style={abs(x, 58, w, 18)} data-edit="description" data-builtin="subtitle">
         {sub}
       </div>
     </>
   );
 }
 
-/** The big first page: logo, welcome title, text and hint, with the blocks of the screen under them. */
-function Hero() {
+/**
+ * The big first page as ONE vertical flow (the rule of docs/ui-blocks.md): the hero (the parts logo, title, subtitle and hint) and the blocks are items of
+ * the same list, 8 apart, and the manufacturer line stays fixed at the bottom. Nothing has a fixed y, so a long text or an added block pushes what follows
+ * and never overlaps it; when the flow is more than the room, the area scrolls. A flow that opens with an input or a button moves down until that input
+ * starts at y 96, below the glass band of the window (rule 6).
+ */
+function WelcomeFlow({ hostKey }: { hostKey: string }) {
   const env = useEnv();
-  const { props, S } = env;
+  const { props, screen } = env;
   const s = useStyles();
-  const { title, sub } = screenTexts(env);
   const p = props.product;
+  const zoom = props.zoom ?? 1;
+  const inner = useRef<HTMLDivElement>(null);
+  const [pad, setPad] = useState(0);
+  useLayoutEffect(() => {
+    const box = inner.current;
+    if (!box) return;
+    const top = box.getBoundingClientRect();
+    // No layout (a detached tree, jsdom): nothing to measure.
+    if (top.height === 0) return;
+    // Only the top level counts, as in the native layout.
+    const first = Array.from(box.children).find((c) => /^(field|action)$/.test(c.getAttribute("data-block-kind") ?? ""));
+    // y of the flow start is 48; the first input sits "rel" below it with the current shift included.
+    const rel = first ? (first.getBoundingClientRect().top - top.top) / zoom - pad : 0;
+    setPad(first ? Math.max(0, Math.round(96 - (48 + rel))) : 0);
+  });
   return (
-    <>
-      <div style={abs(32, 48, 576)}>
-        <div style={{ height: 72, position: "relative" }}>
-          {p.logoUrl ? (
-            <img className={s.logo} src={p.logoUrl} alt="" style={{ insetInlineStart: 0, top: 0 }} data-fixed="logo" />
-          ) : (
-            <div className={s.logoSquare} style={{ insetInlineStart: 0, top: 0 }} aria-hidden="true" data-fixed="logo">
-              {(p.name.trim()[0] ?? "I").toUpperCase()}
-            </div>
-          )}
-        </div>
-        <div className={s.welcomeTitle} style={{ marginTop: 28 }} data-edit="title">
-          {title}
-        </div>
-        <div className={s.t15} style={{ marginTop: 12 }} data-edit="description">
-          {sub}
-        </div>
-        <div className={s.dim13} style={{ marginTop: 12 }} data-fixed="hint">
-          {S.welcomeHint}
+    <div className={s.flowCol} style={abs(32, 48, 576, 356)} data-replica-flow="">
+      <div className={s.flowHost} style={{ minHeight: props.ghostParts === true ? 40 : 0 }} data-drop-container={hostKey} data-replica-host="">
+        <div ref={inner} className={s.flowInner} style={{ paddingTop: pad }} data-welcome-shift={pad > 0 ? pad : undefined}>
+          <BlockList nodes={screen.nodes} containerKey={hostKey} depth={0} />
         </div>
       </div>
       {p.manufacturer && (
-        <div className={s.dim12} style={abs(32, 380, 576, 24)} data-fixed="manufacturer">
+        <div className={s.dim12} style={{ marginTop: "auto", paddingTop: 8, height: 32, flexShrink: 0 }} data-fixed="manufacturer" data-builtin="manufacturer">
           {p.manufacturer}
         </div>
       )}
-    </>
+    </div>
   );
 }
-
 /** Content between the title bar and the footer. */
 export function ScreenBody() {
   const env = useEnv();
@@ -172,13 +126,15 @@ export function ScreenBody() {
   return (
     <>
       {status && <StatusIcon ok={screen.screen !== "fail"} />}
-      {screen.screen === "welcome" ? <Hero /> : <Header title={title} sub={sub} x={status ? 88 : 32} />}
+      {screen.screen === "welcome" ? <WelcomeFlow hostKey={key} /> : <Header title={title} sub={sub} x={status ? 88 : 32} />}
       {card && <div className={s.card} data-fixed="card" />}
-      <div className={s.host} style={style} data-drop-container={key} data-replica-host="">
-        <div className={s.hostInner} style={{ width: f.innerW }}>
-          <BlockList nodes={screen.nodes} containerKey={key} depth={0} />
+      {screen.screen !== "welcome" && (
+        <div className={s.host} style={style} data-drop-container={key} data-replica-host="">
+          <div className={s.hostInner} style={{ width: f.innerW }}>
+            <BlockList nodes={screen.nodes} containerKey={key} depth={0} />
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
@@ -254,7 +210,7 @@ export function Footer() {
     <div className={s.footer} data-replica-footer="">
       {copy && logNode && (
         <Wrap node={logNode} containerKey={screen.blocksPath.join(".")} depth={0} style={{ position: "absolute", insetInlineStart: 24, top: 15, width: copyW, height: 32 }}>
-          <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: copyW }} kind="copy" x={24} />
+          <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: copyW }} kind="copy" x={24} extra={{ "data-edit": "str:Eui.CopyDetails" }} />
         </Wrap>
       )}
       {shown.map((i) => {

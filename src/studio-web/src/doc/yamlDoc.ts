@@ -211,7 +211,7 @@ export class YamlDoc {
       if (node == null || this.isNullNode(node)) return this.fillEmpty(path, r, value);
       if (isScalar(node) || isAlias(node)) {
         if (value !== null && typeof value === "object") return this.replace(path, value);
-        return this.replaceScalar(node as Scalar, value);
+        return this.replaceScalar(node as Scalar, value, isFlowContext(this.resolve(path.slice(0, -1))?.node));
       }
       if (value !== null && typeof value === "object") return this.replace(path, value);
       throw new EditError(`Cannot replace a ${isMap(node) ? "mapping" : "list"} with a scalar`, "unsupported");
@@ -604,12 +604,14 @@ export class YamlDoc {
   }
 
   /** Text of a scalar (or a key) in the requested quoting style, one line. */
-  private scalarText(value: unknown, style?: "PLAIN" | "QUOTE_DOUBLE" | "QUOTE_SINGLE" | "BLOCK_LITERAL" | "BLOCK_FOLDED", asKey = false): string {
+  private scalarText(value: unknown, style?: "PLAIN" | "QUOTE_DOUBLE" | "QUOTE_SINGLE" | "BLOCK_LITERAL" | "BLOCK_FOLDED", asKey = false, inFlow = false): string {
     if (value === null || typeof value !== "string") return this.trimEol(stringify(value, this.stringifyOptions()));
     const needsDouble = /[\r\n\u0000-\u001f]/.test(value);
     let type: "PLAIN" | "QUOTE_DOUBLE" | "QUOTE_SINGLE" = style === "QUOTE_DOUBLE" || style === "QUOTE_SINGLE" ? style : "PLAIN";
     if (style === "BLOCK_LITERAL" || style === "BLOCK_FOLDED") type = "QUOTE_DOUBLE";
     if (needsDouble) type = "QUOTE_DOUBLE";
+    // In a flow collection `{`, `}`, `[`, `]` and `,` end a plain text, so such a text is quoted.
+    else if (inFlow && type === "PLAIN" && /[[\]{},]/.test(value)) type = "QUOTE_SINGLE";
     const s = new Scalar(value);
     s.type = type;
     const out = this.trimEol(stringify(s, { ...this.stringifyOptions(), ...(asKey ? { simpleKeys: true } : {}) }));
@@ -680,7 +682,7 @@ export class YamlDoc {
 
   // ---------------------------------------------------------------- internals: edits
 
-  private replaceScalar(node: Scalar | AnyNode, value: unknown): TextEdit[] {
+  private replaceScalar(node: Scalar | AnyNode, value: unknown, inFlow = false): TextEdit[] {
     const n = node as Scalar;
     const range = n.range;
     if (!range) throw new EditError("Node has no source range", "unsupported");
@@ -691,7 +693,7 @@ export class YamlDoc {
     }
     // An empty quoted string (`""`) has no style worth keeping: it is what a cleared field writes, so the next value stays plain.
     const style = (n.value === "" ? undefined : n.type) as never;
-    const text = this.scalarText(value, style);
+    const text = this.scalarText(value, style, false, inFlow);
     const start = range[0];
     const end = this.contentEnd(range);
     if (this.text.slice(start, end) === text) return [];

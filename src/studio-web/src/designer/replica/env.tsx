@@ -1,7 +1,7 @@
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import { isRequiredPart, type BlockNode } from "../../screens/experience/blocks";
 import { useStyles } from "./styles";
-import { expandText, replicaStrings, type ReplicaLang, type ReplicaStrings } from "./strings";
+import { expandText, replicaStrings, stripMnemonic, type ReplicaLang, type ReplicaStrings } from "./strings";
 import type { BlockRenderInfo, InstallerReplicaProps, ReplicaScreen } from "./types";
 
 /** Everything the parts need, built once per render of the replica. */
@@ -29,12 +29,24 @@ export function useEnv(): Env {
 export function makeEnv(props: InstallerReplicaProps): Env {
   const lang = props.lang ?? "en";
   const oldVersion = props.oldVersion ?? "1.0.0";
-  const vars = { product: props.product.name, version: props.product.version, old: oldVersion, code: props.errorCode ?? 1603 };
+  // What `%NEXT%` stands for on this page: the text of the primary button.
+  const raw = replicaStrings(lang);
+  const action = props.action ?? "install";
+  const kind = props.screen.screen;
+  const final = kind === "ready" || props.finalPage === true;
+  const nextLabel = stripMnemonic(final ? (action === "repair" ? raw.repair : action === "remove" ? raw.remove : raw.install) : kind === "finish" || kind === "fail" || kind === "cancel" ? raw.finish : raw.next);
+  // A renamed standard button (`buttons:` with a text) is what %NEXT%, %BACK% and %CANCEL% stand for, as in the native UI.
+  const renamed = (role: "back" | "next" | "cancel"): string | undefined => {
+    const b = props.screen.buttons?.find((x) => !x.virtual && x.std === role);
+    const text = b?.text ? stripMnemonic(props.resolveText ? props.resolveText(b.text) : b.text) : "";
+    return text !== "" ? text : undefined;
+  };
+  const vars = { next: renamed("next") ?? nextLabel, back: renamed("back"), cancel: renamed("cancel"), product: props.product.name, version: props.product.version, old: oldVersion, code: props.errorCode ?? 1603, isolate: lang === "he" && props.plain !== true };
   return {
     screen: props.screen,
     props,
     lang,
-    S: replicaStrings(lang, vars),
+    S: replicaStrings(lang, vars, props.strings),
     ex: (t) => expandText(props.resolveText ? props.resolveText(t) : t, vars),
     oldVersion,
     installDir: props.installDir ?? `C:\\Program Files\\${props.product.manufacturer || props.product.name}\\${props.product.name}`,

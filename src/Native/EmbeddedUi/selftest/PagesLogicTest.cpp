@@ -3,7 +3,16 @@
 //   cl /nologo /EHsc /std:c++17 /W4 /WX /utf-8 /I. selftest\PagesLogicTest.cpp PagesLogic.cpp && PagesLogicTest.exe
 #include "../PagesModel.h"
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 static int failures = 0;
@@ -21,6 +30,7 @@ static bool Cond(const wchar_t* cond, std::map<std::wstring, std::wstring> props
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow the FAIL lines printed before it
     // ---- conditions
     CHECK(Cond(L"", {}));
     CHECK(Cond(L"DB_AUTH = \"SQL\"", {{L"DB_AUTH", L"SQL"}}));
@@ -144,7 +154,7 @@ int main()
         CHECK(m.pages[0].fields[3].hasMin && m.pages[0].fields[3].max == 65535);
         CHECK(m.pages[0].actions[0].run == L"test-sql");
         Model bad;
-        CHECK(!ParseModel("{\"version\":4,\"pages\":[]}", bad));
+        CHECK(!ParseModel("{\"version\":5,\"pages\":[]}", bad));
         CHECK(!ParseModel("{\"version\":1,\"pages\":[{\"id\":\"a\",\"fields\":[{\"id\":\"X\",\"type\":\"nope\"}]}]}", bad));
         CHECK(!ParseModel("not json", bad));
         CHECK(!ParseModel("", bad) && bad.Empty());
@@ -318,6 +328,53 @@ int main()
         CHECK(!ParseModel(u8R"({"version":2,"pages":[],"screens":{"welcome":{"blocks":[{"kind":"nope"}]}}})", m));
         CHECK(!ParseModel(u8R"({"version":2,"pages":[],"screens":[]})", m));
         CHECK(m.Empty());
+    }
+
+    // ---- IsolateLtr keeps a closing square bracket inside its run
+    {
+        const std::wstring r = IsolateLtr(L"\x05D1\x05D3\x05D9\x05E7\x05D4 [TOOLKIT_PATH] \x05E1\x05D9\x05D5\x05DD");
+        CHECK(r.find(L"\x202ATOOLKIT_PATH]\x202C") != std::wstring::npos || r.find(L"\x202A[TOOLKIT_PATH]\x202C") != std::wstring::npos);
+    }
+
+    // ---- the welcome hero as parts (logo, title, subtitle, hint) and the launch definition
+    {
+        Model m;
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{"checked":false,"text":"Open the app","when":"A = 1"},"screens":{
+            "welcome":{"blocks":[{"kind":"part","part":"logo"},{"kind":"part","part":"title"},{"kind":"field","field":{"id":"F1","type":"checkbox"}},
+                                 {"kind":"part","part":"subtitle"},{"kind":"part","part":"hint"}]},
+            "ready":{"blocks":[{"kind":"part","part":"summary"}]}}})J", m));
+        CHECK(m.launch.present && !m.launch.checked && m.launch.text == L"Open the app" && m.launch.when == L"A = 1" && !m.Empty());
+        const ScreenDef* welcome = m.Screen(ScreenId::Welcome);
+        CHECK(welcome && welcome->blocks.size() == 5 && welcome->blocks[1].part == PartKind::Title && welcome->blocks[4].part == PartKind::Hint);
+        CHECK(ScreenLayoutUsable(ScreenId::Welcome, *welcome) && HasHeroPart(welcome->blocks));
+        CHECK(!HasHeroPart(m.Screen(ScreenId::Ready)->blocks));
+        CHECK(PartBelongsTo(PartKind::Hint, ScreenId::Welcome) && !PartBelongsTo(PartKind::Hint, ScreenId::Ready));
+        // a hero part on another screen makes the layout unusable (the built in screen stays)
+        ScreenDef ready = *m.Screen(ScreenId::Ready);
+        ready.blocks[0].part = PartKind::Title;
+        CHECK(!ScreenLayoutUsable(ScreenId::Ready, ready));
+        // a launch object with only "present": ticked by default, no own text or condition
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{}})J", m) && m.launch.present && m.launch.checked && m.launch.text.empty() && m.launch.when.empty());
+        std::set<std::wstring> ids, atoms;
+        CHECK(ParseModel(u8R"J({"version":2,"pages":[],"launch":{"when":"OPEN_APP = 1","text":"Open [ProductName]"}})J", m));
+        CollectModelReferences(m, ids, atoms);
+        CHECK(ids.count(L"OPEN_APP") == 1 && ids.count(L"ProductName") == 1);
+        // a version 1 file has no launch definition
+        CHECK(ParseModel(u8R"J({"version":1,"pages":[{"id":"p","fields":[{"id":"X","type":"text"}]}],"launch":{"checked":false}})J", m) && !m.launch.present);
+    }
+
+    // ---- block layout of fields: a field with nothing to say under it takes no message line, the others keep theirs (checked by the preview tests)
+    {
+        Block cb;
+        cb.kind = BlockKind::Field;
+        cb.field.type = FieldType::Checkbox;
+        std::vector<Block> list(3, cb);
+        LayoutHooks hooks;
+        hooks.visible = [](const Block&) { return true; };
+        hooks.height = [](const Block&, float) { return 28.0f; };
+        float total = 0;
+        const std::vector<Placed> placed = LayoutBlocks(list, 500.0f, hooks, total);
+        CHECK(placed.size() == 3 && placed[1].y == 28.0f + kBlockGap && placed[2].y == 2 * (28.0f + kBlockGap) && total == 3 * 28.0f + 2 * kBlockGap);
     }
 
     // ---- standard screens: which block layouts replace the built in screen
@@ -698,6 +755,381 @@ int main()
         CHECK(amount.find(L"\x202A" L"54 MB\x202C") != std::wstring::npos);
         const std::wstring addr = IsolateLtr(L"\x05D0 https://example.com/a?b=1 \x05D1");
         CHECK(addr.find(L"\x202A" L"https://example.com/a?b=1\x202C") != std::wstring::npos);
+
+        // a product name that starts with a digit and has a hyphen is one run, also next to a version number and a Hebrew prefix
+        const std::wstring product = L"3-Axis Mill Controller";
+        const std::wstring titled = IsolateLtr(L"\x05D4\x05EA\x05E7\x05E0\x05EA " + product + L" 1.0.0-12.");
+        CHECK(titled.find(L"\x202A" + product + L" 1.0.0-12\x202C.") != std::wstring::npos);
+        const std::wstring label = IsolateLtr(L"\x05E0\x05EA\x05D9\x05D1 \x05D4-Toolkit: C:\\Program Files\\Toolkit 12\\");
+        CHECK(label.find(L"\x05D4-\x202A" L"Toolkit: C:\\Program Files\\Toolkit 12\\\x202C") != std::wstring::npos);
+        CHECK(IsolateLtr(L"\x05D0 (Windows Installer) \x05D1").find(L"\x202A" L"Windows Installer\x202C") != std::wstring::npos);
+        CHECK(IsolateLtr(L"\x05D0\r\nabc 1\r\n\x05D1") == L"\x05D0\r\n\x202A" L"abc 1\x202C\r\n\x05D1"); // a line break ends a run
+        CHECK(IsolateLtr(product) == product); // no right to left letter: nothing to protect
+        CHECK(HasRtl(L"a\x05D0") && !HasRtl(product) && HasLtr(L"\x05D0 7") && !HasLtr(L"\x05D0 ."));
+    }
+
+    // ---- screen action rules (pages.json version 4, docs/ui-blocks.md "Actions")
+    {
+        // parsing: a page with blocks and a finish screen with rules, a link with an id
+        Model m;
+        const char* json =
+            "{\"version\":4,\"pages\":[{\"id\":\"p\",\"blocks\":[{\"kind\":\"field\",\"field\":{\"id\":\"SHOW\",\"label\":\"Show\",\"type\":\"checkbox\"}},"
+            "{\"kind\":\"link\",\"id\":\"help\",\"text\":\"Help\",\"url\":\"https://example.com\"}],"
+            "\"rules\":[{\"on\":\"change\",\"target\":\"SHOW\",\"set\":\"SHOWN\",\"value\":\"1\"},"
+            "{\"on\":\"click\",\"target\":\"help\",\"when\":\"SHOW = \\\"1\\\"\",\"copy\":\"[ProductName]\"},"
+            "{\"on\":\"next\",\"message\":\"Careful\",\"title\":\"Hi\",\"kind\":\"warning\"}]}],"
+            "\"screens\":{\"finish\":{\"rules\":[{\"on\":\"next\",\"when\":\"NOTES = \\\"1\\\"\",\"open\":\"docs/ReleaseNotes.html\"},"
+            "{\"on\":\"enter\",\"run\":\"app.exe\",\"args\":\"/x\",\"wait\":true},{\"on\":\"enter\",\"open\":\"https://example.com/n\"}]}}}";
+        CHECK(ParseModel(json, m));
+        CHECK(m.pages.size() == 1 && m.pages[0].rules.size() == 3);
+        const auto& r = m.pages[0].rules;
+        CHECK(r[0].on == Trigger::Change && r[0].target == L"SHOW" && r[0].action.kind == ActionKind::Set && r[0].action.value == L"SHOWN" && r[0].action.setValue == L"1");
+        CHECK(r[1].on == Trigger::Click && r[1].target == L"help" && r[1].when == L"SHOW = \"1\"" && r[1].action.kind == ActionKind::Copy);
+        CHECK(r[2].on == Trigger::Next && r[2].target.empty() && r[2].action.kind == ActionKind::Message && r[2].action.title == L"Hi"
+              && r[2].action.messageKind == MessageKind::Warning);
+        CHECK(m.pages[0].blocks.size() == 2 && m.pages[0].blocks[1].id == L"help" && m.pages[0].blocks[0].id.empty());
+        const ScreenDef* fin = m.Screen(ScreenId::Finish);
+        CHECK(fin && fin->rules.size() == 3);
+        CHECK(fin->rules[0].action.kind == ActionKind::Open && fin->rules[0].action.value == L"docs/ReleaseNotes.html");
+        CHECK(fin->rules[1].action.kind == ActionKind::Run && fin->rules[1].action.args == L"/x" && fin->rules[1].action.wait);
+        CHECK(fin->rules[2].action.kind == ActionKind::Open && fin->rules[2].action.value == L"https://example.com/n");
+        CHECK(!m.Empty());
+
+        // flow: a page and a screen limited to a new install or an upgrade, and the remembered fields
+        Model flows;
+        CHECK(ParseModel("{\"version\":4,\"pages\":[{\"id\":\"a\",\"flow\":\"install\",\"fields\":[{\"id\":\"P\",\"label\":\"P\",\"type\":\"path\"}]},"
+                         "{\"id\":\"b\",\"flow\":\"upgrade\",\"fields\":[{\"id\":\"Q\",\"label\":\"Q\",\"type\":\"text\"}]},{\"id\":\"c\",\"fields\":[{\"id\":\"R\",\"label\":\"R\",\"type\":\"text\"}]}],"
+                         "\"screens\":{\"license\":{\"flow\":\"upgrade\"},\"welcome\":{\"title\":\"x\"}},"
+                         "\"remember\":{\"key\":\"Software\\\\Contoso\\\\Mill\\\\Settings\",\"fields\":[\"P\"]}}", flows));
+        CHECK(flows.pages[0].flow == ScreenFlow::Install && flows.pages[1].flow == ScreenFlow::Upgrade && flows.pages[2].flow == ScreenFlow::Both);
+        CHECK(flows.Screen(ScreenId::License)->flow == ScreenFlow::Upgrade && flows.Screen(ScreenId::Welcome)->flow == ScreenFlow::Both);
+        CHECK(flows.remember.key == L"Software\\Contoso\\Mill\\Settings" && flows.remember.fields.size() == 1 && flows.remember.fields[0] == L"P");
+        Model noFlow;
+        CHECK(!ParseModel("{\"version\":4,\"pages\":[{\"id\":\"a\",\"flow\":\"sometimes\",\"fields\":[{\"id\":\"P\",\"label\":\"P\",\"type\":\"text\"}]}]}", noFlow));
+        CHECK(!ParseModel("{\"version\":4,\"pages\":[],\"screens\":{\"welcome\":{\"flow\":\"later\"}}}", noFlow));
+
+        // version 3 files carry no rules: they are ignored, nothing is refused
+        Model v3;
+        CHECK(ParseModel("{\"version\":3,\"pages\":[{\"id\":\"p\",\"blocks\":[{\"kind\":\"text\",\"text\":\"x\"}],\"rules\":[{\"on\":\"enter\",\"copy\":\"x\"}]}]}", v3));
+        CHECK(v3.pages[0].rules.empty());
+
+        // a rule the reader cannot understand makes the file unusable, like blocks and buttons
+        const char* head = "{\"version\":4,\"pages\":[{\"id\":\"p\",\"blocks\":[{\"kind\":\"text\",\"text\":\"x\"}],\"rules\":[";
+        const char* tail = "]}]}";
+        const auto bad = [&](const char* rule)
+        {
+            Model b;
+            return !ParseModel(std::string(head) + rule + tail, b);
+        };
+        CHECK(bad("{\"on\":\"later\",\"copy\":\"x\"}"));                           // unknown trigger
+        CHECK(bad("{\"copy\":\"x\"}"));                                              // no trigger
+        CHECK(bad("{\"on\":\"change\",\"copy\":\"x\"}"));                            // change needs a target
+        CHECK(bad("{\"on\":\"click\",\"copy\":\"x\"}"));                             // click needs a target
+        CHECK(bad("{\"on\":\"enter\",\"target\":\"T\",\"copy\":\"x\"}"));            // enter has no target
+        CHECK(bad("{\"on\":\"next\",\"target\":\"T\",\"copy\":\"x\"}"));             // next has no target
+        CHECK(bad("{\"on\":\"enter\"}"));                                            // no action
+        CHECK(bad("{\"on\":\"enter\",\"copy\":\"x\",\"goto\":\"welcome\"}"));        // two actions
+        CHECK(bad("{\"on\":\"enter\",\"open\":\"http://example.com\"}"));            // only https
+        CHECK(bad("{\"on\":\"enter\",\"open\":\"../x.html\"}"));                     // outside the install folder
+        CHECK(bad("{\"on\":\"enter\",\"open\":\"C:\\\\x.html\"}"));                  // a drive
+        CHECK(bad("{\"on\":\"enter\",\"open\":\"file:///x\"}"));                     // a scheme
+        CHECK(bad("{\"on\":\"enter\",\"message\":\"x\",\"kind\":\"loud\"}"));        // unknown message kind
+        // a file the installer carries: "open" is the name shown, "bundle" the resource; programs and scripts are refused
+        Model bundled;
+        CHECK(ParseModel(std::string(head) + "{\"on\":\"next\",\"open\":\"UserGuide.html\",\"bundle\":\"doc0.html\"}" + tail, bundled));
+        CHECK(bundled.pages[0].rules[0].action.kind == ActionKind::Open && bundled.pages[0].rules[0].action.value == L"UserGuide.html"
+              && bundled.pages[0].rules[0].action.bundle == L"doc0.html");
+        CHECK(!IsBundleResourceName(L"doc.html") && !IsBundleResourceName(L"doc1") && !IsBundleResourceName(L"doc1.exe") && !IsBundleResourceName(L"DOC2.MSI")
+              && !IsBundleResourceName(L"doc1.ps1") && !IsBundleResourceName(L"..\\doc1.pdf") && !IsBundleResourceName(L"doc1.pd f") && !IsBundleResourceName(L"img0")
+              && IsBundleResourceName(L"doc0.html") && IsBundleResourceName(L"doc12.pdf") && IsBundleResourceName(L"doc3.docx"));
+        Model badBundle;
+        CHECK(!ParseModel(std::string(head) + "{\"on\":\"next\",\"open\":\"x.exe\",\"bundle\":\"doc0.exe\"}" + tail, badBundle));
+        CHECK(!ParseModel(std::string(head) + "{\"on\":\"next\",\"open\":\"..\\\\x.html\",\"bundle\":\"doc0.html\"}" + tail, badBundle));
+        Model button;
+        CHECK(ParseModel("{\"version\":4,\"pages\":[{\"id\":\"p\",\"blocks\":[{\"kind\":\"text\",\"text\":\"x\"}],\"buttons\":[{\"id\":\"g\",\"text\":\"Guide\","
+                         "\"action\":{\"open\":\"Guide.pdf\",\"bundle\":\"doc0.pdf\"}}]}]}", button));
+        CHECK(ActionOf(button.pages[0].buttons[0]).bundle == L"doc0.pdf");
+
+        Model ok2;
+        CHECK(ParseModel(std::string(head) + "{\"on\":\"enter\",\"set\":\"EMPTYME\"}" + tail, ok2));
+        CHECK(ok2.pages[0].rules[0].action.kind == ActionKind::Set && ok2.pages[0].rules[0].action.setValue.empty()); // no value: clears the property
+        Model many;
+        std::string lots;
+        for (int i = 0; i < 65; i++)
+        {
+            lots += std::string(i ? "," : "") + "{\"on\":\"enter\",\"copy\":\"x\"}";
+        }
+
+        CHECK(!ParseModel(std::string(head) + lots + tail, many));
+
+        // references: the condition and the texts of the rules, and the property a "set" writes, are loaded from the installer
+        std::set<std::wstring> ids, atoms;
+        CollectModelReferences(m, ids, atoms);
+        CHECK(ids.count(L"SHOW") == 1 && ids.count(L"NOTES") == 1 && ids.count(L"SHOWN") == 1 && ids.count(L"ProductName") == 1);
+    }
+
+    {
+        // selection and order: only the trigger and target asked for, a false "when" skips the rule, a set earlier in the list changes what follows
+        std::map<std::wstring, std::wstring> props = {{L"FLAG", L"1"}};
+        CondEnv env;
+        env.prop = [&props](const std::wstring& n) { auto it = props.find(n); return it == props.end() ? std::wstring() : it->second; };
+        const auto rule = [](Trigger on, const wchar_t* target, const wchar_t* when, ActionKind kind, const wchar_t* value)
+        {
+            Rule r;
+            r.on = on;
+            r.target = target;
+            r.when = when;
+            r.action.kind = kind;
+            r.action.value = value;
+            return r;
+        };
+        const std::vector<Rule> rules = {
+            rule(Trigger::Next, L"", L"", ActionKind::Copy, L"a"),
+            rule(Trigger::Change, L"X", L"", ActionKind::Copy, L"b"),
+            rule(Trigger::Next, L"", L"FLAG = \"0\"", ActionKind::Copy, L"c"),   // false: skipped
+            rule(Trigger::Next, L"", L"", ActionKind::Set, L"FLAG"),              // sets FLAG (the callback does it)
+            rule(Trigger::Next, L"", L"FLAG = \"0\"", ActionKind::Copy, L"d"),   // true now, because of the set before it
+            rule(Trigger::Next, L"", L"", ActionKind::Goto, L"welcome"),         // ends the chain
+            rule(Trigger::Next, L"", L"", ActionKind::Copy, L"e"),               // never reached
+        };
+        std::vector<std::wstring> seen;
+        const auto run = [&](const ActionDef& a)
+        {
+            seen.push_back(a.value);
+            if (a.kind == ActionKind::Set)
+            {
+                props[a.value] = L"0";
+            }
+
+            return a.kind == ActionKind::Goto;
+        };
+        CHECK(RunRules(rules, Trigger::Next, L"", env, run) == 4);
+        CHECK(seen == (std::vector<std::wstring>{L"a", L"FLAG", L"d", L"welcome"}));
+        seen.clear();
+        CHECK(RunRules(rules, Trigger::Change, L"X", env, run) == 1 && seen == (std::vector<std::wstring>{L"b"}));
+        seen.clear();
+        CHECK(RunRules(rules, Trigger::Change, L"Y", env, run) == 0 && seen.empty());   // another target
+        CHECK(RunRules(rules, Trigger::Enter, L"", env, run) == 0);                    // another trigger
+        CHECK(RunRules({}, Trigger::Next, L"", env, run) == 0);
+        CHECK(RuleApplies(rules[1], Trigger::Change, L"X", env) && !RuleApplies(rules[1], Trigger::Change, L"x", env) && !RuleApplies(rules[1], Trigger::Click, L"X", env));
+
+        // a footer button becomes the same action that a rule has
+        FooterButton b;
+        b.action = ButtonAction::Run;
+        b.value = L"app.exe";
+        b.args = L"/x";
+        b.wait = true;
+        const ActionDef a = ActionOf(b);
+        CHECK(a.kind == ActionKind::Run && a.value == L"app.exe" && a.args == L"/x" && a.wait);
+        CHECK(ActionOf(FooterButton{}).kind == ActionKind::None);   // a standard button has no action
+    }
+
+    {
+        // property precedence: a shown field, then the set overlay, then a field that is not shown, then the snapshot
+        const std::wstring field = L"F", overlay = L"O", hidden = L"H", snap = L"S";
+        CHECK(*PickProperty(&field, &overlay, &hidden, &snap) == L"F");
+        CHECK(*PickProperty(nullptr, &overlay, &hidden, &snap) == L"O");
+        CHECK(*PickProperty(nullptr, nullptr, &hidden, &snap) == L"H");
+        CHECK(*PickProperty(nullptr, nullptr, nullptr, &snap) == L"S");
+        CHECK(PickProperty(nullptr, nullptr, nullptr, nullptr) == nullptr);
+        const std::wstring cleared;
+        CHECK(PickProperty(nullptr, &cleared, nullptr, &snap)->empty()); // a set to the empty text clears the snapshot value too
+    }
+
+    {
+        // installed file paths: relative, clean, no drive, no ..
+        CHECK(IsRelativeInstalledPath(L"docs/ReleaseNotes.html") && IsRelativeInstalledPath(L"docs\\a b\\n.txt") && IsRelativeInstalledPath(L"n.txt"));
+        CHECK(!IsRelativeInstalledPath(L"") && !IsRelativeInstalledPath(L"/n.txt") && !IsRelativeInstalledPath(L"\\n.txt"));
+        CHECK(!IsRelativeInstalledPath(L"C:\\n.txt") && !IsRelativeInstalledPath(L"C:n.txt") && !IsRelativeInstalledPath(L"file:///n"));
+        CHECK(!IsRelativeInstalledPath(L"..\\n.txt") && !IsRelativeInstalledPath(L"a/../n.txt") && !IsRelativeInstalledPath(L"a/./n.txt"));
+        CHECK(!IsRelativeInstalledPath(L"a//n.txt") && !IsRelativeInstalledPath(L"a/") && !IsRelativeInstalledPath(L"a/n.txt."));
+        CHECK(!IsRelativeInstalledPath(L"a*.txt") && !IsRelativeInstalledPath(L"a|b") && !IsRelativeInstalledPath(L"a\nb") && !IsRelativeInstalledPath(L"n.txt:stream"));
+
+        // resolution against a real folder under the temp folder: an existing file inside resolves, everything else is refused
+        wchar_t temp[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, temp);
+        const std::wstring root = std::wstring(temp) + L"installo-rules-test-" + std::to_wstring(GetCurrentProcessId());
+        const std::wstring outside = root + L"-outside";
+        CreateDirectoryW(root.c_str(), nullptr);
+        CreateDirectoryW((root + L"\\docs").c_str(), nullptr);
+        CreateDirectoryW(outside.c_str(), nullptr);
+        const auto touch = [](const std::wstring& path)
+        {
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(h);
+            }
+        };
+        touch(root + L"\\docs\\Notes.html");
+        touch(outside + L"\\secret.txt");
+        std::wstring full;
+        CHECK(ResolveInstalledFile(root, L"docs/Notes.html", full) && full.size() > 10 && _wcsicmp(full.c_str() + full.size() - 10, L"Notes.html") == 0);
+        CHECK(ResolveInstalledFile(root + L"\\", L"docs\\Notes.html", full));             // a trailing slash on the folder is fine
+        CHECK(!ResolveInstalledFile(root, L"docs/Missing.html", full) && full.empty());   // does not exist
+        CHECK(!ResolveInstalledFile(root, L"docs", full));                                // a folder is not a file
+        CHECK(!ResolveInstalledFile(root, L"..\\" + outside.substr(outside.find_last_of(L'\\') + 1) + L"\\secret.txt", full)); // out by ..
+        CHECK(!ResolveInstalledFile(root, outside + L"\\secret.txt", full));              // absolute path
+        CHECK(!ResolveInstalledFile(L"", L"docs/Notes.html", full));                      // no install folder
+        // a junction inside the folder that leads outside is refused (a link must not walk out of the install folder)
+        const std::wstring cmd = L"cmd /c mklink /J \"" + root + L"\\link\" \"" + outside + L"\" >nul 2>nul";
+        if (_wsystem(cmd.c_str()) == 0)
+        {
+            CHECK(!ResolveInstalledFile(root, L"link/secret.txt", full));
+            RemoveDirectoryW((root + L"\\link").c_str());
+        }
+
+        DeleteFileW((root + L"\\docs\\Notes.html").c_str());
+        DeleteFileW((outside + L"\\secret.txt").c_str());
+        RemoveDirectoryW((root + L"\\docs").c_str());
+        RemoveDirectoryW(root.c_str());
+        RemoveDirectoryW(outside.c_str());
+    }
+
+    // ---- version 4: new blocks and appearance
+    {
+        const auto page = [](const std::string& blocks) { return std::string(u8R"({"version":4,"pages":[{"id":"p","blocks":)") + blocks + "}]}"; };
+        Model m;
+        CHECK(ParseModel(page(u8R"J([
+            {"kind":"button","id":"notes","text":"Notes","style":"primary","appearance":{"radius":12,"background":"#102030","color":"accent"}},
+            {"kind":"divider","appearance":{"color":"danger","spaceBefore":4}},
+            {"kind":"callout","title":"T","text":"Body","tone":"warning","appearance":{"size":12.5,"weight":"bold","italic":true,"width":80,"align":"center","padding":20}},
+            {"kind":"list","items":["a","b"],"marker":"number"},
+            {"kind":"field","field":{"id":"NOTES","label":"Notes","type":"multiline","rows":5},"appearance":{"size":11}}])J"), m));
+        const auto& b = m.pages[0].blocks;
+        CHECK(b.size() == 5);
+        CHECK(b[0].kind == BlockKind::Button && b[0].id == L"notes" && b[0].buttonStyle == ButtonStyle::Primary);
+        CHECK(b[0].appearance.radius == 12 && b[0].appearance.background.kind == ColorSpec::Kind::Rgb && b[0].appearance.background.rgb == 0x102030);
+        CHECK(b[0].appearance.color.kind == ColorSpec::Kind::Theme && b[0].appearance.color.theme == ThemeColor::Accent);
+        CHECK(b[1].kind == BlockKind::Divider && b[1].appearance.color.theme == ThemeColor::Danger && b[1].appearance.spaceBefore == 4);
+        CHECK(b[2].kind == BlockKind::Callout && b[2].tone == CalloutTone::Warning && b[2].title == L"T" && b[2].appearance.size == 12.5f);
+        CHECK(b[2].appearance.weight == 2 && b[2].appearance.italic == 1 && b[2].appearance.width == 80 && b[2].appearance.align == 1 && b[2].appearance.present);
+        CHECK(b[3].kind == BlockKind::List && b[3].items.size() == 2 && b[3].marker == ListMarker::Number && !b[3].appearance.present);
+        CHECK(b[4].field.type == FieldType::Multiline && b[4].field.rows == 5 && b[4].appearance.size == 11.0f);
+
+        // defaults: nothing written means the old look
+        CHECK(ParseModel(page(u8R"J([{"kind":"callout","text":"x"},{"kind":"field","field":{"id":"N","type":"multiline"}}])J"), m));
+        CHECK(m.pages[0].blocks[0].tone == CalloutTone::Info && m.pages[0].blocks[1].field.rows == kDefaultRows);
+
+        // malformed
+        CHECK(!ParseModel(page(u8R"J([{"kind":"button","text":"x"}])J"), m));                                  // a button needs an id
+        CHECK(!ParseModel(page(u8R"J([{"kind":"button","id":"a","text":"x","style":"big"}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"callout","text":"x","tone":"loud"}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"callout","text":""}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"list","items":[]}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"list","items":["a"],"marker":"dash"}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"field","field":{"id":"N","type":"multiline","rows":9}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"field","field":{"id":"N","type":"multiline","rows":1}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"size":7}}])J"), m));          // out of range
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"size":49}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"weight":"heavy"}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"color":"#12345"}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"color":"purple"}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"width":5}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"padding":33}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{"italic":"yes"}}])J"), m));
+        CHECK(!ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":"big"}])J"), m));
+        CHECK(ParseModel(page(u8R"J([{"kind":"text","text":"x","appearance":{}}])J"), m));                   // an empty map is fine
+    }
+
+    // ---- appearance: the measuring rules that do not need a window
+    {
+        Appearance none;
+        CHECK(TextSizeDip(none, 14.0f) == 14.0f && TextWeight(none, 1) == 1);          // nothing written: the default of the kind
+        Appearance big;
+        big.size = 10.5f;
+        big.weight = 2;
+        CHECK(std::fabs(TextSizeDip(big, 18.0f) - 14.0f) < 0.001f && TextWeight(big, 0) == 2);   // 10.5 pt is the 14 DIP body size
+        Appearance twenty;
+        twenty.size = 20.0f;
+        CHECK(std::fabs(TextSizeDip(twenty, 14.0f) - 26.6667f) < 0.01f);
+
+        Block callout;
+        callout.kind = BlockKind::Callout;
+        CHECK(BoxPadding(callout) == 12.0f && BoxBorderWidth(callout) == 1.0f && BoxRadius(callout) == 8.0f && BoxInset(callout) == 13.0f);
+        callout.appearance.padding = 4;
+        callout.appearance.borderWidth = 0;
+        CHECK(BoxInset(callout) == 4.0f);
+        Block plainText;
+        plainText.kind = BlockKind::Text;
+        CHECK(BoxInset(plainText) == 0.0f);                                                  // a plain text has no box
+        plainText.appearance.padding = 6;
+        plainText.appearance.border.kind = ColorSpec::Kind::Rgb;
+        CHECK(BoxInset(plainText) == 7.0f);                                                  // padding plus the default 1 DIP border of a drawn border
+        Block group;
+        group.kind = BlockKind::Group;
+        CHECK(GroupInset(group) == kGroupPad);
+        group.appearance.padding = 16;
+        group.appearance.borderWidth = 2;
+        CHECK(GroupInset(group) == 18.0f);
+
+        // layout: box inset, width percent with align, spacing, and no overlap
+        std::vector<Block> list(4);
+        list[0].kind = BlockKind::Text;
+        list[0].appearance.padding = 10;
+        list[0].appearance.background.kind = ColorSpec::Kind::Rgb;
+        list[1].kind = BlockKind::Text;
+        list[1].appearance.width = 50;
+        list[1].appearance.align = 2;
+        list[1].appearance.spaceBefore = 5;
+        list[1].appearance.spaceAfter = 7;
+        list[2].kind = BlockKind::Divider;
+        list[3].kind = BlockKind::Text;
+        LayoutHooks hooks;
+        hooks.visible = [](const Block&) { return true; };
+        hooks.height = [](const Block& b, float) { return b.kind == BlockKind::Divider ? 1.0f : 20.0f; };
+        float total = 0.0f;
+        const std::vector<Placed> placed = LayoutBlocks(list, 400.0f, hooks, total);
+        CHECK(placed.size() == 4);
+        CHECK(placed[0].bx == 0.0f && placed[0].bw == 400.0f && placed[0].x == 10.0f && placed[0].w == 380.0f && placed[0].y == 10.0f && placed[0].h == 20.0f && placed[0].bh == 40.0f);
+        CHECK(placed[1].bw == 200.0f && placed[1].bx == 200.0f && placed[1].by == 40.0f + 8.0f + 5.0f);   // half the column, at the end, 8 + 5 below
+        CHECK(placed[2].by == placed[1].by + 20.0f + 7.0f + 8.0f && placed[2].h == 1.0f);                // spaceAfter 7 then the 8 gap
+        CHECK(placed[3].y == placed[2].by + 1.0f + 8.0f);
+        CHECK(std::fabs(total - (placed[3].y + 20.0f)) < 0.001f);
+        for (size_t i = 1; i < placed.size(); i++)
+        {
+            CHECK(placed[i].by >= placed[i - 1].by + placed[i - 1].bh);                                   // consecutive boxes never overlap
+        }
+
+        // a group with padding and a border: its children start inside both, the frame is as high as the content plus the insets
+        std::vector<Block> grouped(1);
+        grouped[0].kind = BlockKind::Group;
+        grouped[0].text = L"Heading";
+        grouped[0].appearance.padding = 16;
+        grouped[0].appearance.borderWidth = 2;
+        grouped[0].blocks.resize(1);
+        grouped[0].blocks[0].kind = BlockKind::Text;
+        LayoutHooks gh = hooks;
+        gh.headingHeight = [](const Block&, float) { return 30.0f; };
+        const std::vector<Placed> gp = LayoutBlocks(grouped, 300.0f, gh, total);
+        CHECK(gp.size() == 2 && gp[0].block->kind == BlockKind::Group);
+        CHECK(gp[1].x == 18.0f && gp[1].y == 18.0f + 30.0f && gp[1].w == 300.0f - 36.0f);
+        CHECK(gp[0].h == 18.0f + 30.0f + 20.0f + 18.0f && gp[0].bh == gp[0].h);
+    }
+
+
+    // ---- checks (version 4): on a field and at the top level
+    {
+        Model m;
+        CHECK(ParseModel(u8R"J({"version":4,"pages":[{"id":"toolkit","fields":[{"id":"TOOLKIT_PATH","label":"Toolkit","type":"path","checks":[
+            {"kind":"folderExists","message":"Choose an existing folder."},
+            {"kind":"contains","message":"Not a Toolkit folder.","severity":"warning","id":"layout","paths":["bin\\Toolkit.exe","config\\*.json"]},
+            {"kind":"script","message":"Bad.","script":"chk0.ps1","arguments":"[TOOLKIT_PATH] two"}]}]}],
+            "checks":[{"kind":"freeSpaceMb","message":"Space.","value":"[INSTALLDIR]","on":"ready","number":2000},{"kind":"equals","message":"Same.","value":"a","on":"toolkit","text":"b","expect":false}]})J", m));
+        const auto& c = m.pages[0].fields[0].checks;
+        CHECK(c.size() == 3);
+        CHECK(c[0].kind == installo_checks::Kind::FolderExists && !c[0].warning && c[0].message == L"Choose an existing folder.");
+        CHECK(c[1].kind == installo_checks::Kind::Contains && c[1].warning && c[1].id == L"layout" && c[1].paths.size() == 2 && c[1].paths[1] == L"config\\*.json");
+        CHECK(c[2].kind == installo_checks::Kind::Script && c[2].script == L"chk0.ps1" && c[2].arguments == L"[TOOLKIT_PATH] two");
+        CHECK(m.checks.size() == 2 && m.checks[0].value == L"[INSTALLDIR]" && m.checks[0].on == L"ready" && m.checks[0].number == 2000);
+        CHECK(m.checks[1].kind == installo_checks::Kind::EqualTo && m.checks[1].text == L"b" && !m.checks[1].expect);
+        // an unknown kind makes the whole file unusable (the build never writes one)
+        Model bad;
+        CHECK(!ParseModel(u8R"J({"version":4,"pages":[{"id":"p","fields":[{"id":"F","label":"F","type":"text","checks":[{"kind":"nope","message":"x"}]}]}]})J", bad));
+        // a model with only top-level checks is not empty
+        Model only;
+        CHECK(ParseModel(u8R"J({"version":4,"pages":[],"checks":[{"kind":"fileExists","message":"x","value":"C:\\a","on":"ready"}]})J", only));
+        CHECK(!only.Empty());
     }
 
     std::printf(failures == 0 ? "OK\n" : "%d failure(s)\n", failures);

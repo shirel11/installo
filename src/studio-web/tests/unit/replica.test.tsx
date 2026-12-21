@@ -1,6 +1,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { InstallerReplica, replicaStrings } from "../../src/designer/replica";
+import { InstallerReplica, bidiText, expandText, isolateLtr, replicaStrings, stripIsolates } from "../../src/designer/replica";
 import { containers, flatten, readPageModel, readScreenModel, type ScreenModel } from "../../src/screens/experience/blocks";
 import { readPages, type BuiltIn } from "../../src/screens/experience/flow";
 
@@ -210,15 +210,94 @@ describe("InstallerReplica part sizes (native parity)", () => {
     expect(((bare.children[1] as HTMLElement).style.marginBottom)).toBe("0px");
   });
 
-  it("stops the welcome blocks above the manufacturer line and grows the folder picker by 22 with a path error", () => {
+  it("flows the welcome screen in one column: the hero parts and the blocks are items of one list, then the manufacturer line", () => {
     const w = render(<InstallerReplica screen={standard("welcome")} product={product} />);
-    const host = w.container.querySelector("[data-replica-host]") as HTMLElement;
-    expect(host.style.top).toBe("268px");
-    expect(host.style.height).toBe("112px");
+    const flow = w.container.querySelector("[data-replica-flow]") as HTMLElement;
+    const order = Array.from(flow.querySelectorAll("[data-block-part], [data-builtin]")).map((e) => e.getAttribute("data-block-part") ?? e.getAttribute("data-builtin"));
+    expect(order).toEqual(["logo", "title", "subtitle", "hint", "manufacturer"]);
+    // The hero is inside the one list (the drop container), the manufacturer line is outside it.
+    const host = flow.querySelector("[data-replica-host]") as HTMLElement;
+    expect(Array.from(host.querySelectorAll("[data-block-part]")).map((e) => e.getAttribute("data-block-part"))).toEqual(["logo", "title", "subtitle", "hint"]);
+    expect(host.querySelector("[data-builtin]")).toBeNull();
+    // Nothing in the column has its own top: a long text or an added block pushes what follows instead of overlapping it.
+    for (const e of Array.from(flow.children) as HTMLElement[]) expect(e.style.position).not.toBe("absolute");
     w.unmount();
     const f = render(<InstallerReplica screen={standard("folder")} product={product} pathError="relative" />);
     expect(h(f.container, "folderPicker")).toBe("94px");
     expect(f.container.querySelector("[data-path-error]")?.textContent).toContain("full path");
+  });
+});
+
+describe("InstallerReplica welcome flow and field spacing (docs/ui-blocks.md, one vertical flow)", () => {
+  const welcomeWith = (blocks: Record<string, unknown>[]) => readScreenModel({ ui: { screens: { welcome: { blocks } } } }, "welcome");
+  const parts = (c: HTMLElement) => Array.from((c.querySelector("[data-replica-flow] [data-replica-host]") as HTMLElement).querySelectorAll("[data-block-path]")).map((e) => e.getAttribute("data-block-part") ?? e.getAttribute("data-block-kind"));
+
+  it("gives each hero part the space it carries under it, on top of the 8 between blocks", () => {
+    const { container } = render(<InstallerReplica screen={standard("welcome")} product={product} />);
+    const gap = (part: string) => (container.querySelector(`[data-block-part="${part}"]`) as HTMLElement).style.marginBottom;
+    expect([gap("logo"), gap("title"), gap("subtitle"), gap("hint")]).toEqual(["20px", "4px", "4px", "8px"]);
+    expect(((container.querySelector('[data-block-part="logo"]') as HTMLElement).firstElementChild as HTMLElement).style.height).toBe("72px");
+    const inner = container.querySelector("[data-replica-host] > div") as HTMLElement;
+    expect(getComputedStyle(inner).gap).toBe("8px");
+  });
+
+  it("draws a list that names some hero parts only where it puts them, and an input between title and subtitle where it is", () => {
+    const { container } = render(<InstallerReplica screen={welcomeWith([{ part: "logo" }, { part: "title" }, { field: { id: "OPT", label: "Option", type: "checkbox" } }, { part: "subtitle" }, { part: "hint" }])} product={product} />);
+    expect(parts(container)).toEqual(["logo", "title", "field", "subtitle", "hint"]);
+    const only = render(<InstallerReplica screen={welcomeWith([{ part: "title" }, { text: "Below" }])} product={product} />);
+    expect(parts(only.container)).toEqual(["title", "text"]);
+  });
+
+  it("starts a list that names none of them with all four, then the list", () => {
+    const { container } = render(<InstallerReplica screen={welcomeWith([{ text: "One" }])} product={product} />);
+    expect(parts(container)).toEqual(["logo", "title", "subtitle", "hint", "text"]);
+  });
+
+  it("takes no room for a subtitle that is written empty", () => {
+    const { container } = render(<InstallerReplica screen={readScreenModel({ ui: { screens: { welcome: { description: "" } } } }, "welcome")} product={product} />);
+    expect(container.querySelector('[data-block-part="subtitle"]')).toBeNull();
+    expect(container.querySelector('[data-block-part="title"]')).not.toBeNull();
+  });
+
+  const fieldPage = (field: Record<string, unknown>) => readPageModel(readPages({ pages: [{ id: "p", title: "P", blocks: [{ field: { id: "F", label: "L", ...field } }] }] })[0]!);
+  const hasLine = (field: Record<string, unknown>) => {
+    const { container } = render(<InstallerReplica screen={fieldPage(field)} product={product} />);
+    const found = container.querySelector("[data-message-line]") !== null;
+    cleanup();
+    return found;
+  };
+
+  it("reserves the message line (2 + 16) only when the field can show something under it, a checkbox included", () => {
+    expect(hasLine({ type: "checkbox" })).toBe(false);
+    expect(hasLine({})).toBe(false);
+    expect(hasLine({ type: "choice", options: ["A", "B"] })).toBe(false);
+    expect(hasLine({ type: "password" })).toBe(false);
+    expect(hasLine({ type: "checkbox", required: true })).toBe(true);
+    expect(hasLine({ hint: "Hello" })).toBe(true);
+    expect(hasLine({ required: true })).toBe(true);
+    expect(hasLine({ pattern: "^a$" })).toBe(true);
+    expect(hasLine({ type: "number", min: 1 })).toBe(true);
+    for (const type of ["number", "port", "path", "url", "email"]) expect(hasLine({ type })).toBe(true);
+  });
+
+  it("a checkbox is 28 high with no label and no message line, a text field is label 20 plus control", () => {
+    const { container } = render(<InstallerReplica screen={fieldPage({ type: "checkbox" })} product={product} />);
+    const block = container.querySelector('[data-block-kind="field"]') as HTMLElement;
+    // The field is just the check row: no label above it, no message line under it.
+    expect(block.children[0]!.children).toHaveLength(1);
+    expect(getComputedStyle(block.querySelector("[data-checked]") as HTMLElement).height).toBe("28px");
+  });
+
+  it("draws the launch check box ticked or not, with its own text", () => {
+    const fin = standard("finish");
+    const a = render(<InstallerReplica screen={fin} product={product} launchApp />);
+    expect(a.container.querySelector('[data-block-part="launchApp"] [data-checked]')).toHaveAttribute("data-checked", "true");
+    expect(a.container.querySelector('[data-block-part="launchApp"]')?.textContent).toBe("Launch Acme Agent");
+    a.unmount();
+    const b = render(<InstallerReplica screen={fin} product={product} launchApp launchChecked={false} launchText="Open [ProductName] now" />);
+    expect(b.container.querySelector('[data-block-part="launchApp"] [data-checked]')).toHaveAttribute("data-checked", "false");
+    expect(b.container.querySelector('[data-block-part="launchApp"]')?.textContent).toBe("Open Acme Agent now");
+    expect(b.container.querySelector('[data-edit="launchText"]')).not.toBeNull();
   });
 });
 
@@ -227,14 +306,14 @@ describe("InstallerReplica look", () => {
     const { container } = render(<InstallerReplica screen={standard("license")} product={product} lang="he" />);
     const root = container.querySelector("[data-replica-root]")!;
     expect(root.getAttribute("dir")).toBe("rtl");
-    expect(container.querySelector("[data-replica-titlebar]")?.textContent).toContain("Acme Agent התקנה");
+    expect(stripIsolates(container.querySelector("[data-replica-titlebar]")?.textContent ?? "")).toContain("Acme Agent התקנה");
     expect(footer(container)).toEqual(["back:חזור", "next:הבא", "cancel:ביטול"]);
   });
 
   it("is left to right in English and shows the window title", () => {
     const { container } = render(<InstallerReplica screen={standard("welcome")} product={product} />);
     expect(container.querySelector("[data-replica-root]")?.getAttribute("dir")).toBe("ltr");
-    expect(container.querySelector("[data-replica-titlebar]")?.textContent).toContain("Acme Agent Setup");
+    expect(stripIsolates(container.querySelector("[data-replica-titlebar]")?.textContent ?? "")).toContain("Acme Agent Setup");
     expect(container.querySelector('[data-edit="title"]')?.textContent).toBe("Welcome to Acme Agent Setup");
   });
 
@@ -394,6 +473,132 @@ describe("InstallerReplica in Hebrew", () => {
       const { container, unmount } = he(standard(name));
       expect(container.querySelector('[data-edit="title"]')?.textContent).toMatch(/[\u0590-\u05FF]/);
       unmount();
+    }
+  });
+});
+
+describe("InstallerReplica right to left: isolated runs", () => {
+  const odd = { name: "3-Axis Mill Controller", version: "1.0.0-12", manufacturer: "Acme" };
+  const LRE = "\u202A";
+  const PDF = "\u202C";
+
+  it("applies the native bidi rule to the finished text in Hebrew only", () => {
+    // A text with only left to right letters is one run (native BidiText); with a Hebrew letter every Latin run is isolated (native IsolateLtr).
+    expect(expandText("%PRODUCT% [ProductVersion] [TOOLKIT_PATH]", { product: "A", version: "1", isolate: true })).toBe(`${LRE}A 1 [TOOLKIT_PATH]${PDF}`);
+    expect(expandText("%PRODUCT% [TOOLKIT_PATH]", { product: "A", version: "1" })).toBe("A [TOOLKIT_PATH]");
+    expect(expandText("\u05E0\u05EA\u05D9\u05D1 \u05E9\u05DC Toolkit: [TOOLKIT_PATH]", { isolate: true })).toBe(`\u05E0\u05EA\u05D9\u05D1 \u05E9\u05DC ${LRE}Toolkit: [TOOLKIT_PATH]${PDF}`);
+  });
+
+  it("ports IsolateLtr: runs, connectors, trailing backslash and brackets", () => {
+    const he = "\u05DE\u05D5\u05E6\u05E8";
+    expect(isolateLtr("plain text")).toBe("plain text");
+    expect(isolateLtr(`${he} 3-Axis Mill Controller 1.0.0`)).toBe(`${he} ${LRE}3-Axis Mill Controller 1.0.0${PDF}`);
+    expect(isolateLtr(`${he} C:\\Program Files\\App\\ ${he}`)).toBe(`${he} ${LRE}C:\\Program Files\\App\\${PDF} ${he}`);
+    expect(isolateLtr(`${he} (Ctrl+K) ${he}`)).toBe(`${he} (${LRE}Ctrl+K${PDF}) ${he}`);
+    expect(isolateLtr(`${he} Path: [TOOLKIT_PATH] ${he}`)).toBe(`${he} ${LRE}Path: [TOOLKIT_PATH]${PDF} ${he}`);
+    expect(stripIsolates(bidiText(`${he} 1.0`))).toBe(`${he} 1.0`);
+  });
+
+  it("isolates the name and the version on the summary, the title bar and the screen texts", () => {
+    const { container } = render(<InstallerReplica screen={standard("ready")} product={odd} lang="he" />);
+    const summary = container.querySelector("[data-part-look='summary']")!;
+    expect(summary.textContent).toContain(`${LRE}3-Axis Mill Controller 1.0.0-12${PDF}`);
+    expect(container.querySelector("[data-replica-titlebar]")!.textContent).toContain(`${LRE}3-Axis Mill Controller${PDF}`);
+    expect(container.querySelector("[data-replica-root]")!.getAttribute("dir")).toBe("rtl");
+  });
+
+  it("leaves English text without isolate marks", () => {
+    const { container } = render(<InstallerReplica screen={standard("ready")} product={odd} lang="en" />);
+    expect(container.querySelector("[data-replica-root]")!.textContent).not.toMatch(/[\u2066-\u2069]/);
+  });
+
+  it("keeps a text key value, a [PROPERTY] and Hebrew in the native order", () => {
+    const screen = readPageModel(readPages({ pages: [{ id: "p", title: "T", blocks: [{ text: "Toolkit:[TOOLKIT_PATH] \u05E0\u05EA\u05D9\u05D1" }] }] })[0]!);
+    const { container } = render(<InstallerReplica screen={screen} product={product} lang="he" />);
+    // "Toolkit:[TOOLKIT_PATH]" is one left to right run (the closing bracket stays inside it), the Hebrew word stays in the right to left flow.
+    expect(container.querySelector("[data-block-kind='text']")!.textContent).toContain(`${LRE}Toolkit:[TOOLKIT_PATH]${PDF}`);
+    expect(stripIsolates(container.querySelector("[data-block-kind='text']")!.textContent ?? "")).toBe("Toolkit:[TOOLKIT_PATH] \u05E0\u05EA\u05D9\u05D1");
+  });
+});
+
+describe("InstallerReplica built-in texts of the parts", () => {
+  it("marks the texts of a part as editable strings and shows an override", () => {
+    const { container, rerender } = render(<InstallerReplica screen={standard("ready")} product={product} />);
+    const caption = container.querySelector("[data-edit='str:Eui.ReadyProduct']")!;
+    expect(caption.textContent).toBe("Product");
+    rerender(<InstallerReplica screen={standard("ready")} product={product} strings={{ "Eui.ReadyProduct": "Program" }} />);
+    expect(container.querySelector("[data-edit='str:Eui.ReadyProduct']")!.textContent).toBe("Program");
+    for (const k of ["ReadyFolder", "ReadyAdmin"]) expect(container.querySelector(`[data-edit='str:Eui.${k}']`)).not.toBeNull();
+  });
+
+  it("draws the launch check box as a placeholder in the designer when no program is set, and as a check box when one is", () => {
+    const finish = standard("finish");
+    const { container, rerender } = render(<InstallerReplica screen={finish} product={product} ghostParts />);
+    expect(container.querySelector("[data-block-part='launchApp'] [data-part-ghost]")).not.toBeNull();
+    rerender(<InstallerReplica screen={finish} product={product} ghostParts launchApp />);
+    expect(container.querySelector("[data-block-part='launchApp'] [data-part-ghost]")).toBeNull();
+    expect(container.querySelector("[data-edit='str:Eui.Launch']")!.textContent).toBe("Launch Acme Agent");
+    rerender(<InstallerReplica screen={finish} product={product} />);
+    expect(container.querySelector("[data-block-part='launchApp']")).toBeNull();
+  });
+});
+
+describe("InstallerReplica direction and alignment of the window", () => {
+  // The window follows the canvas language only: a Studio around it (a FluentProvider sets dir and text-align for the Studio language) must not leak in.
+  const studios = [
+    { dir: "ltr", align: "left" },
+    { dir: "rtl", align: "right" },
+  ] as const;
+  for (const studio of studios) {
+    for (const canvas of ["en", "he"] as const) {
+      it(`Studio ${studio.dir}, canvas ${canvas}: the window reads ${canvas === "he" ? "rtl" : "ltr"}, aligned to the start`, () => {
+        for (const name of SCREENS) {
+          const { container, unmount } = render(
+            <div dir={studio.dir} style={{ textAlign: studio.align }}>
+              <InstallerReplica screen={standard(name)} product={product} lang={canvas} />
+            </div>,
+          );
+          const root = container.querySelector("[data-replica-root]") as HTMLElement;
+          const want = canvas === "he" ? "rtl" : "ltr";
+          expect(root.getAttribute("dir")).toBe(want);
+          expect(getComputedStyle(root).direction).toBe(want);
+          // text-align is set on the window itself, so nothing inherits the Studio's left or right.
+          expect(root.style.textAlign).toBe("start");
+          // The window is placed from its physical left inside an outer box that reads left to right, so a right to left Studio (which makes Griffel flip left to right) cannot push it out of its frame.
+          expect(root.style.left).toBe("0px");
+          expect(root.style.right).toBe("auto");
+          expect((root.closest("[data-replica-outer]") as HTMLElement).style.direction).toBe("ltr");
+          // No element of the window overrides the direction, aligns to a physical side or sits at a physical left or right.
+          for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+            expect(el.style.textAlign === "left" || el.style.textAlign === "right", `${name}: ${el.outerHTML.slice(0, 80)}`).toBe(false);
+            expect(el.style.right, `${name}: ${el.outerHTML.slice(0, 80)}`).toBe("");
+            if (el.hasAttribute("dir")) expect(["ltr", "rtl", "auto"]).toContain(el.getAttribute("dir"));
+          }
+          unmount();
+        }
+      });
+    }
+  }
+
+  it("puts a check box block at the start edge with its box on the reading side, in both directions", () => {
+    const raw = { pages: [{ id: "p", title: "T", blocks: [{ field: { id: "OPT", label: "Option", type: "checkbox" } }, { text: "Text" }] }] };
+    for (const lang of ["en", "he"] as const) {
+      const { container, unmount } = render(<InstallerReplica screen={readPageModel(readPages(raw)[0]!)} product={product} lang={lang} />);
+      const host = container.querySelector("[data-replica-host]") as HTMLElement;
+      expect(host.closest("[dir]")!.getAttribute("dir")).toBe(lang === "he" ? "rtl" : "ltr");
+      // The host and its rows use logical (inline) positions only.
+      expect(host.style.insetInlineStart).not.toBe("");
+      expect(host.style.left).toBe("");
+      unmount();
+    }
+  });
+
+  it("keeps every window style in logical properties (no physical left, right or text-align left/right in the replica sources)", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["styles.ts", "screens.tsx", "blocks.tsx", "parts.tsx", "bits.tsx"]) {
+      const src = readFileSync(`src/designer/replica/${f}`, "utf8");
+      expect(src, f).not.toMatch(/textAlign:\s*"(left|right)"/);
+      expect(src, f).not.toMatch(/\b(marginLeft|marginRight|paddingLeft|paddingRight|borderLeft|borderRight|right):/);
     }
   });
 });

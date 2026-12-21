@@ -96,6 +96,15 @@ public sealed record InstalloProject(
     /// <summary>PowerShell scripts and executables that run during install, uninstall or repair.</summary>
     public IReadOnlyList<ScriptSpec> Scripts { get; init; } = [];
 
+    /// <summary>User custom actions: native DLL functions, stored executables, .NET methods and property or directory setters.</summary>
+    public IReadOnlyList<CustomActionSpec> CustomActions { get; init; } = [];
+
+    /// <summary>Top-level validations of any value (YAML <c>checks</c>), run when the user presses Next on a screen and when the install starts.</summary>
+    public IReadOnlyList<CheckSpec> Checks { get; init; } = [];
+
+    /// <summary>Operations during the install (YAML <c>steps</c>): copy a folder, create a folder, write a file, run a script, close a program.</summary>
+    public IReadOnlyList<StepSpec> Steps { get; init; } = [];
+
     /// <summary>What the computer must have before the install starts (launch conditions and searches).</summary>
     public RequirementsSpec Requirements { get; init; } = new();
 
@@ -116,6 +125,15 @@ public sealed record InstalloProject(
 
     /// <summary>Merge modules (.msm) merged into the package.</summary>
     public IReadOnlyList<MergeModuleSpec> MergeModules { get; init; } = [];
+
+    /// <summary>Set when the project builds a merge module (.msm, YAML <c>module:</c>) instead of a product package.</summary>
+    public ModuleSpec? Module { get; init; }
+
+    /// <summary>A patch (.msp) to build after the MSI, or null.</summary>
+    public PatchSpec? Patch { get; init; }
+
+    /// <summary>Transforms (.mst) to build after the MSI.</summary>
+    public IReadOnlyList<TransformSpec> Transforms { get; init; } = [];
     /// <summary>Extra instances of the product, installed side by side with instance transforms.</summary>
     public InstancesSpec Instances { get; init; } = new();
 

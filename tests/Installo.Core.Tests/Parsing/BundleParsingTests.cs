@@ -36,6 +36,17 @@ public class BundleParsingTests
     }
 
     [Fact]
+    public void The_setup_exe_is_off_unless_the_project_asks_for_it()
+    {
+        Assert.False(Parse("prerequisites:\n  - webview2").Project!.Bundle.Enabled);
+        Assert.True(Parse("prerequisites:\n  - webview2\nbundle:\n  enabled: true").Project!.Bundle.Enabled);
+        Assert.False(Parse("prerequisites:\n  - webview2\nbundle:\n  enabled: false\n  offline: true").Project!.Bundle.Enabled);
+        // A bundle section that tunes the setup.exe asks for it.
+        Assert.True(Parse("prerequisites:\n  - webview2\nbundle:\n  offline: true").Project!.Bundle.Enabled);
+        Assert.True(Parse("prerequisites:\n  - webview2\nbundle:\n  accent: \"#C42B1C\"").Project!.Bundle.Enabled);
+    }
+
+    [Fact]
     public void Reads_scalar_and_mapping_forms()
     {
         var r = Parse("""

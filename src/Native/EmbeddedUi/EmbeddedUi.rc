@@ -1,0 +1,2 @@
+// The built-in window icon of the installer, used when the product has no .ico icon.
+1 ICON "installer.ico"

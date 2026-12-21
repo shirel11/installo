@@ -6,6 +6,7 @@ import type { PartName } from "../../screens/experience/blocks";
 import { Button, CheckRow, Ltr, Mn } from "./bits";
 import { useEnv, type Env } from "./env";
 import { useStyles } from "./styles";
+import { screenTexts } from "./texts";
 
 /** The box is 236 high; the part is 240 (the accept checkbox sits 12 below the box, as on the built-in screen). */
 export const LICENSE_H = 236;
@@ -44,7 +45,7 @@ export function FolderPicker() {
   const problem = props.pathError ? { empty: S.folderEmpty, relative: S.folderRelative, invalid: S.folderInvalid, tooLong: S.folderLong }[props.pathError] : undefined;
   return (
     <div style={{ position: "relative" }}>
-      <div className={s.semi13} style={{ height: 24, lineHeight: "24px" }}>
+      <div className={s.semi13} style={{ height: 24, lineHeight: "24px" }} data-edit="str:Eui.FolderLabel">
         {S.folderLabel}
       </div>
       <div className={s.ctlRow} style={{ marginTop: 8, gap: 12 }}>
@@ -68,14 +69,14 @@ export function DiskSpace() {
   return <div className={s.dim12}>{S.diskFree.replace("%1", "120.0 GB")}</div>;
 }
 
-export function MaintButton({ title, desc, style }: { title: string; desc: string; style: CSSProperties }) {
+export function MaintButton({ title, desc, keys, style }: { title: string; desc: string; keys: [string, string]; style: CSSProperties }) {
   const s = useStyles();
   return (
     <div className={s.bigBtn} style={style}>
-      <div className={s.bigHead}>
+      <div className={s.bigHead} data-edit={`str:Eui.${keys[0]}`}>
         <Mn text={title} />
       </div>
-      <div className={s.bigDesc}>{desc}</div>
+      <div className={s.bigDesc} data-edit={`str:Eui.${keys[1]}`}>{desc}</div>
     </div>
   );
 }
@@ -100,15 +101,15 @@ export function Summary() {
   const install = action === "install";
   return (
     <div data-part-look="summary">
-      <div className={s.dim12} style={{ height: 20, lineHeight: "20px" }}>
+      <div className={s.dim12} style={{ height: 20, lineHeight: "20px" }} data-edit="str:Eui.ReadyProduct">
         {S.readyProduct}
       </div>
       <div className={s.semi15} style={{ lineHeight: "20px", marginBottom: install || admin ? 16 : 0 }}>
-        {ex(`${props.product.name} ${props.product.version}`)}
+        <bdi>{ex("[ProductName] [ProductVersion]")}</bdi>
       </div>
       {install && (
         <>
-          <div className={s.dim12} style={{ height: 20, lineHeight: "20px" }}>
+          <div className={s.dim12} style={{ height: 20, lineHeight: "20px" }} data-edit="str:Eui.ReadyFolder">
             {S.readyFolder}
           </div>
           <div className={s.t15} style={{ lineHeight: "20px", marginBottom: admin ? 16 : 0, overflowWrap: "anywhere" }}>
@@ -117,7 +118,7 @@ export function Summary() {
         </>
       )}
       {admin && (
-        <div className={s.dim13} style={{ lineHeight: "18px" }}>
+        <div className={s.dim13} style={{ lineHeight: "18px" }} data-edit="str:Eui.ReadyAdmin">
           {S.readyAdmin}
         </div>
       )}
@@ -137,6 +138,13 @@ export function partIsEmpty(part: PartName | undefined, env: Env): boolean {
       return !(env.props.oldVersion !== undefined && env.screen.screen === "welcome" && env.screen.descriptionSet === true);
     case "launchApp":
       return env.props.launchApp !== true;
+    // The welcome hero: a line without a text takes no room (the native part is 0 high).
+    case "subtitle":
+      return env.screen.screen !== "welcome" || screenTexts(env).sub === "";
+    case "logo":
+    case "title":
+    case "hint":
+      return env.screen.screen !== "welcome";
     default:
       return false;
   }
@@ -157,7 +165,7 @@ export function PartBody({ part }: { part: PartName | undefined }) {
     case "licenseAccept":
       return (
         <div style={{ height: 32, display: "flex", alignItems: "center" }}>
-          <CheckRow label={<Mn text={S.licenseAccept} />} />
+          <CheckRow label={<Mn text={S.licenseAccept} />} dataEdit="str:Eui.LicenseAccept" />
         </div>
       );
     case "folderPicker":
@@ -180,40 +188,73 @@ export function PartBody({ part }: { part: PartName | undefined }) {
     case "progressStatus":
       return (
         <div style={{ height: PROGRESS_STATUS_H }}>
-          <div style={{ fontSize: 16, fontWeight: 600, height: 32 }}>{S.progressPrepare}</div>
+          <div style={{ fontSize: 16, fontWeight: 600, height: 32 }} data-edit="str:Eui.ProgressPrepare">{S.progressPrepare}</div>
           <div className={s.dim12} style={{ height: 22 }} />
         </div>
       );
     case "resultMessage":
       return (
-        <div className={s.t14} style={{ height: RESULT_MESSAGE_H }} data-restart-note="">
+        <div className={s.t14} style={{ height: RESULT_MESSAGE_H }} data-restart-note="" data-edit="str:Eui.DoneReboot">
           {S.doneReboot}
         </div>
       );
-    case "launchApp":
-      return <CheckRow label={S.launchApp} on />;
+    case "launchApp": {
+      // The object form of ui.launchAfterInstall: its own text (edited at that key) and whether the box starts ticked.
+      const own = props.launchText !== undefined && props.launchText !== "";
+      return <CheckRow label={own ? env.ex(props.launchText!) : S.launchApp} on={props.launchChecked !== false} dataEdit={own ? "launchText" : "str:Eui.Launch"} />;
+    }
+    case "logo":
+      return (
+        <div style={{ height: 72, position: "relative" }}>
+          {props.product.logoUrl ? (
+            <img className={s.logo} src={props.product.logoUrl} alt="" style={{ insetInlineStart: 0, top: 0 }} data-fixed="logo" />
+          ) : (
+            <div className={s.logoSquare} style={{ insetInlineStart: 0, top: 0 }} aria-hidden="true" data-fixed="logo">
+              {(props.product.name.trim()[0] ?? "I").toUpperCase()}
+            </div>
+          )}
+        </div>
+      );
+    case "title":
+      return (
+        <div className={s.welcomeTitle} data-edit="title">
+          {screenTexts(env).title}
+        </div>
+      );
+    case "subtitle":
+      return (
+        <div className={s.t15} data-edit="description">
+          {screenTexts(env).sub}
+        </div>
+      );
+    case "hint":
+      return (
+        <div className={s.dim13} data-edit="str:Eui.WelcomeHint">
+          {S.welcomeHint}
+        </div>
+      );
     case "maintenanceOptions":
       return (
         <div style={{ height: MAINT_H, display: "flex", flexDirection: "column", gap: 12 }}>
-          <MaintButton title={S.maintRepair} desc={S.maintRepairDesc} style={{ position: "relative", width: "100%" }} />
-          <MaintButton title={S.maintRemove} desc={S.maintRemoveDesc} style={{ position: "relative", width: "100%" }} />
+          <MaintButton title={S.maintRepair} desc={S.maintRepairDesc} keys={["MaintRepair", "MaintRepairDesc"]} style={{ position: "relative", width: "100%" }} />
+          <MaintButton title={S.maintRemove} desc={S.maintRemoveDesc} keys={["MaintRemove", "MaintRemoveDesc"]} style={{ position: "relative", width: "100%" }} />
         </div>
       );
     case "errorDetails":
       return (
         <div style={{ height: ERROR_DETAILS_H }}>
-          <div className={s.errCode} style={{ height: 24, marginBottom: 8 }}>
+          <div className={s.errCode} style={{ height: 24, marginBottom: 8 }} data-edit="str:Eui.FailCode">
             {S.failCode}
           </div>
           <div className={s.detailCard} style={{ position: "relative", height: 248 }}>
-            {props.errorText || S.failNoDetail}
+            {props.errorText ? props.errorText : <span data-edit="str:Eui.FailNoDetail">{S.failNoDetail}</span>}
           </div>
         </div>
       );
     case "logLink":
-      return <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: 148 }} kind="copy" />;
+      return <Button text={<Mn text={S.copyDetails} />} style={{ position: "relative", width: 148 }} kind="copy" extra={{ "data-edit": "str:Eui.CopyDetails" }} />;
     case "upgradeNotice":
-      return <div className={s.t14}>{S.upgradeText}</div>;
+      return <div className={s.t14} data-edit="str:Eui.UpgradeText">{S.upgradeText}</div>;
     default:
       return <Fragment />;
   }

@@ -2,11 +2,24 @@ import { Button, Menu, MenuDivider, MenuGroup, MenuGroupHeader, MenuItemRadio, M
 import { ZoomIn16Regular } from "@fluentui/react-icons";
 import { SCALES } from "../theme/view";
 import { useStore, useStudio, useT } from "../state/context";
+import { problemSummary, tally } from "../state/problems";
+import type { TFunction } from "../i18n";
+import type { StudioState } from "../state/store";
 
 const useStyles = makeStyles({
   bar: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalL, padding: `${tokens.spacingVerticalXXS} ${tokens.spacingHorizontalL}`, borderTop: `1px solid ${tokens.colorNeutralStroke2}`, fontSize: tokens.fontSizeBase200, backgroundColor: tokens.colorNeutralBackground2, minHeight: "28px" },
   spacer: { flexGrow: 1 },
 });
+
+/** One line about the build: progress while it runs, then what the last one did. Empty before the first build. */
+export function buildStatusText(s: Pick<StudioState, "build" | "lastBuild">, t: TFunction): string {
+  if (s.build.status === "running") return t("status.building", { step: s.build.step ?? 0, total: s.build.total ?? 8 });
+  const last = s.lastBuild;
+  if (!last) return "";
+  if (last.success) return t("status.built", { file: (last.msiPath ?? "").replace(/\\/g, "/").split("/").pop() || "MSI" });
+  const counts = tally(last.diagnostics.map((d) => ({ severity: d.severity === "warning" ? "warning" : d.severity === "info" ? "info" : "error" })));
+  return t("status.buildFailed", { summary: last.error ?? (last.diagnostics.length > 0 ? problemSummary(t, counts, true) : "") });
+}
 
 export function StatusBar() {
   const s = useStudio();
@@ -14,11 +27,14 @@ export function StatusBar() {
   const t = useT();
   const styles = useStyles();
   const file = s.uri.split("/").pop() || "installo.yaml";
-  const errors = s.problems.filter((p) => p.severity === "error").length;
+  // The YAML state is about the document: the problems of a build are reported by the build text next to it.
+  const errors = s.problems.filter((p) => p.severity === "error" && p.source !== "build").length;
+  const build = buildStatusText(s, t);
   return (
     <footer className={styles.bar} aria-label={t("status.label")}>
       <span>{s.languageServer === true ? t("status.serverOn") : s.languageServer === false ? t("status.serverOff") : t("status.serverUnknown")}</span>
       <span>{errors === 0 ? t("status.valid") : t("status.errors", { count: errors })}</span>
+      {build && <span role="status" aria-live="polite">{build}</span>}
       <span className={`ltr mono`}>{decodeURIComponent(file)}</span>
       {s.readOnly && <span>{t("status.readOnly")}</span>}
       <span className={styles.spacer} />

@@ -7,10 +7,14 @@ import { makeTextKey, textKeysOf } from "../state/references";
 import { useStore, useStudio, useT } from "../state/context";
 import { addButton as addButtonEdit, buttonKey, moveButton as moveButtonEdit, moveButtonToSide, removeButton as removeButtonEdit, setButtonHidden, setButtonSide, setButtonText } from "../screens/experience/buttonEdits";
 import { MAX_BUTTONS, canDeleteButton, nextButtonId, whyNotHide, type ButtonItem } from "../screens/experience/buttons";
+import { removeBlockWithRules } from "../screens/experience/actionEdits";
+import { nextBlockId, readRules, targetIdsOf, type Rule } from "../screens/experience/actions";
 import { duplicateValue, insertBlock, insertedPath, moveBlock, movedPath, removeBlock, resetScreen } from "../screens/experience/blockEdits";
 import {
   containers as allContainers,
   findNode,
+  flatten,
+  isHeroPart,
   isRequiredPart,
   locate,
   newBlockValue,
@@ -28,17 +32,22 @@ import {
   type ScreenModel,
 } from "../screens/experience/blocks";
 import { useNames } from "./names";
-import { builtInTexts, type ReplicaLang } from "./replica";
-import { seedTexts, projectLanguages, type SeedTexts } from "./seed";
+import { addOrdinaryLaunch } from "./ordinary";
+import { builtInByKey, builtInKeys, builtInTexts, type ReplicaLang } from "./replica";
+import { builtinOf, type BuiltinId } from "./builtinParts";
+import { seedLanguage, seedTexts, projectLanguages, type SeedTexts } from "./seed";
 import { sessionOf } from "./session";
 import { addTextEntryEdits, baseCulture, keyRef, wholeKey } from "./textKeys";
 import type { EditorTarget } from "./types";
 import type { TextHistory } from "./useTextHistory";
+import type { FlowView } from "./whenEval";
 
 export interface Controller {
   target: EditorTarget;
   model: ScreenModel;
   containers: Container[];
+  /** The action rules of the screen, in order (none for a page that still has the old `fields:` and `actions:` lists). */
+  rules: Rule[];
   advanced: boolean;
   palette: PaletteItem[];
   /** Key of the selected block; `null` selects the screen itself. */
@@ -46,7 +55,15 @@ export interface Controller {
   selectedNode: BlockNode | undefined;
   /** The selected footer button (a button key is a path ending in `buttons.<n>`). */
   selectedButton: ButtonItem | undefined;
+  /** The selected built-in part (title, subtitle, hint, logo...) of the screen, which is not a block. */
+  selectedBuiltin: BuiltinId | undefined;
+  /** The `ui.strings` key (`Eui.WelcomeTitle`) a built-in text part is bound to. */
+  textKeyOf(id: BuiltinId): string | undefined;
+  /** Opens the Translations page on a built-in text of the canvas language (`ui.strings.<culture>.<key>`). */
+  openTranslations(key: string): void;
   history: TextHistory;
+  /** The flow the canvas previews: a new install or an upgrade. */
+  flowView: FlowView;
   stageRef: RefObject<HTMLDivElement | null>;
   /** The language the canvas shows (the replica has the native texts of `en` and `he`). */
   lang: ReplicaLang;
@@ -61,6 +78,14 @@ export interface Controller {
   builtIn(kind: "title" | "description" | "back" | "next" | "cancel", lang?: string): string;
   /** Saves a text typed on the canvas language: a plain text stays plain, or becomes a text key with a translation when `translating`. */
   saveText(a: { path: Path; previous: string; value: string; optional: boolean; emptyValue?: string; button?: ButtonItem }): void;
+  /** The culture under which the canvas language writes `ui.strings` (the project's culture for that language, else the language itself). */
+  culture: string;
+  /** The `ui.strings` of that culture, by key: they replace built-in texts of the window. */
+  overrides: Record<string, string>;
+  /** The built-in text of a window string (`Eui.ReadyProduct`) in the canvas language, placeholders left in. */
+  builtInString(key: string): string;
+  /** Writes (or, for an empty text, removes) the override of a built-in window text. */
+  setOverride(key: string, value: string): void;
   /** Moves a plain text into a text key (default language value = the text). */
   translateNow(a: { path: Path; previous: string; button?: ButtonItem }): void;
   select(key: string | null, focus?: boolean): void;
@@ -115,7 +140,7 @@ export function useController(): Controller {
 
 const keyOf = (p: readonly (string | number)[]) => p.join(".");
 
-export function useControllerState(target: EditorTarget, history: TextHistory, stageRef: RefObject<HTMLDivElement | null>, notify?: (message: string, onUndo?: () => void) => void): Controller {
+export function useControllerState(target: EditorTarget, history: TextHistory, stageRef: RefObject<HTMLDivElement | null>, notify?: (message: string, onUndo?: () => void) => void, flowView: FlowView = "install"): Controller {
   const s = useStudio();
   const store = useStore();
   const t = useT();
@@ -123,6 +148,7 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const advanced = s.showAdvanced;
   const model: ScreenModel = target.kind === "page" ? readPageModel(target.page) : readScreenModel(s.project.raw, target.name);
   const all = allContainers(model);
+  const rules = readRules(model, s.project.raw);
   const session = sessionOf(store);
   const targetKey = target.kind === "page" ? `page:${target.page.id}:${target.page.index}` : `std:${target.name}`;
   const [selected, setSelectedState] = useState<string | null>(() => session.selection.get(targetKey) ?? null);
@@ -136,10 +162,17 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const languages = projectLanguages((p) => s.doc.get(p));
   const defaultCulture = languages[0]!;
   const initialLang = (): ReplicaLang => (baseCulture(defaultCulture) === "he" ? "he" : baseCulture(defaultCulture) === "en" ? "en" : s.locale === "he" ? "he" : "en");
-  const [lang, setLang] = useState<ReplicaLang>(initialLang);
+  const [lang, setLangState] = useState<ReplicaLang>(() => session.lang ?? initialLang());
+  const setLang = useCallback(
+    (l: ReplicaLang) => {
+      session.lang = l;
+      setLangState(l);
+    },
+    [session],
+  );
   const canvasCulture = languages.find((l) => baseCulture(l) === lang);
   const translating = languages.length > 1 && canvasCulture !== undefined && baseCulture(defaultCulture) !== lang;
-  const seed = seedTexts(defaultCulture);
+  const seed = seedTexts(seedLanguage((p) => s.doc.get(p), s.locale));
   const [announcement, setAnnouncement] = useState("");
   const flip = useRef(false);
   // The block that should get the keyboard focus; `base` is the document text when it was asked for, when the focus waits for an edit to land.
@@ -148,6 +181,9 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   textRef.current = s.text;
   const selectedNode = selected ? findNode(model, selected) : undefined;
   const selectedButton = selected ? model.buttons.find((b) => b.key === selected) : undefined;
+  const selectedBuiltin = builtinOf(selected);
+  const screenKeys = builtInKeys(model);
+  const textKeyOf = (id: BuiltinId): string | undefined => (id === "title" ? screenKeys.title : id === "subtitle" ? screenKeys.subtitle : id === "hint" && model.screen === "welcome" ? "Eui.WelcomeHint" : undefined);
 
   const announce = useCallback((message: string) => {
     flip.current = !flip.current;
@@ -197,13 +233,16 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const select = useCallback(
     (key: string | null, focus = false) => {
       setSelected(key);
-      if (focus) focusBlock(key);
+      // A built-in part has no element that takes the focus: the stage keeps it.
+      if (focus) focusBlock(builtinOf(key) ? null : key);
     },
-    [focusBlock],
+    [focusBlock, setSelected],
   );
 
   const containerOf = (p: Path) => all.find((x) => x.key === keyOf(p));
-  const canDelete = (n: BlockNode) => !isRequiredPart(model, n) && !(model.nodes.length === 1 && model.nodes[0] === n);
+  // A welcome list that names no hero part gets all four, so the last one cannot be taken out (it would bring the others back).
+  const lastHero = (n: BlockNode) => isHeroPart(n.part) && flatten(model).filter((x) => isHeroPart(x.part)).length === 1;
+  const canDelete = (n: BlockNode) => !isRequiredPart(model, n) && !lastHero(n) && !(model.nodes.length === 1 && model.nodes[0] === n);
   const canDuplicate = (n: BlockNode) => n.kind !== "part" && !n.virtual;
 
   const add = (item: PaletteItem, to?: Drop) => {
@@ -223,8 +262,12 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
       return;
     }
     history.boundary();
-    const value = newBlockValue(item, { text: seed.text, field: seed.field, heading: seed.group, headingText: seed.heading, link: seed.link, action: seed.action }, nextFieldId(s.project.raw));
-    store.edit(insertBlock(model, value, at));
+    const value = newBlockValue(item, { text: seed.text, field: seed.field, heading: seed.group, headingText: seed.heading, link: seed.link, action: seed.action, button: seed.button, callout: seed.callout, item: seed.item }, nextFieldId(s.project.raw), nextBlockId(model, "button"));
+    // "Launch the program" is added as the ordinary form (a check box, a text key and a finish rule), not as the special part.
+    if (item.part === "launchApp" && model.screen === "finish") {
+      const shortcut = (Array.isArray(s.project.raw.shortcuts) ? s.project.raw.shortcuts : []).map((x: unknown) => str((x as Record<string, unknown> | null)?.target)).find((x) => x !== "");
+      store.edit(addOrdinaryLaunch(model, at, languages, shortcut ?? ""));
+    } else store.edit(insertBlock(model, value, at));
     const key = keyOf(insertedPath(at));
     setSelected(key);
     focusBlock(key, true);
@@ -282,19 +325,21 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
   const remove = (n: BlockNode) => {
     const name = names.blockName(n);
     if (!canDelete(n)) {
-      announce(isRequiredPart(model, n) ? t("designer.announce.locked", { name }) : t("blocks.lastOne"));
+      announce(isRequiredPart(model, n) ? t("designer.announce.locked", { name }) : lastHero(n) ? t("designer.announce.heroLast") : t("blocks.lastOne"));
       return;
     }
     history.boundary();
     const at = locate(model, n);
-    store.edit(removeBlock(model, n));
+    // The rules that name the block (or a block inside it) as their target go with it, in the same edit.
+    const gone = removeBlockWithRules(model, rules, targetIdsOf(n), removeBlock(model, n));
+    store.edit(gone.builder);
     // The next sibling takes the place of the deleted block, else the previous one, else the screen is selected.
     let key: string | null = null;
     if (at && at.container.nodes.length > 1) key = keyOf([...at.container.path, at.index + 1 < at.container.nodes.length ? at.index : at.index - 1]);
     else if (at?.container.owner) key = at.container.owner.key;
     setSelected(key);
     focusBlock(key, true);
-    announce(t("blocks.announce.deleted", { name }));
+    announce(gone.removed > 0 ? t("designer.actions.announce.deletedWithRules", { name, n: gone.removed }) : t("blocks.announce.deleted", { name }));
   };
 
   const duplicate = (n: BlockNode) => {
@@ -352,6 +397,25 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
       store.edit(setButtonText(model, a.button, a.value));
     } else if (a.value === "" && a.emptyValue !== undefined) setText(a.path, a.emptyValue, false);
     else setText(a.path, a.value, a.optional);
+  };
+  const culture = canvasCulture ?? lang;
+  const overridesRaw = s.doc.get(["ui", "strings", culture]);
+  const overrides: Record<string, string> = {};
+  if (overridesRaw !== null && typeof overridesRaw === "object" && !Array.isArray(overridesRaw)) for (const [k, v] of Object.entries(overridesRaw as Record<string, unknown>)) if (typeof v === "string") overrides[k] = v;
+  const builtInString = (key: string) => builtInByKey(lang)[key] ?? "";
+  const setOverride = (key: string, value: string) => {
+    const base: Path = ["ui", "strings"];
+    const at: Path = [...base, culture, key];
+    const had = s.doc.has(at);
+    if (value === "" || value === builtInString(key)) {
+      if (!had) return;
+      history.boundary();
+      store.edit((d) => d.remove(at));
+      return;
+    }
+    if (had && overrides[key] === value) return;
+    history.boundary();
+    store.edit((d) => (d.has(at) ? d.set(at, value) : d.has([...base, culture]) ? d.insertKey([...base, culture], key, value) : d.has(base) ? d.insertKey(base, culture, { [key]: value }) : d.set(base, { [culture]: { [key]: value } })));
   };
   const translateNow: Controller["translateNow"] = (a) => {
     if (a.previous === "") return;
@@ -454,11 +518,15 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     target,
     model,
     containers: all,
+    rules,
     advanced,
     palette: paletteFor(model, advanced),
     selected,
     selectedNode,
     selectedButton,
+    selectedBuiltin,
+    textKeyOf,
+    openTranslations: (key) => store.navigatePage("texts", ["ui", "strings", culture, key]),
     history,
     stageRef,
     lang,
@@ -466,9 +534,14 @@ export function useControllerState(target: EditorTarget, history: TextHistory, s
     languages,
     translating,
     seed,
+    flowView,
     builtIn,
     saveText,
     translateNow,
+    culture,
+    overrides,
+    builtInString,
+    setOverride,
     select,
     add,
     move,

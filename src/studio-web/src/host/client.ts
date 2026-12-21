@@ -1,4 +1,4 @@
-import { METHOD_NOT_FOUND, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
+import { METHOD_NOT_FOUND, type HostCommandName, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
 
 /** Error thrown when the host answers an rpc with an error. */
 export class RpcFailure extends Error {
@@ -50,14 +50,22 @@ export class HostClient {
     return this.request<T>(id, { type: "rpc", id, method, params });
   }
 
-  /** Native picker. Resolves with paths relative to the YAML folder (empty when cancelled). */
-  pickFiles(kind: "file" | "folder", multiple: boolean): Promise<string[]> {
+  /**
+   * Native picker. Resolves with paths relative to the YAML folder (empty when cancelled).
+   * `accept` limits a file picker to these extensions (without the dot, for example IMAGE_EXTENSIONS); a host that cannot filter offers all files.
+   */
+  pickFiles(kind: "file" | "folder", multiple: boolean, accept?: readonly string[]): Promise<string[]> {
     const id = this.nextId++;
-    return this.request<string[] | null>(id, { type: "pickFiles", id, kind, multiple }).then((r) => r ?? []);
+    return this.request<string[] | null>(id, { type: "pickFiles", id, kind, multiple, ...(accept && kind === "file" ? { accept: [...accept] } : {}) }).then((r) => r ?? []);
   }
 
   openFile(path: string): void {
     this.send({ type: "openFile", path });
+  }
+
+  /** Asks the host to run one of its own commands (save as, open recent, diff...). It answers by changing the document or its own windows. */
+  hostCommand(action: HostCommandName, extra: { path?: string; value?: boolean } = {}): void {
+    this.send({ type: "hostCommand", action, ...extra });
   }
 
   revealText(offset: number): void {
@@ -102,3 +110,6 @@ export class HostClient {
     for (const l of [...this.listeners]) l(message);
   }
 }
+
+/** The image types a build accepts for a logo or banner (file extensions, no dot). Use it as the `accept` of every image picker. */
+export const IMAGE_EXTENSIONS: readonly string[] = ["png", "ico", "jpg", "jpeg", "bmp"];

@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# One setup.exe for three packages: Contoso Agent (msi), Contoso Suite (this project) and Contoso Tools (msi, only with TOOLS=1).
+# Build the two companions first, see README.md.
+schemaVersion: 1
+
+product:
+  name: Contoso Suite
+  manufacturer: Contoso Samples
+  version: 1.0.0
+  upgradeCode: 7F903E4C-5D6B-4C8F-A0B1-2C3D4E5F6073
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles64Folder]\\Contoso Samples\\Suite"
+
+files:
+  - source: app/
+
+bundle:
+  chain:
+    - name: Contoso Agent
+      id: agent
+      source: agent/out/ContosoAgent.msi
+      properties: { AGENT_MODE: server }
+    - product
+    - name: Contoso Tools
+      id: tools
+      source: tools/out/ContosoTools.msi
+      when: { property: TOOLS=1 }
+      vital: false
+    # An exe package looks like this (it needs detect rules and uninstallArguments to be removed again):
+    # - name: Contoso Viewer
+    #   url: https://downloads.contoso.com/viewer/ViewerSetup.exe
+    #   sha256: <64 hex digits>
+    #   arguments: /S
+    #   uninstallArguments: /S /uninstall
+    #   detect:
+    #     - registry: { key: "HKLM\\SOFTWARE\\Contoso\\Viewer", value: Version, minVersion: "2.1" }

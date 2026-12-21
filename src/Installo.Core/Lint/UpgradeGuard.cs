@@ -13,6 +13,9 @@ public static class UpgradeGuard
 {
     private const string RemoveExisting = "RemoveExistingProducts";
 
+    /// <summary>Property written for <c>upgrade.replace: changed</c> (same text as <c>PackagePlanner.ReplaceChangedProperty</c>): the late RemoveExistingProducts is intended.</summary>
+    private const string ReplaceChangedProperty = "INSTALLO_REPLACE_CHANGED";
+
     /// <summary>Compares <paramref name="currentMsi"/> (the new build) against <paramref name="previousMsi"/> (the released one).</summary>
     /// <param name="previousMsi">The released MSI.</param>
     /// <param name="currentMsi">The new build.</param>
@@ -315,7 +318,7 @@ public static class UpgradeGuard
             Add(found, UpgradeCodes.RemoveExistingMissing, Severity.Warning,
                 "RemoveExistingProducts is not in the InstallExecuteSequence. Without it the Upgrade table only detects older versions and never removes them, so the old product stays installed next to the new one. Schedule it between InstallValidate and InstallInitialize.");
         }
-        else if (cur.ExecuteSequence.TryGetValue("InstallFinalize", out var finalizeAt) && removeAt > finalizeAt)
+        else if (cur.ExecuteSequence.TryGetValue("InstallFinalize", out var finalizeAt) && removeAt > finalizeAt && cur.Prop(ReplaceChangedProperty) != "1")
         {
             Add(found, UpgradeCodes.RemoveExistingTooLate, Severity.Warning,
                 $"RemoveExistingProducts is scheduled at {removeAt}, after InstallFinalize ({finalizeAt}). The old product is removed after the new one is committed and can delete files and registry values the new version just installed. Schedule it between InstallValidate and InstallInitialize.");

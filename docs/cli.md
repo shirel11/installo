@@ -139,6 +139,16 @@ installo sign <file...> [<installo.yaml or folder>]
 
 The last argument is taken as the YAML when it is a folder or ends in `.yaml` or `.yml`; otherwise the current folder is searched. Fails when the project has no `signing` section.
 
+### `installo try`
+
+Opens the real installer window for a project, so you can click through it before you build the MSI: your pages, navigation, validation and rules. Nothing is installed and nothing on the machine changes. It waits until you close the window.
+
+```
+installo try [<installo.yaml or folder>] [--mode install|upgrade] [--language <culture>] [--theme light|dark] [--profile <name>] [--var name=value]...
+```
+
+`--mode upgrade` plays an upgrade (the upgrade notice, `flow: upgrade` screens, `INSTALLO_OLDER_FOUND`). `--language` is one of the installer languages. The progress is simulated, a `run` only shows a notice. It needs the preview build of the embedded UI (`src\Native\EmbeddedUi\build-native.ps1`). See [UI blocks, Try the installer](ui-blocks.md#try-the-installer).
+
 ### `installo test`
 
 Runs the MSI lifecycle in Windows Sandbox: install, upgrade from a baseline (when given), repair and uninstall. It then lists files, registry entries and other items that were left behind after uninstall.
@@ -301,7 +311,7 @@ installo serve [--stdio]
 
 It speaks JSON-RPC 2.0 over standard input and output with LSP framing (`Content-Length` headers). Standard output carries only the protocol; logs go to standard error. `--stdio` is accepted for clients that always pass it and changes nothing. One process serves one editor, and it stops when the editor sends `exit` or closes the pipe.
 
-It offers the usual language features for `installo.yaml` (diagnostics, hover, completion, document symbols) and `installo/*` methods that run the same operations as the CLI: `installo/model`, `installo/build`, `installo/validate`, `installo/diff`, `installo/test` and `installo/preview`. Each diagnostic carries an `href` to its row in [diagnostics](diagnostics.md). The full message reference, errors, versioning and cancellation rules are in [`src/Installo.Server/PROTOCOL.md`](../src/Installo.Server/PROTOCOL.md).
+It offers the usual language features for `installo.yaml` (diagnostics, hover, completion, document symbols) and `installo/*` methods that run the same operations as the CLI: `installo/model`, `installo/build`, `installo/validate`, `installo/diff`, `installo/test` `installo/preview` and `installo/tryUi`. Each diagnostic carries an `href` to its row in [diagnostics](diagnostics.md). The full message reference, errors, versioning and cancellation rules are in [`src/Installo.Server/PROTOCOL.md`](../src/Installo.Server/PROTOCOL.md).
 
 Exit code `0` when the editor closes the pipe or sends `shutdown` then `exit`, `1` when it sends `exit` without `shutdown` (as the LSP specification asks).
 

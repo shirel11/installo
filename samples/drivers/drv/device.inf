@@ -1,0 +1,3 @@
+; Placeholder: replace with the .inf of your signed driver package.
+[Version]
+Signature="$WINDOWS NT$"

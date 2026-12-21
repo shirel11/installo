@@ -102,6 +102,12 @@ internal static partial class PageLayout
                 case BlockKind.Link:
                     rows.Add(new PageRow(null, $"{block.Text}: {block.Url}", false, when));
                     break;
+                case BlockKind.Callout:
+                    rows.Add(new PageRow(null, string.IsNullOrEmpty(block.Title) ? block.Text : $"{block.Title}: {block.Text}", false, when));
+                    break;
+                case BlockKind.List:
+                    rows.Add(new PageRow(null, string.Join("\n", block.Items.Select((item, i) => (block.Marker == "number" ? $"{i + 1}. " : "- ") + item)), false, when));
+                    break;
                 case BlockKind.Group:
                     if (!string.IsNullOrEmpty(block.Text))
                     {
@@ -117,7 +123,7 @@ internal static partial class PageLayout
                     }
 
                     break;
-                default: // image, spacer, action and part have no classic control
+                default: // image, spacer, action, part, button and divider have no classic control
                     break;
             }
         }

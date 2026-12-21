@@ -162,7 +162,7 @@ The model has the same property names as the C# record (`product`, `platform`, `
 Runs the same pipeline as `installo build`: parse, signing options, sign or scan binaries, build, ICE, Upgrade Guard,
 sign the MSI, outputs. Stops at the first step with errors.
 
-Params: project source, plus optional `output`, `intermediate`, `baseline` (paths), and booleans `noValidate`,
+Params: project source, plus optional `output`, `intermediate`, `baseline` (paths; a relative path resolves against the folder of the project file, not the server working folder), and booleans `noValidate`,
 `noSign`, `noOutputs`, `warnAsError`.
 
 Progress: before each of the 8 steps the server sends the notification `installo/progress`:
@@ -219,6 +219,19 @@ removed features still present, `INS7021` files not restored by the add step, `I
 parse errors the result is `{ "started": false, "success": false, "diagnostics": [...] }`.
 Error `-32010` when Sandbox is not installed, is already running, the MSI is missing, or the wait timed out.
 Cancellable (the server stops waiting; the Sandbox window is left to the user).
+
+### `installo/tryUi`
+
+Opens the interactive trial of the installer UI: the real native window (developer preview build of `InstalloEmbeddedUi.dll`, in a
+separate `rundll32` process) with the project's pages, navigation, validation and rules. Nothing is installed and nothing on the
+machine changes; the progress is simulated and a `run` only shows a notice. A new trial closes the previous trial window.
+
+Params: `{ "uri" | "path" | "text": ..., "mode": "install", "language": "en", "theme": "light" }`. All optional except the document.
+`mode` is `install` (default) or `upgrade`, `theme` is `light` or `dark` (default: follows Windows), `language` is one of the 11
+built-in languages (default: the product language). A bad `mode` or `theme` gives `-32602`.
+
+Result, after the window is on screen: `{ "started": true, "error": null }`. When it could not open (no document or the document
+does not parse, the preview DLL is missing, the window ended early) the result is `{ "started": false, "error": "<text>" }`.
 
 ### `installo/preview`
 
@@ -326,6 +339,16 @@ with `path` relative to the folder of the document `uri`.
 
 Result: `{ "mimeType": "image/x-icon", "data": "<base64>" }` for `.ico`, `.png`, `.jpg`, `.bmp` and `.gif` files up to
 2 MB, and for `.exe` and `.dll` files (their first icon, as an .ico), else `null` (missing file, other type or too large).
+
+### `installo/detectVersion`
+
+The real version of a program, for the Product screen ("version from the program"). Params: `{ "path": "bin/App.exe", "uri"?: "..." }`, with `path` relative to the folder of the document `uri` (or absolute). It reads the Win32 FileVersion, then ProductVersion, then the assembly version; for a managed apphost (`App.exe` next to `App.dll`) it also reads the dll. A version of 0.0.0.0 counts as none.
+
+Result: `{ "exists": true, "version": "1.2.3.0" | null, "source": "FileVersion" | "ProductVersion" | "Assembly" | null, "file": "<full path of the file it was read from>" | null }`. `version: null` means "no version resource": show a message, not 0.0.0.0. `installo/scanFolder` executables carry the same value in `fileVersion`.
+
+### `installo/builtinTexts`
+
+Every built-in installer text, grouped by screen, with the shipped value per language, for the Translations page. Params: `{ "languages"?: ["en", "he"] }` (culture names; omitted: every shipped language). Result: `{ "languages": [{ "culture", "name", "nativeName", "rtl" }], "groups": [{ "id": "welcome", "texts": [{ "key": "Eui.WelcomeTitle", "texts": { "en": "...", "he": "..." } }] }] }`. Group ids, in order: `buttons`, `welcome`, `license`, `folder`, `features`, `ready`, `maintenance`, `progress`, `done`, `error`, `filesInUse`, `disk`, `messages`. A `key` is the key of `ui.strings`; an edit is stored as `ui.strings.<culture>.<key>`.
 
 ### `installo/hashFile`
 

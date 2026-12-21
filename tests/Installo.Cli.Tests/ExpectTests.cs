@@ -182,24 +182,43 @@ public sealed class ExpectTests : IDisposable
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var cancel = new CancellationTokenSource();
-        var server = Task.Run(async () =>
+        // A dedicated thread with blocking sockets: the answer must not depend on thread pool availability, which
+        // is starved on a loaded CI runner while other test classes block pool threads.
+        var server = new Thread(() =>
         {
-            while (!cancel.IsCancellationRequested)
+            while (true)
             {
                 try
                 {
-                    using var client = await listener.AcceptTcpClientAsync(cancel.Token);
+                    using var client = listener.AcceptTcpClient();
                     var stream = client.GetStream();
-                    await stream.ReadAtLeastAsync(new byte[16], 1, false, cancel.Token);
-                    await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), cancel.Token);
+                    stream.ReadTimeout = 10000;
+                    var head = new StringBuilder();
+                    var buffer = new byte[1024];
+                    int n;
+                    while (!head.ToString().Contains("\r\n\r\n") && head.Length < 8192 && (n = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        head.Append(Encoding.ASCII.GetString(buffer, 0, n));
+                    }
+
+                    stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
                 }
-                catch (Exception)
+                catch (SocketException) when (cancel.IsCancellationRequested)
                 {
-                    // The test ends the listener; any error means stop.
                     return;
                 }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+                catch (IOException)
+                {
+                    // a probe that only checks the port closes without sending a request; keep serving
+                }
             }
-        });
+        })
+        { IsBackground = true };
+        server.Start();
 
         var specs = new List<ExpectSpec>
         {
@@ -209,15 +228,15 @@ public sealed class ExpectTests : IDisposable
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion") { ValueName = "CurrentBuildNumber" },
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion") { ValueName = "CurrentBuildNumber", Value = "not-a-build" },
             new(ExpectKind.Registry, @"HKLM\SOFTWARE\Installo-no-such-key"),
-            new(ExpectKind.Service, "Winmgmt") { ServiceStatus = ExpectServiceStatus.Running, StartType = ServiceStart.Auto, TimeoutSeconds = 5 },
+            new(ExpectKind.Service, "Winmgmt") { ServiceStatus = ExpectServiceStatus.Running, StartType = ServiceStart.Auto, TimeoutSeconds = 30 },
             new(ExpectKind.Service, "Installo-no-such-service"),
             new(ExpectKind.Run, "cmd.exe") { Arguments = "/c echo hello & exit 3", ExitCode = 3, Contains = "HELLO" , AfterUninstall = ExpectAfterUninstall.Ignore },
             new(ExpectKind.Run, "cmd.exe") { Arguments = "/c exit 4", ExitCode = 0 , AfterUninstall = ExpectAfterUninstall.Ignore },
             new(ExpectKind.Run, "cmd.exe") { Arguments = "/c ping -n 20 127.0.0.1", TimeoutSeconds = 1 , AfterUninstall = ExpectAfterUninstall.Ignore },
             new(ExpectKind.Run, @"[INSTALLDIR]\no-such.exe") { AfterUninstall = ExpectAfterUninstall.Ignore },
-            new(ExpectKind.Http, $"http://127.0.0.1:{port}/health") { HttpStatus = 204, TimeoutSeconds = 5 , AfterUninstall = ExpectAfterUninstall.Ignore },
+            new(ExpectKind.Http, $"http://127.0.0.1:{port}/health") { HttpStatus = 204, TimeoutSeconds = 30 , AfterUninstall = ExpectAfterUninstall.Ignore },
             new(ExpectKind.Http, $"http://127.0.0.1:{port}/health") { HttpStatus = 200, TimeoutSeconds = 1 , AfterUninstall = ExpectAfterUninstall.Ignore },
-            new(ExpectKind.Port, port.ToString()) { TimeoutSeconds = 5 },
+            new(ExpectKind.Port, port.ToString()) { TimeoutSeconds = 30 },
             new(ExpectKind.Port, "1") { TimeoutSeconds = 1 },
             new(ExpectKind.Shortcut, "Installo no such shortcut"),
             new(ExpectKind.Environment, "Path") { Contains = "[%SystemRoot]" },

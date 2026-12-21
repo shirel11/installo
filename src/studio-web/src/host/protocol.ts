@@ -24,6 +24,17 @@ export interface RpcError {
   data?: unknown;
 }
 
+/** A command the host owns because it touches files, dialogs or the host window. The host lists the ones it has in its `installo/hostState` notification. */
+export type HostCommandName = "new" | "open" | "save" | "saveAs" | "close" | "undo" | "redo" | "diff" | "preview" | "restartServer" | "exit" | "autoSave" | "openRecent" | "clearRecent";
+
+/** Params of the `installo/hostState` notification: what the host can do and its own settings. A host that never sends it gets no file commands in the command bar. */
+export interface HostState {
+  commands: HostCommandName[];
+  autoSave: boolean;
+  /** Full paths of the recent projects, newest first. */
+  recent: string[];
+}
+
 export type HostToWeb =
   | { type: "init"; text: string; version: number; uri: string; theme: HostTheme; locale: Locale; readOnly: boolean }
   | { type: "textChanged"; text: string; version: number }
@@ -36,8 +47,9 @@ export type WebToHost =
   | { type: "applyEdits"; version: number; edits: TextEdit[] }
   | { type: "rpc"; id: number | string; method: string; params?: unknown }
   | { type: "openFile"; path: string }
-  | { type: "pickFiles"; id: number | string; kind: "file" | "folder"; multiple: boolean }
+  | { type: "pickFiles"; id: number | string; kind: "file" | "folder"; multiple: boolean; accept?: string[] }
   | { type: "revealText"; offset: number }
+  | { type: "hostCommand"; action: HostCommandName; path?: string; value?: boolean }
   | { type: "log"; level: "debug" | "info" | "warn" | "error"; message: string };
 
 /** JSON-RPC "method not found": the host has no language server. */

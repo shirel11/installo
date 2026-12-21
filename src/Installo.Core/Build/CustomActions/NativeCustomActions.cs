@@ -80,6 +80,24 @@ public static partial class NativeCustomActions
     /// <summary>Sequence number of the commit action (just before <c>InstallFinalize</c> at 6600).</summary>
     public const int CommitSequence = 6590;
 
+    /// <summary>Name of the immediate action that proposes the folder of the installed older version (see <see cref="NativeCustomActionSpecs.InheritInstallLocation"/>).</summary>
+    public const string InheritInstallDirAction = "InstalloInheritInstallDir";
+
+    /// <summary>Export of <see cref="InheritInstallDirAction"/>.</summary>
+    public const string InheritInstallDirExport = "Installo_InheritInstallDir";
+
+    /// <summary>
+    /// Sequence number of <see cref="InheritInstallDirAction"/> in the UI and execute sequences: after FindRelatedProducts (25), before AppSearch (50),
+    /// LaunchConditions (100) and CostInitialize (800), which is where INSTALLDIR is resolved.
+    /// </summary>
+    public const int InheritInstallDirSequence = 30;
+
+    /// <summary>
+    /// Condition of <see cref="InheritInstallDirAction"/>: an older version was found, the caller did not give INSTALLDIR and this is a first install of this
+    /// package. An INSTALLDIR on the command line (or set by the UI before the sequence) therefore always wins.
+    /// </summary>
+    public const string InheritInstallDirCondition = "INSTALLO_OLDER_FOUND AND NOT INSTALLDIR AND NOT Installed";
+
     private static readonly Regex Identifier = new("^[A-Za-z_][A-Za-z0-9_.]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The features: name, table, first sequence number (scheduler, rollback and execute use base, base+1, base+2).</summary>
@@ -112,7 +130,10 @@ public static partial class NativeCustomActions
     private static readonly Feature Sql = new("Sql", NativeTables.Sql, 5790);
     private static readonly Feature SqlRemove = new("SqlRemove", NativeTables.Sql, 3450);
 
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask, Sql, SqlRemove];
+    // Drivers: after InstallServices (5800) and before StartServices (5900), so a service of the product finds its driver.
+    private static readonly Feature Driver = new("Driver", NativeTables.Driver, 5810);
+
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask, Sql, SqlRemove, Driver];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
@@ -131,7 +152,10 @@ public static partial class NativeCustomActions
     /// <summary>Names of every function the DLL must export (what <c>CustomAction.Target</c> refers to).</summary>
     public static IReadOnlyList<string> ExportedFunctionNames { get; } =
         [.. Features.SelectMany(f => new[] { $"Installo_{f.Name}Schedule", $"Installo_{f.Name}Execute", $"Installo_{f.Name}Rollback" }),
-            .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport];
+            .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport, InheritInstallDirExport,
+            ChecksExport, StepExecuteExport, StepRollbackExport, .. StepScheduleExports,
+            .. Enumerable.Range(1, PackagePlanner.ManagedImmediateSlots).Select(PackagePlanner.ManagedImmediateExport),
+            PackagePlanner.ManagedScheduleExport, PackagePlanner.ManagedDeferredExport];
 
     /// <summary>
     /// Finds the built DLL for a package platform. Search order: <c>%INSTALLO_NATIVE_CA_DIR%\&lt;platform&gt;</c>,
@@ -188,6 +212,7 @@ public static partial class NativeCustomActions
             (UserCertificate, [.. specs.Certificates.Where(c => c.CurrentUser).Select(c => c.ToRow())]),
             (ScheduledTask, [.. specs.ScheduledTasks.Select(Row)]),
             (Iis, [.. specs.IisItems.Select(Row)]),
+            (Driver, [.. specs.Drivers.Select(Row)]),
         };
 
         // One table serves two features: install and repair scripts, and uninstall scripts (which run earlier in the sequence).
@@ -203,7 +228,7 @@ public static partial class NativeCustomActions
         }
 
         rowsByFeature.RemoveAll(f => f.Rows.Count == 0);
-        if (rowsByFeature.Count == 0)
+        if (rowsByFeature.Count == 0 && !specs.InheritInstallLocation && specs.Checks.Count == 0 && specs.Steps.Count == 0)
         {
             return new NativeCustomActionPlan([]);
         }
@@ -236,16 +261,39 @@ public static partial class NativeCustomActions
             }
         }
 
-        customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
-        sequence.Add([CommitAction, $"{CommitAction}<>\"\"", CommitSequence]);
+        if (rowsByFeature.Count > 0)
+        {
+            customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
+            sequence.Add([CommitAction, $"{CommitAction}<>\"\"", CommitSequence]);
+        }
+
+        List<object?[]> uiSequence = [];
+        if (specs.InheritInstallLocation)
+        {
+            // Immediate, in both sequences: the UI sequence for dialogs, the execute sequence for silent installs.
+            customActions.Add(ActionRow(InheritInstallDirAction, TypeImmediate, InheritInstallDirExport));
+            sequence.Add([InheritInstallDirAction, InheritInstallDirCondition, InheritInstallDirSequence]);
+            uiSequence.Add([InheritInstallDirAction, InheritInstallDirCondition, InheritInstallDirSequence]);
+        }
+
+        var extraBinary = new List<object?[]>();
+        var extraTables = new List<TableRows>();
+        AddChecksAndSteps(specs, customActions, sequence, extraBinary, extraTables);
 
         var tables = new List<TableRows>
         {
-            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile })], false),
+            new(MsiTables.Binary, [[BinaryName, dll], .. specs.SqlScripts.Where(s => s.BinaryName is not null).Select(s => new object?[] { s.BinaryName, s.ScriptFile }),
+                .. specs.SqlScripts.Where(s => s.RollbackBinaryName is not null).Select(s => new object?[] { s.RollbackBinaryName, s.RollbackScriptFile }), .. extraBinary], false),
             new(MsiTables.CustomAction, customActions, false),
             new(MsiTables.InstallExecuteSequence, sequence, false),
         };
+        if (uiSequence.Count > 0)
+        {
+            tables.Add(new TableRows(MsiTables.InstallUISequence, uiSequence, false));
+        }
+
         tables.AddRange(rowsByFeature.DistinctBy(f => f.Feature.Table.Name).Select(f => new TableRows(f.Feature.Table, f.Rows, true)));
+        tables.AddRange(extraTables);
         return new NativeCustomActionPlan(tables);
     }
 
@@ -256,7 +304,7 @@ public static partial class NativeCustomActions
     //   path:     a file path; only one [#FileKey] reference is allowed.
     //   literal:  copied unchanged, a [PROPERTY] there would never be replaced, so it is an error.
     /// <summary>Columns whose <c>[PROPERTY]</c> references are expanded by the deferred action (the C++ side lists the same names in <c>KindOf</c>).</summary>
-    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "Account", "Url", "PhysicalPath", "Bindings", "Server", "Database", "User"];
+    public static IReadOnlyList<string> ExpandedColumns { get; } = ["Value", "Description", "RemoteAddresses", "LocalAddresses", "Account", "Url", "PhysicalPath", "Bindings", "Server", "Database", "User"];
 
     /// <summary>Columns that hold a path: plain text or one <c>[#FileKey]</c> reference.</summary>
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
@@ -287,6 +335,9 @@ public static partial class NativeCustomActions
             Path("firewall rule", s.Id, "Program", s.Program);
             Literal("firewall rule", s.Id, "Port", s.Port);
             Expanded("firewall rule", s.Id, "RemoteAddresses", s.RemoteAddresses);
+            Expanded("firewall rule", s.Id, "LocalAddresses", s.LocalAddresses);
+            Literal("firewall rule", s.Id, "IcmpTypes", s.IcmpTypes);
+            Literal("firewall rule", s.Id, "Service", s.Service);
         }
 
         foreach (var s in specs.ServiceRights)
@@ -329,7 +380,9 @@ public static partial class NativeCustomActions
             Literal("certificate", s.Id, "PasswordProperty", s.PasswordProperty);
         }
 
+        ValidateChecksAndSteps(specs, problems);
         ValidateIis(specs, problems);
+        ValidateDrivers(specs, problems);
         foreach (var s in specs.SqlScripts)
         {
             Literal("SQL script", s.Id, "Connection", s.Connection);
@@ -340,6 +393,9 @@ public static partial class NativeCustomActions
             Literal("SQL script", s.Id, "Binary", s.BinaryName);
             Path("SQL script", s.Id, "File", s.InstalledFile);
             Literal("SQL script", s.Id, "Name", s.Name);
+            Literal("SQL script", s.Id, "RollbackBinary", s.RollbackBinaryName);
+            Literal("SQL script", s.Id, "Version", s.Version);
+            Literal("SQL script", s.Id, "VersionTable", s.VersionTable);
         }
 
         return problems;
@@ -400,14 +456,26 @@ public static partial class NativeCustomActions
     {
         Check(s.Id, s.Component, "firewall rule");
         Required(s.Name, "Name", s.Id);
-        if (string.IsNullOrWhiteSpace(s.Program) && string.IsNullOrWhiteSpace(s.Port))
+        var icmp = s.Protocol is FirewallProtocol.IcmpV4 or FirewallProtocol.IcmpV6;
+        if (string.IsNullOrWhiteSpace(s.Program) && string.IsNullOrWhiteSpace(s.Port) && string.IsNullOrWhiteSpace(s.Service) && !icmp
+            && string.IsNullOrWhiteSpace(s.RemoteAddresses))
         {
-            throw Invalid(s.Id, "needs a program or a port");
+            throw Invalid(s.Id, "needs a program, a port, a service, an ICMP protocol or remote addresses");
         }
 
-        if (!string.IsNullOrWhiteSpace(s.Port) && s.Protocol == FirewallProtocol.Any)
+        if (!string.IsNullOrWhiteSpace(s.Port) && s.Protocol is not (FirewallProtocol.Tcp or FirewallProtocol.Udp))
         {
             throw Invalid(s.Id, "sets a port, so the protocol must be TCP or UDP");
+        }
+
+        if (!string.IsNullOrWhiteSpace(s.IcmpTypes) && !icmp)
+        {
+            throw Invalid(s.Id, "sets ICMP types, so the protocol must be ICMPv4 or ICMPv6");
+        }
+
+        if (s.EdgeTraversal && (s.Direction != FirewallDirection.In || !s.Allow))
+        {
+            throw Invalid(s.Id, "allows edge traversal, which needs an inbound allow rule");
         }
 
         if (s.Profiles == 0 || (s.Profiles & ~FirewallProfiles.All) != 0)
@@ -415,11 +483,25 @@ public static partial class NativeCustomActions
             throw Invalid(s.Id, "has an invalid profile set");
         }
 
+        var interfaces = s.InterfaceTypes.Split(',', StringSplitOptions.TrimEntries);
+        if (!(interfaces is ["All"] || interfaces.All(i => i is "Lan" or "Wireless" or "RemoteAccess")))
+        {
+            throw Invalid(s.Id, "has invalid interface types (use All, or a comma list of Lan, Wireless, RemoteAccess)");
+        }
+
         var profiles = s.Profiles == FirewallProfiles.All
             ? "All"
             : string.Join(',', Enum.GetValues<FirewallProfiles>().Where(p => p != FirewallProfiles.All && s.Profiles.HasFlag(p)));
-        var protocol = s.Protocol switch { FirewallProtocol.Tcp => "TCP", FirewallProtocol.Udp => "UDP", _ => "Any" };
-        return [s.Id, s.Component, s.Name, s.Description, s.Program, s.Port, protocol, s.Direction.ToString(), s.Allow ? "Allow" : "Block", profiles, s.RemoteAddresses];
+        var protocol = s.Protocol switch
+        {
+            FirewallProtocol.Tcp => "TCP",
+            FirewallProtocol.Udp => "UDP",
+            FirewallProtocol.IcmpV4 => "ICMPv4",
+            FirewallProtocol.IcmpV6 => "ICMPv6",
+            _ => "Any",
+        };
+        return [s.Id, s.Component, s.Name, s.Description, s.Program, s.Port, protocol, s.Direction.ToString(), s.Allow ? "Allow" : "Block", profiles, s.RemoteAddresses,
+            s.IcmpTypes, s.Service, s.LocalAddresses, s.InterfaceTypes, s.EdgeTraversal ? "Yes" : "No"];
     }
 
     private static object?[] Row(ServiceRightSpec s)
@@ -498,7 +580,7 @@ public static partial class NativeCustomActions
                 break;
         }
 
-        return [s.Id, s.Component, s.File, s.Pointer, s.Value, s.ValueType.ToString()];
+        return [s.Id, s.Component, s.File, s.Pointer, s.Value, s.ValueType.ToString(), EditAction(s.Id, s.Action)];
     }
 
     private static object?[] Row(XmlEditSpec s)
@@ -515,8 +597,11 @@ public static partial class NativeCustomActions
             throw Invalid(s.Id, $"has an XPath that does not compile ({e.Message})");
         }
 
-        return [s.Id, s.Component, s.File, s.XPath, s.Value, s.Namespaces];
+        return [s.Id, s.Component, s.File, s.XPath, s.Value, s.Namespaces, EditAction(s.Id, s.Action)];
     }
+
+    private static string EditAction(string id, string action) =>
+        action is "Set" or "Ensure" or "Add" or "Remove" ? action : throw Invalid(id, $"has action '{action}': use Set, Ensure, Add or Remove");
 
     private static object?[] Row(SqlScriptRowSpec s)
     {
@@ -524,6 +609,11 @@ public static partial class NativeCustomActions
         if (s.BinaryName is not null && !IsIdentifier(s.BinaryName))
         {
             throw Invalid(s.Id, $"has the binary name '{s.BinaryName}', which is not a valid MSI identifier");
+        }
+
+        if (s.RollbackBinaryName is not null && !IsIdentifier(s.RollbackBinaryName))
+        {
+            throw Invalid(s.Id, $"has the rollback binary name '{s.RollbackBinaryName}', which is not a valid MSI identifier");
         }
 
         return s.ToRow();

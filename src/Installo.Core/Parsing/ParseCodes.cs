@@ -40,11 +40,11 @@ public static class ParseCodes
     public const string ConfigFormatUnknown = "INS1016";
     /// <summary>A JSON pointer does not start with '/'.</summary>
     public const string InvalidJsonPointer = "INS1017";
-    /// <summary>A firewall rule has neither a program nor a port.</summary>
+    /// <summary>A firewall rule has no program, port, service, ICMP protocol or remote addresses.</summary>
     public const string FirewallNeedsTarget = "INS1018";
     /// <summary>A firewall port is not a number, a range or a comma list.</summary>
     public const string InvalidPort = "INS1019";
-    /// <summary>A firewall rule uses protocol any together with a port.</summary>
+    /// <summary>A firewall rule sets a port with a protocol other than tcp or udp.</summary>
     public const string ProtocolAnyWithPort = "INS1020";
     /// <summary>Firewall profiles are not all or a comma list of domain, private, public.</summary>
     public const string InvalidProfiles = "INS1021";
@@ -79,6 +79,10 @@ public static class ParseCodes
 
     /// <summary>The bundle accent color is not a <c>#RRGGBB</c> value.</summary>
     public const string InvalidBundleAccent = "INS1046";
+    /// <summary>A <c>bundle.chain</c> item is not valid (missing name or file, unknown type, bad condition or property).</summary>
+    public const string InvalidChainPackage = "INS1270";
+    /// <summary>Two <c>bundle.chain</c> items have the same id, or the chain names <c>product</c> twice.</summary>
+    public const string DuplicateChainPackage = "INS1271";
 
     /// <summary>An <c>expect</c> entry does not have exactly one assertion kind (file, registry, service, run, http, port, shortcut, environment).</summary>
     public const string ExpectKindCount = "INS1100";
@@ -123,8 +127,24 @@ public static class ParseCodes
     public const string InvalidMsixCapability = "INS1196";
     /// <summary>An <c>outputs.msix.minVersion</c> is not a four-part Windows version.</summary>
     public const string InvalidMsixVersion = "INS1197";
+
+    /// <summary><c>outputs.msix.appInstaller</c> has a URI that is not absolute https, http or file, or an update interval outside 0 to 255 hours.</summary>
+    public const string InvalidAppInstaller = "INS1301";
     /// <summary><c>ui.accent</c> is not a <c>#RRGGBB</c> color.</summary>
     public const string InvalidUiAccent = "INS1118";
     /// <summary>A <c>services[].recovery</c> entry is not valid: a <c>run</c> action without <c>command</c>, a <c>command</c> without a <c>run</c> action, or a number out of range.</summary>
     public const string InvalidServiceRecovery = "INS1119";
+    /// <summary>A firewall rule has <c>icmpTypes</c> without an ICMP protocol, or the list is not type:code pairs.</summary>
+    public const string FirewallIcmpTypes = "INS1290";
+    /// <summary>A firewall rule has <c>interfaceTypes</c> other than all or a list of lan, wireless, remoteAccess.</summary>
+    public const string FirewallInterfaceTypes = "INS1291";
+    /// <summary>A firewall rule sets <c>edgeTraversal</c> but is not an inbound allow rule.</summary>
+    public const string FirewallEdgeTraversal = "INS1292";
+    /// <summary>A config edit has <c>namespaces</c> on a JSON file, or a prefix or URI that is not valid.</summary>
+    public const string ConfigNamespaces = "INS1293";
+    /// <summary>
+    /// A config edit's action does not fit its path or value: a JSON pointer ending in <c>-</c> outside a set edit, an XML ensure edit whose XPath
+    /// is not a simple absolute path, or an XML add edit whose value is not one element.
+    /// </summary>
+    public const string ConfigEditAction = "INS1294";
 }

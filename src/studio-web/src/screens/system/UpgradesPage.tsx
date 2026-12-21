@@ -1,6 +1,6 @@
 import { Advanced, Grid, Screen, Section } from "../../components/layout";
-import { TextField } from "../../components/fields";
-import { useT } from "../../state/context";
+import { SelectField, TextField } from "../../components/fields";
+import { useStudio, useT } from "../../state/context";
 import { useKitStyles } from "./kit";
 import { BoolField, MapEditor } from "./parts";
 
@@ -11,6 +11,8 @@ const SECRET_LOOKING = /(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE|API_?KEY)/i;
 export function UpgradesPage() {
   const t = useT();
   const kit = useKitStyles();
+  const { doc } = useStudio();
+  const downgrade = doc.get(["upgrade", "allowDowngrade"]) === true;
   return (
     <Screen title={t("nav.upgrades")} intro={t("page.upgrades.intro")}>
       <Section title={t("upgrade.section")} description={t("upgrade.explain")}>
@@ -21,6 +23,17 @@ export function UpgradesPage() {
         <div>
           <BoolField path={["upgrade", "allowSameVersionUpgrade"]} label={t("upgrade.allowSameVersion")} helpKey="help.upgrade.allowSameVersionUpgrade" />
           <p className={kit.note}>{t("upgrade.allowSameVersionWhy")}</p>
+        </div>
+        <div>
+          <SelectField
+            path={["upgrade", "replace"]}
+            label={t("upgrade.replace")}
+            helpKey="help.upgrade.replace"
+            emptyLabel={t("upgrade.replaceAll")}
+            options={[{ value: "changed", label: t("upgrade.replaceChanged") }]}
+          />
+          <p className={kit.note}>{t("upgrade.replaceWhy")}</p>
+          {downgrade && <p className={kit.note}>{t("upgrade.replaceDowngrade")}</p>}
         </div>
         <Advanced>
           <Grid>

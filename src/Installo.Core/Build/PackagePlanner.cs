@@ -1,3 +1,4 @@
+using Installo.Core.Detect;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -113,8 +114,8 @@ internal sealed partial class PackagePlanner
             BuildServices();
             BuildNativeActions();
             BuildScripts();
+            BuildCustomActions();
             BuildRequirements();
-            BuildDrivers();
             BuildInstrumentation();
             BuildCom();
             BuildPermissions();
@@ -123,6 +124,7 @@ internal sealed partial class PackagePlanner
             BuildUpgrade();
             RegisterProductIcon();
             CheckFixedProductCode();
+            CheckReplaceChanged();
             ReportSequenceSummary();
             if (HasErrors)
             {
@@ -148,6 +150,7 @@ internal sealed partial class PackagePlanner
         BuildIconRows();
         BuildSequences();
         MergeModuleSequences();
+        SequenceCustomActions();
         BuildMedia();
         CheckCodepage();
         if (HasErrors)
@@ -278,62 +281,8 @@ internal sealed partial class PackagePlanner
 
     private void ResolveVersion(IReadOnlyList<HarvestedFile> files)
     {
-        _version = _project.Product.Version;
-        if (!_project.Product.VersionFromAssembly)
-        {
-            return;
-        }
-
-        HarvestedFile? source = null;
-        foreach (var shortcut in _project.Shortcuts)
-        {
-            source = files.FirstOrDefault(f => string.Equals(f.RelPath, Names.NormalizeRelative(shortcut.Target), StringComparison.OrdinalIgnoreCase));
-            if (source is not null)
-            {
-                break;
-            }
-        }
-
-        source ??= files.FirstOrDefault(f => f.RelPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
-        if (source is null)
-        {
-            Report(Severity.Error, BuildCodes.VersionFromAssembly,
-                "product.version is 'from-assembly' but there is no shortcut target and no .exe among the installed files to read it from. Set an explicit version.");
-            return;
-        }
-
-        string? text;
-        try
-        {
-            text = FileInfoReader.GetFileVersion(source.SourcePath).Version;
-        }
-        catch (MsiException ex)
-        {
-            Report(Severity.Error, BuildCodes.VersionFromAssembly, $"Could not read the version of '{source.RelPath}': {ex.Message}");
-            return;
-        }
-
-        if (text is null)
-        {
-            Report(Severity.Error, BuildCodes.VersionFromAssembly, $"'{source.RelPath}' has no version resource, so product.version cannot be taken from it. Set an explicit version.");
-            return;
-        }
-
-        if (!MsiVersion.TryParse(text, out var parsed, out var error))
-        {
-            Report(Severity.Error, BuildCodes.VersionFromAssembly, $"The version '{text}' of '{source.RelPath}' cannot be used as a product version: {error}");
-            return;
-        }
-
-        if (parsed.Revision is > 0)
-        {
-            Report(Severity.Info, BuildCodes.VersionTrimmed,
-                $"The version '{text}' of '{source.RelPath}' was shortened to {parsed.Major}.{parsed.Minor}.{parsed.Build}; Windows Installer upgrades ignore the 4th field.");
-        }
-
-        _version = new MsiVersion(parsed.Major, parsed.Minor, parsed.Build);
+        _version = ProductVersionResolver.Resolve(_project, files, d => _diagnostics.Add(d with { Location = d.Location ?? _project.Locations.Find(_at) })) ?? _project.Product.Version;
     }
-
     private void ValidateUserProperties()
     {
         foreach (var (name, value) in _project.Properties.OrderBy(p => p.Key, StringComparer.Ordinal))

@@ -1,6 +1,7 @@
 // Dispatches a navigation page of System changes to its screen.
 import type { PageId } from "../../doc/nav";
 import { ComPage, InstancesPage, IisPage, SqlPage } from "./AdvancedPages";
+import { CustomActionsPage } from "./CustomActionsPage";
 import { DriversPage } from "./DriversPage";
 import { FirewallPage } from "./FirewallPage";
 import { MiscPage } from "./MiscPage";
@@ -9,6 +10,7 @@ import { RegistryPage } from "./RegistryPage";
 import { ScriptsPage } from "./ScriptsPage";
 import { ServicesPage } from "./ServicesPage";
 import { TasksPage } from "./TasksPage";
+import { StepsPage } from "../steps/StepsPage";
 import { UpgradesPage } from "./UpgradesPage";
 
 /** The screen of a System changes page. */
@@ -30,6 +32,8 @@ export function SystemPage({ id }: { id: PageId }) {
       return <DriversPage />;
     case "upgrades":
       return <UpgradesPage />;
+    case "steps":
+      return <StepsPage />;
     case "iis":
       return <IisPage />;
     case "sql":
@@ -40,6 +44,8 @@ export function SystemPage({ id }: { id: PageId }) {
       return <MiscPage />;
     case "instances":
       return <InstancesPage />;
+    case "customActions":
+      return <CustomActionsPage />;
     default:
       return <ServicesPage />;
   }

@@ -23,4 +23,7 @@ public static class IisBuildCodes
 
     /// <summary>Warning: an ASP.NET Core site uses a pool with a managed runtime; the recommended setting is no managed code.</summary>
     public const string IisPoolRuntimeForAspNetCore = "INS4132";
+
+    /// <summary>Info: URL Rewrite rules need the IIS URL Rewrite module on the target computer.</summary>
+    public const string IisRewriteModule = "INS4133";
 }

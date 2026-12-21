@@ -124,11 +124,15 @@ public static class BuildPipeline
     /// <param name="project">The project.</param>
     /// <param name="yamlDir">Folder of the YAML file.</param>
     /// <returns>The path.</returns>
-    public static string DefaultMsiPath(InstalloProject project, string yamlDir) =>
-        Path.Combine(
+    public static string DefaultMsiPath(InstalloProject project, string yamlDir)
+    {
+        // A version "from the program" is read from the files; the 0.0.0 placeholder is never used in a name.
+        var version = ProductVersionResolver.Apply(project, _ => { })?.Product.Version.ToString() ?? "unknown-version";
+        return Path.Combine(
             yamlDir,
             "out",
-            SafeFileName($"{project.Product.Name}-{project.Product.Version}-{project.Platform.ToString().ToLowerInvariant()}.msi"));
+            SafeFileName($"{project.Product.Name}-{version}-{project.Platform.ToString().ToLowerInvariant()}{(project.Module is null ? ".msi" : ".msm")}"));
+    }
 
     /// <summary>Replaces characters that are not valid in file names with an underscore.</summary>
     /// <param name="name">Proposed file name.</param>
@@ -183,6 +187,13 @@ public static class BuildPipeline
         if (!string.IsNullOrWhiteSpace(options.SourceRoot))
             project = RebaseSources(project, Path.GetFullPath(options.SourceRoot));
 
+        // A version "from the program" is read once here, before anything is named, so the file name, ProductVersion, upgrade
+        // ranges, updater, bundle and outputs all use the same value. It is never 0.0.0.
+        var resolved = ProductVersionResolver.Apply(project, all.Add);
+        if (resolved is null)
+            return Finish(null);
+        project = resolved;
+
         var msi = Path.GetFullPath(options.OutputPath
             ?? (options.OutputDirectory is { Length: > 0 } outDir ? Path.Combine(outDir, Path.GetFileName(DefaultMsiPath(project, yamlDir))) : DefaultMsiPath(project, yamlDir)));
         var intermediate = Path.GetFullPath(options.IntermediateDirectory ?? Path.Combine(yamlDir, "obj", "installo"));
@@ -235,16 +246,36 @@ public static class BuildPipeline
         // 5. ICE validation.
         if (!options.Validate)
             Progress("[5/8] ICE validation: skipped");
+        else if (project.Module is not null)
+        {
+            // A merge module is checked with the merge module rules (mergemod.cub), not the package rules.
+            Progress("[5/8] Validating the merge module (mergemod.cub)");
+            try
+            {
+                all.AddRange(IceValidator.ValidateMergeModule(msi));
+            }
+            catch (FileNotFoundException ex)
+            {
+                Progress("      ICE validation skipped: " + ex.Message);
+            }
+
+            if (HasErrors(all, false))
+                return Finish(null);
+        }
         else
         {
             Progress("[5/8] Validating (ICE)");
-            all.AddRange(IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser));
+            var ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            // upgrade.replace: changed sets REINSTALLMODE on purpose (see PackagePlanner.Upgrade), so ICE40 about it is noise.
+            all.AddRange(project.Upgrade.Replace == UpgradeReplace.Changed
+                ? ice.Where(d => !(d.Code == "ICE40" && d.Message.Contains("REINSTALLMODE", StringComparison.Ordinal)))
+                : ice);
             if (HasErrors(all, false))
                 return Finish(null);
         }
 
         // 6. Upgrade Guard.
-        if (baseline is null)
+        if (baseline is null || project.Module is not null)
             Progress("[6/8] Upgrade Guard: no baseline");
         else
         {
@@ -276,7 +307,12 @@ public static class BuildPipeline
 
         // Bundle (setup.exe): after the MSI is signed (it embeds the signed MSI), and it is signed last.
         string? bundle = null;
-        if (project.Prerequisites.Count > 0)
+        project = Build.CustomActions.ManagedRuntimeRequirement.Apply(project, all);
+        // Only on request (bundle.enabled): by default a build produces the MSI alone.
+        var wantsBundle = project.Prerequisites.Count > 0 || project.Bundle.Chain.Count > 0;
+        if (wantsBundle && !project.Bundle.Enabled)
+            Progress("      No setup.exe: set bundle.enabled to true to build one that installs the prerequisites");
+        if (wantsBundle && project.Bundle.Enabled)
         {
             Progress("      Building the setup.exe bundle");
             bundle = BuildBundle(project, msi, signing, all);
@@ -284,9 +320,13 @@ public static class BuildPipeline
                 return Finish(null);
         }
 
-        // 8. Outputs, after signing.
+        // Transforms and the patch are built from the signed MSI.
         List<string> written = bundle is null ? [] : [bundle];
-        if (!options.WriteOutputs)
+        if (!AdminOutputs.Write(project, msi, options.Validate, Progress, all, written) || HasErrors(all, false))
+            return Finish(null);
+
+        // 8. Outputs, after signing.
+        if (!options.WriteOutputs || project.Module is not null)
             Progress("[8/8] Outputs: skipped");
         else
         {

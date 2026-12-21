@@ -104,6 +104,10 @@ public sealed partial class InstalloServer
 
     private const int TotalBuildSteps = 8;
 
+    /// <summary>A relative path resolved against the folder of the project file (not the process working folder); null stays null.</summary>
+    internal static string? ProjectRelative(string yamlPath, string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : Path.GetFullPath(path, Path.GetDirectoryName(Path.GetFullPath(yamlPath))!);
+
     private async Task<object> BuildAsync(JsonElement p, JsonElement id, CancellationToken ct)
     {
         var source = ResolveProject(p);
@@ -111,13 +115,14 @@ public sealed partial class InstalloServer
         var options = new BuildPipelineOptions(source.YamlPath)
         {
             Text = source.Text,
-            OutputPath = p.GetString("output"),
-            IntermediateDirectory = p.GetString("intermediate"),
+            // Relative paths belong to the project, not to the server's working folder.
+            OutputPath = ProjectRelative(source.YamlPath, p.GetString("output")),
+            IntermediateDirectory = ProjectRelative(source.YamlPath, p.GetString("intermediate")),
             Validate = !p.GetBool("noValidate"),
             Sign = !p.GetBool("noSign"),
             WriteOutputs = !p.GetBool("noOutputs"),
             WarningsAsErrors = p.GetBool("warnAsError"),
-            BaselinePath = p.GetString("baseline"),
+            BaselinePath = ProjectRelative(source.YamlPath, p.GetString("baseline")),
             Profile = p.GetString("profile"),
             CancellationToken = ct,
             Progress = line =>
@@ -138,13 +143,15 @@ public sealed partial class InstalloServer
         try
         {
             var outcome = await Task.Run(() => BuildPipeline.Run(options), ct).ConfigureAwait(false);
+            // A failed build reports no output path at all, so no screen can say "Built <path>" for a file that is not a result.
+            var ok = outcome.Succeeded;
             return new
             {
-                success = outcome.Succeeded,
-                msiPath = outcome.MsiPath,
-                bundlePath = outcome.BundlePath,
-                upgradeReportPath = outcome.UpgradeReportPath,
-                outputs = outcome.OutputFiles.Where(f => f != outcome.BundlePath).ToList(),
+                success = ok,
+                msiPath = ok ? outcome.MsiPath : null,
+                bundlePath = ok ? outcome.BundlePath : null,
+                upgradeReportPath = ok ? outcome.UpgradeReportPath : null,
+                outputs = ok ? outcome.OutputFiles.Where(f => f != outcome.BundlePath).ToList() : [],
                 diagnostics = DiagnosticJson.ToDtos(outcome.Diagnostics, new TextDocument(source.Text), _options.DocsBaseUrl),
             };
         }
@@ -367,6 +374,38 @@ public sealed partial class InstalloServer
             project,
             sampleReason);
         return await _preview.RenderAsync(request, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>installo/tryUi</c>: opens the interactive trial of the installer UI (the real native window with the project's pages, navigation, validation and
+    /// rules; nothing is installed and nothing on the machine changes). Parameters: the document (<c>uri</c>, <c>path</c> or <c>text</c>), <c>mode</c>
+    /// (<c>install</c> or <c>upgrade</c>), <c>language</c> (a culture of the installer languages) and <c>theme</c> (<c>light</c> or <c>dark</c>); all optional.
+    /// Returns <c>{ started: true }</c> when the window is on screen, or <c>{ started: false, error }</c>. A new trial closes the previous trial window.
+    /// </summary>
+    private async Task<object> TryUiAsync(JsonElement p, CancellationToken ct)
+    {
+        var mode = p.GetString("mode") ?? "install";
+        if (mode is not ("install" or "upgrade"))
+        {
+            throw new RpcException(RpcErrors.InvalidParams, "mode must be install or upgrade.");
+        }
+
+        var theme = p.GetString("theme");
+        if (theme is not (null or "light" or "dark"))
+        {
+            throw new RpcException(RpcErrors.InvalidParams, "theme must be light or dark.");
+        }
+
+        var (project, reason) = LoadPreviewProject(p);
+        if (project is null)
+        {
+            return new { started = false, error = reason is null or "noDocument" ? "There is no project to try." : reason };
+        }
+
+        // the start waits for the window to open (up to a few seconds): off the request loop
+        var result = await Task.Run(() => TrialLauncher.Start(project, mode == "upgrade" ? TrialMode.Upgrade : TrialMode.Install, p.GetString("language"), theme is null ? null : theme == "dark"), ct).ConfigureAwait(false);
+        result.Process?.Dispose(); // the window keeps running; this only releases the handle
+        return new { started = result.Started, error = result.Error };
     }
 
     /// <summary>

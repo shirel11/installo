@@ -41,36 +41,53 @@ internal sealed class SingleInstance : IDisposable
             return false;
         }
 
-        _ = Task.Run(ListenAsync);
+        // Create the first pipe instance before returning, so a second instance that starts right after this
+        // call finds the pipe even when the thread pool is busy (a Task.Run start can be delayed for seconds).
+        NamedPipeServerStream first = CreateServer();
+        _ = Task.Factory.StartNew(() => ListenAsync(first), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
         return true;
     }
+
+    private NamedPipeServerStream CreateServer() => new(
+        _pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
     /// <summary>Sends arguments to the primary instance. Returns false when it could not be reached.</summary>
     public bool Forward(StartupArguments args, TimeSpan timeout)
     {
-        try
+        byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(args.Files));
+        DateTime deadline = DateTime.UtcNow + timeout;
+        while (true)
         {
-            using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.Out);
-            client.Connect((int)timeout.TotalMilliseconds);
-            byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(args.Files));
-            client.Write(payload, 0, payload.Length);
-            client.Flush();
-            return true;
-        }
-        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
-        {
-            return false;
+            int remaining = (int)Math.Max(1, (deadline - DateTime.UtcNow).TotalMilliseconds);
+            try
+            {
+                using var client = new NamedPipeClientStream(".", _pipeName, PipeDirection.Out);
+                client.Connect(remaining);
+                client.Write(payload, 0, payload.Length);
+                client.Flush();
+                return true;
+            }
+            catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
+            {
+                // The listener recreates its pipe between two clients, so a failed attempt is retried until the deadline.
+                if (DateTime.UtcNow >= deadline)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(25);
+            }
         }
     }
 
-    private async Task ListenAsync()
+    private async Task ListenAsync(NamedPipeServerStream? next)
     {
         while (!_stop.IsCancellationRequested)
         {
             try
             {
-                await using var server = new NamedPipeServerStream(
-                    _pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await using NamedPipeServerStream server = next ?? CreateServer();
+                next = null;
                 await server.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false);
                 using var memory = new MemoryStream();
                 await server.CopyToAsync(memory, _stop.Token).ConfigureAwait(false);

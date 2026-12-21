@@ -47,6 +47,7 @@ msiexec /i Acme-1.0.0-x64.msi DB_SERVER=sql01 DB_USER=acme_setup DB_PASSWORD=<pa
 | `encrypt` | Default `true`. Require an encrypted connection (INS4216 when false). |
 | `trustServerCertificate` | Default `false`. Skip certificate validation (INS4214 when true). |
 | `createDatabase` | Default `false`. Create the database first when it does not exist. |
+| `versionTable` | Default `dbo.InstalloScriptVersions`. Table (`name` or `schema.name`) that records the scripts with a `version` that ran. Created when missing (INS1188). |
 
 `server`, `database` and `userProperty` values are expanded when the install runs and are saved with the other install settings (in a key that only administrators and SYSTEM can read), so a repair or an uninstall uses the same server even when a standard user starts it. See [security](security.md).
 
@@ -76,6 +77,9 @@ Before the first script of the connection runs (install and repair), the custom 
 | `when` | Any of `install`, `uninstall`, `repair`, as a list or one value. Default `install` (INS1186). |
 | `continueOnError` | Default `false`. Go on with the next batch after an error. |
 | `feature` | A feature id. Default: the main feature. |
+| `rollback` | A `.sql` file next to the YAML file that undoes this script, stored inside the MSI. See [rollback scripts](#rollback-scripts) (INS1189). |
+| `version` | Run the script once per version. See [run once per version](#run-once-per-version) (INS1188, INS3290). |
+| `ifDatabaseExists` | Default `false`. Skip the script when the database does not exist. |
 
 Exactly one of `file` and `installedFile` is required (INS1185, INS3210, INS3212).
 
@@ -87,7 +91,31 @@ Use `file` unless you have a reason not to. The script is stored inside the MSI,
 
 ### Batches: `GO`
 
-A script is split into batches at lines that contain **only `GO`** (any case, white space around it allowed), like `sqlcmd` does, and each batch is sent to the server on its own. A `GO` inside a block comment (`/* ... */`, nesting is understood), a string, a `[bracketed]` or `"quoted"` identifier is not a separator. `GO 5` (repeat count) is not supported. Empty batches are dropped.
+A script is split into batches at lines that contain **only `GO`** (any case, white space around it allowed), like `sqlcmd` does, and each batch is sent to the server on its own. A `GO` inside a block comment (`/* ... */`, nesting is understood), a string, a `[bracketed]` or `"quoted"` identifier is not a separator. `GO 5` runs the batch before it five times (1 to 100000; `GO 0` fails the script). Empty batches are dropped.
+
+### Run once per version
+
+A migration should run once, not on every repair. Give the script a `version`:
+
+```yaml
+sql:
+  connections:
+    - id: main
+      server: "[DB_SERVER]"
+      database: AcmeDb
+      versionTable: dbo.SchemaVersions   # optional, default dbo.InstalloScriptVersions
+  scripts:
+    - connection: main
+      file: sql/010-orders.sql
+      version: 10
+      when: [install, repair]
+```
+
+Before the script runs, the custom action creates the version table when it is missing (`Script`, `Version`, `AppliedAt`) and looks for the row with the script's file name and version. When the row is there the script is skipped and the log says so. After every batch succeeded the row is added. Change the version (or ship a new file) to run it again. Two scripts of one connection with the same file name and version are refused (INS3290). The login needs the rights to create and write that table.
+
+### Only when the database exists
+
+`ifDatabaseExists: true` checks `DB_ID` in `master` first and skips the script when the database is not there. Use it for uninstall cleanup that must not fail when the database was never created or was already dropped.
 
 ### When scripts run
 
@@ -103,7 +131,20 @@ Scripts of both groups run in the order listed. The three numbers of a group are
 
 - A failing batch is logged with the SQL state, the native error and the server message: `batch 3 of script '001-schema.sql' (connection 'main') failed: [SQLSTATE 42S01] (native 2714) ...`. The password, the connection string and the batch text are never logged. Messages the script prints (`PRINT`) are logged.
 - By default a failing batch fails the install and the install is rolled back. `continueOnError: true` logs the error and runs the next batch.
-- **A script cannot be undone.** Rollback restores files and settings but does not reverse what a script changed in the database. Put the destructive part in a transaction, or use `createDatabase` for a fresh database. The only rollback step the feature has is dropping a database that this install created.
+- **A script cannot be undone by itself.** Rollback restores files and settings but does not reverse what a script changed in the database, unless you give it a [rollback script](#rollback-scripts). Put the destructive part in a transaction, or use `createDatabase` for a fresh database.
+
+### Rollback scripts
+
+```yaml
+  scripts:
+    - connection: main
+      file: sql/020-add-column.sql
+      rollback: sql/020-add-column.undo.sql
+```
+
+The rollback script is embedded like `file`. When the install fails after the script **started** (also half way), the rollback action runs the rollback script in the same database: every batch runs, and a failing batch is logged and does not stop the rest. Then the version row of the script, if any, is removed. A script skipped because its version already ran, or because the database did not exist, gets no rollback. When this install created the database it is dropped instead, so the rollback script is not run. Rollback scripts work for install, repair and uninstall scripts. Write them so they can run against a half applied script (`IF EXISTS`).
+
+With `auth: sql` the rollback needs the password. It is carried in the rollback data of that one script, which, like the data of the deferred action, lives only in the installer's own protected files during the install and is never logged or saved. Scripts without `rollback` keep no password for rollback.
 
 ## Prerequisite: ODBC Driver 18
 
@@ -135,10 +176,10 @@ Look for lines that start with `Installo: Sql:` (driver, server, batches, errors
 ## Security summary
 
 - No process is started and no command line is built from your data. The connection string is built from validated values; `}` is escaped.
-- The password comes from a hidden property, only at install time of the script, and is carried to the one deferred action that needs it. It is not stored in the MSI, the saved settings, the journal, the rollback script or the log (see [security](security.md)).
+- The password comes from a hidden property, only at install time of the script, and is carried to the one deferred action that needs it (and to its rollback action when the script has a rollback script). It is not stored in the MSI, the saved settings, the journal or the log (see [security](security.md)).
 - Embedded scripts cannot be altered after the build. An installed script in a user-writable folder is refused.
 - The connection is encrypted by default; INS4214 and INS4216 warn when you turn that down.
 
 ## Codes
 
-INS1180 to INS1187 (YAML), INS3210 to INS3214 (build), INS4210 to INS4217 (hints). See [diagnostics](diagnostics.md).
+INS1180 to INS1189 (YAML), INS3210 to INS3214 and INS3290 (build), INS4210 to INS4217 (hints). See [diagnostics](diagnostics.md).

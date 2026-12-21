@@ -54,7 +54,9 @@ internal sealed partial class PackagePlanner
     /// <see cref="NewerFoundProperty"/>. Unless downgrades are allowed they are detect-only and a LaunchCondition blocks the install
     /// (<c>Installed OR ...</c> so uninstall and repair still work). With downgrades allowed the newer product is removed like an older one.
     /// RemoveExistingProducts runs right after InstallValidate (sequence 1410, before InstallInitialize): the old product is
-    /// removed first, in its own transaction. Windows Installer compares only the first three version fields, so those are used here.
+    /// removed first, in its own transaction. With <c>upgrade.replace: changed</c> it runs after InstallFinalize instead
+    /// (<see cref="RemoveExistingLateSequence"/>), see <see cref="ReplaceChanged"/>.
+    /// Windows Installer compares only the first three version fields, so those are used here.
     /// </summary>
     private void BuildUpgrade()
     {
@@ -153,6 +155,18 @@ internal sealed partial class PackagePlanner
             props[name] = value;
         }
 
+        if (ReplaceChanged)
+        {
+            props[ReplaceChangedProperty] = "1"; // read by the Upgrade Guard: the late RemoveExistingProducts is deliberate
+
+            // The new version is installed over the old one, which is a fresh install for Windows Installer. With the default
+            // file versioning a versioned file with the SAME version as the installed one is skipped even when its content
+            // differs, so a rebuilt binary would be silently kept. "e" also replaces equal versions (and missing files).
+            // Unversioned files are unaffected: Windows Installer replaces an unmodified one whose hash differs and keeps one
+            // the user edited. Verified in Windows Sandbox. Trade-off: unchanged versioned files are rewritten.
+            props["REINSTALLMODE"] = ReplaceChangedReinstallMode;
+        }
+
         if (_secureProperties.Count > 0)
         {
             props["SecureCustomProperties"] = string.Join(';', _secureProperties);
@@ -245,7 +259,8 @@ internal sealed partial class PackagePlanner
             upgradeCommon.Add(new StandardAction("AppSearch", 50)); // before LaunchConditions (100): finds the IIS version
         }
 
-        var execExtras = (FixedProductCode ? upgradeCommon : upgradeCommon.Append(new StandardAction("RemoveExistingProducts", 1410))).ToList();
+        var removeExistingAt = ReplaceChanged ? RemoveExistingLateSequence : RemoveExistingEarlySequence;
+        var execExtras = (FixedProductCode ? upgradeCommon : upgradeCommon.Append(new StandardAction("RemoveExistingProducts", removeExistingAt))).ToList();
         if (_rows.Has(MsiTables.MsiServiceConfig) || _rows.Has(MsiTables.MsiServiceConfigFailureActions))
         {
             execExtras.Add(new StandardAction("MsiConfigureServices", 5850, "VersionNT"));
@@ -254,8 +269,11 @@ internal sealed partial class PackagePlanner
         // ARPINSTALLLOCATION fills "InstallLocation" of the Add/Remove Programs entry. A type 51 action (property set from
         // a formatted string) right after CostFinalize, when INSTALLDIR is final, in the execute sequence only: it also
         // runs on the server in UI installs, where it sees the folder the user picked.
-        _rows.Add(MsiTables.CustomAction, SetArpLocationAction, 51, "ARPINSTALLLOCATION", "[INSTALLDIR]", null);
-        execExtras.Add(new StandardAction(SetArpLocationAction, 1010));
+        if (_project.Module is null)
+        {
+            _rows.Add(MsiTables.CustomAction, SetArpLocationAction, 51, "ARPINSTALLLOCATION", "[INSTALLDIR]", null);
+            execExtras.Add(new StandardAction(SetArpLocationAction, 1010));
+        }
 
         AddSequence(MsiTables.InstallExecuteSequence, StandardActions.InstallExecuteSequence, execExtras);
         AddSequence(MsiTables.InstallUISequence, StandardActions.InstallUISequence, upgradeCommon);

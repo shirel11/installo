@@ -12,6 +12,8 @@ Contents:
 - [Detailed permissions and raw SDDL](#detailed-permissions-and-raw-sddl)
 - [Scheduled task](#scheduled-task)
 - [Custom pages with a SQL test button](#custom-pages-with-a-sql-test-button)
+- [Open the release notes from the finish screen](#open-the-release-notes-from-the-finish-screen)
+- [A welcome screen with a callout, a list and a button](#a-welcome-screen-with-a-callout-a-list-and-a-button)
 - [Prerequisites: .NET and VC++](#prerequisites-net-and-vc)
 - [A custom prerequisite with detection](#a-custom-prerequisite-with-detection)
 - [A driver prerequisite](#a-driver-prerequisite)
@@ -106,7 +108,29 @@ permissions:
       Users: start-stop
 ```
 
-Firewall rules are added on install and removed on uninstall, with rollback. A rule needs a program, a port, or both; a port cannot be combined with `protocol: any`.
+Firewall rules are added on install and removed on uninstall, with rollback. A rule needs a program, a port, a service, an ICMP protocol or `remoteAddresses`; a port needs `protocol: tcp` or `udp`.
+
+Block rules, ICMP, service-scoped rules and the rest of the Windows Firewall settings:
+
+```yaml
+firewall:
+  - name: Acme block telnet
+    action: block              # allow (default) or block
+    port: 23
+    direction: in
+  - name: Acme ping
+    protocol: icmpv4           # or icmpv6
+    icmpTypes: "8:*"           # type:code pairs; omit for every type
+    profiles: "domain,private"
+  - name: Acme Sync service
+    service: AcmeSync          # only traffic of this service
+    port: 8443
+    localAddresses: 10.0.0.5   # local scope; remoteAddresses is the remote one
+    interfaceTypes: lan        # all (default), or lan, wireless, remoteAccess
+  - name: Acme peer to peer
+    program: AcmePeer.exe
+    edgeTraversal: true        # through NAT edge devices (Teredo); inbound allow rules only
+```
 
 ## ASP.NET Core with a URL reservation
 
@@ -140,6 +164,37 @@ properties:
 ```
 
 The URL must start with `http://` or `https://` and end with `/`. Admins can then change the port at install time: `msiexec /i AcmeApi.msi HTTP_PORT=9000` (note that the reservation and firewall rule above are fixed at `8080`; reference `[HTTP_PORT]` there too if you want them to follow).
+
+## Add, ensure and remove config entries
+
+`action` changes what a config edit does. `set` (the default) writes a value. `ensure` writes it only when it is missing, so a value the admin changed survives a repair or upgrade. `add` appends an array item or an XML element unless an equal one is already there. `remove` deletes a member, item, element or attribute.
+
+```yaml
+configEdits:
+  - file: web.config
+    path: /configuration/appSettings/add[@key='Mode']/@value
+    value: Live
+    action: ensure          # creates <add key="Mode" value="Live"/> when missing
+  - file: web.config
+    path: /configuration/system.webServer/modules
+    value: <add name="AcmeAudit" type="Acme.Audit, Acme" />
+    action: add
+  - file: web.config
+    path: /configuration/system.web/compilation/@debug
+    action: remove
+  - file: appsettings.json
+    path: /AllowedOrigins
+    value: https://acme.example.com
+    action: add             # appends to the array (created when missing)
+  - file: app.config
+    path: /p:config/p:feature[@name='beta']/@enabled
+    value: "false"
+    action: ensure
+    namespaces:
+      p: urn:acme-config
+```
+
+An ensure edit needs a simple absolute XPath (`/a/b[@key='v']/@attr`); missing elements are created with their key attributes and indented like their siblings. On uninstall, an item that add inserted (not one that was already there) and whatever ensure created are removed again, but only while the file is still there (a permanent or shared file); `set` and `remove` are not undone. A failed install restores the file byte for byte.
 
 ## File associations, URL protocols and context menu
 
@@ -443,6 +498,125 @@ Classic and modern UI do not offer the same things. The classic dialogs (`ui.sty
 | Many fields on one page | Scrolls as needed | Must fit the dialog, otherwise INS3051: split the page |
 
 With `ui.style: none` the pages are not shown at all (INS3053) but the properties still exist with their defaults.
+
+## Open the release notes from the finish screen
+
+A checkbox on the finish screen that opens a file you installed, and a link that copies the support text. Needs the modern UI, and only acts after a successful install.
+
+```yaml
+files:
+  - source: dist
+    # dist/docs/ReleaseNotes.html is installed as [INSTALLDIR]docs\ReleaseNotes.html
+ui:
+  screens:
+    finish:
+      blocks:
+        - part: resultMessage
+        - part: launchApp
+        - field: { id: OPEN_NOTES, type: checkbox, label: Open the release notes, default: 1 }
+        - link: Contact support
+          id: support
+          url: https://example.com/support
+      actions:
+        - on: next                       # the Finish button
+          when: OPEN_NOTES = "1"
+          open: docs/ReleaseNotes.html   # relative to the install folder
+        - on: click
+          target: support
+          copy: "Contoso 3-Axis Mill Controller [ProductVersion]"
+```
+
+A field can also drive the rest of the screen: `set` writes a property and the blocks that use it in `when` appear at once.
+
+```yaml
+pages:
+  - id: mode
+    title: Mode
+    blocks:
+      - field: { id: ADVANCED, type: checkbox, label: Show advanced options }
+      - field: { id: PORT, type: port, label: Port, when: ADVANCED_SHOWN = "1" }
+    actions:
+      - on: change
+        target: ADVANCED
+        set: ADVANCED_SHOWN
+        value: "[ADVANCED]"
+```
+
+See [UI blocks, Actions](ui-blocks.md#actions) for every trigger and action.
+
+## Launch the app and open the user guide, as ordinary finish elements
+
+Both are a checkbox plus a rule, nothing special. The guide is carried inside the installer, so it opens even when the package does not install it.
+
+```yaml
+assets:
+  UserGuide: docs/UserGuide.html
+ui:
+  screens:
+    finish:
+      blocks:
+        - part: resultMessage
+        - field: { id: LAUNCH_APP, type: checkbox, label: Start the application, default: "1" }
+        - field: { id: SHOW_GUIDE, type: checkbox, label: Open the user guide, default: "1" }
+      actions:
+        - on: next
+          when: LAUNCH_APP = "1"
+          run: bin/Mill.exe
+        - on: next
+          when: SHOW_GUIDE = "1"
+          open: ${asset:UserGuide}
+```
+
+The build checks that `bin/Mill.exe` is installed. Do not also set `ui.launchAfterInstall` for the same file (INS3148). Check it all with `installo try`.
+
+## Ask once at the first install, skip it in an upgrade
+
+A page that is shown in a new install only, and whose answer is restored for the upgrade:
+
+```yaml
+pages:
+  - id: toolkit
+    title: Toolkit
+    flow: install
+    fields:
+      - { id: TOOLKIT_PATH, label: Toolkit folder, type: path, required: true }
+```
+
+An upgrade skips the page, never blocks on its required field and puts the old value back in `TOOLKIT_PATH`. A password field is never remembered. See [UI blocks, Flows](ui-blocks.md#flows-a-different-path-for-a-new-install-and-an-upgrade).
+
+## A welcome screen with a callout, a list and a button
+
+A notice box, a checklist, a line and a button that opens the release notes page, all styled. `appearance` changes one block and nothing else; the modern UI draws it, the classic dialogs show the callout and the list as plain text (INS3146).
+
+```yaml
+ui:
+  screens:
+    welcome:
+      blocks:
+        - part: title
+          appearance: { size: 22, color: accent }
+        - callout: Close any running Mill session before you continue.
+          kind: warning
+          title: Before you start
+        - list: [Axis calibration is kept, Tool offsets are kept, A new profile is created]
+          marker: check
+        - divider: true
+        - button: Release notes
+          id: notes
+          style: primary
+          appearance: { radius: 12 }
+      actions:
+        - on: click
+          target: notes
+          open: https://example.com/notes
+    finish:
+      blocks:
+        - part: resultMessage
+        - text: Thank you for choosing Contoso.
+          appearance: { align: center, italic: true, color: dim }
+```
+
+A multiline field takes a few lines of free text: `field: { id: NOTES, label: Notes, type: multiline, rows: 4 }`. See [UI blocks, Appearance](ui-blocks.md#appearance) for the keys each block takes.
 
 ## Prerequisites: .NET and VC++
 
@@ -762,3 +936,37 @@ installo doctor "Acme Notes"        # or a product code or an UpgradeCode
 ```
 
 `doctor` reads, never changes: it checks that the cached MSI exists (without it repair and uninstall fail), which components lost their key path, whether two versions share the UpgradeCode, the Add/Remove Programs entry and pending restarts. Findings are INS81xx, listed in [diagnostics](diagnostics.md#ins8xxx-log-analysis-and-installed-product-check).
+
+## Copy a folder the user chose into the install folder
+
+The user points at the folder of a vendor toolkit. Setup checks that it is the right folder, copies all of it next to the product, and installs the product files in a sub folder. Uninstall removes only what setup copied.
+
+```yaml
+files:
+  - source: bin
+    target: MillPM
+
+pages:
+  - id: toolkit
+    title: Choose the Toolkit
+    fields:
+      - id: TOOLKIT_PATH
+        label: Toolkit folder
+        type: path
+        required: true
+        checks:
+          - folderExists: true
+            message: Choose an existing folder.
+          - contains: ["bin\\Toolkit.exe", "config\\*.json"]
+            message: This is not a Contoso Toolkit folder.
+
+steps:
+  - id: toolkit
+    copy: "[TOOLKIT_PATH]"
+    to: "[INSTALLDIR]"
+    on: [install, upgrade]
+    status: Copying the Contoso Toolkit
+```
+
+A silent install passes the folder with `TOOLKIT_PATH=D:\Toolkit` and fails at the start when the checks fail. An upgrade keeps the copied content and replaces the product files. See [checks and steps](steps.md).
+

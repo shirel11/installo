@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Installo.Updates\Installo.Updates.csproj" />
+    <!-- Shipped next to Installo: packed into every .NET custom action as its host (see ManagedActionPayload). -->
+    <ProjectReference Include="..\Installo.ManagedActions\Installo.ManagedActions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -33,4 +33,48 @@ EXPORTS
     Installo_SqlRemoveSchedule
     Installo_SqlRemoveExecute
     Installo_SqlRemoveRollback
+    Installo_DriverSchedule
+    Installo_DriverExecute
+    Installo_DriverRollback
+    Installo_InheritInstallDir
     Installo_Commit
+    Installo_Checks
+    Installo_StepBeforeSchedule
+    Installo_StepAfterSchedule
+    Installo_StepEndSchedule
+    Installo_StepExecute
+    Installo_StepRollback
+    Installo_Managed01
+    Installo_Managed02
+    Installo_Managed03
+    Installo_Managed04
+    Installo_Managed05
+    Installo_Managed06
+    Installo_Managed07
+    Installo_Managed08
+    Installo_Managed09
+    Installo_Managed10
+    Installo_Managed11
+    Installo_Managed12
+    Installo_Managed13
+    Installo_Managed14
+    Installo_Managed15
+    Installo_Managed16
+    Installo_Managed17
+    Installo_Managed18
+    Installo_Managed19
+    Installo_Managed20
+    Installo_Managed21
+    Installo_Managed22
+    Installo_Managed23
+    Installo_Managed24
+    Installo_Managed25
+    Installo_Managed26
+    Installo_Managed27
+    Installo_Managed28
+    Installo_Managed29
+    Installo_Managed30
+    Installo_Managed31
+    Installo_Managed32
+    Installo_ManagedSchedule
+    Installo_ManagedDeferred

@@ -34,21 +34,33 @@
  */
 import { makeEnv } from "./env";
 import { screenTexts, standardLabels } from "./screens";
-import { stripMnemonic } from "./strings";
-import type { InstallerReplicaProps, ReplicaScreen } from "./types";
+import { euiKey, stripMnemonic } from "./strings";
+import type { InstallerReplicaProps, ReplicaProduct, ReplicaScreen } from "./types";
 import type { ReplicaLang } from "./strings";
 export { InstallerReplica } from "./InstallerReplica";
-export { replicaStrings, expandText, windowTitle, stripMnemonic } from "./strings";
+export { replicaStrings, expandText, windowTitle, stripMnemonic, stripIsolates, isolateRuns, isolateLtr, bidiText, hasRtl, euiKey, builtInByKey } from "./strings";
 export type { ReplicaLang, ReplicaStrings, ReplicaStringKey, ReplicaVars } from "./strings";
 export { paletteVars, resolveAccent, LIGHT, DARK, DEFAULT_ACCENT, DEFAULT_ACCENT_DARK } from "./palette";
 export type { BlockRenderInfo, ButtonRenderInfo, InstallerReplicaProps, ReplicaAction, ReplicaProduct, ReplicaScreen } from "./types";
+
+/** The `ui.strings` keys of the built-in title and subtitle of a screen (`Eui.WelcomeTitle`, `Eui.WelcomeText`...), for the action and the upgrade state given in `extra`. */
+export function builtInKeys(screen: ReplicaScreen, extra: Partial<InstallerReplicaProps> = {}): { title: string | undefined; subtitle: string | undefined } {
+  const env = makeEnv({ ...extra, screen: { ...screen, title: "", description: "", descriptionSet: false }, product: { name: "%PRODUCT%", version: "%VERSION%" }, lang: "en", plain: true });
+  const { titleKey, subKey } = screenTexts(env);
+  return { title: titleKey ? euiKey(titleKey) : undefined, subtitle: subKey ? euiKey(subKey) : undefined };
+}
+
+/** A text as the canvas shows it on `screen`: `${text:key}`, %PRODUCT%, %VERSION%, %NEXT% and the other placeholders replaced, and the bidi rule of the native UI applied in Hebrew. */
+export function previewText(text: string, screen: ReplicaScreen, lang: ReplicaLang, product: ReplicaProduct, extra: Partial<InstallerReplicaProps> = {}): string {
+  return makeEnv({ ...extra, screen, product, lang }).ex(text);
+}
 
 /**
  * The built-in texts of a screen in `lang`, with the placeholders left as the native table has them (`%PRODUCT%`), the `&` marker
  * taken out of the button texts. For writing the default-language value of a text key when the project had no text of its own.
  */
 export function builtInTexts(screen: ReplicaScreen, lang: ReplicaLang, extra: Partial<InstallerReplicaProps> = {}): { title: string; description: string; buttons: { back: string; next: string; cancel: string } } {
-  const props: InstallerReplicaProps = { ...extra, screen: { ...screen, title: "", description: "", descriptionSet: false }, product: { name: "%PRODUCT%", version: "%VERSION%" }, lang };
+  const props: InstallerReplicaProps = { ...extra, screen: { ...screen, title: "", description: "", descriptionSet: false }, product: { name: "%PRODUCT%", version: "%VERSION%" }, lang, plain: true };
   const env = makeEnv(props);
   const { title, sub } = screenTexts(env);
   const labels = standardLabels(env);

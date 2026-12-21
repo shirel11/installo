@@ -58,6 +58,26 @@ public static unsafe class IceValidator
     public static IReadOnlyList<Diagnostic> Validate(string msiPath, string? cubPath, bool includeInfo) =>
         Validate(msiPath, cubPath, includeInfo, suppress: null);
 
+    /// <summary>
+    /// Validates a merge module with mergemod.cub (located like darice.cub). The engine can only open a package that has a ProductCode,
+    /// which the cube brings in its own Property table: the messages about that table, and about the scratch columns the ICEs add
+    /// (_ICEM07CAB and the like), describe the validation itself, not the module, and are dropped.
+    /// </summary>
+    /// <param name="msmPath">The merge module. It is not modified.</param>
+    /// <exception cref="FileNotFoundException">mergemod.cub was not found.</exception>
+    public static IReadOnlyList<Diagnostic> ValidateMergeModule(string msmPath)
+    {
+        bool ownProperties;
+        using (var db = MsiDatabase.OpenReadOnly(msmPath))
+        {
+            ownProperties = db.TableExists("Property");
+        }
+
+        return Validate(msmPath, IceCubLocator.LocateMergeModule()).Where(d =>
+            !(d.Code == "ICE03" && (d.Message.Contains("Column: _ICE", StringComparison.OrdinalIgnoreCase) || (!ownProperties && d.Message.StartsWith("Table: Property ", StringComparison.Ordinal))))
+            && !(d.Code == "ICEM10" && d.Message.Contains("'ProductCode'", StringComparison.Ordinal))).ToList();
+    }
+
     /// <summary>Validates <paramref name="msiPath"/>, dropping messages of the suppressed ICEs.</summary>
     /// <param name="msiPath">The package to validate. It is not modified.</param>
     /// <param name="cubPath">Path to darice.cub, or null to locate it automatically.</param>
@@ -153,8 +173,18 @@ public static unsafe class IceValidator
         if (package.TableExists("MergeErrors"))
         {
             package.Execute("DROP TABLE `MergeErrors`");
-            package.Commit();
         }
+
+        // The engine looks the ProductCode up on this machine when it opens the package: with another build of the
+        // same product installed it refuses with 1638. The temp copy gets a throwaway code so validation never
+        // depends on what is installed. No ICE compares the ProductCode to anything but the GUID format.
+        if (package.TableExists("Property"))
+        {
+            package.Execute(
+                $"UPDATE `Property` SET `Value` = '{Guid.NewGuid().ToString("B").ToUpperInvariant()}' WHERE `Property` = 'ProductCode'");
+        }
+
+        package.Commit();
     }
 
     private static List<List<string>> RunSequence(string packagePath)

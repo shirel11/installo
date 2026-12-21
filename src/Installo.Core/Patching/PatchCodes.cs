@@ -35,4 +35,8 @@ public static class PatchCodes
     public const string ValidationMismatch = "INS6221";
     /// <summary>The offline validation could not run on this machine.</summary>
     public const string ValidationUnavailable = "INS6222";
+    /// <summary>The YAML <c>patch:</c> section is not valid (no baselines, bad family, sequence or classification).</summary>
+    public const string InvalidPatchSection = "INS1385";
+    /// <summary>The baselines of one patch have different ProductCodes while alignProductCode is on.</summary>
+    public const string BaselinesDiffer = "INS6250";
 }

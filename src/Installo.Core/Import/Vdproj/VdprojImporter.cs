@@ -122,6 +122,7 @@ internal sealed partial class VdprojSession(string file, VdprojImportOptions opt
             [new FeatureSpec(FeatureSpec.ImplicitId, FeatureSpec.ImplicitId, null, true, true)], upgrade, new Dictionary<string, string>(), dir)
         {
             Prerequisites = _prerequisites,
+            Bundle = new BundleSpec(Enabled: _prerequisites.Count > 0),
         };
         return Finish(project);
     }

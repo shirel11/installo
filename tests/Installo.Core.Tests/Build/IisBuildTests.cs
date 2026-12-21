@@ -168,4 +168,56 @@ public sealed class IisBuildTests : BuildTestBase
         var pool = new IisItemSpec("i2", "c1", IisItemKind.Pool, "P") { Identity = "LocalService", PasswordProperty = "X" };
         Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs { IisItems = [pool] }, new FileInfo(typeof(IisBuildTests).Assembly.Location)));
     }
+
+    [NativeCaFact]
+    public void Settings_become_config_rows_after_their_site()
+    {
+        var iis = new IisSpec
+        {
+            Sites =
+            [
+                new IisSiteSpec("Acme", "data")
+                {
+                    Bindings = [new IisBindingSpec("http")],
+                    Settings = new IisWebSettings
+                    {
+                        AnonymousAuthentication = false,
+                        DefaultDocuments = ["a.html", "b.html"],
+                        MaxUrl = 4096,
+                        Modules = [new IisModuleSpec("Audit", "Acme.Audit, Acme")],
+                        RewriteRules =
+                        [
+                            new IisRewriteRuleSpec("Https", "(.*)|x")
+                            {
+                                Action = "redirect", To = "https://{HTTP_HOST}/{R:1}", Conditions = [new IisRewriteConditionSpec("{HTTPS}", "^OFF$")],
+                            },
+                        ],
+                    },
+                },
+            ],
+            Applications = [new IisApplicationSpec("Acme", "/api", "data") { Settings = new IisWebSettings { WindowsAuthentication = true } }],
+        };
+        var result = BuildOk(NewProject(p => p with { Iis = iis }));
+        Assert.Contains(result.Diagnostics, d => d.Code == IisBuildCodes.IisRewriteModule);
+        var rows = Query(result.OutputPath!, "SELECT `Kind`, `Name`, `Path`, `Section`, `Setting` FROM `InstalloIis` WHERE `Kind` = 'Config'", 5);
+        Assert.Equal(7, rows.Count);
+        Assert.Contains(rows, r => r[3] == "system.webServer/security/authentication/anonymousAuthentication" && r[4] == "set||enabled=false" && r[2] is null);
+        Assert.Contains(rows, r => r[3] == "system.webServer/security/requestFiltering" && r[4] == "set|requestLimits|maxUrl=4096");
+        var documents = rows.Where(r => r[3] == "system.webServer/defaultDocument").Select(r => r[4]).ToList();
+        Assert.Equal(["add|files|add|first|value=b.html", "add|files|add|first|value=a.html"], documents);
+        Assert.Contains(rows, r => r[4] == "add||add|end|name=Audit|type=Acme.Audit, Acme");
+        Assert.Contains(rows, r => r[3] == "system.webServer/rewrite/rules" && r[4] ==
+            "add||rule|end|name=Https|stopProcessing=false|match/url=(.*)%7Cx|match/ignoreCase=true|action/type=Redirect|action/url=https://{HTTP_HOST}/{R:1}" +
+            "|action/appendQueryString=true|action/redirectType=Permanent|conditions/#0/input={HTTPS}|conditions/#0/pattern=^OFF$|conditions/#0/negate=false");
+        Assert.Contains(rows, r => r[1] == "Acme" && r[2] == "/api" && r[4] == "set||enabled=true");
+    }
+
+    [Fact]
+    public void A_config_row_needs_a_section_and_a_setting()
+    {
+        var row = new IisItemSpec("i1", "c1", IisItemKind.Config, "Acme") { Section = "system.webServer/urlCompression", Setting = "drop|x" };
+        var ex = Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs { IisItems = [row] }, new FileInfo(typeof(IisBuildTests).Assembly.Location)));
+        Assert.Contains("set|", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("a%25b%7Cc", IisSettingText.Escape("a%b|c"));
+    }
 }

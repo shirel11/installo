@@ -100,11 +100,13 @@ export function addKeyEdits(doc: YamlDoc, key: string): TextEdit[] {
 // ---------------------------------------------------------------------------------------------- CSV
 
 /** One CSV text: a header (key, then one column per language) and one line per key. Starts with a byte order mark so Excel reads Hebrew. */
-export function toCsv(rows: readonly TextRow[], languages: readonly string[]): string {
+export function toCsv(rows: readonly TextRow[], languages: readonly string[], builtIn: readonly BuiltInGroup[] = []): string {
   const q = (s: string) => (/[",\r\n;]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s);
   const def = languages[0] ?? "en";
   const lines = [["key", ...languages].map(q).join(",")];
   for (const r of rows) lines.push([r.key, ...languages.map((l) => (r.plain ? (l === def ? (r.values[def] ?? "") : "") : (r.values[l] ?? "")))].map(q).join(","));
+  // Built-in texts follow with the key `builtin:<Key>` (a colon cannot be in a text key) and the text in use: the edit, else the shipped one.
+  for (const g of builtIn) for (const r of g.rows) lines.push([BUILTIN_PREFIX + r.key, ...languages.map((l) => effectiveText(r, l))].map(q).join(","));
   return "\uFEFF" + lines.join("\r\n") + "\r\n";
 }
 
@@ -170,4 +172,112 @@ export function readCsv(input: string, languages: readonly string[]): CsvImport 
     });
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------------------------- built-in texts
+
+/**
+ * The built-in installer texts (titles, subtitles, buttons, labels of every screen). An edit is an override stored in the project as
+ * `ui.strings.<culture>.<Key>` (for example `ui.strings.he.Eui.WelcomeTitle`), which the build and the preview already apply.
+ */
+export interface BuiltInCatalog {
+  groups: Array<{ id: string; texts: Array<{ key: string; texts: Record<string, string> }> }>;
+}
+
+export interface BuiltInRow {
+  /** The key of `ui.strings`, for example `Eui.WelcomeTitle`. */
+  key: string;
+  /** Shipped text per culture. */
+  defaults: Record<string, string>;
+  /** Text the project overrides, per language of the project (undefined: the shipped text is used). */
+  overrides: Record<string, string | undefined>;
+}
+
+export interface BuiltInGroup {
+  /** Screen id from the server, for example `welcome`. */
+  id: string;
+  rows: BuiltInRow[];
+}
+
+/** Prefix of a built-in key in the CSV exchange format. */
+export const BUILTIN_PREFIX = "builtin:";
+
+/** The shipped text of a row for a culture (English when the language has none). */
+export function defaultText(row: BuiltInRow, culture: string): string {
+  const hit = row.defaults[culture] ?? Object.entries(row.defaults).find(([k]) => k.toLowerCase() === culture.toLowerCase())?.[1];
+  return hit ?? row.defaults["en"] ?? "";
+}
+
+/** The text in use: the override, else the shipped text. */
+export function effectiveText(row: BuiltInRow, culture: string): string {
+  return row.overrides[culture] ?? defaultText(row, culture);
+}
+
+/** True when the project overrides the text in this language. */
+export const isModified = (row: BuiltInRow, culture: string): boolean => row.overrides[culture] !== undefined;
+
+/** The groups and rows of the server catalog, with the overrides of `ui.strings` of the project. */
+export function readBuiltIn(catalog: BuiltInCatalog | undefined, rawStrings: unknown, languages: readonly string[]): BuiltInGroup[] {
+  if (!catalog) return [];
+  const strings = isObj(rawStrings) ? rawStrings : {};
+  const byCulture = (culture: string): Record<string, unknown> => {
+    const hit = Object.keys(strings).find((k) => k.toLowerCase() === culture.toLowerCase());
+    const v = hit === undefined ? undefined : strings[hit];
+    return isObj(v) ? v : {};
+  };
+  const maps = Object.fromEntries(languages.map((l) => [l, byCulture(l)]));
+  return catalog.groups.map((g) => ({
+    id: g.id,
+    rows: g.texts.map((t) => ({
+      key: t.key,
+      defaults: t.texts,
+      overrides: Object.fromEntries(languages.map((l) => [l, asText(maps[l]![t.key])])),
+    })),
+  }));
+}
+
+/** A row matches a search text in its key, its shipped text in any language of the project, or its override. */
+export function builtInMatches(row: BuiltInRow, query: string, languages: readonly string[]): boolean {
+  const q = query.trim().toLowerCase();
+  return q === "" || row.key.toLowerCase().includes(q) || languages.some((l) => effectiveText(row, l).toLowerCase().includes(q) || defaultText(row, l).toLowerCase().includes(q));
+}
+
+/** The path of an override. */
+const overridePath = (culture: string, key: string): string[] => ["ui", "strings", culture, key];
+
+/** The culture spelling already used under `ui.strings` (case-insensitive), else the given one. */
+function stringsCulture(doc: YamlDoc, culture: string): string {
+  const now = doc.get(["ui", "strings"]);
+  return (isObj(now) ? Object.keys(now).find((k) => k.toLowerCase() === culture.toLowerCase()) : undefined) ?? culture;
+}
+
+/** Edits that remove the override of a text, so the shipped text is used again. */
+export function resetBuiltInEdits(doc: YamlDoc, key: string, culture: string): TextEdit[] {
+  const path = overridePath(stringsCulture(doc, culture), key);
+  return doc.has(path) ? doc.remove(path) : [];
+}
+
+/** Edits that put `value` in the cell. A value equal to the shipped text, or empty, removes the override. */
+export function setBuiltInEdits(doc: YamlDoc, row: BuiltInRow, culture: string, value: string): TextEdit[] {
+  if (value === "" || value === defaultText(row, culture)) return resetBuiltInEdits(doc, row.key, culture);
+  const path = overridePath(stringsCulture(doc, culture), row.key);
+  return asText(doc.get(path)) === value ? [] : doc.set(path, value);
+}
+
+/** Separates the cells of a CSV import into project texts and built-in texts (keys `builtin:<Key>` that the catalog knows). */
+export function splitBuiltInCells(
+  cells: ReadonlyArray<{ key: string; culture: string; value: string }>,
+  groups: readonly BuiltInGroup[],
+): { texts: Array<{ key: string; culture: string; value: string }>; builtIn: Array<{ row: BuiltInRow; culture: string; value: string }> } {
+  const known = new Map(groups.flatMap((g) => g.rows).map((r) => [r.key, r] as const));
+  const texts: Array<{ key: string; culture: string; value: string }> = [];
+  const builtIn: Array<{ row: BuiltInRow; culture: string; value: string }> = [];
+  for (const c of cells) {
+    if (!c.key.startsWith(BUILTIN_PREFIX)) texts.push(c);
+    else {
+      const row = known.get(c.key.slice(BUILTIN_PREFIX.length));
+      if (row) builtIn.push({ row, culture: c.culture, value: c.value });
+    }
+  }
+  return { texts, builtIn };
 }

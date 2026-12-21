@@ -61,7 +61,32 @@ public sealed record MsixSpec
 
     /// <summary>Minimum Windows version (four parts); <see cref="DefaultMinVersion"/> when null.</summary>
     public string? MinVersion { get; init; }
+
+    /// <summary>Where the installed files go in the package.</summary>
+    public MsixLayout Layout { get; init; } = MsixLayout.Vfs;
+
+    /// <summary>Other <c>.msix</c> files (paths relative to the YAML file) to put into one <c>.msixbundle</c> with this package.</summary>
+    public IReadOnlyList<string> Bundle { get; init; } = [];
+
+    /// <summary>Writes an <c>.appinstaller</c> file that points to the package, or null for none.</summary>
+    public AppInstallerSpec? AppInstaller { get; init; }
 }
+
+/// <summary>Where the installed files go in an MSIX package (YAML <c>outputs.msix.layout</c>).</summary>
+public enum MsixLayout
+{
+    /// <summary>Below <c>VFS</c>, in the folder that matches the install folder (for example <c>VFS\ProgramFilesX64\Acme\Notes</c>).</summary>
+    Vfs,
+
+    /// <summary>At the package root, with the paths relative to the install folder.</summary>
+    Root,
+}
+
+/// <summary>An App Installer file (YAML <c>outputs.msix.appInstaller</c>): Windows installs from it and checks it for updates.</summary>
+/// <param name="Uri">Where the <c>.appinstaller</c> file itself will be published (https or a file share).</param>
+/// <param name="PackageUri">Where the package will be published; null means the file name of the package next to <paramref name="Uri"/>.</param>
+/// <param name="HoursBetweenUpdateChecks">Hours between update checks when the app starts (0 checks at every start).</param>
+public sealed record AppInstallerSpec(string Uri, string? PackageUri = null, int HoursBetweenUpdateChecks = 24);
 
 /// <summary>SBOM file format (YAML <c>outputs.sbomFormat</c>).</summary>
 public enum SbomFormat

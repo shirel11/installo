@@ -55,10 +55,7 @@ public static partial class PublishFolderScanner
             var rel = Path.GetRelativePath(root, file.FullName).Replace('\\', '/');
             if (file.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase))
             {
-                if (!file.Name.Equals("createdump.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    exes.Add((rel, file.Length));
-                }
+                exes.Add((rel, file.Length));
             }
             else if (file.Extension.Equals(".ico", StringComparison.OrdinalIgnoreCase))
             {
@@ -67,10 +64,7 @@ public static partial class PublishFolderScanner
         }
 
         var projectName = ProjectNameOf(root);
-        var ordered = exes
-            .OrderBy(e => string.Equals(Path.GetFileNameWithoutExtension(e.Rel), projectName, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenByDescending(e => e.Size)
-            .ThenBy(e => e.Rel, StringComparer.OrdinalIgnoreCase)
+        var ordered = MainProgramSelector.Order(exes, e => e.Rel, e => e.Size, projectName)
             .Select(e => Describe(root, e.Rel))
             .ToList();
         icons.Sort(StringComparer.OrdinalIgnoreCase);
@@ -95,13 +89,14 @@ public static partial class PublishFolderScanner
             product = Clean(info.ProductName);
             company = Clean(info.CompanyName);
             description = Clean(info.FileDescription);
-            version = Clean(info.FileVersion);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Unreadable version info is reported as absent.
         }
 
+        // The real version: a managed apphost reports 0.0.0.0, so this also looks at the dll next to it.
+        version = ExecutableVersionReader.Read(full)?.Version;
         return new ScannedExecutable(rel, product, company, description, version, HasIcon(full));
     }
 

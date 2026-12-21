@@ -9,9 +9,10 @@ import type { StudioStore } from "./store";
 /**
  * What a field holds. It decides which references the insert list offers:
  * text (visible words), path (folders and files), file (one file), icon and image (picture files), property (a name of an
- * installer value), account (a Windows account), feature, service, condition (an expression), any (everything).
+ * installer value), account (a Windows account), feature, service, condition (an expression), installDir (the install folder
+ * template: one base folder, then only [Manufacturer] and [ProductName]), any (everything).
  */
-export type RefType = "any" | "text" | "path" | "file" | "icon" | "image" | "property" | "account" | "feature" | "service" | "condition";
+export type RefType = "any" | "text" | "path" | "file" | "icon" | "image" | "property" | "account" | "feature" | "service" | "condition" | "installDir";
 
 export interface ReferenceItem {
   name: string;
@@ -23,6 +24,11 @@ export interface ReferenceItem {
   value?: string | null;
   page?: string | null;
   label?: string | null;
+  /**
+   * How choosing the item changes the field: `replace` puts it in place of the whole value, `root` swaps the base folder at the
+   * start of an install folder and keeps the rest. Without it the item is inserted at the caret (or replaces, by the field type).
+   */
+  mode?: "replace" | "root";
 }
 
 export interface ReferenceGroup {
@@ -175,6 +181,34 @@ export function localCatalog(raw: Raw): ReferenceCatalog {
   };
 }
 
+/**
+ * Makes sure the product values (`[Manufacturer]`, `[ProductName]`, `[ProductVersion]`) are in the installer values, each with the
+ * current value of the project as its preview. Works on the server answer and on the local one alike.
+ */
+export function withProductValues(catalog: ReferenceCatalog, raw: Raw): ReferenceCatalog {
+  const product = isObj(raw.product) ? raw.product : {};
+  const local = localCatalog(raw);
+  const values: Record<string, string | undefined> = {
+    Manufacturer: str(product.manufacturer),
+    ProductName: str(product.name),
+    ProductVersion: str(product.version),
+  };
+  const defaults = new Map((local.groups.find((g) => g.id === "builtin")?.items ?? []).map((i) => [i.name, i]));
+  const groups = catalog.groups.some((g) => g.id === "builtin") ? catalog.groups : [...catalog.groups, { id: "builtin", title: "Installer values", items: [] }];
+  return {
+    ...catalog,
+    groups: groups.map((g) => {
+      if (g.id !== "builtin") return g;
+      const items = g.items.map((i) => (i.name in values && !i.value && values[i.name] ? { ...i, value: resolveRefs(values[i.name]!, local) } : i));
+      for (const name of PRODUCT_VALUES) {
+        const base = defaults.get(name);
+        if (base && !items.some((i) => i.name === name)) items.unshift({ ...base, value: values[name] ? resolveRefs(values[name]!, local) : null });
+      }
+      return { ...g, items };
+    }),
+  };
+}
+
 const cache = new WeakMap<StudioStore, { key: string; promise: Promise<ReferenceCatalog> }>();
 
 /** The catalog for the current document: asks the server once per document version and falls back to the document. */
@@ -183,9 +217,10 @@ export function loadCatalog(store: StudioStore): Promise<ReferenceCatalog> {
   const key = `${uri}#${version}`;
   const hit = cache.get(store);
   if (hit && hit.key === key) return hit.promise;
-  const local = localCatalog(doc.toJS() as Raw);
+  const raw = doc.toJS() as Raw;
+  const local = withProductValues(localCatalog(raw), raw);
   const promise = store.client.rpc<ReferenceCatalog>("installo/references", uri ? { uri } : {}).then(
-    (r) => (r && Array.isArray(r.groups) ? r : local),
+    (r) => (r && Array.isArray(r.groups) ? withProductValues(r, raw) : local),
     () => local,
   );
   cache.set(store, { key, promise });
@@ -214,6 +249,8 @@ const REPLACES: readonly RefType[] = ["feature", "service", "account"];
 /** True for types whose value is one name: choosing a reference replaces the value instead of inserting at the caret. */
 export const replacesValue = (type: RefType): boolean => REPLACES.includes(type);
 
+const PRODUCT_VALUES = ["Manufacturer", "ProductName", "ProductVersion"];
+
 /** True when an item of the catalog fits a field of `type`. */
 export function fits(item: ReferenceItem, type: RefType): boolean {
   if (type === "any") return true;
@@ -223,7 +260,9 @@ export function fits(item: ReferenceItem, type: RefType): boolean {
     case "text":
       return item.kind === "variable" || item.kind === "text" || t === "text" || t === "property";
     case "path":
-      return item.kind === "variable" || t === "path" || t === "property" || isAsset;
+      return item.kind === "variable" || t === "path" || t === "property" || isAsset || (item.kind === "builtin" && PRODUCT_VALUES.includes(item.name));
+    case "installDir":
+      return item.kind === "builtin" && (item.name === "Manufacturer" || item.name === "ProductName");
     case "file":
       return item.kind === "variable" || isAsset || t === "path" || t === "property";
     case "icon":

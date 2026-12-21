@@ -393,7 +393,7 @@ bool TypeFromName(const std::wstring& name, FieldType& type)
     static const struct { const wchar_t* name; FieldType type; } kTypes[] = {
         {L"text", FieldType::Text}, {L"password", FieldType::Password}, {L"number", FieldType::Number}, {L"port", FieldType::Port},
         {L"path", FieldType::Path}, {L"choice", FieldType::Choice}, {L"checkbox", FieldType::Checkbox}, {L"url", FieldType::Url},
-        {L"email", FieldType::Email},
+        {L"email", FieldType::Email}, {L"multiline", FieldType::Multiline},
     };
 
     for (const auto& t : kTypes)
@@ -489,6 +489,66 @@ std::wstring ToWide(const std::string& utf8)
 namespace
 {
 
+bool ParseChecks(const Json& list, std::vector<CheckDef>& out, bool topLevel)
+{
+    if (list.kind != Json::Arr || list.items.size() > 200)
+    {
+        return false;
+    }
+
+    for (const Json& j : list.items)
+    {
+        if (j.kind != Json::Obj)
+        {
+            return false;
+        }
+
+        CheckDef c;
+        if (!installo_checks::KindFromName(StrOf(j, L"kind"), c.kind))
+        {
+            return false;
+        }
+
+        c.id = StrOf(j, L"id");
+        c.message = StrOf(j, L"message");
+        c.when = StrOf(j, L"when");
+        c.warning = StrOf(j, L"severity") == L"warning";
+        if (topLevel)
+        {
+            c.value = StrOf(j, L"value");
+            c.on = StrOf(j, L"on");
+        }
+
+        if (const Json* v = j.Get(L"expect"); v && v->kind == Json::Bool)
+        {
+            c.expect = v->b;
+        }
+
+        if (const Json* v = j.Get(L"paths"); v && v->kind == Json::Arr)
+        {
+            for (const Json& p : v->items)
+            {
+                if (p.kind == Json::Str && !p.s.empty())
+                {
+                    c.paths.push_back(p.s);
+                }
+            }
+        }
+
+        if (const Json* v = j.Get(L"number"); v && v->kind == Json::Num)
+        {
+            c.number = static_cast<long long>(v->n);
+        }
+
+        c.text = StrOf(j, L"text");
+        c.script = StrOf(j, L"script");
+        c.arguments = StrOf(j, L"arguments");
+        out.push_back(std::move(c));
+    }
+
+    return true;
+}
+
 bool ParseField(const Json& f, Field& field)
 {
     if (f.kind != Json::Obj)
@@ -513,6 +573,11 @@ bool ParseField(const Json& f, Field& field)
     field.when = StrOf(f, L"when");
     field.pattern = StrOf(f, L"pattern");
     field.hint = StrOf(f, L"hint");
+    if (const Json* checks = f.Get(L"checks"); checks && !ParseChecks(*checks, field.checks, false))
+    {
+        return false;
+    }
+
     if (const Json* options = f.Get(L"options"); options && options->kind == Json::Arr)
     {
         for (const Json& o : options->items)
@@ -536,7 +601,150 @@ bool ParseField(const Json& f, Field& field)
         field.max = static_cast<long long>(v->n);
     }
 
+    if (const Json* v = f.Get(L"rows"); v)
+    {
+        if (v->kind != Json::Num || v->n < kMinRows || v->n > kMaxRows)
+        {
+            return false;
+        }
+
+        field.rows = static_cast<int>(v->n);
+    }
+
     return true;
+}
+
+// ---- appearance (version 4) ----
+
+bool ParseColorSpec(const Json& j, const wchar_t* key, ColorSpec& out)
+{
+    const Json* v = j.Get(key);
+    if (!v)
+    {
+        return true;
+    }
+
+    if (v->kind != Json::Str)
+    {
+        return false;
+    }
+
+    static const struct { const wchar_t* name; ThemeColor color; } kThemes[] = {
+        {L"accent", ThemeColor::Accent}, {L"text", ThemeColor::Text}, {L"dim", ThemeColor::Dim},
+        {L"success", ThemeColor::Success}, {L"warning", ThemeColor::Warning}, {L"danger", ThemeColor::Danger},
+    };
+    for (const auto& t : kThemes)
+    {
+        if (v->s == t.name)
+        {
+            out.kind = ColorSpec::Kind::Theme;
+            out.theme = t.color;
+            return true;
+        }
+    }
+
+    if (v->s.size() != 7 || v->s[0] != L'#')
+    {
+        return false;
+    }
+
+    unsigned rgb = 0;
+    for (size_t i = 1; i < 7; i++)
+    {
+        const wchar_t c = v->s[i];
+        const int digit = c >= L'0' && c <= L'9' ? c - L'0' : c >= L'a' && c <= L'f' ? c - L'a' + 10 : c >= L'A' && c <= L'F' ? c - L'A' + 10 : -1;
+        if (digit < 0)
+        {
+            return false;
+        }
+
+        rgb = rgb * 16 + static_cast<unsigned>(digit);
+    }
+
+    out.kind = ColorSpec::Kind::Rgb;
+    out.rgb = rgb;
+    return true;
+}
+
+// A whole number key of the appearance map: absent leaves the value, anything else outside lo..hi makes the file unusable.
+bool ParseAppearanceInt(const Json& m, const wchar_t* key, int lo, int hi, int& out)
+{
+    const Json* v = m.Get(key);
+    if (!v)
+    {
+        return true;
+    }
+
+    if (v->kind != Json::Num || v->n < lo || v->n > hi || v->n != std::floor(v->n))
+    {
+        return false;
+    }
+
+    out = static_cast<int>(v->n);
+    return true;
+}
+
+bool ParseAppearance(const Json& block, Appearance& a)
+{
+    const Json* m = block.Get(L"appearance");
+    if (!m)
+    {
+        return true;
+    }
+
+    if (m->kind != Json::Obj)
+    {
+        return false;
+    }
+
+    a.present = true;
+    if (const Json* v = m->Get(L"size"))
+    {
+        if (v->kind != Json::Num || v->n < kMinSizePt || v->n > kMaxSizePt)
+        {
+            return false;
+        }
+
+        a.size = static_cast<float>(v->n);
+    }
+
+    if (const Json* v = m->Get(L"weight"))
+    {
+        if (v->kind != Json::Str || (v->s != L"normal" && v->s != L"semibold" && v->s != L"bold"))
+        {
+            return false;
+        }
+
+        a.weight = v->s == L"normal" ? 0 : v->s == L"semibold" ? 1 : 2;
+    }
+
+    if (const Json* v = m->Get(L"align"))
+    {
+        if (v->kind != Json::Str || (v->s != L"start" && v->s != L"center" && v->s != L"end"))
+        {
+            return false;
+        }
+
+        a.align = v->s == L"start" ? 0 : v->s == L"center" ? 1 : 2;
+    }
+
+    for (const auto& flag : {std::make_pair(L"italic", &a.italic), std::make_pair(L"underline", &a.underline)})
+    {
+        if (const Json* v = m->Get(flag.first))
+        {
+            if (v->kind != Json::Bool)
+            {
+                return false;
+            }
+
+            *flag.second = v->b ? 1 : 0;
+        }
+    }
+
+    return ParseColorSpec(*m, L"color", a.color) && ParseColorSpec(*m, L"background", a.background) && ParseColorSpec(*m, L"border", a.border)
+        && ParseAppearanceInt(*m, L"borderWidth", 0, 4, a.borderWidth) && ParseAppearanceInt(*m, L"radius", 0, 24, a.radius)
+        && ParseAppearanceInt(*m, L"padding", 0, 32, a.padding) && ParseAppearanceInt(*m, L"width", 10, 100, a.width)
+        && ParseAppearanceInt(*m, L"spaceBefore", 0, 64, a.spaceBefore) && ParseAppearanceInt(*m, L"spaceAfter", 0, 64, a.spaceAfter);
 }
 
 bool ParseAction(const Json& a, Action& action)
@@ -579,6 +787,10 @@ const NamedPart kParts[] = {
     {L"maintenanceOptions", PartKind::MaintenanceOptions, ScreenId::Maint},
     {L"errorDetails", PartKind::ErrorDetails, ScreenId::Fail},
     {L"logLink", PartKind::LogLink, ScreenId::Fail},
+    {L"logo", PartKind::Logo, ScreenId::Welcome},
+    {L"title", PartKind::Title, ScreenId::Welcome},
+    {L"subtitle", PartKind::Subtitle, ScreenId::Welcome},
+    {L"hint", PartKind::Hint, ScreenId::Welcome},
 };
 
 const wchar_t* const kScreenNames[kScreenCount] = {L"welcome", L"license", L"folder", L"ready", L"progress", L"finish", L"maint", L"fail", L"cancel", L"features"};
@@ -594,6 +806,12 @@ bool ParseBlock(const Json& j, Block& b, int depth, bool inColumns)
 
     const std::wstring kind = StrOf(j, L"kind");
     b.when = StrOf(j, L"when");
+    b.id = StrOf(j, L"id");
+    if (!ParseAppearance(j, b.appearance))
+    {
+        return false;
+    }
+
     if (kind == L"text")
     {
         b.kind = BlockKind::Text;
@@ -610,6 +828,107 @@ bool ParseBlock(const Json& j, Block& b, int depth, bool inColumns)
         else if (style == L"note")
         {
             b.style = TextStyle::Note;
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    if (kind == L"button")
+    {
+        b.kind = BlockKind::Button;
+        b.text = StrOf(j, L"text");
+        const std::wstring style = StrOf(j, L"style");
+        if (style.empty() || style == L"default")
+        {
+            b.buttonStyle = ButtonStyle::Default;
+        }
+        else if (style == L"primary")
+        {
+            b.buttonStyle = ButtonStyle::Primary;
+        }
+        else if (style == L"link")
+        {
+            b.buttonStyle = ButtonStyle::Link;
+        }
+        else
+        {
+            return false;
+        }
+
+        return !b.text.empty() && !b.id.empty(); // a button without an id could never be named by a click rule
+    }
+
+    if (kind == L"divider")
+    {
+        b.kind = BlockKind::Divider;
+        return true;
+    }
+
+    if (kind == L"callout")
+    {
+        b.kind = BlockKind::Callout;
+        b.text = StrOf(j, L"text");
+        b.title = StrOf(j, L"title");
+        const std::wstring tone = StrOf(j, L"tone");
+        if (tone.empty() || tone == L"info")
+        {
+            b.tone = CalloutTone::Info;
+        }
+        else if (tone == L"success")
+        {
+            b.tone = CalloutTone::Success;
+        }
+        else if (tone == L"warning")
+        {
+            b.tone = CalloutTone::Warning;
+        }
+        else if (tone == L"error")
+        {
+            b.tone = CalloutTone::Error;
+        }
+        else
+        {
+            return false;
+        }
+
+        return !b.text.empty();
+    }
+
+    if (kind == L"list")
+    {
+        b.kind = BlockKind::List;
+        const Json* items = j.Get(L"items");
+        if (!items || items->kind != Json::Arr || items->items.empty() || items->items.size() > kMaxListItems)
+        {
+            return false;
+        }
+
+        for (const Json& item : items->items)
+        {
+            if (item.kind != Json::Str || item.s.empty())
+            {
+                return false;
+            }
+
+            b.items.push_back(item.s);
+        }
+
+        const std::wstring marker = StrOf(j, L"marker");
+        if (marker.empty() || marker == L"bullet")
+        {
+            b.marker = ListMarker::Bullet;
+        }
+        else if (marker == L"number")
+        {
+            b.marker = ListMarker::Number;
+        }
+        else if (marker == L"check")
+        {
+            b.marker = ListMarker::Check;
         }
         else
         {
@@ -859,7 +1178,16 @@ bool ParseButtons(const Json& list, std::vector<FooterButton>& out)
 
         if (const std::wstring v = StrOf(*action, L"open"); !v.empty())
         {
-            if (v.rfind(L"https://", 0) != 0 || v.size() <= 8)
+            if (const std::wstring bundle = StrOf(*action, L"bundle"); !bundle.empty())
+            {
+                if (!IsBundleResourceName(bundle) || v.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos)
+                {
+                    return false;
+                }
+
+                b.bundle = bundle;
+            }
+            else if (v.rfind(L"https://", 0) != 0 || v.size() <= 8)
             {
                 return false; // only https addresses are ever opened
             }
@@ -907,6 +1235,126 @@ bool ParseButtons(const Json& list, std::vector<FooterButton>& out)
     return true;
 }
 
+// "rules" of a page or a screen (version 4): on, target, when and exactly one action. Anything unreadable makes the file unusable, like buttons.
+bool ParseRules(const Json& list, std::vector<Rule>& out)
+{
+    if (list.kind != Json::Arr || list.items.size() > kMaxRules)
+    {
+        return false;
+    }
+
+    for (const Json& j : list.items)
+    {
+        if (j.kind != Json::Obj)
+        {
+            return false;
+        }
+
+        Rule r;
+        const std::wstring on = StrOf(j, L"on");
+        if (on == L"enter") r.on = Trigger::Enter;
+        else if (on == L"next") r.on = Trigger::Next;
+        else if (on == L"change") r.on = Trigger::Change;
+        else if (on == L"click") r.on = Trigger::Click;
+        else return false;
+        r.target = StrOf(j, L"target");
+        const bool needsTarget = r.on == Trigger::Change || r.on == Trigger::Click;
+        if (needsTarget == r.target.empty())
+        {
+            return false; // change and click name a target; enter and next never do
+        }
+
+        r.when = StrOf(j, L"when");
+        const wchar_t* const kinds[] = {L"open", L"run", L"goto", L"copy", L"set", L"message"};
+        int found = 0;
+        for (const wchar_t* key : kinds)
+        {
+            found += j.Get(key) != nullptr ? 1 : 0;
+        }
+
+        if (found != 1)
+        {
+            return false; // exactly one action per rule
+        }
+
+        ActionDef& a = r.action;
+        if (const std::wstring v = StrOf(j, L"open"); !v.empty())
+        {
+            const bool https = v.rfind(L"https://", 0) == 0 && v.size() > 8 && v.find_first_of(L" \r\n\"") == std::wstring::npos;
+            const std::wstring bundle = StrOf(j, L"bundle");
+            if (!bundle.empty())
+            {
+                // a file carried in the installer: the resource must be a plain, openable document name; the value is only the name shown
+                if (!IsBundleResourceName(bundle) || v.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos)
+                {
+                    return false;
+                }
+
+                a.bundle = bundle;
+            }
+            else if (!https && !IsRelativeInstalledPath(v))
+            {
+                return false; // an https address or an installed file, nothing else is ever opened
+            }
+
+            a.kind = ActionKind::Open;
+            a.value = v;
+        }
+        else if (const std::wstring v2 = StrOf(j, L"run"); !v2.empty())
+        {
+            a.kind = ActionKind::Run;
+            a.value = v2;
+            a.args = StrOf(j, L"args");
+            a.wait = BoolOf(j, L"wait");
+        }
+        else if (const std::wstring v3 = StrOf(j, L"goto"); !v3.empty())
+        {
+            a.kind = ActionKind::Goto;
+            a.value = v3;
+        }
+        else if (const std::wstring v4 = StrOf(j, L"copy"); !v4.empty())
+        {
+            a.kind = ActionKind::Copy;
+            a.value = v4;
+        }
+        else if (const std::wstring v5 = StrOf(j, L"set"); !v5.empty())
+        {
+            a.kind = ActionKind::Set;
+            a.value = v5;
+            a.setValue = StrOf(j, L"value");
+        }
+        else if (const std::wstring v6 = StrOf(j, L"message"); !v6.empty())
+        {
+            a.kind = ActionKind::Message;
+            a.value = v6;
+            a.title = StrOf(j, L"title");
+            const std::wstring kind = StrOf(j, L"kind");
+            if (kind == L"warning") a.messageKind = MessageKind::Warning;
+            else if (kind == L"error") a.messageKind = MessageKind::Error;
+            else if (!kind.empty() && kind != L"info") return false;
+        }
+        else
+        {
+            return false;
+        }
+
+        out.push_back(std::move(r));
+    }
+
+    return true;
+}
+
+// "flow" of a page or a screen: install, upgrade or both (absent). Anything else makes the file unusable, like the other keys.
+bool ParseFlow(const Json& obj, ScreenFlow& flow)
+{
+    const std::wstring text = StrOf(obj, L"flow");
+    if (text.empty() || text == L"both") flow = ScreenFlow::Both;
+    else if (text == L"install") flow = ScreenFlow::Install;
+    else if (text == L"upgrade") flow = ScreenFlow::Upgrade;
+    else return false;
+    return true;
+}
+
 bool ParseScreens(const Json& screens, Model& model)
 {
     if (screens.kind != Json::Obj)
@@ -938,12 +1386,22 @@ bool ParseScreens(const Json& screens, Model& model)
         def.hasTitle = !def.title.empty();
         def.hasDescription = s.Get(L"description") != nullptr; // an empty description is explicit: it removes the subtitle
         def.hidden = BoolOf(s, L"hidden");
+        if (!ParseFlow(s, def.flow))
+        {
+            return false;
+        }
+
         if (const Json* card = s.Get(L"card"); card && card->kind == Json::Bool)
         {
             def.card = card->b ? 1 : 0;
         }
 
         if (const Json* buttons = s.Get(L"buttons"); buttons && !ParseButtons(*buttons, def.buttons))
+        {
+            return false;
+        }
+
+        if (const Json* rules = s.Get(L"rules"); rules && !ParseRules(*rules, def.rules))
         {
             return false;
         }
@@ -975,7 +1433,7 @@ bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
     }
 
     const Json* version = root.Get(L"version");
-    if (!version || version->kind != Json::Num || (version->n != 1.0 && version->n != 2.0 && version->n != 3.0))
+    if (!version || version->kind != Json::Num || (version->n != 1.0 && version->n != 2.0 && version->n != 3.0 && version->n != 4.0))
     {
         return false;
     }
@@ -1000,7 +1458,7 @@ bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
         page.title = StrOf(p, L"title");
         page.description = StrOf(p, L"description");
         page.when = StrOf(p, L"when");
-        if (page.id.empty())
+        if (page.id.empty() || !ParseFlow(p, page.flow))
         {
             return false;
         }
@@ -1011,6 +1469,11 @@ bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
         }
 
         if (const Json* buttons = p.Get(L"buttons"); buttons && version->n >= 3.0 && !ParseButtons(*buttons, page.buttons))
+        {
+            return false;
+        }
+
+        if (const Json* rules = p.Get(L"rules"); rules && version->n >= 4.0 && !ParseRules(*rules, page.rules))
         {
             return false;
         }
@@ -1077,6 +1540,37 @@ bool ParseModel(const std::string& utf8, Model& out, TextLookup lookup)
         if (const Json* features = root.Get(L"features"); features && !ParseFeatures(*features, model.features))
         {
             return false;
+        }
+
+        if (const Json* checks = root.Get(L"checks"); checks && version->n >= 4.0 && !ParseChecks(*checks, model.checks, true))
+        {
+            return false;
+        }
+
+        if (const Json* remember = root.Get(L"remember"); remember && remember->kind == Json::Obj && version->n >= 4.0)
+        {
+            model.remember.key = StrOf(*remember, L"key");
+            if (const Json* fields = remember->Get(L"fields"); fields && fields->kind == Json::Arr)
+            {
+                for (const Json& f : fields->items)
+                {
+                    if (f.kind == Json::Str && !f.s.empty() && model.remember.fields.size() < 256)
+                    {
+                        model.remember.fields.push_back(f.s);
+                    }
+                }
+            }
+        }
+
+        if (const Json* launch = root.Get(L"launch"); launch && launch->kind == Json::Obj)
+        {
+            model.launch.present = true;
+            model.launch.text = StrOf(*launch, L"text");
+            model.launch.when = StrOf(*launch, L"when");
+            if (const Json* checked = launch->Get(L"checked"); checked && checked->kind == Json::Bool)
+            {
+                model.launch.checked = checked->b;
+            }
         }
     }
 
@@ -1162,6 +1656,12 @@ void CollectBlockReferences(const std::vector<Block>& blocks, std::set<std::wstr
     for (const Block& b : blocks)
     {
         CollectCondition(b.when, identifiers, atoms);
+        CollectTextReferences(b.title, identifiers);
+        for (const std::wstring& item : b.items)
+        {
+            CollectTextReferences(item, identifiers);
+        }
+
         CollectTextReferences(b.text, identifiers);
         if (b.kind == BlockKind::Field)
         {
@@ -1181,6 +1681,21 @@ void CollectBlockReferences(const std::vector<Block>& blocks, std::set<std::wstr
 }
 
 } // namespace
+
+bool HasHeroPart(const std::vector<Block>& blocks)
+{
+    std::vector<const Block*> parts;
+    CollectParts(blocks, parts);
+    for (const Block* p : parts)
+    {
+        if (p->part == PartKind::Logo || p->part == PartKind::Title || p->part == PartKind::Subtitle || p->part == PartKind::Hint)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 bool ScreenLayoutUsable(ScreenId id, const ScreenDef& screen)
 {
@@ -1267,6 +1782,31 @@ void CollectButtonReferences(const std::vector<FooterButton>& buttons, std::set<
     }
 }
 
+// A rule reads its condition and the [PROPERTY] references of its texts; a "set" names a property that conditions can read.
+void CollectRuleReferences(const std::vector<Rule>& rules, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms)
+{
+    for (const Rule& r : rules)
+    {
+        CollectCondition(r.when, identifiers, atoms);
+        const ActionDef& a = r.action;
+        switch (a.kind)
+        {
+        case ActionKind::Set:
+            identifiers.insert(a.value);
+            CollectTextReferences(a.setValue, identifiers);
+            break;
+        case ActionKind::Goto:
+        case ActionKind::None:
+            break;
+        default:
+            CollectTextReferences(a.value, identifiers);
+            CollectTextReferences(a.args, identifiers);
+            CollectTextReferences(a.title, identifiers);
+            break;
+        }
+    }
+}
+
 } // namespace
 
 void CollectModelReferences(const Model& model, std::set<std::wstring>& identifiers, std::set<std::wstring>& atoms)
@@ -1283,14 +1823,18 @@ void CollectModelReferences(const Model& model, std::set<std::wstring>& identifi
 
         CollectBlockReferences(page.blocks, identifiers, atoms);
         CollectButtonReferences(page.buttons, identifiers, atoms);
+        CollectRuleReferences(page.rules, identifiers, atoms);
     }
 
+    CollectCondition(model.launch.when, identifiers, atoms);
+    CollectTextReferences(model.launch.text, identifiers);
     for (const ScreenDef& screen : model.screens)
     {
         CollectTextReferences(screen.title, identifiers);
         CollectTextReferences(screen.description, identifiers);
         CollectBlockReferences(screen.blocks, identifiers, atoms);
         CollectButtonReferences(screen.buttons, identifiers, atoms);
+        CollectRuleReferences(screen.rules, identifiers, atoms);
     }
 }
 
@@ -1452,6 +1996,56 @@ float SpacerHeight(SpacerSize size)
     return size == SpacerSize::Large ? 32.0f : size == SpacerSize::Medium ? 16.0f : 8.0f;
 }
 
+float BoxPadding(const Block& b)
+{
+    return b.appearance.padding >= 0 ? static_cast<float>(b.appearance.padding) : b.kind == BlockKind::Callout ? kCalloutPad : 0.0f;
+}
+
+float BoxBorderWidth(const Block& b)
+{
+    if (b.appearance.borderWidth >= 0)
+    {
+        return static_cast<float>(b.appearance.borderWidth);
+    }
+
+    return b.kind == BlockKind::Callout || b.appearance.border.Set() ? kCalloutBorder : 0.0f;
+}
+
+float BoxRadius(const Block& b)
+{
+    return b.appearance.radius >= 0 ? static_cast<float>(b.appearance.radius) : b.kind == BlockKind::Callout ? kCalloutRadius : 0.0f;
+}
+
+float BoxInset(const Block& b)
+{
+    switch (b.kind)
+    {
+    case BlockKind::Text:
+    case BlockKind::Link:
+    case BlockKind::List:
+    case BlockKind::Callout:
+        return BoxPadding(b) + BoxBorderWidth(b);
+    default:
+        return 0.0f;
+    }
+}
+
+float GroupInset(const Block& b)
+{
+    const float pad = b.appearance.padding >= 0 ? static_cast<float>(b.appearance.padding) : kGroupPad;
+    return pad + (b.appearance.borderWidth > 0 ? static_cast<float>(b.appearance.borderWidth) : 0.0f);
+}
+
+float TextSizeDip(const Appearance& a, float defaultDip)
+{
+    return a.size > 0.0f ? a.size * kPtToDip : defaultDip;
+}
+
+int TextWeight(const Appearance& a, int defaultWeight)
+{
+    return a.weight >= 0 ? a.weight : defaultWeight;
+}
+
 namespace
 {
 
@@ -1460,6 +2054,36 @@ struct LayoutCtx
     const LayoutHooks& hooks;
     std::vector<Placed>& out;
 };
+
+/// The box of a block inside the column: appearance.width is a percent of the column, align says where a narrower box sits
+/// (start and end follow the reading direction: the window mirrors the layout, so start is the left here).
+void ColumnBox(const Block& b, float x, float w, float& bx, float& bw)
+{
+    bx = x;
+    bw = w;
+    if (b.appearance.width > 0 && b.appearance.width < 100)
+    {
+        bw = w * static_cast<float>(b.appearance.width) / 100.0f;
+        const int align = b.appearance.align;
+        bx = align == 1 ? x + (w - bw) / 2.0f : align == 2 ? x + w - bw : x;
+    }
+}
+
+Placed MakePlaced(const Block& b, float x, float y, float w, float h, int depth, float bx, float by, float bw, float bh)
+{
+    Placed p;
+    p.block = &b;
+    p.x = x;
+    p.y = y;
+    p.w = w;
+    p.h = h;
+    p.depth = depth;
+    p.bx = bx;
+    p.by = by;
+    p.bw = bw;
+    p.bh = bh;
+    return p;
+}
 
 /// Lays one list of blocks in a column that starts at (x, top) and is w wide; returns the height used.
 float LayoutList(const std::vector<Block>& blocks, float x, float top, float w, int depth, LayoutCtx& c)
@@ -1473,29 +2097,35 @@ float LayoutList(const std::vector<Block>& blocks, float x, float top, float w, 
             continue;
         }
 
-        const float at = y + (any ? kBlockGap : 0.0f);
+        const float before = static_cast<float>(b.appearance.spaceBefore), after = static_cast<float>(b.appearance.spaceAfter);
+        const float at = y + (any ? kBlockGap : 0.0f) + before;
         float h = 0.0f;
         switch (b.kind)
         {
         case BlockKind::Spacer:
             h = SpacerHeight(b.size);
-            y = at + h;
+            y = at + h + after;
             any = true;
             continue;
         case BlockKind::Group:
         {
-            const float heading = b.text.empty() ? 0.0f : kGroupHeadingH;
+            float bx = x, bw = w;
+            ColumnBox(b, x, w, bx, bw);
+            const float inset = GroupInset(b);
+            const float innerW = bw - 2 * inset;
+            const float heading = b.text.empty() ? 0.0f : (c.hooks.headingHeight ? c.hooks.headingHeight(b, innerW) : kGroupHeadingH);
             const size_t slot = c.out.size();
-            c.out.push_back({&b, x, at, w, 0.0f, depth});
-            const float inner = LayoutList(b.blocks, x + kGroupPad, at + kGroupPad + heading, w - 2 * kGroupPad, depth + 1, c);
+            c.out.push_back(MakePlaced(b, bx, at, bw, 0.0f, depth, bx, at, bw, 0.0f));
+            const float inner = LayoutList(b.blocks, bx + inset, at + inset + heading, innerW, depth + 1, c);
             if (inner <= 0.0f)
             {
                 c.out.resize(slot); // nothing inside is shown
                 continue;
             }
 
-            h = kGroupPad + heading + inner + kGroupPad;
+            h = inset + heading + inner + inset;
             c.out[slot].h = h;
+            c.out[slot].bh = h;
             break;
         }
         case BlockKind::Columns:
@@ -1521,17 +2151,24 @@ float LayoutList(const std::vector<Block>& blocks, float x, float top, float w, 
             break;
         }
         default:
-            h = c.hooks.height ? c.hooks.height(b, w) : 0.0f;
-            if (h <= 0.0f)
+        {
+            float bx = x, bw = w;
+            ColumnBox(b, x, w, bx, bw);
+            const float inset = BoxInset(b);
+            const float contentW = std::max(1.0f, bw - 2 * inset);
+            const float content = c.hooks.height ? c.hooks.height(b, contentW) : 0.0f;
+            if (content <= 0.0f)
             {
                 continue;
             }
 
-            c.out.push_back({&b, x, at, w, h, depth});
+            h = content + 2 * inset;
+            c.out.push_back(MakePlaced(b, bx + inset, at + inset, contentW, content, depth, bx, at, bw, h));
             break;
         }
+        }
 
-        y = at + h;
+        y = at + h + after;
         any = true;
     }
 
@@ -2004,6 +2641,236 @@ void CollectCondition(const std::wstring& condition, std::set<std::wstring>& ide
     }
 }
 
+// ---------------------------------------------------------------- screen action rules
+
+ActionDef ActionOf(const FooterButton& button)
+{
+    ActionDef a;
+    switch (button.action)
+    {
+    case ButtonAction::Open: a.kind = ActionKind::Open; break;
+    case ButtonAction::Run: a.kind = ActionKind::Run; break;
+    case ButtonAction::Goto: a.kind = ActionKind::Goto; break;
+    case ButtonAction::Copy: a.kind = ActionKind::Copy; break;
+    default: return a;
+    }
+
+    a.value = button.value;
+    a.bundle = button.bundle;
+    a.args = button.args;
+    a.wait = button.wait;
+    return a;
+}
+
+bool RuleApplies(const Rule& rule, Trigger on, const std::wstring& target, const CondEnv& env)
+{
+    return rule.on == on && rule.target == target && EvalCondition(rule.when, env);
+}
+
+size_t RunRules(const std::vector<Rule>& rules, Trigger on, const std::wstring& target, const CondEnv& env, const std::function<bool(const ActionDef&)>& run)
+{
+    size_t ran = 0;
+    for (const Rule& rule : rules)
+    {
+        if (!RuleApplies(rule, on, target, env))
+        {
+            continue;
+        }
+
+        ran++;
+        if (run(rule.action))
+        {
+            break; // a goto ends the chain
+        }
+    }
+
+    return ran;
+}
+
+bool IsBundleResourceName(const std::wstring& name)
+{
+    if (name.size() < 6 || name.size() > 40 || name.compare(0, 3, L"doc") != 0)
+    {
+        return false;
+    }
+
+    size_t i = 3;
+    while (i < name.size() && name[i] >= L'0' && name[i] <= L'9')
+    {
+        i++;
+    }
+
+    if (i == 3 || i >= name.size() - 1 || name[i] != L'.')
+    {
+        return false;
+    }
+
+    std::wstring ext = name.substr(i); // with the dot
+    if (ext.size() > 11)
+    {
+        return false;
+    }
+
+    for (size_t k = 1; k < ext.size(); k++)
+    {
+        const wchar_t c = ext[k];
+        if (!((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9')))
+        {
+            return false;
+        }
+
+        ext[k] = static_cast<wchar_t>(towlower(c));
+    }
+
+    static const wchar_t* const never[] = {L".exe", L".com", L".scr", L".bat", L".cmd", L".ps1", L".psm1", L".vbs", L".vbe", L".js", L".jse", L".wsf", L".wsh", L".hta",
+                                           L".msi", L".msp", L".msix", L".appx", L".lnk", L".url", L".pif", L".cpl", L".reg", L".dll", L".sys", L".jar", L".msc",
+                                           L".gadget", L".application", L".appref-ms"};
+    for (const wchar_t* n : never)
+    {
+        if (ext == n)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool IsRelativeInstalledPath(const std::wstring& path)
+{
+    if (path.empty() || path.size() > 260 || path[0] == L'\\' || path[0] == L'/')
+    {
+        return false;
+    }
+
+    for (const wchar_t c : path)
+    {
+        if (c < 0x20 || c == L':' || c == L'*' || c == L'?' || c == L'"' || c == L'<' || c == L'>' || c == L'|')
+        {
+            return false; // a drive or a stream (':'), a wildcard, a control character
+        }
+    }
+
+    size_t start = 0;
+    while (start <= path.size())
+    {
+        size_t end = path.find_first_of(L"\\/", start);
+        if (end == std::wstring::npos)
+        {
+            end = path.size();
+        }
+
+        const std::wstring segment = path.substr(start, end - start);
+        if (segment.empty() || segment == L"." || segment == L".." || segment.back() == L'.' || segment.back() == L' ')
+        {
+            return false;
+        }
+
+        if (end == path.size())
+        {
+            break;
+        }
+
+        start = end + 1;
+    }
+
+    return true;
+}
+
+namespace
+{
+
+/// The canonical path of an existing folder (wantFolder) or file on a disk, links followed, without the \\?\ prefix.
+bool CanonicalPath(const std::wstring& path, bool wantFolder, std::wstring& out)
+{
+    HANDLE h = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        return false;
+    }
+
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool isDisk = GetFileType(h) == FILE_TYPE_DISK && GetFileInformationByHandle(h, &info) != 0;
+    const bool isFolder = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    std::wstring name;
+    if (isDisk && isFolder == wantFolder)
+    {
+        const DWORD need = GetFinalPathNameByHandleW(h, nullptr, 0, VOLUME_NAME_DOS);
+        if (need > 0)
+        {
+            name.assign(need, L'\0');
+            const DWORD got = GetFinalPathNameByHandleW(h, name.data(), need, VOLUME_NAME_DOS);
+            name.resize(got < need ? got : 0);
+        }
+    }
+
+    CloseHandle(h);
+    if (name.rfind(L"\\\\?\\UNC\\", 0) == 0)
+    {
+        name = L"\\\\" + name.substr(8);
+    }
+    else if (name.rfind(L"\\\\?\\", 0) == 0)
+    {
+        name = name.substr(4);
+    }
+
+    out = name;
+    return !name.empty();
+}
+
+} // namespace
+
+bool ResolveInstalledFile(const std::wstring& installDir, const std::wstring& relative, std::wstring& fullPath)
+{
+    fullPath.clear();
+    if (installDir.empty() || !IsRelativeInstalledPath(relative))
+    {
+        return false;
+    }
+
+    std::wstring root = installDir;
+    if (root.back() != L'\\')
+    {
+        root.push_back(L'\\');
+    }
+
+    std::wstring rel = relative;
+    std::replace(rel.begin(), rel.end(), L'/', L'\\');
+    std::wstring rootFinal, fileFinal;
+    if (!CanonicalPath(root, true, rootFinal) || !CanonicalPath(root + rel, false, fileFinal))
+    {
+        return false;
+    }
+
+    if (rootFinal.back() != L'\\')
+    {
+        rootFinal.push_back(L'\\');
+    }
+
+    if (fileFinal.size() <= rootFinal.size() || _wcsnicmp(fileFinal.c_str(), rootFinal.c_str(), rootFinal.size()) != 0)
+    {
+        return false; // a link inside the install folder that leads out of it
+    }
+
+    fullPath = fileFinal;
+    return true;
+}
+
+const std::wstring* PickProperty(const std::wstring* shownField, const std::wstring* overlay, const std::wstring* hiddenField, const std::wstring* snapshot)
+{
+    if (shownField)
+    {
+        return shownField;
+    }
+
+    if (overlay)
+    {
+        return overlay;
+    }
+
+    return hiddenField ? hiddenField : snapshot;
+}
+
 // ---------------------------------------------------------------- validation
 
 namespace
@@ -2183,108 +3050,91 @@ std::vector<NamedValue> SplitArguments(const std::wstring& argumentTemplate)
     return out;
 }
 
+namespace
+{
+bool IsRtlChar(wchar_t c)
+{
+    return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFF) || c == 0x200F || c == 0x061C;
+}
+
+// A letter or digit that reads left to right: ASCII, Latin, Greek and Cyrillic.
+bool IsLtrStrong(wchar_t c)
+{
+    return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= 0x00C0 && c <= 0x024F && c != 0x00D7 && c != 0x00F7)
+        || (c >= 0x0370 && c <= 0x03FF) || (c >= 0x0400 && c <= 0x04FF);
+}
+
+// Characters that may sit between two left to right letters or digits without ending the run: "3-Axis Mill", "C:\\Program Files", "a.b/c?d=1".
+bool IsRunConnector(wchar_t c)
+{
+    return c == L' ' || c == L'-' || c == L'.' || c == L',' || c == L':' || c == L';' || c == L'/' || c == L'\\' || c == L'_' || c == L'@' || c == L'#' || c == L'%'
+        || c == L'+' || c == L'&' || c == L'\'' || c == L'(' || c == L')' || c == L'=' || c == L'?' || c == L'!' || c == L'~' || c == L'$' || c == L'*' || c == L'['
+        || c == L']' || c == L'"' || c == 0x2013 || c == 0x00A0;
+}
+} // namespace
+
+bool HasRtl(const std::wstring& text)
+{
+    return std::any_of(text.begin(), text.end(), IsRtlChar);
+}
+
+bool HasLtr(const std::wstring& text)
+{
+    return std::any_of(text.begin(), text.end(), IsLtrStrong);
+}
+
 std::wstring IsolateLtr(const std::wstring& text)
 {
-    const auto isRtl = [](wchar_t c) { return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFEFF) || c == 0x200F || c == 0x061C; };
-    const auto isSep = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n'; };
-    const auto isDigitsDots = [](const std::wstring& t)
+    if (!HasRtl(text))
     {
-        bool dot = false, digit = false;
-        for (wchar_t c : t)
-        {
-            if (c == L'.') { dot = true; }
-            else if (c >= L'0' && c <= L'9') { digit = true; }
-            else { return false; }
-        }
-
-        return dot && digit;
-    };
-    // an amount: digits with an optional decimal part or percent sign ("54", "215.1", "50%"), the unit after it joins the run
-    const auto isAmount = [](const std::wstring& t)
-    {
-        bool digit = false;
-        for (wchar_t c : t)
-        {
-            if (c >= L'0' && c <= L'9') { digit = true; }
-            else if (c != L'.' && c != L',' && c != L'%') { return false; }
-        }
-
-        return digit;
-    };
-    const auto technical = [&](const std::wstring& t)
-    {
-        std::wstring core = t;
-        while (!core.empty() && (core.back() == L'.' || core.back() == L',' || core.back() == L';' || core.back() == L')' || core.back() == L'"'))
-        {
-            core.pop_back();
-        }
-
-        if (core.empty() || std::any_of(core.begin(), core.end(), isRtl))
-        {
-            return false;
-        }
-
-        return core.find(L":\\") != std::wstring::npos || core.find(L"://") != std::wstring::npos || core.rfind(L"\\\\", 0) == 0 || isDigitsDots(core) || isAmount(core);
-    };
-
-    // split into tokens and separators
-    std::vector<std::wstring> parts;
-    for (size_t i = 0; i < text.size();)
-    {
-        const bool sep = isSep(text[i]);
-        size_t j = i;
-        while (j < text.size() && isSep(text[j]) == sep)
-        {
-            j++;
-        }
-
-        parts.push_back(text.substr(i, j - i));
-        i = j;
+        return text; // nothing to protect: plain left to right text
     }
 
     std::wstring out;
-    for (size_t i = 0; i < parts.size();)
+    size_t i = 0;
+    while (i < text.size())
     {
-        if (isSep(parts[i][0]) || !technical(parts[i]))
+        if (!IsLtrStrong(text[i]))
         {
-            out += parts[i++];
+            out.push_back(text[i++]);
             continue;
         }
 
-        // a run: the technical token and the ASCII only tokens after it ("C:\\Program Files\\App")
-        size_t last = i;
-        for (size_t k = i + 1; k + 1 < parts.size() + 1 && k < parts.size();)
+        // The run starts at a left to right letter or digit and goes on through letters, digits and connectors as long as another
+        // letter or digit follows (a Hebrew letter, a line break or the end of the text stops it).
+        size_t end = i + 1; // one past the last letter or digit of the run
+        for (size_t k = i + 1; k < text.size(); k++)
         {
-            if (isSep(parts[k][0]))
+            if (IsLtrStrong(text[k]))
             {
-                if (k + 1 < parts.size() && !std::any_of(parts[k + 1].begin(), parts[k + 1].end(), isRtl) && parts[k].find_first_of(L"\r\n") == std::wstring::npos)
-                {
-                    last = k + 1;
-                    k += 2;
-                    continue;
-                }
-
+                end = k + 1;
+            }
+            else if (!IsRunConnector(text[k]))
+            {
                 break;
             }
-
-            break;
         }
 
-        std::wstring run;
-        for (size_t k = i; k <= last; k++)
+        // a trailing backslash, slash or percent sign belongs to the run ("C:\\App\\", "50%"); so does a closing parenthesis of one opened inside it
+        // (a closing square bracket too: "[TOOLKIT_PATH]" keeps its "]" inside the run; the opening "[" just before the run is pulled in)
+        int opened = 0, openedSquare = i > 0 && text[i - 1] == L'[' ? 1 : 0;
+        for (size_t k = i; k < end; k++)
         {
-            run += parts[k];
+            if (text[k] == L'(') { opened++; }
+            else if (text[k] == L')' && opened > 0) { opened--; }
+            else if (text[k] == L'[') { openedSquare++; }
+            else if (text[k] == L']' && openedSquare > 0) { openedSquare--; }
         }
 
-        std::wstring tail;
-        while (!run.empty() && (run.back() == L'.' || run.back() == L',' || run.back() == L';' || run.back() == L')' || run.back() == L'"'))
+        while (end < text.size() && (text[end] == L'\\' || text[end] == L'/' || text[end] == L'%' || (text[end] == L')' && opened > 0) || (text[end] == L']' && openedSquare > 0)))
         {
-            tail.insert(tail.begin(), run.back());
-            run.pop_back();
+            if (text[end] == L')') { opened--; }
+            if (text[end] == L']') { openedSquare--; }
+            end++;
         }
 
-        out += L"\x202A" + run + L"\x202C" + tail;
-        i = last + 1;
+        out += L"\x202A" + text.substr(i, end - i) + L"\x202C";
+        i = end;
     }
 
     return out;

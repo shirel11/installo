@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Windows;
@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private bool _prompting;
     private bool _readOnly;
     private ThemeMessage _theme = SystemTheme.Read();
-    private MenuItem? _recentMenu;
     private readonly string? _initialFile;
 
     /// <summary>Creates the window. <paramref name="initialFile"/> is opened once the window is loaded.</summary>
@@ -141,15 +140,6 @@ public partial class MainWindow : Window
         NativeMethods.ApplyWindowChrome(hwnd, _theme.Kind == ThemeKind.Dark);
     }
 
-    private void OnToolBarLoaded(object sender, RoutedEventArgs e)
-    {
-        // Hide the overflow button: the toolbar is short enough for the minimum window width.
-        if (Tools.Template.FindName("OverflowGrid", Tools) is FrameworkElement overflow)
-        {
-            overflow.Visibility = Visibility.Collapsed;
-        }
-    }
-
     private void BuildChrome()
     {
         void Bind(ICommand command, Action run, Func<bool>? can = null) =>
@@ -174,71 +164,9 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(ApplicationCommands.Close, Key.W, ModifierKeys.Control));
         InputBindings.Add(new KeyBinding(ApplicationCommands.SaveAs, Key.S, ModifierKeys.Control | ModifierKeys.Shift));
 
-        MenuItem Item(string key, ICommand command) => new() { Header = Loc.T(key), Command = command, CommandTarget = this };
-        MenuItem AutoSaveItem()
-        {
-            var item = new MenuItem { Header = Loc.T("autoSave"), IsCheckable = true, IsChecked = _settings.AutoSave };
-            item.Click += (_, _) =>
-            {
-                _settings.SetAutoSave(item.IsChecked);
-                _autoSaver.Enabled = item.IsChecked;
-                _autoSaver.Flush();
-            };
-            return item;
-        }
-
-        _recentMenu = new MenuItem { Header = Loc.T("openRecent") };
-        _recentMenu.SubmenuOpened += (_, _) => FillRecentMenu();
-        _recentMenu.Items.Add(new MenuItem()); // placeholder so the submenu opens
-        MainMenu.Items.Add(new MenuItem
-        {
-            Header = Loc.T("file"),
-            Items =
-            {
-                Item("new", ApplicationCommands.New),
-                Item("open", ApplicationCommands.Open),
-                _recentMenu,
-                new Separator(),
-                Item("save", ApplicationCommands.Save),
-                Item("saveAs", ApplicationCommands.SaveAs),
-                Item("close", ApplicationCommands.Close),
-                new Separator(),
-                AutoSaveItem(),
-                new Separator(),
-                Item("exit", StudioCommands.Exit),
-            },
-        });
-        MainMenu.Items.Add(new MenuItem { Header = Loc.T("edit"), Items = { Item("undo", ApplicationCommands.Undo), Item("redo", ApplicationCommands.Redo) } });
-        MainMenu.Items.Add(new MenuItem
-        {
-            Header = Loc.T("project"),
-            Items =
-            {
-                Item("build", StudioCommands.Build),
-                Item("test", StudioCommands.Test),
-                Item("diff", StudioCommands.Diff),
-                Item("preview", StudioCommands.Preview),
-                new Separator(),
-                Item("restartServer", StudioCommands.RestartServer),
-            },
-        });
-
-        Button Tool(string key, ICommand command) => new() { Content = Loc.T(key).Replace("_", string.Empty).Replace("...", string.Empty), Command = command, CommandTarget = this, Padding = new Thickness(8, 2, 8, 2) };
-        Tools.Items.Add(Tool("new", ApplicationCommands.New));
-        Tools.Items.Add(Tool("open", ApplicationCommands.Open));
-        Tools.Items.Add(Tool("save", ApplicationCommands.Save));
-        Tools.Items.Add(new Separator());
-        Tools.Items.Add(Tool("build", StudioCommands.Build));
-        Tools.Items.Add(Tool("test", StudioCommands.Test));
-        Tools.Items.Add(Tool("diff", StudioCommands.Diff));
-        Tools.Items.Add(Tool("preview", StudioCommands.Preview));
-        Tools.Items.Add(new Separator());
-        Tools.Items.Add(CancelButton = Tool("cancel", StudioCommands.CancelOperation));
-        CancelButton.Visibility = Visibility.Collapsed;
+        CancelButton.Content = Loc.T("cancel");
         RevealButton.Content = Loc.T("revealMsi");
     }
-
-    private Button CancelButton { get; set; } = null!;
 
     private Action UndoRedo(bool undo) => () =>
     {
@@ -247,39 +175,6 @@ public partial class MainWindow : Window
             _ = undo ? d.Undo() : d.Redo();
         }
     };
-
-    private void FillRecentMenu()
-    {
-        if (_recentMenu is null)
-        {
-            return;
-        }
-
-        _recentMenu.Items.Clear();
-        foreach (string path in _recent.Items)
-        {
-            var item = new MenuItem { Header = path.Replace("_", "__"), ToolTip = path };
-            string captured = path;
-            item.Click += (_, _) => _ = OpenPathAsync(captured);
-            _recentMenu.Items.Add(item);
-        }
-
-        if (_recent.Items.Count == 0)
-        {
-            _recentMenu.Items.Add(new MenuItem { Header = Loc.T("noRecent"), IsEnabled = false });
-        }
-        else
-        {
-            _recentMenu.Items.Add(new Separator());
-            var clear = new MenuItem { Header = Loc.T("clearRecent") };
-            clear.Click += (_, _) =>
-            {
-                _recent.Clear();
-                Start.SetRecent(_recent.Items);
-            };
-            _recentMenu.Items.Add(clear);
-        }
-    }
 
     private void UpdateTitle()
     {

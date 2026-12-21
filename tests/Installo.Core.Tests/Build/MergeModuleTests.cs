@@ -75,7 +75,7 @@ public sealed class MergeModuleTests(ITestOutputHelper output) : BuildTestBase
             db.Execute("CREATE TABLE `ModuleDependency` (`ModuleID` CHAR(72) NOT NULL, `ModuleLanguage` SHORT NOT NULL, `RequiredID` CHAR(72) NOT NULL, `RequiredLanguage` SHORT NOT NULL, `RequiredVersion` CHAR(32) PRIMARY KEY `ModuleID`, `ModuleLanguage`, `RequiredID`, `RequiredLanguage`)");
             db.Execute("CREATE TABLE `ModuleExclusion` (`ModuleID` CHAR(72) NOT NULL, `ModuleLanguage` SHORT NOT NULL, `ExcludedID` CHAR(72) NOT NULL, `ExcludedLanguage` SHORT NOT NULL, `ExcludedMinVersion` CHAR(32), `ExcludedMaxVersion` CHAR(32) PRIMARY KEY `ModuleID`, `ModuleLanguage`, `ExcludedID`, `ExcludedLanguage`)");
             db.Execute("CREATE TABLE `ModuleSubstitution` (`Table` CHAR(32) NOT NULL, `Row` CHAR(255) NOT NULL, `Column` CHAR(32) NOT NULL, `Value` LONGCHAR PRIMARY KEY `Table`, `Row`, `Column`)");
-            db.Execute("CREATE TABLE `ModuleConfiguration` (`Name` CHAR(72) NOT NULL, `Format` SHORT NOT NULL PRIMARY KEY `Name`)");
+            db.Execute("CREATE TABLE `ModuleConfiguration` (`Name` CHAR(72) NOT NULL, `Format` SHORT NOT NULL, `Type` CHAR(72), `ContextData` CHAR(0), `DefaultValue` CHAR(0), `Attributes` SHORT, `DisplayName` CHAR(72), `Description` CHAR(0), `HelpLocation` CHAR(0), `HelpKeyword` CHAR(0) PRIMARY KEY `Name`)");
             if (options.SelfReg)
             {
                 db.Execute("CREATE TABLE `SelfReg` (`File_` CHAR(72) NOT NULL, `Cost` SHORT PRIMARY KEY `File_`)");
@@ -115,8 +115,12 @@ public sealed class MergeModuleTests(ITestOutputHelper output) : BuildTestBase
 
             if (options.Configurable)
             {
-                db.Execute("INSERT INTO `ModuleConfiguration` (`Name`, `Format`) VALUES (?, ?)", "Setting", 1);
-                db.Execute("INSERT INTO `ModuleSubstitution` (`Table`, `Row`, `Column`, `Value`) VALUES (?, ?, ?, ?)", "Registry", "ModReg." + s, "Value", "[=Setting]");
+                db.Execute("INSERT INTO `ModuleConfiguration` (`Name`, `Format`, `DefaultValue`, `Attributes`) VALUES (?, ?, ?, ?)", "Setting", 0, "dflt", 0);
+                db.Execute("INSERT INTO `ModuleConfiguration` (`Name`, `Format`, `Attributes`) VALUES (?, ?, ?)", "Required", 0, 2);
+                db.Execute("INSERT INTO `ModuleConfiguration` (`Name`, `Format`, `ContextData`, `DefaultValue`, `Attributes`) VALUES (?, ?, ?, ?, ?)", "Bits", 3, "4", "4", 0);
+                db.Execute("INSERT INTO `ModuleSubstitution` (`Table`, `Row`, `Column`, `Value`) VALUES (?, ?, ?, ?)", "Registry", "ModReg." + s, "Value", "pre-[=Setting]");
+                db.Execute("INSERT INTO `ModuleSubstitution` (`Table`, `Row`, `Column`, `Value`) VALUES (?, ?, ?, ?)", "Registry", "ModReg." + s, "Name", "[=Required]");
+                db.Execute("INSERT INTO `ModuleSubstitution` (`Table`, `Row`, `Column`, `Value`) VALUES (?, ?, ?, ?)", "Component", "ModComp." + s, "Attributes", "[=Bits]");
             }
 
             options.Extra?.Invoke(db);
@@ -319,13 +323,40 @@ public sealed class MergeModuleTests(ITestOutputHelper output) : BuildTestBase
         Assert.Contains(Errors(notModule), d => d.Code == MergeModuleCodes.ModuleUnreadable && d.Message.Contains("ModuleSignature", StringComparison.Ordinal));
     }
 
+    private static MergeModuleSpec Configured(params (string Name, string Value)[] values) =>
+        new("Alpha.msm") { Configuration = new SortedDictionary<string, string>(values.ToDictionary(v => v.Name, v => v.Value), StringComparer.Ordinal) };
+
     [Fact]
-    public void Configurable_modules_are_refused()
+    public void Configurable_module_gets_the_configured_values_and_defaults()
     {
         CreateModule("Alpha", new ModuleOptions { Configurable = true });
-        var result = Build(WithModules(new MergeModuleSpec("Alpha.msm")));
-        var error = Assert.Single(Errors(result), d => d.Code == MergeModuleCodes.ConfigurableModule);
-        Assert.Contains("ModuleSubstitution", error.Message, StringComparison.Ordinal);
+        var msi = BuildOk(WithModules(Configured(("Required", "ValueName"), ("Bits", "0")))).OutputPath!;
+        var s = Suffix("Alpha");
+        var registry = Query(msi, "SELECT `Name`, `Value` FROM `Registry` WHERE `Registry` = 'ModReg." + s + "'", 2).Single();
+        Assert.Equal("ValueName|pre-dflt", string.Join("|", registry));
+
+        // Bitfield: only the masked bit (4) changes; 256 (64-bit) stays.
+        var attributes = Query(msi, "SELECT `Attributes` FROM `Component` WHERE `Component` = 'ModComp." + s + "'", 1).Single()[0];
+        Assert.Equal("256", attributes);
+        msi = BuildOk(WithModules(Configured(("Required", "Other"), ("Setting", "given"))), "second.msi").OutputPath!;
+        Assert.Equal("260", Query(msi, "SELECT `Attributes` FROM `Component` WHERE `Component` = 'ModComp." + s + "'", 1).Single()[0]);
+        Assert.Equal("pre-given", Query(msi, "SELECT `Value` FROM `Registry` WHERE `Registry` = 'ModReg." + s + "'", 1).Single()[0]);
+    }
+
+    [Fact]
+    public void Configuration_mistakes_are_reported()
+    {
+        CreateModule("Alpha", new ModuleOptions { Configurable = true });
+        Assert.Contains(Errors(Build(WithModules(Configured(("Required", "x"), ("Nope", "1"))))), d => d.Code == MergeModuleCodes.UnknownConfigurationItem);
+        Assert.Contains(Errors(Build(WithModules(Configured()))), d => d.Code == MergeModuleCodes.InvalidConfigurationValue && d.Message.Contains("Required", StringComparison.Ordinal));
+        Assert.Contains(Errors(Build(WithModules(Configured(("Required", "x"), ("Bits", "many"))))), d => d.Code == MergeModuleCodes.InvalidConfigurationValue);
+    }
+
+    [Fact]
+    public void Configuration_for_a_module_that_is_not_configurable_is_an_error()
+    {
+        CreateModule("Alpha");
+        Assert.Contains(Errors(Build(WithModules(Configured(("Setting", "x"))))), d => d.Code == MergeModuleCodes.UnknownConfigurationItem);
     }
 
     [Fact]

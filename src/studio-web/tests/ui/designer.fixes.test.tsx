@@ -46,8 +46,9 @@ const props = () => document.querySelector("[data-designer-props]") as HTMLEleme
 const footerButtons = () => Array.from(document.querySelectorAll("[data-replica-footer] [data-button-path]")) as HTMLElement[];
 
 describe("D1: new content is written in the language of the project, not of the Studio", () => {
-  it("writes an English page, text and button while the Studio is in Hebrew", async () => {
-    const h = await open(`${HEAD}${PAGE}`, undefined, { locale: "he" });
+  it("writes an English page, text and button while the Studio is in Hebrew, when the project says its language is English", async () => {
+    // Without an explicit project language the Studio language is used (round 2); an explicit one wins.
+    const h = await open(`${HEAD}ui:\n  languages: [en]\n${PAGE}`, undefined, { locale: "he" });
     await userEvent.click(document.querySelector("[data-flow-add]") ?? within(strip()).getAllByRole("button").find((b) => b.getAttribute("aria-label")?.length === undefined && /^(מסך|Screen)$/.test(b.textContent ?? ""))!);
     await waitFor(() => expect(h.text()).toMatch(/title: New page\n\s+blocks:\n\s+- text: New text/), wait);
     expect(h.text()).not.toContain("מסך חדש");
@@ -58,7 +59,7 @@ describe("D1: new content is written in the language of the project, not of the 
     await userEvent.click(tool("Image"));
     await waitFor(() => expect(h.text()).toMatch(/- image: ""/), wait);
     expect(h.text()).not.toContain("assets/image.png");
-    await userEvent.click(tool("Button (action)"));
+    await userEvent.click(tool("Test button"));
     await waitFor(() => expect(h.text()).toMatch(/label: הפעלה/), wait);
     expect(h.text()).not.toContain("test-port");
     await userEvent.click(tool("Two columns"));
@@ -119,14 +120,14 @@ describe("D2: a text edited on another language than the default is a translatio
   it("keeps a plain edit plain on the default language, with a note and a Translate button", async () => {
     const h = await open(BOTH, "Database");
     await userEvent.click(block("Text: Welcome"));
-    expect(within(props()).getByText("Shown in every language.")).toBeInTheDocument();
+    expect(within(props()).getByText("Not translated: this text is the same in every language.")).toBeInTheDocument();
     await userEvent.dblClick(block("Text: Welcome").querySelector("[data-edit='text']") as HTMLElement);
     const box = await screen.findByRole("textbox", { name: "Edit text: Text: Welcome" });
     await userEvent.clear(box);
     await userEvent.type(box, "Hi{Enter}");
     await waitFor(() => expect(h.text()).toContain("- text: Hi"), wait);
     expect(h.text()).not.toContain("texts:");
-    await userEvent.click(within(props()).getByRole("button", { name: "Translate" }));
+    await userEvent.click(within(props()).getByRole("button", { name: "Turn into a translation key" }));
     await waitFor(() => expect(h.text()).toMatch(/text: \$\{text:hi\}/), wait);
     expect(h.text()).toMatch(/texts:\n\s+hi:\n\s+en: Hi/);
   });
@@ -298,7 +299,7 @@ describe("D9: the designer gets the room", () => {
     expect(h.store.getState().problemsOpen).toBe(true);
     await act(async () => h.store.navigate("experience"));
     await waitFor(() => expect(h.store.getState().problemsOpen).toBe(false));
-    expect(screen.getByRole("button", { name: /Show/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show" })).toBeInTheDocument();
   });
 
   it("puts the toast over the content: it is not in the flow of the strip", async () => {

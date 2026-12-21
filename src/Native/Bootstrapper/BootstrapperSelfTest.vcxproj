@@ -67,6 +67,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <!-- The rule logic, the security helpers, the JSON reader and the helpers they use: no registry, no services, no network (Probe.cpp, Crypto.cpp, Net.cpp stay out). -->
+    <ClCompile Include="Chain.cpp" />
     <ClCompile Include="Detect.cpp" />
     <ClCompile Include="Util.cpp" />
     <ClCompile Include="Security.cpp" />

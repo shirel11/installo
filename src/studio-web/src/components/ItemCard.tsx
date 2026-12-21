@@ -41,6 +41,9 @@ export interface ItemCardProps {
   /** Body can be collapsed with the header. Default true; set false for an always open card. */
   collapsible?: boolean;
   defaultExpanded?: boolean;
+  /** Controlled: the page decides whether the card is open (for example one open card at a time). `onExpandedChange` is told about a click on the header. */
+  expanded?: boolean;
+  onExpandedChange?: (open: boolean) => void;
   /** Inside another item: no border of its own, only a divider. A card never sits in a card. */
   nested?: boolean;
   /** Accessible name of the "more actions" menu. */
@@ -49,12 +52,13 @@ export interface ItemCardProps {
 }
 
 /** The one bordered container for list items: title, summary line, actions, and an expandable body. Never put a card in a card. */
-export function ItemCard({ title, summary, ltrTitle, actions = [], collapsible = true, defaultExpanded = true, nested, moreLabel, children }: ItemCardProps) {
+export function ItemCard({ title, summary, ltrTitle, actions = [], collapsible = true, defaultExpanded = true, expanded: controlled, onExpandedChange, nested, moreLabel, children }: ItemCardProps) {
   const styles = useStyles();
   const t = useT();
   const [open, setOpen] = useState(defaultExpanded);
   const body = useId();
-  const expanded = !collapsible || open;
+  const isOpen = controlled ?? open;
+  const expanded = !collapsible || isOpen;
   const direct = actions.filter((a) => !a.menu);
   const menu = actions.filter((a) => a.menu);
   const heading = (
@@ -67,7 +71,10 @@ export function ItemCard({ title, summary, ltrTitle, actions = [], collapsible =
     <div className={`${styles.card} ${nested ? styles.nested : ""}`} role="group" aria-label={title}>
       <div className={styles.head}>
         {collapsible ? (
-          <Button appearance="transparent" className={styles.toggle} aria-expanded={expanded} aria-controls={body} icon={expanded ? <ChevronDown16Regular /> : <ChevronRight16Regular className="mirror" />} onClick={() => setOpen(!open)}>
+          <Button appearance="transparent" className={styles.toggle} aria-expanded={expanded} aria-controls={body} icon={expanded ? <ChevronDown16Regular /> : <ChevronRight16Regular className="mirror" />} onClick={() => {
+            setOpen(!isOpen);
+            onExpandedChange?.(!isOpen);
+          }}>
             {heading}
           </Button>
         ) : (

@@ -33,7 +33,7 @@ describe("strings", () => {
     for (const k of Object.keys(en) as (keyof typeof en)[]) expect(ph(he[k]), k).toBe(ph(en[k]));
   });
   it("Hebrew strings contain Hebrew letters (except pure technical ones)", () => {
-    const missing = (Object.keys(he) as (keyof typeof he)[]).filter((k) => !/[֐-׿]/.test(he[k]) && !/^(view\.yaml|issue\.pattern\.upgradeCode)$/.test(k));
+    const missing = (Object.keys(he) as (keyof typeof he)[]).filter((k) => !/[֐-׿]/.test(he[k]) && /[A-Za-z]/.test(he[k].replace(/\{\w+\}/g, "")) && !/^(view\.yaml|issue\.pattern\.upgradeCode)$/.test(k));
     expect(missing).toEqual([]);
   });
   it("no em dash character anywhere in the web UI sources", () => {

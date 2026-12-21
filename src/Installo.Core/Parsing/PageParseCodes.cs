@@ -60,6 +60,6 @@ public static class PageParseCodes
     /// <summary>A <c>field</c> or <c>action</c> block on a screen that does not take inputs.</summary>
     public const string FieldNotAllowedHere = "INS1068";
 
-    /// <summary>An <c>image</c> is not an existing .png file, or a <c>link</c> url is not an https address.</summary>
+    /// <summary>An <c>image</c> is not an existing image file (.png, .ico, .jpg, .jpeg or .bmp), or a <c>link</c> url is not an https address.</summary>
     public const string InvalidBlockResource = "INS1069";
 }

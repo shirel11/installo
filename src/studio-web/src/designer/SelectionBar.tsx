@@ -7,6 +7,7 @@ import { useBarPlacement, type Box } from "./barPlacement";
 import { useDrag } from "./dragContext";
 import { MoveMenu } from "./MoveMenu";
 import { iconOfNode } from "./names";
+import { isolateRuns } from "./replica";
 import { useController } from "./useController";
 
 const useStyles = makeStyles({
@@ -58,13 +59,13 @@ export function SelectionBar({ node, sel, bounds, rtl }: { node: BlockNode; sel:
   // The handle starts the drag of the block it belongs to, through the listeners the block registered.
   const startDrag = (e: PointerEvent<HTMLElement>) => drag.listeners.current.get(node.key)?.onPointerDown?.(e as never);
   return (
-    <div ref={placed.ref} className={styles.bar} style={placed.style} role="toolbar" aria-label={t("designer.bar", { name })} data-designer-chrome="">
+    <div ref={placed.ref} className={styles.bar} style={placed.style} dir={rtl ? "rtl" : "ltr"} role="toolbar" aria-label={t("designer.bar", { name })} data-designer-chrome="">
       <span className={styles.handle} onPointerDown={startDrag} aria-hidden="true" data-designer-handle="">
         <ReOrderDotsVertical16Regular />
       </span>
       <span className={styles.name} aria-hidden="true">
         {iconOfNode(node)}
-        <span className={styles.nameText}>{name}</span>
+        <span className={styles.nameText}>{isolateRuns(name)}</span>
         {locked && <LockClosed16Regular />}
       </span>
       <span className={styles.sep} aria-hidden="true" />

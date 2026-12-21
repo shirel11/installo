@@ -1,25 +1,18 @@
 // Helpers around the server rpcs that Studio uses next to the document: explain, quick fixes, suggestions, import.
 // Every call goes through the store's host client; none of them throws for "no server" (they resolve to an empty answer instead).
 import { parse } from "yaml";
-import { topicOfPath } from "../doc/model";
 import { composeEdits, type TextEdit, type YamlDoc } from "../doc/yamlDoc";
 import { RpcFailure } from "../host/client";
 import { useEffect, useState } from "react";
 import type { ServerDiagnostic } from "./buildTypes";
 import { canBuild } from "./buildRunner";
 import { useStore, useStudio } from "./context";
-import { offsetAt, type Problem, type Severity } from "./problems";
+import { buildToLsp, hostProblem, offsetAt, type Problem } from "./problems";
 import type { StudioStore } from "./store";
 
-const SEVERITIES: readonly Severity[] = ["error", "warning", "info"];
-
-/** A diagnostic of the server as a Problem. The field it points to is found from its range in `doc`. */
-export function diagnosticToProblem(d: ServerDiagnostic, id: string, doc: YamlDoc, text: string): Problem {
-  const severity = SEVERITIES.includes(d.severity as Severity) ? (d.severity as Severity) : "error";
-  const offset = d.range ? offsetAt(text, d.range.start.line, d.range.start.character) : undefined;
-  const found = offset !== undefined && doc.errors.length === 0 ? doc.pathAt(offset) : undefined;
-  const path = found && found.length > 0 ? found : undefined;
-  return { id, source: "host", severity, code: d.code, message: d.message ?? "", offset, path, topic: path ? topicOfPath(path) : "product", href: d.href };
+/** A diagnostic of the server as a Problem. The field it points to is found from its range in `doc`; the page from its code. */
+export function diagnosticToProblem(d: ServerDiagnostic, id: string, doc: YamlDoc, text: string, yamlName = "installo.yaml"): Problem {
+  return hostProblem(buildToLsp(d, yamlName), id, "host", doc, text);
 }
 
 // ---------------------------------------------------------------------------------------------- explain

@@ -129,7 +129,7 @@ describe("Designer: toolbox", () => {
   it("offers the simple tools in simple mode, and more in advanced mode, each with a tooltip text", async () => {
     await open(BLOCKS, { step: "Database" });
     const names = () => within(toolbox()).getAllByRole("button").map((b) => b.textContent).filter(Boolean);
-    expect(names()).toEqual(["Text", "Heading", "Input field", "Checkbox", "Choice", "Image", "Button (action)", "Group", "Two columns", "Space", "Button"]);
+    expect(names()).toEqual(["Text", "Heading", "Input field", "Checkbox", "Choice", "Image", "Test button", "Screen button", "Callout", "List", "Divider", "Group", "Two columns", "Space", "Button"]);
     await act(async () => screen && undefined);
   });
 
@@ -139,12 +139,30 @@ describe("Designer: toolbox", () => {
     expect(names).toEqual(expect.arrayContaining(["Link", "Path field", "Password field", "Three columns", "Built-in: Upgrade notice"]));
   });
 
-  it("shows no field tools on the progress screen", async () => {
+  it("keeps the field tools on the progress screen, disabled, with the reason as their tooltip", async () => {
     await open(BLOCKS, { step: "Progress" });
     const names = within(toolbox()).getAllByRole("button").map((b) => b.textContent);
-    expect(names).not.toContain("Input field");
-    expect(names).not.toContain("Button (action)");
+    expect(names).toContain("Input field");
+    expect(names).toContain("Test button");
     expect(names).toContain("Text");
+    expect(tool("Input field")).toHaveAttribute("aria-disabled", "true");
+    expect(tool("Input field")).toHaveAttribute("data-tool-disabled", "field");
+    expect(tool("Test button")).toHaveAttribute("data-tool-disabled", "action");
+    expect(tool("Text")).not.toHaveAttribute("aria-disabled");
+    // The tooltip says why, a press adds nothing.
+    await userEvent.hover(tool("Input field"));
+    await waitFor(() => expect(screen.getAllByRole("tooltip").map((x) => x.textContent).join("|")).toMatch(/nobody can type/), wait);
+    await userEvent.click(tool("Input field"));
+    expect(document.querySelector("[data-block-kind='field']")).toBeNull();
+  });
+
+  it("allows inputs but not test buttons on the finish screen, and every tool on the welcome screen", async () => {
+    await open(BLOCKS, { step: "Finished" });
+    expect(tool("Input field")).not.toHaveAttribute("aria-disabled");
+    expect(tool("Checkbox")).not.toHaveAttribute("aria-disabled");
+    expect(tool("Test button")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.hover(tool("Test button"));
+    await waitFor(() => expect(screen.getAllByRole("tooltip").map((x) => x.textContent).join("|")).toMatch(/Test buttons fit only on/), wait);
   });
 
   it("writes the default layout first when a standard screen gets its first block, and resets it again", async () => {
@@ -255,7 +273,7 @@ describe("Designer: delete, duplicate and locked parts", () => {
     const part = block(/^Built-in part: License text, required on this screen/);
     await userEvent.click(part);
     expect(within(props()).getByText(/License text is required on this screen/)).toBeInTheDocument();
-    const del = within(selectionBar()).getByRole("button", { name: "Required on this screen, so it cannot be deleted" });
+    const del = within(selectionBar()).getByRole("button", { name: /^Required by the installer on this screen, so it cannot be deleted/ });
     expect(del).toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Delete}");
     expect(live()).toMatch(/License text is required on this screen, so it cannot be deleted/);
@@ -313,7 +331,8 @@ describe("Designer: text in place", () => {
     await userEvent.dblClick(document.querySelector("[data-edit='title']")!);
     box = await screen.findByRole("textbox", { name: "Edit text: Screen title" });
     // It starts with the text the screen shows; leaving it unchanged writes nothing.
-    expect((box as HTMLTextAreaElement).value).toBe("Welcome to Acme Agent Setup");
+    // The built-in title is bound to its key, so the editor starts with the text of the key, placeholders included.
+    expect((box as HTMLTextAreaElement).value).toBe("Welcome to %PRODUCT% Setup");
     await userEvent.keyboard("{Enter}");
     expect(h.text()).not.toContain("welcome:");
   });
@@ -347,7 +366,7 @@ describe("Designer: properties", () => {
 
   it("explains why an essential screen cannot be skipped", async () => {
     await open(HEAD, { step: "Progress" });
-    expect(within(props()).getByText(/part of every installation/)).toBeInTheDocument();
+    expect(within(props()).getByText(/always part of the installer/)).toBeInTheDocument();
   });
 });
 

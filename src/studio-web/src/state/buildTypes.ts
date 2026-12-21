@@ -37,4 +37,8 @@ export interface LastBuild {
   steps: string[];
   /** Set when the call itself failed (no result from the server). */
   error?: string;
+  /** The text of the document when the build started: the diagnostics describe that text and are dropped from the Problems list once it changes. */
+  text: string;
+  /** The build profile that was used (undefined: the default values). */
+  profile?: string;
 }

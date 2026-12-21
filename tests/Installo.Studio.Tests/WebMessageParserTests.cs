@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Installo.Studio.Documents;
 using Installo.Studio.Protocol;
 
@@ -68,6 +68,15 @@ public class WebMessageParserTests
         Assert.False(f.Multiple);
     }
 
+    [Fact]
+    public void PickFiles_KeepsOnlyCleanExtensions()
+    {
+        var m = Assert.IsType<PickFilesMessage>(WebMessageParser.Parse("""{"type":"pickFiles","id":2,"kind":"file","accept":["PNG","ico","*.exe","a|b",3,"toolongextension"]}"""));
+        Assert.Equal(["png", "ico"], m.Accept);
+        var none = Assert.IsType<PickFilesMessage>(WebMessageParser.Parse("""{"type":"pickFiles","id":2,"kind":"file"}"""));
+        Assert.Empty(none.Accept ?? []);
+    }
+
     [Theory]
     [InlineData("""{"type":"pickFiles","id":2,"kind":"drive"}""")]
     [InlineData("""{"type":"pickFiles","kind":"file"}""")]
@@ -89,8 +98,36 @@ public class WebMessageParserTests
     [InlineData("save")]
     [InlineData("open")]
     [InlineData("new")]
+    [InlineData("saveAs")]
+    [InlineData("close")]
     public void HostKey_KnownActions(string action) =>
         Assert.Equal(new HostKeyMessage(action), WebMessageParser.Parse($$"""{"type":"hostKey","action":"{{action}}"}"""));
+
+    [Theory]
+    [InlineData("diff")]
+    [InlineData("preview")]
+    [InlineData("restartServer")]
+    [InlineData("exit")]
+    [InlineData("clearRecent")]
+    public void HostCommand_KnownActions(string action) =>
+        Assert.Equal(new HostCommandMessage(action, null, null), WebMessageParser.Parse($$"""{"type":"hostCommand","action":"{{action}}"}"""));
+
+    [Fact]
+    public void HostCommand_OpenRecentNeedsAPath()
+    {
+        Assert.Equal(new HostCommandMessage("openRecent", "C:\\a\\installo.yaml", null), WebMessageParser.Parse("""{"type":"hostCommand","action":"openRecent","path":"C:\\a\\installo.yaml"}"""));
+        Assert.Null(WebMessageParser.Parse("""{"type":"hostCommand","action":"openRecent"}"""));
+    }
+
+    [Fact]
+    public void HostCommand_AutoSaveNeedsABoolean()
+    {
+        Assert.Equal(new HostCommandMessage("autoSave", null, true), WebMessageParser.Parse("""{"type":"hostCommand","action":"autoSave","value":true}"""));
+        Assert.Null(WebMessageParser.Parse("""{"type":"hostCommand","action":"autoSave"}"""));
+    }
+
+    [Fact]
+    public void HostCommand_UnknownActionIsRejected() => Assert.Null(WebMessageParser.Parse("""{"type":"hostCommand","action":"format"}"""));
 
     [Fact]
     public void HostKey_UnknownActionIsRejected() => Assert.Null(WebMessageParser.Parse("""{"type":"hostKey","action":"format"}"""));

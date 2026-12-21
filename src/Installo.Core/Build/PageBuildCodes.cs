@@ -29,4 +29,28 @@ public static class PageBuildCodes
 
     /// <summary>Info: custom footer buttons that the classic dialogs cannot show (open, run, copy, a goto without a classic dialog, or too many) are left out. One per screen or page.</summary>
     public const string ClassicButtonsOmitted = "INS3142";
+
+    /// <summary>Info: the <c>actions</c> rules of pages and screens run only in the modern UI; the classic dialogs ignore them. One per build.</summary>
+    public const string ClassicActionsIgnored = "INS3145";
+
+    /// <summary>Info: a page or screen has a button, divider, callout or list block, a multiline field or an <c>appearance</c>, which the classic dialogs show in a simpler form or not at all.</summary>
+    public const string ClassicBlocksSimplified = "INS3146";
+
+    /// <summary>A file that an <c>open: ${asset:Name}</c> carries in the installer was not found or is a folder.</summary>
+    public const string BundledFileProblem = "INS3143";
+
+    /// <summary>Warning: a file carried for <c>open: ${asset:Name}</c> is larger than 5 MB (it is stored inside the MSI).</summary>
+    public const string BundledFileLarge = "INS3144";
+
+    /// <summary>The finish screen opens or runs a file by a path relative to the install folder that is not among the installed files.</summary>
+    public const string FinishFileNotInstalled = "INS3147";
+
+    /// <summary>Info: the <c>flow</c> of the standard screens is used only by the modern UI (custom pages keep it in the classic dialogs as a condition).</summary>
+    public const string ClassicFlowIgnored = "INS3149";
+
+    /// <summary>Warning: a page that is shown in a new install only has a password field; passwords are never remembered for the upgrade.</summary>
+    public const string PasswordNotRemembered = "INS3153";
+
+    /// <summary>Warning: a rule of the finish screen starts the same file as <c>ui.launchAfterInstall</c>, so the program would start twice.</summary>
+    public const string LaunchStartedTwice = "INS3148";
 }

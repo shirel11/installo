@@ -165,6 +165,13 @@ internal sealed partial class PackagePlanner
         return null;
     }
 
+    // The values of the fields of install-only pages (flow: install): one registry value per field under the product's own key, so that an upgrade,
+    // which skips those pages, can read them back (the modern UI does; see docs/ui-blocks.md, "Flows"). Hkmu: HKLM for per-machine, HKCU for per-user.
+    private IEnumerable<RegistrySpec> RememberedRegistry() =>
+        RememberEnabled
+            ? Ui.UiBlocks.RememberedFields(_project.Pages, _project.Ui).Select(f => new RegistrySpec(RegistryRoot.Hkmu, Names.EscapeFormatted(RememberKey), f.Id, $"[{f.Id}]", RegistryValueType.String))
+            : [];
+
     private sealed record RegistryItem(RegistrySpec Spec, int Root, string Key, string? Name, string? Value, string Feature);
 
     /// <summary>
@@ -175,7 +182,7 @@ internal sealed partial class PackagePlanner
     private void BuildRegistry()
     {
         var items = new List<RegistryItem>();
-        foreach (var spec in _project.Registry)
+        foreach (var spec in _project.Registry.Concat(RememberedRegistry()))
         {
             _at = spec;
             var key = spec.Key.Trim().Trim('\\');

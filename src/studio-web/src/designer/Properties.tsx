@@ -1,21 +1,35 @@
 import { Button, Checkbox, Input, Switch, makeStyles, tokens } from "@fluentui/react-components";
-import { Add16Regular, ArrowLeft16Regular, ArrowRight16Regular, Copy16Regular, Delete16Regular, LockClosed16Regular, Subtract16Regular } from "@fluentui/react-icons";
+import { Add16Regular, ArrowDown16Regular, ArrowLeft16Regular, ArrowRight16Regular, ArrowUp16Regular, Copy16Regular, Delete16Regular, LockClosed16Regular, Subtract16Regular } from "@fluentui/react-icons";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { AdvancedSection } from "../components";
 import { FieldShell, HelpButton, SelectField, TextField } from "../components/fields";
 import { str } from "../doc/model";
 import { useStore, useStudio, useT } from "../state/context";
 import type { StringKey } from "../i18n";
-import { ACTION_RUNS, HIDEABLE, SCREEN_CARD, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
+import { BUTTON_STYLES, CALLOUT_KINDS, LIST_MARKERS, ACTION_RUNS, HIDEABLE, SCREEN_CARD, flatten, freeParts, isHeroPart, IMAGE_ALIGNS, SPACER_SIZES, TEXT_STYLES, isRequiredPart, type BlockNode } from "../screens/experience/blocks";
 import { FIELD_TYPES, type PageFieldModel } from "../screens/experience/flow";
 import { resetButtons } from "../screens/experience/buttonEdits";
+import { addRule } from "../screens/experience/actionEdits";
+import { newRule, rulesOfElement, elementOf } from "../screens/experience/actions";
+import { ActionsPanel } from "./ActionsPanel";
+import { FieldChecks } from "./FieldChecks";
+import { AppearancePanel } from "./AppearancePanel";
 import { ButtonProperties } from "./ButtonProperties";
+import { BuiltinProperties } from "./BuiltinProperties";
+import { LaunchProgramField } from "./LaunchFields";
+import { LAUNCH_PATH, readLaunch } from "./launch";
+import { FlowSetting } from "./FlowSetting";
+import { ConvertLaunch } from "./MakeOwn";
+import { Outline } from "./Outline";
 import { LangField } from "./LangField";
 import { MoveMenu } from "./MoveMenu";
+import { isolateRuns } from "./replica";
+import { PartProperties } from "./PartProperties";
 import { PropertyNameField } from "./PropertyNameField";
 import { CollapseButton } from "./Toolbox";
 import { iconOfNode } from "./names";
 import { useController } from "./useController";
+import { WhenField } from "./WhenField";
 
 /** What the screen strip lets the properties pane do with a custom page. */
 export interface PageActions {
@@ -102,6 +116,85 @@ function HeightField({ path, label }: { path: (string | number)[]; label: string
   );
 }
 
+/** Visible lines of a `multiline` field: 2 to 8, 3 when not written. */
+function RowsField({ path, label }: { path: (string | number)[]; label: string }) {
+  const store = useStore();
+  const { doc } = useStudio();
+  const v = doc.get(path);
+  const external = typeof v === "number" || typeof v === "string" ? String(v) : "";
+  const [draft, setDraft] = useState(external);
+  useEffect(() => setDraft(external), [external]);
+  const commit = () => {
+    if (draft.trim() === "") return store.setField(path, "", { removeWhenEmpty: true });
+    const n = Math.min(8, Math.max(2, Math.round(Number(draft))));
+    if (!Number.isFinite(n)) return setDraft(external);
+    setDraft(String(n));
+    // 3 is the default: it is not written.
+    if (n === 3) return store.setField(path, "", { removeWhenEmpty: true });
+    if (n !== v) store.setField(path, n);
+  };
+  return (
+    <FieldShell path={path} label={label} helpKey="designer.help.rows">
+      <Input type="number" min={2} max={8} placeholder="3" value={draft} data-rows="" onChange={(_, d) => setDraft(d.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />
+    </FieldShell>
+  );
+}
+
+/** The items of a `list` block: one text each (translatable like any other text), with the buttons that move and remove them. */
+function ListItems({ path, count }: { path: (string | number)[]; count: number }) {
+  const t = useT();
+  const store = useStore();
+  const ctl = useController();
+  const styles = useStyles();
+  return (
+    <div className={styles.group} role="group" aria-label={t("designer.list.items")} data-list-items="">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className={styles.group} data-list-item={i}>
+          <LangField path={[...path, i]} label={t("designer.list.item", { n: i + 1 })} helpKey="designer.help.listItem" required />
+          <div className={styles.row}>
+            <Button size="small" appearance="subtle" icon={<ArrowUp16Regular />} aria-label={t("designer.list.up", { n: i + 1 })} disabledFocusable={i === 0} onClick={() => store.edit((d) => d.moveItem(path, i, i - 1))} />
+            <Button size="small" appearance="subtle" icon={<ArrowDown16Regular />} aria-label={t("designer.list.down", { n: i + 1 })} disabledFocusable={i === count - 1} onClick={() => store.edit((d) => d.moveItem(path, i, i + 1))} />
+            <Button size="small" appearance="subtle" icon={<Delete16Regular />} aria-label={t("designer.list.remove", { n: i + 1 })} disabledFocusable={count <= 1} onClick={() => store.edit((d) => d.removeItem(path, i, false))} />
+          </div>
+        </div>
+      ))}
+      <div className={styles.row}>
+        <Button size="small" appearance="outline" icon={<Add16Regular />} onClick={() => store.edit((d) => d.insertItem(path, ctl.seed.item))} data-list-add="">
+          {t("designer.list.add")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A button block with no click rule: a hint, and a quick way to give it one (it opens a web address, to be changed in the action card). */
+function ButtonRuleHint({ node }: { node: BlockNode }) {
+  const t = useT();
+  const store = useStore();
+  const styles = useStyles();
+  const ctl = useController();
+  const { project } = useStudio();
+  const el = elementOf(node);
+  if (el && rulesOfElement(ctl.rules, el).length > 0) return null;
+  const add = () => {
+    const made = newRule(ctl.model, project.raw, "link", node);
+    ctl.history.boundary();
+    store.edit(addRule(ctl.model, made.rule, { idFor: made.idFor }));
+  };
+  return (
+    <div className={styles.group} data-button-hint="">
+      <p className={styles.note} role="note">
+        {t("designer.block.button.noRule")}
+      </p>
+      <div className={styles.row}>
+        <Button size="small" appearance="outline" icon={<Add16Regular />} onClick={add} data-button-add-rule="">
+          {t("designer.block.button.addRule")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function FieldProps({ base, f }: { base: (string | number)[]; f: PageFieldModel }) {
   const t = useT();
   const store = useStore();
@@ -112,6 +205,7 @@ function FieldProps({ base, f }: { base: (string | number)[]; f: PageFieldModel 
         <LangField path={[...base, "label"]} label={t("experience.field.label")} helpKey="designer.help.fieldLabel" />
         <SelectField path={[...base, "type"]} label={t("experience.field.type")} helpKey="designer.help.fieldType" emptyLabel={t("experience.type.text")} options={FIELD_TYPES.map((x) => ({ value: x, label: t(`experience.type.${x}`) }))} />
         {f.type === "choice" && <OptionsField path={[...base, "options"]} value={f.options} label={t("experience.field.options")} />}
+        {f.type === "multiline" && <RowsField path={[...base, "rows"]} label={t("designer.field.rows")} />}
         {f.type === "checkbox" ? (
           <Toggle path={[...base, "default"]} label={t("experience.field.checked")} checked={f.defaultValue === true} helpKey="designer.help.checked" onChange={(v) => store.setField([...base, "default"], v ? true : "", { removeWhenEmpty: true })} />
         ) : (
@@ -128,9 +222,10 @@ function FieldProps({ base, f }: { base: (string | number)[]; f: PageFieldModel 
           </>
         )}
       </Group>
+      <FieldChecks base={base} type={f.type} />
       <AdvancedSection>
         <PropertyNameField path={[...base, "id"]} label={t("experience.field.id")} helpKey="designer.help.fieldId" fieldLabel={f.label} />
-        <TextField path={[...base, "when"]} label={t("blocks.when")} helpKey="designer.help.when" ltr />
+        <WhenField path={[...base, "when"]} label={t("blocks.when")} helpKey="designer.help.when" />
         {f.type !== "password" && f.type !== "checkbox" && f.type !== "choice" && <TextField path={[...base, "pattern"]} label={t("designer.props.pattern")} helpKey="designer.help.pattern" ltr />}
       </AdvancedSection>
     </>
@@ -145,11 +240,16 @@ function BlockProperties({ node }: { node: BlockNode }) {
   const { model } = ctl;
   const required = isRequiredPart(model, node);
   const dp = node.dataPath;
-  const when = !required && node.kind !== "spacer" && node.kind !== "field" && dp && <TextField path={[...dp, "when"]} label={t("blocks.when")} helpKey="designer.help.when" ltr />;
+  const when = !required && node.kind !== "spacer" && node.kind !== "field" && dp && <WhenField path={[...dp, "when"]} label={t("blocks.when")} helpKey="designer.help.when" />;
   const more = when ? <AdvancedSection>{when}</AdvancedSection> : null;
   let body: ReactNode = null;
   if (node.virtual || !dp) {
-    body = <p className={styles.note}>{node.kind === "part" ? t("designer.props.partVirtual") : t("blocks.props.virtual")}</p>;
+    body = (
+      <>
+        <p className={styles.note}>{node.kind === "part" ? t("designer.props.partVirtual") : t("blocks.props.virtual")}</p>
+        {node.kind === "part" && <PartProperties part={node.part} node={node} />}
+      </>
+    );
   } else {
     switch (node.kind) {
       case "text":
@@ -246,6 +346,44 @@ function BlockProperties({ node }: { node: BlockNode }) {
         );
         break;
       }
+      case "button":
+        body = (
+          <>
+            <Group title={t("designer.props.content")}>
+              <LangField path={[...dp, "button"]} label={t("designer.block.button.text")} helpKey="designer.help.buttonText" refType="text" required />
+              <SelectField path={[...dp, "style"]} label={t("designer.block.button.style")} helpKey="designer.help.buttonStyle" emptyLabel={t("designer.block.style.default")} options={BUTTON_STYLES.filter((x) => x !== "default").map((x) => ({ value: x, label: t(`designer.block.style.${x}`) }))} />
+            </Group>
+            <ButtonRuleHint node={node} />
+            {more}
+          </>
+        );
+        break;
+      case "divider":
+        body = more;
+        break;
+      case "callout":
+        body = (
+          <>
+            <Group title={t("designer.props.content")}>
+              <LangField path={[...dp, "callout"]} label={t("designer.block.callout.text")} helpKey="designer.help.calloutText" multiline required />
+              <LangField path={[...dp, "title"]} label={t("designer.block.callout.title")} helpKey="designer.help.calloutTitle" refType="text" />
+              <SelectField path={[...dp, "kind"]} label={t("designer.block.callout.kind")} helpKey="designer.help.calloutKind" emptyLabel={t("designer.block.callout.kind.info")} options={CALLOUT_KINDS.filter((x) => x !== "info").map((x) => ({ value: x, label: t(`designer.block.callout.kind.${x}`) }))} />
+            </Group>
+            {more}
+          </>
+        );
+        break;
+      case "list":
+        body = (
+          <>
+            <Group title={t("designer.props.content")}>
+              <SelectField path={[...dp, "marker"]} label={t("designer.block.list.marker")} helpKey="designer.help.listMarker" emptyLabel={t("designer.block.list.marker.bullet")} options={LIST_MARKERS.filter((x) => x !== "bullet").map((x) => ({ value: x, label: t(`designer.block.list.marker.${x}`) }))} />
+              <ListItems path={[...dp, "list"]} count={Array.isArray(node.raw.list) ? node.raw.list.length : 0} />
+            </Group>
+            {more}
+          </>
+        );
+        break;
       case "spacer":
         body = (
           <Group title={t("designer.props.layout")}>
@@ -257,6 +395,7 @@ function BlockProperties({ node }: { node: BlockNode }) {
         body = (
           <>
             <p className={styles.note}>{t("blocks.props.part")}</p>
+            <PartProperties part={node.part} node={node} />
             {node.part === "logLink" && <p className={styles.note}>{t("designer.props.partFooter")}</p>}
             {more}
           </>
@@ -267,9 +406,9 @@ function BlockProperties({ node }: { node: BlockNode }) {
   return (
     <>
       <div className={styles.head}>
-        <h3 className={styles.title}>
+        <h3 className={styles.title} dir="auto">
           {iconOfNode(node)}
-          {ctl.blockName(node)}
+          {isolateRuns(ctl.blockName(node))}
         </h3>
         <p className={styles.sub}>{t("designer.props.element")}</p>
       </div>
@@ -280,6 +419,8 @@ function BlockProperties({ node }: { node: BlockNode }) {
         </p>
       )}
       {body}
+      {(node.kind === "field" || node.kind === "link" || node.kind === "button") && !node.virtual && dp && <ActionsPanel node={node} />}
+      <AppearancePanel node={node} />
       <div className={styles.footer}>
         <MoveMenu
           node={node}
@@ -310,6 +451,8 @@ function ScreenProperties() {
   const base = model.base;
   const std = target.kind === "standard" ? target.name : undefined;
   const hideable = std !== undefined && HIDEABLE.includes(std);
+  const { doc } = useStudio();
+  const launch = readLaunch(doc.get(LAUNCH_PATH));
   return (
     <>
       <div className={styles.head}>
@@ -320,8 +463,32 @@ function ScreenProperties() {
         <LangField path={[...base, "title"]} label={t("blocks.screen.title")} helpKey="designer.help.screenTitle" placeholder={std ? t(`experience.page.${std}`) : undefined} required={!std} builtIn={std ? "title" : undefined} />
         <LangField path={[...base, "description"]} label={t("blocks.screen.description")} helpKey="designer.help.screenDescription" builtIn={std ? "description" : undefined} />
         {std === "license" && <TextField path={["product", "license"]} label={t("designer.props.licenseFile")} helpKey="designer.help.licenseFile" ltr refType="file" placeholder="LICENSE.md" />}
-        {std === "finish" && <TextField path={["ui", "launchAfterInstall"]} label={t("experience.finish.launch")} helpKey="designer.help.launch" ltr refType="file" />}
+        {std === "finish" && launch.path !== "" && (
+          <>
+            <LaunchProgramField label={t("experience.finish.launch")} helpKey="designer.help.launch" ltr refType="file" />
+            <ConvertLaunch node={flatten(model).find((n) => n.part === "launchApp")} />
+          </>
+        )}
+        {std === "finish" && freeParts(model).includes("launchApp") && (
+          <Button size="small" appearance="outline" icon={<Add16Regular />} onClick={() => ctl.add({ id: "part-launchApp", kind: "part", simple: true, part: "launchApp" })}>
+            {t("designer.launch.add")}
+          </Button>
+        )}
       </Group>
+      {std === "welcome" && freeParts(model).some(isHeroPart) && (
+        <div className={styles.group} data-welcome-removed="">
+          <p className={styles.note}>{t("designer.welcome.removed")}</p>
+          <div className={styles.row}>
+            {freeParts(model)
+              .filter(isHeroPart)
+              .map((part) => (
+                <Button key={part} size="small" appearance="outline" icon={<Add16Regular />} onClick={() => ctl.add({ id: `part-${part}`, kind: "part", simple: true, part })}>
+                  {t(`blocks.part.${part}`)}
+                </Button>
+              ))}
+          </div>
+        </div>
+      )}
       <Group title={t("designer.props.layout")}>
         <Toggle path={[...base, "card"]} label={t("designer.props.card")} checked={model.card} helpKey="designer.props.cardHelp" onChange={(v) => store.setField([...base, "card"], v === (std ? SCREEN_CARD[std] : true) ? "" : v, { removeWhenEmpty: true })} />
         {std && (
@@ -336,9 +503,9 @@ function ScreenProperties() {
           </div>
         )}
       </Group>
-      {std && (
-        <Group title={t("designer.props.behavior")}>
-          {hideable ? (
+      <Group title={t("designer.props.behavior")}>
+        {std &&
+          (hideable ? (
             <div className={styles.toggle}>
               <Switch label={t("designer.props.show")} checked={!model.hidden} onChange={(_, d) => store.setField([...base, "hidden"], d.checked ? "" : true, { removeWhenEmpty: true })} />
               <HelpButton path={[...base, "hidden"]} helpKey="designer.help.hidden" />
@@ -348,13 +515,14 @@ function ScreenProperties() {
               <LockClosed16Regular />
               {t(std === "license" ? "designer.flow.lockedLicense" : "designer.flow.locked")}
             </p>
-          )}
-        </Group>
-      )}
+          ))}
+        <FlowSetting />
+      </Group>
+      <ActionsPanel />
       {!std && (
         <AdvancedSection>
           <TextField path={[...base, "id"]} label={t("experience.page.id")} helpKey="designer.help.pageId" ltr required />
-          <TextField path={[...base, "when"]} label={t("experience.page.when")} helpKey="designer.help.pageWhen" ltr />
+          <WhenField path={[...base, "when"]} label={t("experience.page.when")} helpKey="designer.help.pageWhen" />
         </AdvancedSection>
       )}
       {actions && (
@@ -393,7 +561,16 @@ export function Properties({ open = true, onToggle }: { open?: boolean; onToggle
           <CollapseButton open onToggle={onToggle} side="end" labelOpen={t("designer.pane.props.expand")} labelClose={t("designer.pane.props.collapse")} />
         </div>
       )}
-      {ctl.selectedNode ? <BlockProperties key={ctl.selectedNode.key} node={ctl.selectedNode} /> : ctl.selectedButton ? <ButtonProperties key={ctl.selectedButton.key} item={ctl.selectedButton} /> : <ScreenProperties />}
+      <Outline />
+      {ctl.selectedNode ? (
+        <BlockProperties key={ctl.selectedNode.key} node={ctl.selectedNode} />
+      ) : ctl.selectedButton ? (
+        <ButtonProperties key={ctl.selectedButton.key} item={ctl.selectedButton} />
+      ) : ctl.selectedBuiltin ? (
+        <BuiltinProperties key={ctl.selectedBuiltin} id={ctl.selectedBuiltin} />
+      ) : (
+        <ScreenProperties />
+      )}
     </section>
   );
 }

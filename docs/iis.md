@@ -56,6 +56,57 @@ The package remembers what it created (a protected registry value under `HKLM\SO
 - `existing: reuse` uses such an object as it is (its settings are not touched) and never removes it on uninstall. If it does not exist, it is created, and then removed on uninstall.
 - An application or virtual directory needs its site to exist. The site can be an existing one (`Default Web Site`) or one defined in the same `iis` section.
 
+## Site and application settings
+
+A site, an application or a virtual directory can carry IIS settings. They are written into `applicationHost.config` for its location (`<location path="Acme/api">`), so they also work for sections that a `web.config` may not change (authentication is locked by default).
+
+```yaml
+iis:
+  sites:
+    - name: Acme
+      path: web
+      bindings: [ { protocol: http, port: 8080 } ]
+      authentication: { anonymous: false, windows: true, basic: false }
+      defaultDocuments: [index.html, default.htm]   # put in front, in this order
+      compression: { static: true, dynamic: true }
+      requestLimits: { maxAllowedContentLength: 104857600, maxUrl: 4096, maxQueryString: 2048 }
+      handlers:
+        - { name: AcmeReports, path: "*.report", verb: "GET,POST", type: "Acme.ReportHandler, Acme.Web" }
+      modules:
+        - { name: AcmeAudit, type: "Acme.AuditModule, Acme.Web", preCondition: managedHandler }
+      rewriteRules:
+        - name: Force https
+          url: "(.*)"
+          conditions: [ { input: "{HTTPS}", pattern: "^OFF$" } ]
+          action: redirect               # rewrite (default), redirect or abortRequest
+          to: "https://{HTTP_HOST}/{R:1}"
+          redirectType: permanent        # permanent, found, seeOther, temporary
+          stopProcessing: true
+  applications:
+    - site: Default Web Site
+      path: /acme
+      physicalPath: web
+      authentication: { anonymous: true }
+```
+
+| Key | IIS section |
+|---|---|
+| `authentication` | `system.webServer/security/authentication/anonymousAuthentication`, `windowsAuthentication`, `basicAuthentication` (`enabled`) |
+| `defaultDocuments` | `system.webServer/defaultDocument/files` |
+| `compression` | `system.webServer/urlCompression` (`doStaticCompression`, `doDynamicCompression`) |
+| `requestLimits` | `system.webServer/security/requestFiltering/requestLimits` |
+| `handlers`, `modules` | `system.webServer/handlers`, `system.webServer/modules` |
+| `rewriteRules` | `system.webServer/rewrite/rules` (URL Rewrite module) |
+
+How the settings behave:
+
+- **Install**: a value is set and the value it replaced is remembered (protected registry key of the product). A handler, module, rule or default document is added unless one with the same name (or file name) is already there, which is then left as it is.
+- **Repair**: settings this product made are left alone, so a value an administrator tuned later is kept.
+- **Uninstall**: a value that is still the one the package wrote gets the old value back (or is cleared, so the location inherits again). A value changed since the install is left alone. Items the package added are removed. Settings are removed before their site, application or pool.
+- **Rollback**: a failed install puts every value back and removes the added items; a failed uninstall writes them again.
+- Windows and basic authentication, and compression, need their IIS features (`IIS-WindowsAuthentication`, `IIS-BasicAuthentication`, `IIS-HttpCompressionStatic`, `IIS-HttpCompressionDynamic`). Without the feature the setting is saved but has no effect.
+- **URL Rewrite** is a separate download (the IIS URL Rewrite module). Without it, the install stops with a message that says so (INS4133 reminds you at build time). The settings are written as they are: no `[PROPERTY]` references, and `{R:1}` or `{HTTP_HOST}` reach IIS unchanged.
+
 ## Application pool identity and password
 
 `identity` is `ApplicationPoolIdentity` (default), `LocalService`, `NetworkService`, `LocalSystem` (a warning, INS1095), or an account written `DOMAIN\user`, `.\user` or `user@domain`. An account needs a password. The password is never written in the YAML file or in the package:
@@ -153,4 +204,5 @@ permissions:
 - An application below a site is added to the site's root application. A virtual directory is added to the root application too.
 - A rollback of a failed **uninstall** re-creates a removed pool from the package, so an account password is lost and has to be set again in IIS.
 - Removing an application or virtual directory does not delete its files. The normal file removal of the package does that.
-- IIS settings other than the ones listed (authentication, handlers, URL rewrite) belong in the `web.config` of the app, which you can edit at install time with `configEdits`.
+- Only the settings listed under [Site and application settings](#site-and-application-settings) can be set. Others (for example IP restrictions or outbound rewrite rules) belong in the `web.config` of the app, which you can edit at install time with `configEdits`.
+- A handler, module or rewrite rule is added at the end of its list (default documents go first). Its position among inherited entries cannot be chosen.

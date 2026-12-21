@@ -44,6 +44,46 @@ public sealed class NativeCustomActionsTests : IDisposable
     }
 
     [Fact]
+    public void InheritInstallLocationAloneAddsOnlyTheImmediateActionInBothSequences()
+    {
+        var plan = NativeCustomActions.Build(new NativeCustomActionSpecs { InheritInstallLocation = true }, _dll);
+
+        Assert.Equal(NativeCustomActions.BinaryName, Assert.Single(plan.Find("Binary")!.Rows)[0]);
+        var action = Assert.Single(plan.Find("CustomAction")!.Rows);
+        Assert.Equal(new object?[] { NativeCustomActions.InheritInstallDirAction, NativeCustomActions.TypeImmediate, NativeCustomActions.BinaryName, NativeCustomActions.InheritInstallDirExport, null }, action);
+        foreach (var table in new[] { "InstallExecuteSequence", "InstallUISequence" })
+        {
+            var row = Assert.Single(plan.Find(table)!.Rows);
+            Assert.Equal(new object?[] { NativeCustomActions.InheritInstallDirAction, NativeCustomActions.InheritInstallDirCondition, NativeCustomActions.InheritInstallDirSequence }, row);
+        }
+
+        Assert.Equal("INSTALLO_OLDER_FOUND AND NOT INSTALLDIR AND NOT Installed", NativeCustomActions.InheritInstallDirCondition);
+        Assert.DoesNotContain(plan.Tables, t => t.IsCustomTable);
+    }
+
+    [Fact]
+    public void InheritInstallLocationRunsAfterFindRelatedProductsAndBeforeCostingAndSharesTheBinaryRow()
+    {
+        var specs = AllFeatures() with { InheritInstallLocation = true };
+        var plan = NativeCustomActions.Build(specs, _dll);
+
+        Assert.Single(plan.Find("Binary")!.Rows);
+        Assert.Contains(plan.Find("CustomAction")!.Rows, r => (string)r[0]! == NativeCustomActions.InheritInstallDirAction);
+        Assert.InRange(NativeCustomActions.InheritInstallDirSequence, 26, 49); // FindRelatedProducts is 25, AppSearch 50, CostInitialize 800
+        Assert.Contains(NativeCustomActions.InheritInstallDirExport, NativeCustomActions.ExportedFunctionNames);
+        Assert.Contains(plan.Find("InstallExecuteSequence")!.Rows, r => (string)r[0]! == NativeCustomActions.CommitAction);
+    }
+
+    [Fact]
+    public void NoInheritActionByDefault()
+    {
+        var plan = NativeCustomActions.Build(AllFeatures(), _dll);
+
+        Assert.Null(plan.Find("InstallUISequence"));
+        Assert.DoesNotContain(plan.Find("CustomAction")!.Rows, r => (string)r[0]! == NativeCustomActions.InheritInstallDirAction);
+    }
+
+    [Fact]
     public void ProducesBinaryRowForTheDll()
     {
         var plan = NativeCustomActions.Build(AllFeatures(), _dll);
@@ -175,8 +215,31 @@ public sealed class NativeCustomActionsTests : IDisposable
 
         var row = Assert.Single(plan.Find("InstalloFirewall")!.Rows);
         Assert.Equal(
-            new object?[] { "Fw1", "Comp", "Acme agent", "d", "[#A]", "443", "UDP", "Out", "Block", "Public", "LocalSubnet" },
+            new object?[] { "Fw1", "Comp", "Acme agent", "d", "[#A]", "443", "UDP", "Out", "Block", "Public", "LocalSubnet", null, null, null, "All", "No" },
             row);
+    }
+
+    [Fact]
+    public void FirewallRowCarriesIcmpServiceScopeAndEdgeSettings()
+    {
+        var icmp = new FirewallRuleSpec("Fw1", "Comp", "ping", Protocol: FirewallProtocol.IcmpV6, IcmpTypes: "128:*", InterfaceTypes: "Lan,Wireless");
+        var service = new FirewallRuleSpec("Fw2", "Comp", "svc", Port: "443", Service: "AcmeSvc", LocalAddresses: "[LOCAL_NET]", EdgeTraversal: true);
+
+        var rows = NativeCustomActions.Build(new NativeCustomActionSpecs { FirewallRules = [icmp, service] }, _dll).Find("InstalloFirewall")!.Rows;
+
+        Assert.Equal(new object?[] { "ICMPv6", "128:*", null, null, "Lan,Wireless", "No" }, new[] { rows[0][6], rows[0][11], rows[0][12], rows[0][13], rows[0][14], rows[0][15] });
+        Assert.Equal(new object?[] { "TCP", null, "AcmeSvc", "[LOCAL_NET]", "All", "Yes" }, new[] { rows[1][6], rows[1][11], rows[1][12], rows[1][13], rows[1][14], rows[1][15] });
+    }
+
+    [Theory]
+    [InlineData(FirewallProtocol.Any, "80", null, false, true)]
+    [InlineData(FirewallProtocol.IcmpV4, "80", null, false, true)]
+    [InlineData(FirewallProtocol.Tcp, "80", "8:*", false, true)]
+    [InlineData(FirewallProtocol.Tcp, "80", null, true, false)]
+    public void InvalidFirewallCombinationsAreRefused(FirewallProtocol protocol, string port, string? icmpTypes, bool edge, bool allow)
+    {
+        var spec = new FirewallRuleSpec("Fw1", "Comp", "r", Port: port, Protocol: protocol, Allow: allow, IcmpTypes: icmpTypes, EdgeTraversal: edge);
+        Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs { FirewallRules = [spec] }, _dll));
     }
 
     [Fact]
@@ -215,8 +278,26 @@ public sealed class NativeCustomActionsTests : IDisposable
 
         var plan = NativeCustomActions.Build(specs, _dll);
 
-        Assert.Equal(new object?[] { "J", "C", "f.json", "/a/b", "5", "Number" }, Assert.Single(plan.Find("InstalloJsonEdit")!.Rows));
-        Assert.Equal(new object?[] { "X", "C", "f.xml", "//a:b", "v", "a=urn:x" }, Assert.Single(plan.Find("InstalloXmlEdit")!.Rows));
+        Assert.Equal(new object?[] { "J", "C", "f.json", "/a/b", "5", "Number", "Set" }, Assert.Single(plan.Find("InstalloJsonEdit")!.Rows));
+        Assert.Equal(new object?[] { "X", "C", "f.xml", "//a:b", "v", "a=urn:x", "Set" }, Assert.Single(plan.Find("InstalloXmlEdit")!.Rows));
+    }
+
+    [Fact]
+    public void Edit_actions_reach_the_rows_and_unknown_ones_are_refused()
+    {
+        var plan = NativeCustomActions.Build(new NativeCustomActionSpecs
+        {
+            JsonEdits = [new JsonEditSpec("J", "C", "f.json", "/a", "x", Action: "Add")],
+            XmlEdits = [new XmlEditSpec("X", "C", "f.xml", "/a/@b", "", Action: "Remove")],
+        }, _dll);
+        Assert.Equal("Add", Assert.Single(plan.Find("InstalloJsonEdit")!.Rows)[6]);
+        Assert.Equal("Remove", Assert.Single(plan.Find("InstalloXmlEdit")!.Rows)[6]);
+
+        var e = Assert.Throws<ArgumentException>(() => NativeCustomActions.Build(new NativeCustomActionSpecs
+        {
+            XmlEdits = [new XmlEditSpec("X", "C", "f.xml", "/a", "", Action: "Merge")],
+        }, _dll));
+        Assert.Contains("Merge", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -43,6 +43,12 @@ public static partial class NamedReferences
     [GeneratedRegex(@"\$\{\s*text:\s*([^}\s]*)\s*\}", RegexOptions.CultureInvariant)]
     private static partial Regex TextPattern();
 
+    [GeneratedRegex(@"^\s*\$\{\s*asset:\s*[^}\s]+\s*\}\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex SingleAssetPattern();
+
+    /// <summary>True when <paramref name="text"/> is exactly one <c>${asset:name}</c> reference and nothing else (the form that means "a file carried in the installer").</summary>
+    public static bool IsSingleAssetReference(string? text) => text is not null && text.Contains("${", StringComparison.Ordinal) && SingleAssetPattern().IsMatch(text);
+
     /// <summary>The reference text for a key, for example <c>${text:greeting}</c>.</summary>
     public static string Text(string key) => "${text:" + key + "}";
 

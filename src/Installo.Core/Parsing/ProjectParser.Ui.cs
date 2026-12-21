@@ -32,8 +32,28 @@ public static partial class ProjectParser
             accent = null;
         }
 
-        return ctx.At(new UiSpec(style, logo, map.String("launchAfterInstall"), ReadScreens(ctx, map.Map("screens"), fieldIds))
+        // launchAfterInstall: a path (short form) or { path, checked, text, when }
+        string? launchPath;
+        var launchChecked = true;
+        string? launchText = null, launchWhen = null;
+        if (map.Get("launchAfterInstall") is YamlMappingNode launchNode)
         {
+            var launch = new MapReader(ctx, launchNode, "ui.launchAfterInstall", "path", "checked", "text", "when");
+            launchPath = launch.String("path", required: true);
+            launchChecked = launch.Bool("checked", true);
+            launchText = launch.String("text");
+            launchWhen = ReadPageCondition(ctx, launch, "when");
+        }
+        else
+        {
+            launchPath = map.String("launchAfterInstall");
+        }
+
+        return ctx.At(new UiSpec(style, logo, launchPath, ReadScreens(ctx, map.Map("screens"), fieldIds))
+        {
+            LaunchChecked = launchChecked,
+            LaunchText = launchText,
+            LaunchWhen = launchWhen,
             Accent = accent,
             Languages = ReadUiLanguages(ctx, map),
             Strings = ReadUiStrings(ctx, map),

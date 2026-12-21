@@ -9,15 +9,16 @@ export const useStyles = makeStyles({
   root: {
     position: "absolute",
     top: 0,
-    left: 0,
+    // The physical side (left: 0, the scaling origin) is inline in InstallerReplica: Griffel turns left into right when the Studio is right to left.
     width: "640px",
     height: "512px",
-    transformOrigin: "top left",
     backgroundColor: "var(--ir-bg)",
     color: "var(--ir-text)",
     fontFamily: FONT,
     fontSize: "14px",
     lineHeight: 1.35,
+    // The FluentProvider around the Studio sets text-align left or right for the Studio language and it is inherited: the window reads its own direction.
+    textAlign: "start",
     overflow: "hidden",
     "& *": { boxSizing: "border-box" },
     "& p": { margin: 0 },
@@ -36,7 +37,7 @@ export const useStyles = makeStyles({
     backgroundColor: "var(--ir-bg)",
     borderBottom: "1px solid var(--ir-footer-line)",
   },
-  titleIcon: { width: "16px", height: "16px", borderRadius: "4px", backgroundColor: "var(--ir-accent)", flexShrink: 0 },
+  titleIcon: { width: "16px", height: "16px", objectFit: "contain", flexShrink: 0 },
   titleText: { flexGrow: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   titleGlyphs: { display: "flex", gap: "18px", color: "var(--ir-text-dim)", fontSize: "11px", paddingInline: "6px" },
   client: { position: "absolute", top: "32px", insetInlineStart: 0, width: "640px", height: "480px", overflow: "hidden", backgroundColor: "var(--ir-bg)" },
@@ -66,6 +67,10 @@ export const useStyles = makeStyles({
   card: { position: "absolute", insetInlineStart: "24px", top: "96px", width: "592px", height: "304px", borderRadius: "8px", backgroundColor: "var(--ir-card)", border: "1px solid var(--ir-card-border)" },
   cardPlain: { border: "none" },
   host: { position: "absolute", insetInlineStart: "26px", top: "98px", width: "588px", height: "300px", overflowY: "auto", overflowX: "hidden", paddingTop: "12px", paddingBottom: "12px", paddingInlineStart: "14px" },
+  // The welcome screen: one column (the hero parts and the blocks, then the manufacturer line) that never overlaps; the flow area takes what is left and scrolls.
+  flowCol: { display: "flex", flexDirection: "column", minHeight: 0 },
+  flowHost: { flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden" },
+  flowInner: { display: "flex", flexDirection: "column", gap: "8px", width: "100%" },
   hostInner: { width: "540px", display: "flex", flexDirection: "column", gap: "8px" },
   // blocks
   block: { minWidth: 0 },
@@ -91,6 +96,7 @@ export const useStyles = makeStyles({
     color: "var(--ir-text-dim)",
     fontSize: "12px",
   },
+  ghostPart: { display: "flex", alignItems: "center", minHeight: "28px", paddingInline: "10px", borderRadius: "6px", border: "1px dashed var(--ir-ctrl-border)", color: "var(--ir-text-dim)", fontSize: "12px" },
   img: { display: "block", maxWidth: "100%", objectFit: "contain" },
   // fields
   label: { height: "20px", lineHeight: "20px", fontSize: "13px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
@@ -140,4 +146,19 @@ export const useStyles = makeStyles({
   logoSquare: { position: "absolute", width: "72px", height: "72px", borderRadius: "16px", backgroundColor: "var(--ir-accent)", color: "var(--ir-accent-text)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "36px", fontWeight: 600, fontFamily: DISPLAY },
   welcomeTitle: { fontFamily: DISPLAY, fontSize: "28px", fontWeight: 600, lineHeight: "38px" },
   mn: { textDecorationLine: "underline" },
+  // blocks of the contract: button, divider, callout, list, multiline edit box
+  blockBtn: { position: "relative", display: "inline-flex", minWidth: "88px", maxWidth: "100%", paddingInline: "16px", overflow: "hidden", textOverflow: "ellipsis" },
+  divider: { height: "1px", backgroundColor: "var(--ir-card-border)", marginBlock: "4px" },
+  callout: { display: "flex", alignItems: "flex-start", gap: "10px", padding: "10px 12px", borderRadius: "8px", border: "1px solid transparent", overflowWrap: "anywhere" },
+  calloutIcon: { flexShrink: 0, width: "16px", height: "16px", marginTop: "2px" },
+  calloutBody: { display: "flex", flexDirection: "column", gap: "2px", minWidth: 0, fontSize: "13px" },
+  calloutTitle: { fontWeight: 600 },
+  listRoot: { display: "flex", flexDirection: "column", gap: "4px", margin: 0, padding: 0, listStyleType: "none" },
+  listItem: { display: "flex", alignItems: "flex-start", gap: "8px", overflowWrap: "anywhere" },
+  listMarker: { flexShrink: 0, minWidth: "16px", textAlign: "center", color: "var(--ir-text-dim)" },
+  multiline: { height: "auto", alignItems: "flex-start", paddingBlock: "6px", whiteSpace: "pre-wrap" },
+  // appearance of the text of a whole block: what the block's own classes set gives way to the written size, weight and color
+  apSize: { "& *": { fontSize: "inherit !important" } },
+  apWeight: { "& *": { fontWeight: "inherit !important" } },
+  apColor: { "& *": { color: "inherit !important" } },
 });

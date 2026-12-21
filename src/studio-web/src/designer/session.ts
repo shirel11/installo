@@ -17,6 +17,14 @@ export interface Session {
   step: string;
   /** The selected element per screen. */
   selection: Map<string, string | null>;
+  /** The language the canvas shows, kept from one screen to the next. */
+  lang?: "en" | "he";
+  /** The flow the strip and the canvas preview: a new install or an upgrade. */
+  flowView?: "install" | "upgrade";
+  /** How the Experience screen shows the flow: the strip with the designer, or the flow board. */
+  boardMode?: "strip" | "board";
+  /** The flow the board draws (the board can also draw both). */
+  boardView?: "install" | "upgrade" | "both";
 }
 
 const sessions = new WeakMap<object, Session>();

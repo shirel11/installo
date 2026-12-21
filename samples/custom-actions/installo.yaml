@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Custom actions sample: a setter and three C# actions (two deferred, one immediate).
+# Build the C# project first: dotnet build actions -c Release. The target machine needs the .NET 8 runtime
+# (bundle.enabled: true adds it to setup.exe). See docs/custom-actions.md.
+schemaVersion: 1
+
+product:
+  name: Installo Custom Actions Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 8E1D4C62-7B3A-4F59-9C20-5A6B3E8D1F47
+
+platform: x64
+scope: perMachine
+
+files:
+  - source: app/
+
+customActions:
+  # Immediate setter: GREETING is formatted while the installer prepares.
+  - id: SetGreeting
+    setProperty: GREETING
+    value: "hello-[ProductVersion]"
+
+  # Immediate C# action: sets MANAGED_PROBE.
+  - id: ProbeRuntime
+    dotnet: actions\bin\Release\net8.0\Contoso.Setup.Actions.dll
+    entry: Contoso.Setup.Actions.Probe.Run
+    execute: immediate
+
+  # Deferred C# actions: write a file after the files are copied, delete it again on uninstall.
+  - id: WriteMarker
+    dotnet: actions\bin\Release\net8.0\Contoso.Setup.Actions.dll
+    entry: Contoso.Setup.Actions.Marker.Write
+    when: [install, repair]
+    data: "DIR=[INSTALLDIR];VERSION=[ProductVersion];PROBE=[MANAGED_PROBE]"
+  - id: RemoveMarker
+    dotnet: actions\bin\Release\net8.0\Contoso.Setup.Actions.dll
+    entry: Contoso.Setup.Actions.Marker.Remove
+    when: uninstall
+    data: "DIR=[INSTALLDIR]"
+
+registry:
+  - root: HKLM
+    key: Software\InstalloSamples\CustomActions
+    name: Greeting
+    value: "[GREETING]"
+  - root: HKLM
+    key: Software\InstalloSamples\CustomActions
+    name: Probe
+    value: "[MANAGED_PROBE]"
+
+expect:
+  - registry: HKLM\Software\InstalloSamples\CustomActions
+    name: Greeting
+    equals: hello-1.0.0
+  - registry: HKLM\Software\InstalloSamples\CustomActions
+    name: Probe
+    equals: "yes:Installo Custom Actions Demo"
+  - file: marker.txt

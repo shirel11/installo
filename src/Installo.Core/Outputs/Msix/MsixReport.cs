@@ -21,10 +21,6 @@ public static class MsixReport
                 list.Add(new Diagnostic(code, severity, message));
         }
 
-        Add(MsixCodes.Services, Severity.Warning, project.Services.Count > 0,
-            $"{project.Services.Count} Windows service(s) are not part of the MSIX. A packaged service needs the desktop6 service extension with elevated capabilities; add it by hand or keep the MSI for service installs.");
-        Add(MsixCodes.Registry, Severity.Warning, project.Registry.Count > 0,
-            $"{project.Registry.Count} registry value(s) are not written. An MSIX does not write HKLM, and registry content in a package needs a Registry.dat from the MSIX Packaging Tool. The app's own writes to HKCU at run time are virtualized.");
         Add(MsixCodes.Environment, Severity.Warning, project.Environment.Count > 0,
             $"{project.Environment.Count} environment variable change(s) are not applied. An MSIX cannot change the user or machine environment.");
         Add(MsixCodes.Scripts, Severity.Warning, project.Scripts.Count > 0,
@@ -35,12 +31,16 @@ public static class MsixReport
             $"{project.Certificates.Count} certificate(s) are not added to the certificate stores. Trust for a package comes from its signature only.");
         Add(MsixCodes.Fonts, Severity.Warning, project.Fonts.Count > 0,
             $"{project.Fonts.Count} font(s) are not installed. The files are in the package, but Windows does not register them for other programs.");
-        Add(MsixCodes.Com, Severity.Warning, !project.Com.IsEmpty,
-            "COM class, type library and interface registration is not part of the package. Declare the servers with the windows.comServer extension by hand.");
         Add(MsixCodes.Instrumentation, Severity.Warning, project.Instrumentation.EtwManifests.Count + project.Instrumentation.PerfCounters.Count > 0,
             "ETW providers and performance counters are not registered.");
-        Add(MsixCodes.Network, Severity.Warning, project.Firewall.Count + project.UrlReservations.Count > 0,
-            $"{project.Firewall.Count} firewall rule(s) and {project.UrlReservations.Count} URL reservation(s) are not created. An MSIX cannot change machine networking settings.");
+        Add(MsixCodes.Network, Severity.Warning, project.UrlReservations.Count > 0,
+            $"{project.UrlReservations.Count} URL reservation(s) are not created. An MSIX cannot change machine networking settings.");
+        Add(MsixCodes.Drivers, Severity.Warning, project.Drivers.Count > 0,
+            $"{project.Drivers.Count} device driver(s) are not installed. An MSIX cannot contain drivers; keep the MSI or ship the driver as its own package.");
+        Add(MsixCodes.Sql, Severity.Warning, !project.Sql.IsEmpty,
+            $"{project.Sql.Scripts.Count} SQL script(s) are not run. An MSIX has no install-time code; create the database from the application or a separate tool.");
+        Add(MsixCodes.CustomActions, Severity.Warning, project.Checks.Count + project.Steps.Count > 0,
+            $"{project.Checks.Count} check(s) and {project.Steps.Count} step(s) do not run. An MSIX has no custom actions; do the work in the application.");
         Add(MsixCodes.ScheduledTasks, Severity.Warning, project.ScheduledTasks.Count > 0,
             $"{project.ScheduledTasks.Count} scheduled task(s) are not created. Use a background task or startup task declared in the manifest instead.");
         Add(MsixCodes.Permissions, Severity.Warning, project.Permissions.Count > 0,

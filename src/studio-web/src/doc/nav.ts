@@ -4,11 +4,11 @@ import type { StringKey } from "../i18n";
 
 export type PageId =
   | "start" | "overview" | "product" | "values"
-  | "files" | "parts" | "shortcuts" | "filetypes"
+  | "files" | "parts" | "shortcuts" | "filetypes" | "steps"
   | "prerequisites" | "experience" | "texts"
   | "services" | "registry" | "firewall" | "tasks" | "permissions" | "scripts" | "drivers" | "upgrades" | "look"
-  | "iis" | "sql" | "com" | "misc" | "instances"
-  | "results" | "signing" | "outputs" | "updates" | "variables" | "tools" | "expect";
+  | "iis" | "sql" | "com" | "misc" | "instances" | "customActions"
+  | "results" | "signing" | "outputs" | "updates" | "variables" | "tools" | "expect" | "patches";
 
 export type GroupId = "overview" | "product" | "values" | "install" | "prerequisites" | "experience" | "system" | "distribute";
 
@@ -47,6 +47,7 @@ export const NAV: readonly NavGroup[] = [
       P("parts", "files", "nav.parts", { keys: ["features"], intro: "page.parts.intro" }),
       P("shortcuts", "shortcuts", "nav.shortcuts", { keys: ["shortcuts"] }),
       P("filetypes", "shortcuts", "nav.filetypes", { keys: ["fileAssociations", "protocols", "contextMenu"], intro: "page.filetypes.intro" }),
+      P("steps", "behavior", "nav.steps", { keys: ["steps", "checks"], intro: "page.steps.intro" }),
     ],
   },
   { id: "prerequisites", title: "nav.prerequisites", pages: [], page: P("prerequisites", "prerequisites", "nav.prerequisites", { keys: ["prerequisites", "bundle", "requirements"] }) },
@@ -65,6 +66,7 @@ export const NAV: readonly NavGroup[] = [
       P("upgrades", "behavior", "nav.upgrades", { keys: ["upgrade", "properties"], intro: "page.upgrades.intro" }),
       P("iis", "services", "nav.iis", { keys: ["iis"], advanced: true, intro: "page.iis.intro" }),
       P("sql", "behavior", "nav.sql", { keys: ["sql"], advanced: true, intro: "page.sql.intro" }),
+      P("customActions", "behavior", "nav.customActions", { keys: ["customActions"], advanced: true, intro: "page.customActions.intro" }),
       P("com", "services", "nav.com", { keys: ["com"], advanced: true, intro: "page.com.intro" }),
       P("misc", "behavior", "nav.misc", { keys: ["fonts", "certificates", "iniFiles", "eventLogs", "instrumentation"], advanced: true, intro: "page.misc.intro" }),
       P("instances", "behavior", "nav.instances", { keys: ["instances"], advanced: true, intro: "page.instances.intro" }),
@@ -81,6 +83,7 @@ export const NAV: readonly NavGroup[] = [
       P("variables", "build", "nav.variables", { keys: ["profiles"], intro: "page.variables.intro" }),
       P("tools", "publish", "nav.tools", { intro: "page.tools.intro" }),
       P("expect", "build", "nav.expect", { keys: ["expect"], advanced: true, intro: "page.expect.intro" }),
+      P("patches", "build", "nav.patches", { keys: ["patch", "transforms", "module"], advanced: true, intro: "page.patches.intro" }),
     ],
   },
 ];
@@ -150,7 +153,9 @@ export function pageOfCode(code: string | undefined): PageId | undefined {
     case 5:
       return "signing";
     case 6:
-      return rest >= 100 && rest < 200 ? "upgrades" : "outputs";
+      // 6150 to 6199 are transforms, 6200 to 6299 are patches.
+      if (rest >= 150 && rest < 300) return "patches";
+      return rest >= 100 && rest < 150 ? "upgrades" : "outputs";
     case 7:
       return "expect";
     case 8:

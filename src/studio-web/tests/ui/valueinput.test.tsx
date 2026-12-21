@@ -163,11 +163,13 @@ describe("ValueInput", () => {
     expect(host.calls.some((c) => c.method === "installo/references")).toBe(true);
   });
 
-  it("creates a text key from the typed text and puts the reference in the field", async () => {
+  it("makes the typed text translatable through the floating panel", async () => {
     const { store } = await setup("text", "Hello world");
     await userEvent.click(screen.getByRole("button", { name: "Insert a reference" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Create a text key from this text" }));
-    expect(screen.getByTestId("out")).toHaveTextContent("${text:hello.world}");
-    await waitFor(() => expect(store.getState().doc.get(["texts", "hello.world"])).toBe("Hello world"));
+    await userEvent.click(await screen.findByRole("button", { name: "Make this text translatable..." }));
+    expect(await screen.findByDisplayValue("hello_world")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save and insert" }));
+    expect(screen.getByTestId("out")).toHaveTextContent("${text:hello_world}");
+    await waitFor(() => expect(store.getState().doc.get(["texts", "hello_world"])).toBe("Hello world"));
   });
 });

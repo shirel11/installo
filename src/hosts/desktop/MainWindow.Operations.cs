@@ -89,6 +89,25 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>The status line after a build or test that the web UI started: "Built x.msi" or "Build failed (n errors)", never the last progress step.</summary>
+    private string StatusAfter(string method, JsonElement result)
+    {
+        bool ok = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("success", out JsonElement s) && s.ValueKind == JsonValueKind.True;
+        switch (method)
+        {
+            case "installo/build" when ok && result.TryGetProperty("msiPath", out JsonElement msi) && msi.GetString() is { Length: > 0 } msiPath:
+                _lastMsi = msiPath;
+                RevealButton.Visibility = Visibility.Visible;
+                return Loc.T("buildOk", Path.GetFileName(msiPath));
+            case "installo/build":
+                return Loc.T("buildFailed", ResultSummary.Summarize(result).Errors);
+            case "installo/test":
+                return ok ? Loc.T("testOk") : Loc.T("testFailed", string.Empty).TrimEnd();
+            default:
+                return Loc.T("ready");
+        }
+    }
+
     private async Task BuildAsync()
     {
         if (_doc is not { } d)
@@ -197,7 +216,7 @@ public partial class MainWindow
     {
         if (_lastMsi is { } msi && File.Exists(msi))
         {
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select," + msi }, UseShellExecute = false });
+            ExplorerLauncher.Select(msi);
         }
     }
 }

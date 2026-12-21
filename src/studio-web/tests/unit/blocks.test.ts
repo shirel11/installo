@@ -4,6 +4,7 @@ import { applyEdits, YamlDoc } from "../../src/doc/yamlDoc";
 import { insertBlock, moveBlock, removeBlock, resetScreen } from "../../src/screens/experience/blockEdits";
 import {
   SCREEN_PARTS,
+  allowsActions,
   allowsFields,
   containers,
   findNode,
@@ -123,9 +124,11 @@ describe("screen rules", () => {
     expect(SCREEN_PARTS.finish.optional).toEqual(["resultMessage", "launchApp"]);
   });
 
-  it("allows fields and actions only on welcome, license, folder, ready and custom pages", () => {
-    expect(["welcome", "license", "folder", "ready", "custom"].every((s) => allowsFields(s as never))).toBe(true);
-    expect(["progress", "finish", "maint", "fail", "cancel"].some((s) => allowsFields(s as never))).toBe(false);
+  it("allows fields on every screen but progress, and actions only on welcome, license, folder, ready and custom pages", () => {
+    expect(["welcome", "license", "folder", "ready", "maint", "finish", "fail", "cancel", "custom"].every((s) => allowsFields(s as never))).toBe(true);
+    expect(allowsFields("progress")).toBe(false);
+    expect(["welcome", "license", "folder", "ready", "custom"].every((s) => allowsActions(s as never))).toBe(true);
+    expect(["progress", "finish", "maint", "fail", "cancel"].some((s) => allowsActions(s as never))).toBe(false);
   });
 
   it("marks required parts and lists the parts not used yet", () => {
@@ -137,13 +140,16 @@ describe("screen rules", () => {
 
   it("offers the short palette in simple mode and everything the screen allows in advanced mode", () => {
     const m = screen(BASE, "welcome");
-    expect(paletteFor(m, false).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "group", "columns", "spacer"]);
-    expect(paletteFor(m, true).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "group", "columns", "spacer", "link", "field-path", "field-password", "columns-3"]);
+    expect(paletteFor(m, false).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "block-button", "callout", "list", "divider", "group", "columns", "spacer"]);
+    expect(paletteFor(m, true).map((p) => p.id)).toEqual(["text", "heading", "field-text", "field-checkbox", "field-choice", "image", "action", "block-button", "callout", "list", "divider", "group", "columns", "spacer", "link", "field-path", "field-password", "field-multiline", "columns-3"]);
     // A part appears once it is free: after the layout drops it.
     const noNotice = screen(`${BASE}ui:\n  screens:\n    welcome:\n      blocks:\n        - text: Hi\n`, "welcome");
     expect(paletteFor(noNotice, true).at(-1)?.id).toBe("part-upgradeNotice");
-    // No fields or actions on the progress screen.
-    expect(paletteFor(screen(BASE, "progress"), true).map((p) => p.id)).toEqual(["text", "heading", "image", "group", "columns", "spacer", "link", "columns-3"]);
+    // The tools stay on a screen that refuses them, disabled with the reason: no inputs and no test buttons on progress, inputs but no test buttons on finish.
+    const disabled = (name: "progress" | "finish") => Object.fromEntries(paletteFor(screen(BASE, name), true).filter((p) => p.disabled).map((p) => [p.id, p.disabled]));
+    expect(disabled("progress")).toEqual({ "field-text": "field", "field-checkbox": "field", "field-choice": "field", action: "action", "block-button": "button", "field-path": "field", "field-password": "field", "field-multiline": "field" });
+    expect(disabled("finish")).toEqual({ action: "action" });
+    expect(paletteFor(screen(BASE, "welcome"), true).some((p) => p.disabled)).toBe(false);
   });
 
   it("refuses placements the parser would refuse", () => {
@@ -161,6 +167,11 @@ describe("screen rules", () => {
     expect(col1).toBeDefined();
     const s = screen(BASE, "progress");
     expect(whyNot(s, { kind: "field" }, containers(s)[0]!)).toBe("field");
+    expect(whyNot(s, { kind: "action" }, containers(s)[0]!)).toBe("action");
+    // Inputs fit the finish screen, test buttons do not.
+    const fin = screen(BASE, "finish");
+    expect(whyNot(fin, { kind: "field" }, containers(fin)[0]!)).toBeUndefined();
+    expect(whyNot(fin, { kind: "action" }, containers(fin)[0]!)).toBe("action");
     expect(whyNot(s, { kind: "part", part: "progressBar" }, containers(s)[0]!)).toBe("part");
   });
 
@@ -307,5 +318,83 @@ describe("block edits", () => {
     const m = page(BLOCKS_PAGE);
     expect(findNode(m, "pages.0.blocks.2.blocks.1")?.field?.id).toBe("DB_PASS");
     expect(keys(m)).toContain("pages.0.blocks.1.columns.0.0");
+  });
+});
+
+describe("the welcome hero is part of the flow", () => {
+  const W = (blocks: string) => `${BASE}ui:\n  screens:\n    welcome:\n      blocks:\n${blocks}`;
+
+  it("has the four hero parts first in the default layout", () => {
+    const m = screen(BASE, "welcome");
+    expect(m.implicitHead).toBe(false);
+    expect(m.nodes.map((n) => n.part)).toEqual(["logo", "title", "subtitle", "hint", "upgradeNotice"]);
+    expect(SCREEN_PARTS.welcome.optional).toEqual(["logo", "title", "subtitle", "hint", "upgradeNotice"]);
+    expect(m.nodes.every((n) => n.virtual)).toBe(true);
+  });
+
+  it("gives a list that names none of them the four first, and shifts the paths of the written blocks by four", () => {
+    const m = screen(W("        - text: One\n        - group: G\n          blocks:\n            - text: Inner\n"), "welcome");
+    expect(m.implicitHead).toBe(true);
+    expect(m.nodes.map((n) => n.part ?? n.kind)).toEqual(["logo", "title", "subtitle", "hint", "text", "group"]);
+    expect(m.nodes.slice(0, 4).every((n) => n.virtual && n.dataPath === undefined)).toBe(true);
+    // The path is where the block is once the parts are written; the data is where it is now.
+    expect(m.nodes[4]!.key).toBe("ui.screens.welcome.blocks.4");
+    expect(m.nodes[4]!.dataPath).toEqual(["ui", "screens", "welcome", "blocks", 0]);
+    expect(m.nodes[5]!.children[0]!.key).toBe("ui.screens.welcome.blocks.5.blocks.0");
+    expect(m.nodes[5]!.children[0]!.dataPath).toEqual(["ui", "screens", "welcome", "blocks", 1, "blocks", 0]);
+    expect(freeParts(m)).toEqual(["upgradeNotice"]);
+  });
+
+  it("does not add the four to a list that names one of them, also inside a group", () => {
+    const some = screen(W("        - part: title\n        - text: One\n"), "welcome");
+    expect(some.implicitHead).toBe(false);
+    expect(some.nodes.map((n) => n.part ?? n.kind)).toEqual(["title", "text"]);
+    expect(freeParts(some)).toEqual(["logo", "subtitle", "hint", "upgradeNotice"]);
+    expect(screen(W("        - group: G\n          blocks:\n            - part: hint\n"), "welcome").implicitHead).toBe(false);
+  });
+
+  it("writes the parts in front of the list when a block is dropped between them, with the right index", () => {
+    const text = W("        - text: One\n");
+    const m = screen(text, "welcome");
+    // Between the title (1) and the subtitle (2) of the implicit hero.
+    const out = result(text, insertBlock(m, { field: { id: "OPT", label: "Option", type: "checkbox" } }, { container: m.blocksPath, index: 2 }));
+    const list = new YamlDoc(out).get(["ui", "screens", "welcome", "blocks"]) as Record<string, unknown>[];
+    expect(list.map((b) => b.part ?? Object.keys(b)[0])).toEqual(["logo", "title", "field", "subtitle", "hint", "text"]);
+    expect(valid(out)).toEqual([]);
+    const after = screen(out, "welcome");
+    expect(after.implicitHead).toBe(false);
+    expect(after.nodes.map((n) => n.part ?? n.kind)).toEqual(["logo", "title", "field", "subtitle", "hint", "text"]);
+  });
+
+  it("moves a written block above the hero, and a hero part below a block", () => {
+    const text = W("        - text: One\n        - text: Two\n");
+    const m = screen(text, "welcome");
+    const up = result(text, moveBlock(m, m.nodes[5]!, { container: m.blocksPath, index: 0 }));
+    expect((new YamlDoc(up).get(["ui", "screens", "welcome", "blocks"]) as Record<string, unknown>[]).map((b) => b.part ?? b.text)).toEqual(["Two", "logo", "title", "subtitle", "hint", "One"]);
+    const down = result(text, moveBlock(m, m.nodes[0]!, { container: m.blocksPath, index: 5 }));
+    expect((new YamlDoc(down).get(["ui", "screens", "welcome", "blocks"]) as Record<string, unknown>[]).map((b) => b.part ?? b.text)).toEqual(["title", "subtitle", "hint", "One", "logo", "Two"]);
+    expect(valid(up)).toEqual([]);
+    expect(valid(down)).toEqual([]);
+  });
+
+  it("removes a hero part from the default layout and from the implicit one", () => {
+    const m = screen(BASE, "welcome");
+    const out = result(BASE, removeBlock(m, m.nodes[0]!));
+    expect((new YamlDoc(out).get(["ui", "screens", "welcome", "blocks"]) as { part: string }[]).map((b) => b.part)).toEqual(["title", "subtitle", "hint", "upgradeNotice"]);
+    const text = W("        - text: One\n");
+    const w = screen(text, "welcome");
+    const gone = result(text, removeBlock(w, w.nodes[3]!));
+    expect((new YamlDoc(gone).get(["ui", "screens", "welcome", "blocks"]) as Record<string, unknown>[]).map((b) => b.part ?? b.text)).toEqual(["logo", "title", "subtitle", "One"]);
+  });
+
+  it("offers a removed hero part in the simple palette, and the hero parts are not allowed on other screens", () => {
+    const m = screen(W("        - part: title\n"), "welcome");
+    const items = paletteFor(m, false).filter((p) => p.kind === "part");
+    expect(items.map((p) => p.part)).toEqual(["logo", "subtitle", "hint"]);
+    const f = screen(BASE, "finish");
+    expect(whyNot(f, { kind: "part", part: "logo" }, containers(f)[0]!)).toBe("part");
+    expect(whyNot(m, { kind: "part", part: "logo" }, containers(m)[0]!)).toBeUndefined();
+    // A hero part may not be used twice.
+    expect(whyNot(m, { kind: "part", part: "title" }, containers(m)[0]!)).toBe("part");
   });
 });

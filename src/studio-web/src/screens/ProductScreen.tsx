@@ -8,6 +8,7 @@ import { FieldShell, SelectField, TextField, useDraft } from "../components/fiel
 import type { Option } from "../components/fields";
 import { useStore, useStudio, useT } from "../state/context";
 import { newGuid } from "./guid";
+import { ProgramVersion } from "./product/ProgramVersion";
 
 const useStyles = makeStyles({
   cards: { display: "flex", flexDirection: "column", gap: space.s3, width: "100%" },
@@ -36,7 +37,7 @@ const LANGUAGES: Option[] = [
 ];
 
 /** A path field with a "Browse" button that asks the host for a file. */
-function PickPathField({ path, label, helpKey, image }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license"; /** Show the picked image as a preview. */ image?: boolean }) {
+function PickPathField({ path, label, helpKey, image, accept }: { path: ["product", string]; label: string; helpKey?: "help.product.icon" | "help.product.license"; /** Show the picked image as a preview. */ image?: boolean; /** Extensions the picker offers (without the dot). */ accept?: readonly string[] }) {
   const store = useStore();
   const t = useT();
   const styles = useStyles();
@@ -55,7 +56,7 @@ function PickPathField({ path, label, helpKey, image }: { path: ["product", stri
             appearance="subtle"
             icon={<FolderOpen16Regular />}
             aria-label={t("common.browseFor", { name: label })}
-            onClick={() => store.client.pickFiles("file", false).then((r) => r[0] && d.setNow(r[0]))}
+            onClick={() => store.client.pickFiles("file", false, accept).then((r) => r[0] && d.setNow(r[0]))}
           />
         }
       />
@@ -138,6 +139,7 @@ function VersionField() {
           <Input value={d.draft} dir="ltr" onChange={(_, v) => d.onChange(v.value)} onBlur={d.onBlur} />
         </FieldShell>
       )}
+      {fromExe ? <ProgramVersion /> : null}
       <Switch label={t("product.fromExe")} checked={fromExe} onChange={(_, v) => d.setNow(v.checked ? FROM_EXE : "1.0.0")} />
     </div>
   );
@@ -202,7 +204,7 @@ export function ProductScreen() {
       </Section>
       <Section title={t("product.lookTitle")}>
         <Grid>
-          <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" image />
+          <PickPathField path={["product", "icon"]} label={t("product.icon")} helpKey="help.product.icon" image accept={["ico"]} />
           <PickPathField path={["product", "license"]} label={t("product.license")} helpKey="help.product.license" />
         </Grid>
       </Section>

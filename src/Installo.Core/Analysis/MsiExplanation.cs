@@ -154,6 +154,12 @@ public sealed record MsiExplanation
     public IReadOnlyList<ExplainedServiceControl> ServicesControlled { get; init; } = [];
     /// <summary>Registry writes by hive.</summary>
     public ExplainedRegistry Registry { get; init; } = new(0, new Dictionary<string, int>());
+    /// <summary>The validations of the package (the <c>checks</c> of the YAML), one text per check, in the order they run.</summary>
+    public IReadOnlyList<string> Checks { get; init; } = [];
+
+    /// <summary>The steps of the package (the <c>steps</c> of the YAML), one text per step, in the order they run.</summary>
+    public IReadOnlyList<string> Steps { get; init; } = [];
+
     /// <summary>Environment variable changes.</summary>
     public IReadOnlyList<ExplainedEnvironment> Environment { get; init; } = [];
     /// <summary>Custom actions, highest risk first.</summary>

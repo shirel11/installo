@@ -61,7 +61,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>Installo.CustomActions.def</ModuleDefinitionFile>
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
-      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;odbc32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>msi.lib;ole32.lib;oleaut32.lib;shell32.lib;advapi32.lib;uuid.lib;crypt32.lib;ncrypt.lib;odbc32.lib;ws2_32.lib;wtsapi32.lib;userenv.lib;winhttp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Link Condition="'$(Configuration)'=='Release'">
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
@@ -69,17 +69,23 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\Shared\CheckEngine.cpp" />
     <ClCompile Include="certificate.cpp" />
+    <ClCompile Include="checks.cpp" />
     <ClCompile Include="common.cpp" />
+    <ClCompile Include="driver.cpp" />
     <ClCompile Include="exports.cpp" />
     <ClCompile Include="firewall.cpp" />
     <ClCompile Include="iis.cpp" />
+    <ClCompile Include="installdir.cpp" />
     <ClCompile Include="jsonedit.cpp" />
+    <ClCompile Include="managed.cpp" />
     <ClCompile Include="propstore.cpp" />
     <ClCompile Include="safefile.cpp" />
     <ClCompile Include="scheduledtask.cpp" />
     <ClCompile Include="serviceright.cpp" />
     <ClCompile Include="sql.cpp" />
+    <ClCompile Include="steps.cpp" />
     <ClCompile Include="urlacl.cpp" />
     <ClCompile Include="xmledit.cpp" />
   </ItemGroup>
@@ -87,6 +93,7 @@
     <ClInclude Include="certificate.h" />
     <ClInclude Include="com.h" />
     <ClInclude Include="common.h" />
+    <ClInclude Include="managed.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Installo.CustomActions.def" />

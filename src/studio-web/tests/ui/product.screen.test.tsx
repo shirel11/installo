@@ -39,4 +39,24 @@ describe("Product page", () => {
     await act(async () => h.store.navigate("product"));
     await waitFor(() => expect(document.querySelector('img[src="data:image/png;base64,AAAA"]')).not.toBeNull());
   });
+
+  it("shows the version detected in the program, and clear messages when there is none or no file", async () => {
+    const calls: string[] = [];
+    let answer: unknown = { exists: true, version: "3.1.4.0", source: "ProductVersion", file: "C:\\x\\bin\\App.exe" };
+    const h = await renderWithStub(
+      PROJECT("files:\n  - bin/App.exe\n").replace("version: 1.0.0", "version: from-assembly"),
+      { "installo/detectVersion": (p) => (calls.push(String(p.path)), answer) },
+    );
+    await act(async () => h.store.navigate("product"));
+    expect(await screen.findByText("3.1.4.0")).toBeInTheDocument();
+    expect(screen.getByText(/product version/)).toBeInTheDocument();
+    expect(calls[0]).toBe("bin/App.exe");
+    answer = { exists: true, version: null, source: null, file: "x" };
+    await userEvent.click(screen.getByRole("button", { name: "Read the version again" }));
+    expect(await screen.findByText(/has no version information/)).toBeInTheDocument();
+    answer = { exists: false, version: null, source: null, file: null };
+    await act(async () => h.store.navigate("overview"));
+    await act(async () => h.store.navigate("product"));
+    expect(await screen.findByText(/does not exist yet/)).toBeInTheDocument();
+  });
 });

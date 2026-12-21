@@ -9,11 +9,12 @@ import { composeEdits } from "../doc/yamlDoc";
 import { useStore, useStudio, useT } from "../state/context";
 import type { RefType } from "../state/references";
 import { ACTION_KINDS, BUTTON_SIDES, BUTTON_STYLES, actionKindOf, validButtonId, whyNotHide, type ActionKind, type ButtonItem } from "../screens/experience/buttons";
-import { readPages } from "../screens/experience/flow";
+import { gotoScreens } from "../screens/experience/actions";
 import { TranslateNote } from "./LangField";
 import { PropertyAdvanced } from "./propertyAdvanced";
 import { wholeKey } from "./textKeys";
 import { useController } from "./useController";
+import { WhenField } from "./WhenField";
 
 const useStyles = makeStyles({
   head: { display: "flex", flexDirection: "column", gap: "2px" },
@@ -94,7 +95,7 @@ const START_ACTION: Partial<Record<ActionKind, string>> = { open: "https://examp
  * The one required value of an action (the program to run, the text to copy, the address to open). It is only written when it has a value: an empty
  * one would be an invalid document, so the field keeps its text on the screen, says it is required, and the button stays as it is meanwhile.
  */
-function ActionValue({ path, label, value, requiredText, ltr = true, refType, placeholder, helpKey, onCommit }: { path: (string | number)[]; label: string; value: string; requiredText: string; ltr?: boolean; refType: RefType; placeholder?: string; helpKey?: "designer.help.linkUrl"; onCommit(value: string): void }) {
+export function ActionValue({ path, label, value, requiredText, ltr = true, refType, placeholder, helpKey, onCommit }: { path: (string | number)[]; label: string; value: string; requiredText: string; ltr?: boolean; refType: RefType; placeholder?: string; helpKey?: "designer.help.linkUrl"; onCommit(value: string): void }) {
   const [draft, setDraft] = useState(value);
   const [touched, setTouched] = useState(false);
   const dirty = useRef(false);
@@ -146,8 +147,7 @@ function ActionEditor({ item }: { item: ButtonItem }) {
   const a = doc.get(base);
   const action = a !== null && typeof a === "object" && !Array.isArray(a) ? (a as Record<string, unknown>) : {};
   const stored = (k: ActionKind) => (pending === null && docKind === k ? str(action[k]) : "");
-  const pages = readPages(project.raw).map((p) => p.id).filter((x) => x !== "");
-  const screens = [...pages, "welcome", "license", "folder", "features", "ready"];
+  const screens = gotoScreens(project.raw);
   /** Writes the value of an action kind; another kind than the one in the document takes its place (the old key is taken out first, so the YAML stays in block style). */
   const write = (k: ActionKind, value: string) => {
     if (docKind === k && pending === null) store.setField([...base, k], value);
@@ -276,7 +276,7 @@ export function ButtonProperties({ item }: { item: ButtonItem }) {
           <PropertyAdvanced>
             <TextField path={[...item.path, "id"]} label={t("designer.button.id")} ltr required />
             {item.id !== "" && !validButtonId(item.id) && <p className={styles.note}>{t("issue.pattern.id")}</p>}
-            <TextField path={[...item.path, "when"]} label={t("designer.button.when")} helpKey="designer.help.when" ltr />
+            <WhenField path={[...item.path, "when"]} label={t("designer.button.when")} helpKey="designer.help.when" />
           </PropertyAdvanced>
         </>
       )}

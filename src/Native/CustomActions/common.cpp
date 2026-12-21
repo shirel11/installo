@@ -83,7 +83,7 @@ std::wstring FormatField(MSIHANDLE h, const std::wstring& text) {
 enum class ColumnKind { Literal, Value, FileRef };
 
 ColumnKind KindOf(const std::wstring& column) {
-    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings", L"Server", L"Database", L"User"}) {
+    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"LocalAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings", L"Server", L"Database", L"User"}) {
         if (column == name) {
             return ColumnKind::Value;
         }
@@ -1267,5 +1267,15 @@ UINT Commit(MSIHANDLE h) {
 
     return ERROR_SUCCESS;
 }
+
+namespace internal {
+std::wstring NewToken() { return installo::NewToken(); }
+std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs) { return installo::BuildTemplate(h, raw, refs); }
+std::wstring FetchString(MSIHANDLE record, unsigned field) { return installo::FetchString(record, field); }
+std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) { return installo::AuthoredDefault(database, name); }
+void AppendCommitRecord(MSIHANDLE h, const Record& record) { installo::AppendCommitRecord(h, record); }
+std::wstring JournalDirectory() { return journal::JournalDirectory(); }
+void ProtectedDirectory(const std::wstring& path) { journal::CreateProtectedDirectory(path); }
+}  // namespace internal
 
 }  // namespace installo

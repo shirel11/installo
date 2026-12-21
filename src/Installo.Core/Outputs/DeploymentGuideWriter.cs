@@ -127,6 +127,20 @@ public static class DeploymentGuideWriter
         Section(sb, "Shortcuts", project.Shortcuts.Select(s =>
             $"`{s.Name}` in {s.Location} pointing to `{s.Target}`"));
 
+        var allChecks = project.Checks.Select(c => ("`" + (c.On ?? "ready") + "`", c))
+            .Concat(project.Pages.SelectMany(p => p.Fields.SelectMany(f => f.Checks.Select(c => ($"field `{f.Id}`", c))))).ToList();
+        if (allChecks.Count > 0)
+        {
+            Section(sb, "Checks (validation at Next and again when the install starts)", allChecks.Select(x =>
+                $"{x.Item1}: `{CheckSpec.KeyOf(x.c.Kind)}`{(x.c.Severity == CheckSeverity.Warning ? " (warning, the user may continue)" : "")}: {x.c.Message}"));
+        }
+
+        if (project.Steps.Count > 0)
+        {
+            Section(sb, "Steps (in the order they run)", project.Steps.OrderBy(s => s.At).Select(s =>
+                $"`{s.Id}` ({(s.At == StepStage.BeforeFiles ? "before the files" : s.At == StepStage.End ? "at the end" : "after the files")}, on {string.Join("/", s.On.Select(p => p.ToString().ToLowerInvariant()))}): {TrialStepText(s)}"));
+        }
+
         Line();
         Line("## Upgrade behavior");
         Line();
@@ -137,6 +151,11 @@ public static class DeploymentGuideWriter
         Line(project.Upgrade.AllowSameVersionUpgrade
             ? "- Installing the same version again is treated as an upgrade."
             : "- Installing the same version again is not treated as an upgrade; use repair instead.");
+        Line("- An upgrade installs into the folder of the installed version unless INSTALLDIR is given on the command line.");
+        if (project.Upgrade.Replace == UpgradeReplace.Changed)
+        {
+            Line("- An upgrade replaces only the files that changed: the new version is installed over the old one and the old product is removed afterwards.");
+        }
 
         Line();
         Line("## System requirements");
@@ -237,6 +256,8 @@ public static class DeploymentGuideWriter
             sb.Append("- ").Append(item).Append('\n');
         }
     }
+
+    private static string TrialStepText(StepSpec step) => Build.EmbeddedUi.TrialStep.Describe(step) + (step.Kind == StepKind.Delete ? " (cannot be undone)" : step.Owns ? " (removed again on uninstall, only what the setup created)" : "");
 
     private static string ScopeText(InstallScope scope) => scope switch
     {

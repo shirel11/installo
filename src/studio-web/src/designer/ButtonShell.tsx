@@ -155,7 +155,7 @@ export function ButtonBar({ item, sel, bounds, rtl }: { item: ButtonItem; sel: B
   const earlierIcon = rtl ? <ArrowRight16Regular /> : <ArrowLeft16Regular />;
   const laterIcon = rtl ? <ArrowLeft16Regular /> : <ArrowRight16Regular />;
   return (
-    <div ref={placed.ref} className={styles.bar} style={placed.style} role="toolbar" aria-label={t("designer.bar", { name })} data-designer-chrome="" data-designer-button-bar="">
+    <div ref={placed.ref} className={styles.bar} style={placed.style} dir={rtl ? "rtl" : "ltr"} role="toolbar" aria-label={t("designer.bar", { name })} data-designer-chrome="" data-designer-button-bar="">
       <span className={styles.handle} aria-hidden="true">
         <ReOrderDotsVertical16Regular />
       </span>

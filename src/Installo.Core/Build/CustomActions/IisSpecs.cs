@@ -14,16 +14,19 @@ public enum IisItemKind
 
     /// <summary>A virtual directory below the root application of a site.</summary>
     VDir,
+
+    /// <summary>One configuration setting at a site or application (<see cref="IisItemSpec.Section"/> and <see cref="IisItemSpec.Setting"/>).</summary>
+    Config,
 }
 
 /// <summary>One IIS object created on install and removed on uninstall (only when this product created it).</summary>
 /// <param name="Id">Row id.</param>
 /// <param name="Component">Component whose install state drives the object.</param>
 /// <param name="Kind">The kind of object.</param>
-/// <param name="Name">Pool name or site name (for an application or virtual directory: the site).</param>
+/// <param name="Name">Pool name or site name (for an application, virtual directory or setting: the site).</param>
 public sealed record IisItemSpec(string Id, string Component, IisItemKind Kind, string Name)
 {
-    /// <summary>Application or virtual directory: URL path such as <c>/acme</c>.</summary>
+    /// <summary>Application or virtual directory: URL path such as <c>/acme</c>. Setting: the application it applies to (null for the site).</summary>
     public string? Path { get; init; }
 
     /// <summary>Site, application, virtual directory: <c>[INSTALLDIR]folder</c> (expanded at install time, may use <c>[PROPERTY]</c>).</summary>
@@ -64,4 +67,27 @@ public sealed record IisItemSpec(string Id, string Component, IisItemKind Kind, 
 
     /// <summary>True: an existing object with that name is used as it is (and never removed). False: an existing one makes the install fail.</summary>
     public bool Reuse { get; init; }
+
+    /// <summary>Setting: the configuration section, for example <c>system.webServer/defaultDocument</c>.</summary>
+    public string? Section { get; init; }
+
+    /// <summary>
+    /// Setting: <c>set|element|attribute=value</c> or <c>add|element|item|end-or-first|key=value|...</c>, fields escaped with
+    /// <see cref="IisSettingText.Escape"/> (see iis.cpp).
+    /// </summary>
+    public string? Setting { get; init; }
+}
+
+/// <summary>Builds the Setting column of an IIS setting row.</summary>
+public static class IisSettingText
+{
+    /// <summary>Escapes one field: '%' and '|' become <c>%25</c> and <c>%7C</c>.</summary>
+    public static string Escape(string field) => field.Replace("%", "%25", StringComparison.Ordinal).Replace("|", "%7C", StringComparison.Ordinal);
+
+    /// <summary><c>set|element|attribute=value</c>.</summary>
+    public static string Set(string element, string attribute, string value) => string.Join('|', "set", Escape(element), Escape($"{attribute}={value}"));
+
+    /// <summary><c>add|element|item|end-or-first|key=value|...</c>; the first pair is the key of the item.</summary>
+    public static string Add(string element, string item, bool first, IEnumerable<(string Name, string Value)> values) =>
+        string.Join('|', new[] { "add", Escape(element), item, first ? "first" : "end" }.Concat(values.Select(v => Escape($"{v.Name}={v.Value}"))));
 }

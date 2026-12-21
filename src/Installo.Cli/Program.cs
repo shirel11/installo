@@ -21,6 +21,8 @@ public static class Program
           installo sign <file...> [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo test [<installo.yaml or msi>] [--baseline <old.msi>] [--keep-open] [--timeout <minutes>]
                          [--modify] [--rollback] [--property NAME=VALUE]... [--profile <name>] [--var name=value]...
+          installo try [<installo.yaml or folder>] [--mode install|upgrade] [--language <culture>] [--theme light|dark]
+                       [--profile <name>] [--var name=value]...
           installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
           installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...
           installo import wix|msi|inno|vdproj <input> [-o <installo.yaml>]
@@ -31,7 +33,10 @@ public static class Program
           installo explain <msi> [--format json]
           installo transform <product.msi> -o <custom.mst> [--set PROP=value]... [--disable-feature <f>] [--from <edited.msi>]
                              [--applies-to exact|family|any] [--no-ice]   |   transform show <mst> --msi <product.msi>
-          installo patch --baseline <v1.msi> --target <v1.1.msi> -o <update.msp> [--align-product-code] [--no-validate]   |   patch show <msp>
+                             |   transform <installo.yaml>   (builds the MSI and its 'transforms:')
+          installo patch --baseline <v1.msi> [--baseline <v1.0.1.msi>]... --target <v1.1.msi> -o <update.msp> [--align-product-code]
+                         [--family <name>] [--sequence <version>] [--no-supersede] [--no-validate]   |   patch show <msp>
+                         |   patch <installo.yaml>   (builds the MSI and its 'patch:')
           installo feed <msi> --url <https msi url> (--key-env <NAME> | --key-file <pem>) [--channel stable] [--product <n>] [--version <v>]
                         [--notes <text> | --notes-file <file>] [--minimum-version <v>] [--rollback] [-o <feed.json>]
           installo serve [--stdio]
@@ -131,6 +136,7 @@ public static class Program
             "outputs" => Commands.Outputs(ctx),
             "sign" => Commands.Sign(ctx),
             "test" => Commands.Test(ctx),
+            "try" => Commands.Try(ctx),
             "log" => Commands.Log(ctx),
             "doctor" => Commands.Doctor(ctx),
             "suggest" => Commands.Suggest(ctx),
@@ -215,11 +221,18 @@ public static class Program
                 flags["--modify"] = "modify";
                 flags["--rollback"] = "rollback";
                 break;
+            case "try":
+                AddProfileOptions(values);
+                values["--mode"] = "mode";
+                values["--language"] = "language";
+                values["--theme"] = "theme";
+                break;
             case "validate":
                 values["--cub"] = "cub";
                 values["--suppress"] = "suppress";
                 break;
             case "transform":
+                AddProfileOptions(values);
                 values["-o"] = "output";
                 values["--output"] = "output";
                 values["--set"] = "set";
@@ -240,6 +253,10 @@ public static class Program
                 values["--more-info-url"] = "more-info-url";
                 values["--classification"] = "classification";
                 values["--patchwiz"] = "patchwiz";
+                values["--family"] = "family";
+                values["--sequence"] = "sequence";
+                flags["--no-supersede"] = "no-supersede";
+                AddProfileOptions(values);
                 flags["--align-product-code"] = "align-product-code";
                 flags["--no-validate"] = "no-validate";
                 break;

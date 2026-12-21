@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <msiquery.h>
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -190,6 +191,12 @@ namespace firewall {
 UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
+// Pure helpers, exposed for the self test. ParseProtocol: TCP, UDP, Any, ICMPv4 (1) or ICMPv6 (58); fails otherwise.
+LONG ParseProtocol(const std::wstring& text);
+// "type:code" pairs separated by commas, type 0-255, code 0-255 or "*".
+bool IsValidIcmpTypes(const std::wstring& text);
+// "All" (also for empty) or a comma list of Lan, Wireless, RemoteAccess; fails otherwise.
+std::wstring InterfaceTypesText(const std::wstring& text);
 }  // namespace firewall
 namespace serviceright {
 UINT Schedule(MSIHANDLE h);
@@ -212,9 +219,17 @@ UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 // Sets a value in JSON text, preserving the rest of the text byte for byte. Exposed for tests.
 std::string SetValue(const std::string& text, const std::string& pointer, const std::string& valueType, const std::string& value);
+// set, ensure, add or remove (see jsonedit.cpp) on JSON text. created tells whether ensure created the value. Exposed for tests.
+std::string EditText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value,
+                     bool* created);
+// What uninstall does: removes an added array item, or the value an ensure edit created. Exposed for tests.
+std::string UndoText(const std::string& text, const std::string& pointer, const std::string& action, const std::string& valueType, const std::string& value);
 // Edits a file through a verified handle after saving its content to backup. Exposed for tests.
 void EditFile(const std::wstring& file, const std::wstring& pointer, const std::string& valueType, const std::string& value,
               const std::wstring& backup, bool requireProtectedFolder);
+// Same, with any text transformation (the file encoding is kept). The file is written only when the text changed.
+void EditFileText(const std::wstring& file, const std::wstring& backup, bool requireProtectedFolder,
+                  const std::function<std::string(const std::string&)>& edit);
 }  // namespace jsonedit
 namespace xmledit {
 UINT Schedule(MSIHANDLE h);
@@ -222,9 +237,19 @@ UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 // Sets the text of the nodes an XPath selects in XML bytes. Returns the number of nodes. Exposed for tests. Needs COM initialised.
 int EditBytes(const std::string& input, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces, std::string& output);
+// Set, Ensure, Add or Remove (see xmledit.cpp). Returns the number of changes (0: output is the input). created tells whether ensure created the
+// path. Exposed for tests. Needs COM initialised.
+int EditXml(const std::string& input, const std::wstring& action, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
+            std::string& output, bool* created);
+// What uninstall does: removes the added element, or what an ensure edit created. Exposed for tests. Needs COM initialised.
+int UndoBytes(const std::string& input, const std::wstring& action, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
+              std::string& output);
 // Edits a file through a verified handle after saving its content to backup. Exposed for tests.
 void EditFile(const std::wstring& file, const std::wstring& xpath, const std::wstring& value, const std::wstring& namespaces,
               const std::wstring& backup, bool requireProtectedFolder);
+// Same, with any edit: edit(input, output) returns the number of changes; with 0 the file is not written.
+void EditFileWith(const std::wstring& file, const std::wstring& backup, bool requireProtectedFolder,
+                  const std::function<int(const std::string&, std::string&)>& edit);
 }  // namespace xmledit
 namespace certificate {
 // Certificates in LocalMachine stores (deferred, no impersonation: runs as SYSTEM). See certificate.cpp.
@@ -259,17 +284,36 @@ std::vector<Binding> ParseBindings(const std::wstring& text);
 std::wstring BindingInformation(const Binding& binding);
 // Minutes as an IIS time span ("00:20:00", "1.05:00:00"). Exposed for tests.
 std::wstring TimeSpanFromMinutes(unsigned minutes);
-// Puts records in execution order: save record first, then pools, sites, applications, virtual directories (reversed for removals). Exposed for tests.
+// Puts records in execution order: save record first, then pools, sites, applications, virtual directories, settings (reversed for removals).
+// Exposed for tests.
 void OrderRecords(std::vector<Record>& records);
+// One setting of a Config row (Section and Setting columns, see iis.cpp).
+struct Setting {
+    std::wstring section;                                         // allowed configuration section
+    std::wstring op;                                              // set or add
+    std::wstring element;                                         // child element path below the section ("" is the section itself)
+    std::wstring itemName;                                        // add: element name of the new collection item (add or rule)
+    bool first = false;                                           // add: insert the item in front of the others
+    std::vector<std::pair<std::wstring, std::wstring>> values;    // set: one attribute; add: the key attribute first, then the others
+};
+// Parses and validates the Section and Setting columns. Exposed for tests.
+Setting ParseSetting(const std::wstring& section, const std::wstring& setting);
 }  // namespace iis
 namespace sql {
 // SQL Server scripts through ODBC (sql.cpp). Install and repair scripts run after InstallFiles, see sqlremove for uninstall scripts.
 UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
-// Splits a script into batches at lines that contain only GO (any case, surrounding white space allowed), like sqlcmd. A GO inside a block
-// comment, a string, a bracketed or a double quoted identifier is not a separator. Empty batches are dropped. Exposed for tests.
-std::vector<std::wstring> SplitBatches(const std::wstring& script);
+// One batch of a script and how often it runs ("GO 5" runs the batch before it five times).
+struct Batch {
+    std::wstring text;
+    unsigned count = 1;
+};
+// Splits a script into batches at lines that contain only GO or GO n (any case, surrounding white space allowed), like sqlcmd. A GO inside a block
+// comment, a string, a bracketed or a double quoted identifier is not a separator. Empty batches are dropped. Fails on GO 0. Exposed for tests.
+std::vector<Batch> SplitBatches(const std::wstring& script);
+// "[schema].[name]" of a version table ("name" or "schema.name", letters, digits and '_'; empty gives dbo.InstalloScriptVersions). Exposed for tests.
+std::wstring QuotedVersionTable(const std::wstring& table);
 // Text of a script file: UTF-8 or UTF-16 with a byte order mark, else UTF-8 when valid, else the ANSI code page. Exposed for tests.
 std::wstring DecodeScript(const std::string& bytes);
 // The preferred installed ODBC driver ("ODBC Driver 18 for SQL Server", then 17, then "SQL Server"), or an empty string. Exposed for tests.
@@ -280,7 +324,8 @@ std::wstring ConnectionString(const Record& record, const std::wstring& driver, 
 bool WhenIncludes(const std::wstring& when, const std::wstring& phase);
 // Drops items whose When does not include their Phase, puts the "save" record first and the items in Position order. Exposed for tests.
 std::vector<Record> FilterAndOrder(const std::vector<Record>& records);
-// Copy without the script text, the password and the generic "Password" key: this is what a rollback script may contain. Exposed for tests.
+// Copy without the script text and the generic "Password" key; the password ("Secret") stays only when the record has a rollback script
+// ("RollbackScript"), which needs it. This is what the rollback data may contain. Exposed for tests.
 std::vector<Record> StripForRollback(const std::vector<Record>& records);
 }  // namespace sql
 namespace sqlremove {
@@ -289,6 +334,52 @@ UINT Schedule(MSIHANDLE h);
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 }  // namespace sqlremove
+namespace driver {
+// Device driver packages (driver.cpp).
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+struct Options {
+    bool force = false;      // DIIRFLAG_FORCE_INF: install even when the package is not a better match than the current driver
+    bool stageOnly = false;  // only add the package to the Driver Store, do not install it on devices
+};
+// The Options column ("force,stageOnly", any case, blanks allowed). Fails on an unknown option. Exposed for tests.
+Options ParseOptions(const std::wstring& text);
+// The first "oem<digits>.inf" in a path or in pnputil output, in lower case, or an empty string. Exposed for tests.
+std::wstring PublishedName(const std::wstring& text);
+}  // namespace driver
+namespace installdir {
+// Major upgrade: proposes the install folder of the installed older version (sets INSTALLDIR). Never fails the install.
+UINT Inherit(MSIHANDLE h);
+// The valid product codes of a ';' separated list (the value of INSTALLO_OLDER_FOUND). Exposed for tests.
+std::vector<std::wstring> ProductCodes(const std::wstring& found);
+// The folder with a trailing backslash, or empty when it is not a usable absolute path (drive or UNC, no control or wildcard characters). Exposed for tests.
+std::wstring NormalizeLocation(const std::wstring& location);
+}  // namespace installdir
 UINT Commit(MSIHANDLE h);
+
+// Helpers of common.cpp that the step scheduler (steps.cpp) shares with the generic scheduler.
+namespace internal {
+std::wstring NewToken();
+std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs);
+std::wstring FetchString(MSIHANDLE record, unsigned field);
+std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name);
+void AppendCommitRecord(MSIHANDLE h, const Record& record);
+// The rollback journal folder (created with its protected DACL when missing) and any other folder that only administrators and SYSTEM may use.
+std::wstring JournalDirectory();
+void ProtectedDirectory(const std::wstring& path);
+}  // namespace internal
+
+// Steps (steps.cpp): scheduler per stage (before the files, after the files, end), execute and rollback.
+namespace steps {
+UINT ScheduleBefore(MSIHANDLE h);
+UINT ScheduleAfter(MSIHANDLE h);
+UINT ScheduleEnd(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+}  // namespace steps
+
+// Checks at install start (checks.cpp): immediate, runs the "checks" of the YAML with the shared check engine.
+UINT RunChecks(MSIHANDLE h);
 
 }  // namespace installo

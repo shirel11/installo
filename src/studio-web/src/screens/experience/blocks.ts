@@ -5,12 +5,16 @@ import { readField, type BuiltIn, type CustomPage, type PageFieldModel } from ".
 
 export type Path = (string | number)[];
 
-export type BlockKind = "text" | "field" | "image" | "link" | "action" | "group" | "columns" | "spacer" | "part";
+export type BlockKind = "text" | "field" | "image" | "link" | "action" | "group" | "columns" | "spacer" | "part" | "button" | "divider" | "callout" | "list";
 
 /** Kind keys in the order the reader tests them. A block map has exactly one. */
-export const BLOCK_KINDS: readonly BlockKind[] = ["text", "field", "image", "link", "action", "group", "columns", "spacer", "part"];
+export const BLOCK_KINDS: readonly BlockKind[] = ["text", "field", "image", "link", "action", "group", "columns", "spacer", "part", "button", "divider", "callout", "list"];
 
 export type PartName =
+  | "logo"
+  | "title"
+  | "subtitle"
+  | "hint"
   | "upgradeNotice"
   | "licenseText"
   | "licenseAccept"
@@ -26,6 +30,10 @@ export type PartName =
   | "logLink";
 
 export const PART_NAMES: readonly PartName[] = [
+  "logo",
+  "title",
+  "subtitle",
+  "hint",
   "upgradeNotice",
   "licenseText",
   "licenseAccept",
@@ -41,6 +49,10 @@ export const PART_NAMES: readonly PartName[] = [
   "logLink",
 ];
 
+/** The four lines of the welcome hero, in their built-in order. They are parts of the flow of `welcome` only (docs/ui-blocks.md, "The layout rule"). */
+export const HERO_PARTS: readonly PartName[] = ["logo", "title", "subtitle", "hint"];
+export const isHeroPart = (p: PartName | undefined): boolean => p !== undefined && HERO_PARTS.includes(p);
+
 export interface ScreenParts {
   required: readonly PartName[];
   optional: readonly PartName[];
@@ -50,7 +62,7 @@ export interface ScreenParts {
 
 /** The table "Standard screens" of docs/ui-blocks.md. */
 export const SCREEN_PARTS: Record<BuiltIn, ScreenParts> = {
-  welcome: { required: [], optional: ["upgradeNotice"], defaultLayout: ["upgradeNotice"] },
+  welcome: { required: [], optional: [...HERO_PARTS, "upgradeNotice"], defaultLayout: [...HERO_PARTS, "upgradeNotice"] },
   license: { required: ["licenseText", "licenseAccept"], optional: [], defaultLayout: ["licenseText", "licenseAccept"] },
   folder: { required: ["folderPicker"], optional: ["diskSpace"], defaultLayout: ["folderPicker"] },
   ready: { required: [], optional: ["summary"], defaultLayout: ["summary"] },
@@ -64,9 +76,27 @@ export const SCREEN_PARTS: Record<BuiltIn, ScreenParts> = {
 /** Screens that `hidden` applies to. */
 export const HIDEABLE: readonly BuiltIn[] = ["welcome", "folder", "ready"];
 
-/** Where `field` and `action` blocks are allowed: welcome, license, folder, ready and custom pages. */
+/** Where `field` blocks (input, checkbox, choice, path, password) are allowed: every screen but `progress` (INS1068). Setup is running there and nobody can type. */
 export function allowsFields(screen: BuiltIn | "custom"): boolean {
+  return screen !== "progress";
+}
+
+/** Where `action` blocks (test buttons that run before the install) are allowed: welcome, license, folder, ready and custom pages. */
+export function allowsActions(screen: BuiltIn | "custom"): boolean {
   return screen === "custom" || screen === "welcome" || screen === "license" || screen === "folder" || screen === "ready";
+}
+
+/** Where `button` blocks (they run click rules) are allowed: every screen but `progress`, as for fields. */
+export function allowsButtons(screen: BuiltIn | "custom"): boolean {
+  return screen !== "progress";
+}
+
+/** Why a block kind may not go onto a screen at all, or `undefined`. */
+export function whyKindNot(screen: BuiltIn | "custom", kind: BlockKind): "field" | "action" | "button" | undefined {
+  if (kind === "field" && !allowsFields(screen)) return "field";
+  if (kind === "button" && !allowsButtons(screen)) return "button";
+  if (kind === "action" && !allowsActions(screen)) return "action";
+  return undefined;
 }
 
 /** Longest chain of blocks inside blocks (a top-level block has depth 1). */
@@ -75,6 +105,9 @@ export const MAX_DEPTH = 4;
 export const SPACER_SIZES = ["small", "medium", "large"] as const;
 export const TEXT_STYLES = ["body", "heading", "note"] as const;
 export const IMAGE_ALIGNS = ["start", "center", "end"] as const;
+export const BUTTON_STYLES = ["default", "primary", "link"] as const;
+export const CALLOUT_KINDS = ["info", "success", "warning", "error"] as const;
+export const LIST_MARKERS = ["bullet", "number", "check"] as const;
 export const ACTION_RUNS = ["test-sql", "test-port", "test-http", "test-path"] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -154,6 +187,11 @@ export interface ScreenModel {
   buttonsPath: Path;
   /** The footer: the written `buttons:` list, or the default set (every item `virtual`). */
   buttons: ButtonItem[];
+  /**
+   * True for a `welcome` list that names none of `logo`, `title`, `subtitle`, `hint`: the native UI then draws all four first.
+   * They are the first four (virtual) nodes, and every other node has the path it will have once they are written (index + 4).
+   */
+  implicitHead: boolean;
 }
 
 /** Standard screens that draw their content on the bordered card by default (docs/ui-blocks.md, `card`). Custom pages always do. */
@@ -196,6 +234,14 @@ function summaryOf(kind: BlockKind, o: Record<string, unknown>, field: PageField
       return str(o.spacer);
     case "part":
       return str(o.part);
+    case "button":
+      return short(str(o.button));
+    case "divider":
+      return "";
+    case "callout":
+      return short(str(o.callout));
+    case "list":
+      return short(Array.isArray(o.list) && o.list.length > 0 ? str(o.list[0]) : "");
   }
 }
 
@@ -222,16 +268,22 @@ function readNode(item: unknown, path: Path, virtual: boolean, dataBase: Path | 
     children: [],
     columns: [],
   };
-  if (kind === "group") node.children = readBlockList(o.blocks, [...path, "blocks"], virtual);
-  if (kind === "columns") node.columns = (Array.isArray(o.columns) ? o.columns : []).map((c, i) => readBlockList(c, [...path, "columns", i], virtual));
+  // Below a node that sits at a shifted place (see `ScreenModel.implicitHead`) the data lives at the unshifted path.
+  const shifted = dataBase !== undefined;
+  if (kind === "group") node.children = readBlockList(o.blocks, [...path, "blocks"], virtual, 0, shifted ? [...dataBase, "blocks"] : undefined);
+  if (kind === "columns") node.columns = (Array.isArray(o.columns) ? o.columns : []).map((c, i) => readBlockList(c, [...path, "columns", i], virtual, 0, shifted ? [...dataBase, "columns", i] : undefined));
   return node;
 }
 
-/** Reads a `blocks:` list. Items that are not blocks are skipped (the schema reports them). */
-export function readBlockList(list: unknown, listPath: Path, virtual = false): BlockNode[] {
+/**
+ * Reads a `blocks:` list. Items that are not blocks are skipped (the schema reports them).
+ * `shift` puts every item that many places later in `path` (the list the document has once nodes are written in front of it); `dataList` is where the items really are.
+ */
+export function readBlockList(list: unknown, listPath: Path, virtual = false, shift = 0, dataList?: Path): BlockNode[] {
   const out: BlockNode[] = [];
+  const real = dataList ?? (shift > 0 ? listPath : undefined);
   (Array.isArray(list) ? list : []).forEach((item, i) => {
-    const n = readNode(item, [...listPath, i], virtual, undefined);
+    const n = readNode(item, [...listPath, i + shift], virtual, real ? [...real, i] : undefined);
     if (n) out.push(n);
   });
   return out;
@@ -262,6 +314,7 @@ export function readPageModel(page: CustomPage): ScreenModel {
     card: raw.card !== false,
     buttonsPath,
     buttons: readButtons(raw.buttons, buttonsPath, { screen: "custom" }),
+    implicitHead: false,
   };
   if (Array.isArray(raw.blocks)) {
     return { ...common, shape: "blocks", nodes: readBlockList(raw.blocks, blocksPath), legacyFields: 0 };
@@ -302,8 +355,25 @@ export function readScreenModel(raw: Record<string, unknown>, screen: BuiltIn): 
     buttonsPath,
     buttons: readButtons(entry?.buttons, buttonsPath, { screen }),
   };
-  if (entry && Array.isArray(entry.blocks)) return { ...common, shape: "blocks", nodes: readBlockList(entry.blocks, blocksPath) };
-  return { ...common, shape: "default", nodes: readBlockList(SCREEN_PARTS[screen].defaultLayout.map((part) => ({ part })), blocksPath, true) };
+  if (entry && Array.isArray(entry.blocks)) {
+    // A welcome list that names no hero part gets all four first (native rule): they show as the first nodes and the list moves down by four.
+    if (screen === "welcome" && !namesHeroPart(entry.blocks)) {
+      const head = readBlockList(HERO_PARTS.map((part) => ({ part })), blocksPath, true);
+      return { ...common, implicitHead: true, shape: "blocks", nodes: [...head, ...readBlockList(entry.blocks, blocksPath, false, head.length)] };
+    }
+    return { ...common, implicitHead: false, shape: "blocks", nodes: readBlockList(entry.blocks, blocksPath) };
+  }
+  return { ...common, implicitHead: false, shape: "default", nodes: readBlockList(SCREEN_PARTS[screen].defaultLayout.map((part) => ({ part })), blocksPath, true) };
+}
+
+/** True when a `blocks:` list names a welcome hero part anywhere (also inside a group or a column). */
+export function namesHeroPart(list: unknown): boolean {
+  return (Array.isArray(list) ? list : []).some((item) => {
+    if (!isObj(item)) return false;
+    if (HERO_PARTS.includes(str(item.part) as PartName)) return true;
+    if (namesHeroPart(item.blocks)) return true;
+    return Array.isArray(item.columns) && item.columns.some(namesHeroPart);
+  });
 }
 
 /** The `blocks:` value of the default layout of a standard screen. */
@@ -391,9 +461,10 @@ export interface Placement {
 }
 
 /** Why `placement` may not go into `target`, or `undefined` when it may. Used for the drop indicator and for the palette. */
-export function whyNot(model: ScreenModel, placement: Placement, target: Container): "field" | "part" | "depth" | "columns" | "self" | "lastChild" | undefined {
+export function whyNot(model: ScreenModel, placement: Placement, target: Container): "field" | "action" | "button" | "part" | "depth" | "columns" | "self" | "lastChild" | undefined {
   const { kind, node } = placement;
-  if ((kind === "field" || kind === "action") && !allowsFields(model.screen)) return "field";
+  const kindWhy = whyKindNot(model.screen, kind);
+  if (kindWhy) return kindWhy;
   if (kind === "part") {
     if (model.screen === "custom" || !placement.part || ![...SCREEN_PARTS[model.screen].required, ...SCREEN_PARTS[model.screen].optional].includes(placement.part)) return "part";
     const used = flatten(model).some((n) => n.kind === "part" && n.part === placement.part && n.key !== node?.key);
@@ -510,12 +581,14 @@ export interface PaletteItem {
   kind: BlockKind;
   simple: boolean;
   /** For a field: its type. */
-  fieldType?: "text" | "checkbox" | "choice" | "password" | "path";
+  fieldType?: "text" | "checkbox" | "choice" | "password" | "path" | "multiline";
   /** For a text block: the style it starts with. */
   textStyle?: "heading";
   /** For a columns block: how many columns it starts with (default 2). */
   columnCount?: 2 | 3;
   part?: PartName;
+  /** Set when the screen does not take this kind of element: the item shows disabled, with the reason as its tooltip. */
+  disabled?: "field" | "action" | "button";
 }
 
 const PALETTE: readonly PaletteItem[] = [
@@ -526,24 +599,39 @@ const PALETTE: readonly PaletteItem[] = [
   { id: "field-choice", kind: "field", simple: true, fieldType: "choice" },
   { id: "image", kind: "image", simple: true },
   { id: "action", kind: "action", simple: true },
+  { id: "block-button", kind: "button", simple: true },
+  { id: "callout", kind: "callout", simple: true },
+  { id: "list", kind: "list", simple: true },
+  { id: "divider", kind: "divider", simple: true },
   { id: "group", kind: "group", simple: true },
   { id: "columns", kind: "columns", simple: true, columnCount: 2 },
   { id: "spacer", kind: "spacer", simple: true },
   { id: "link", kind: "link", simple: false },
   { id: "field-path", kind: "field", simple: false, fieldType: "path" },
   { id: "field-password", kind: "field", simple: false, fieldType: "password" },
+  { id: "field-multiline", kind: "field", simple: false, fieldType: "multiline" },
   { id: "columns-3", kind: "columns", simple: false, columnCount: 3 },
 ];
 
 /** Palette entries for a screen: the short list in simple mode, everything it allows (parts included) in advanced mode. */
 export function paletteFor(model: ScreenModel, advanced: boolean): PaletteItem[] {
-  const items = PALETTE.filter((p) => (advanced || p.simple) && !((p.kind === "field" || p.kind === "action") && !allowsFields(model.screen)));
-  if (!advanced) return items;
-  return [...items, ...freeParts(model).map((part): PaletteItem => ({ id: `part-${part}`, kind: "part", simple: false, part }))];
+  // Inputs and test buttons stay in the list on a screen that refuses them, disabled, so the person sees why instead of a missing item.
+  const items = PALETTE.filter((p) => advanced || p.simple).map((p): PaletteItem => {
+    const disabled = whyKindNot(model.screen, p.kind);
+    return disabled ? { ...p, disabled } : p;
+  });
+  // The "launch the program" check box and a removed welcome hero line are offered in the simple list too: people add them back on purpose.
+  const parts = freeParts(model).map((part): PaletteItem => ({ id: `part-${part}`, kind: "part", simple: part === "launchApp" || isHeroPart(part), part }));
+  return [...items, ...parts.filter((p) => advanced || p.simple)];
 }
 
 /** A new block map for a palette item. `text` is the localized default text. */
-export function newBlockValue(item: PaletteItem, text: { text: string; field: string; heading: string; link: string; action: string; /** Text of a new heading (defaults to `heading`). */ headingText?: string }, fieldId: string): Record<string, unknown> {
+export function newBlockValue(
+  item: PaletteItem,
+  text: { text: string; field: string; heading: string; link: string; action: string; /** Text of a new heading (defaults to `heading`). */ headingText?: string; button?: string; callout?: string; item?: string },
+  fieldId: string,
+  blockId = "button-1",
+): Record<string, unknown> {
   switch (item.kind) {
     case "text":
       return item.textStyle === "heading" ? { text: text.headingText ?? text.heading, style: "heading" } : { text: text.text };
@@ -565,5 +653,15 @@ export function newBlockValue(item: PaletteItem, text: { text: string; field: st
       return { spacer: "medium" };
     case "part":
       return { part: item.part };
+    case "button":
+      return { button: text.button ?? text.action, id: blockId };
+    case "divider":
+      return { divider: true };
+    case "callout":
+      return { callout: text.callout ?? text.text };
+    case "list": {
+      const one = text.item ?? text.text;
+      return { list: [one, one] };
+    }
   }
 }

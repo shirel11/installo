@@ -5,12 +5,12 @@ namespace Installo.Core.Build.CustomActions;
 /// <summary>
 /// The custom tables the native schedulers read (one per feature). Column names are part of the contract with the C++
 /// code in <c>src/Native/CustomActions</c>: the schedulers select the columns by name and hand each value to the deferred action under the
-/// same key. Only the "formatted" columns (Value, Description, RemoteAddresses, Url, Account) may hold <c>[PROPERTY]</c> references; the
+/// same key. Only the "formatted" columns (Value, Description, RemoteAddresses, LocalAddresses, Url, Account) may hold <c>[PROPERTY]</c> references; the
 /// deferred action resolves them (from the values saved at first install when a standard user repairs the product). File and Program take
 /// only a <c>[#FileKey]</c> reference. All other columns are copied unchanged, so a property can never alter a name, an XPath, a JSON
 /// pointer, task XML or an SDDL string.
 /// </summary>
-public static class NativeTables
+public static partial class NativeTables
 {
     /// <summary>Table read by the firewall scheduler.</summary>
     public static readonly TableDefinition Firewall = new("InstalloFirewall",
@@ -20,11 +20,16 @@ public static class NativeTables
         Text("Description", 255, ColumnCategory.Formatted, nullable: true),
         Text("Program", 255, ColumnCategory.Formatted, nullable: true),
         Text("Port", 255, ColumnCategory.Text, nullable: true),
-        Text("Protocol", 8, ColumnCategory.Text, set: "TCP;UDP;Any"),
+        Text("Protocol", 8, ColumnCategory.Text, set: "TCP;UDP;Any;ICMPv4;ICMPv6"),
         Text("Direction", 8, ColumnCategory.Text, set: "In;Out"),
         Text("Action", 8, ColumnCategory.Text, set: "Allow;Block"),
         Text("Profiles", 64, ColumnCategory.Text),
-        Text("RemoteAddresses", 255, ColumnCategory.Formatted, nullable: true));
+        Text("RemoteAddresses", 255, ColumnCategory.Formatted, nullable: true),
+        Text("IcmpTypes", 255, ColumnCategory.Text, nullable: true),
+        Text("Service", 255, ColumnCategory.Text, nullable: true),
+        Text("LocalAddresses", 255, ColumnCategory.Formatted, nullable: true),
+        Text("InterfaceTypes", 64, ColumnCategory.Text),
+        Text("EdgeTraversal", 3, ColumnCategory.Text, set: "Yes;No"));
 
     /// <summary>Table read by the account right scheduler.</summary>
     public static readonly TableDefinition ServiceRight = new("InstalloServiceRight",
@@ -56,7 +61,8 @@ public static class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("Pointer", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"));
+        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the XML edit scheduler.</summary>
     public static readonly TableDefinition XmlEdit = new("InstalloXmlEdit",
@@ -65,7 +71,8 @@ public static class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("XPath", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
+        Text("Namespaces", 255, ColumnCategory.Text, nullable: true),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the LocalMachine certificate scheduler (runs as SYSTEM).</summary>
     public static readonly TableDefinition Certificate = CertificateTable("InstalloCertificate");
@@ -75,7 +82,7 @@ public static class NativeTables
 
     /// <summary>All custom tables.</summary>
     // A property, not a field: Iis and Sql are declared below, so a field initializer would read them while still null.
-    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, Sql];
+    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, Sql, Driver];
 
     // PasswordProperty is the NAME of a hidden property, read by the scheduler at first install; the table never holds a secret.
     private static TableDefinition CertificateTable(string name) => new(name,
@@ -90,7 +97,7 @@ public static class NativeTables
     public static readonly TableDefinition Iis = new("InstalloIis",
         Key("Iis"),
         ComponentColumn(),
-        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir"),
+        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir;Config"),
         Text("Name", 255, ColumnCategory.Text),
         Text("Path", 255, ColumnCategory.Text, nullable: true),
         Text("PhysicalPath", 255, ColumnCategory.Formatted, nullable: true),
@@ -105,7 +112,9 @@ public static class NativeTables
         Text("IdleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleAt", 255, ColumnCategory.Text, nullable: true),
-        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
+        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"),
+        Text("Section", 128, ColumnCategory.Text, nullable: true),
+        LongText("Setting", ColumnCategory.Text, nullable: true));
 
     /// <summary>
     /// Table read by the SQL schedulers (one row per script, with its connection settings). Server, Database and User may hold <c>[PROPERTY]</c> references;
@@ -128,7 +137,75 @@ public static class NativeTables
         Text("ContinueOnError", 3, ColumnCategory.Text, set: "Yes;No"),
         Text("Binary", 72, ColumnCategory.Text, nullable: true),
         Text("File", 255, ColumnCategory.Formatted, nullable: true),
-        Text("Name", 255, ColumnCategory.Text));
+        Text("Name", 255, ColumnCategory.Text),
+        Text("RollbackBinary", 72, ColumnCategory.Text, nullable: true),
+        Text("Version", 64, ColumnCategory.Text, nullable: true),
+        Text("VersionTable", 255, ColumnCategory.Text, nullable: true),
+        Text("IfDatabaseExists", 3, ColumnCategory.Text, set: "Yes;No"));
+
+    /// <summary>
+    /// Table read by <c>Installo_Checks</c> (one row per check). It is not part of <see cref="All"/>: it has no component and no scheduler/rollback pair.
+    /// Value, Expected, Message and Arguments may hold <c>[PROPERTY]</c> references, which the action replaces when the install starts.
+    /// </summary>
+    public static readonly TableDefinition Check = new("InstalloCheck",
+        Key("Check"),
+        Text("Position", 8, ColumnCategory.Text),
+        Text("Kind", 16, ColumnCategory.Text),
+        LongText("Value", ColumnCategory.Text, nullable: true),
+        LongText("Expected", ColumnCategory.Text, nullable: true),
+        LongText("Pattern", ColumnCategory.Text, nullable: true),
+        LongText("Paths", ColumnCategory.Text, nullable: true),
+        Text("Number", 16, ColumnCategory.Text, nullable: true),
+        Text("Expect", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Severity", 8, ColumnCategory.Text, set: "Error;Warning"),
+        LongText("Message", ColumnCategory.Text),
+        LongText("Condition", ColumnCategory.Text, nullable: true),
+        Text("Flow", 8, ColumnCategory.Text, set: "install;upgrade;both"),
+        Text("Binary", 72, ColumnCategory.Text, nullable: true),
+        LongText("Arguments", ColumnCategory.Text, nullable: true));
+
+    /// <summary>
+    /// Table read by the step schedulers (one row per step). Not part of <see cref="All"/> (no component). Source, Target, Content, Arguments,
+    /// Rollback, RollbackArguments and Status may hold <c>[PROPERTY]</c> references, which the scheduler turns into markers the deferred action
+    /// resolves (from the values saved at first install when a standard user repairs or removes the product).
+    /// </summary>
+    public static readonly TableDefinition Step = new("InstalloStep",
+        Key("Step"),
+        Text("Name", 32, ColumnCategory.Text),
+        Text("Stage", 1, ColumnCategory.Text, set: "0;1;2"),
+        Text("Position", 8, ColumnCategory.Text),
+        Text("On", 40, ColumnCategory.Text),
+        Text("Kind", 16, ColumnCategory.Text, set: "copy;createFolder;delete;writeFile;run;closeApp"),
+        LongText("Condition", ColumnCategory.Text, nullable: true),
+        LongText("Status", ColumnCategory.Text, nullable: true),
+        Text("FailOnError", 3, ColumnCategory.Text, set: "Yes;No"),
+        LongText("Source", ColumnCategory.Text),
+        LongText("Target", ColumnCategory.Text, nullable: true),
+        LongText("Include", ColumnCategory.Text, nullable: true),
+        LongText("Exclude", ColumnCategory.Text, nullable: true),
+        Text("Overwrite", 8, ColumnCategory.Text, set: "Always;Never;Newer"),
+        LongText("Content", ColumnCategory.Text, nullable: true),
+        Text("Encoding", 8, ColumnCategory.Text, set: "Utf8;Utf8Bom;Utf16;Ansi"),
+        LongText("Arguments", ColumnCategory.Text, nullable: true),
+        LongText("Rollback", ColumnCategory.Text, nullable: true),
+        LongText("RollbackArguments", ColumnCategory.Text, nullable: true),
+        Text("AsUser", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Remove", 3, ColumnCategory.Text, set: "Yes;No"),
+        Text("Binary", 72, ColumnCategory.Text, nullable: true),
+        Text("RollbackBinary", 72, ColumnCategory.Text, nullable: true));
+
+    /// <summary>
+    /// Table read for .NET custom actions (one row per action). An immediate action's numbered entry point finds its row by <c>Export</c>; the
+    /// <c>InstalloManagedSchedule</c> action reads the rows with <c>Deferred</c> = Yes and sets one CustomActionData property per action (named after it)
+    /// that carries the packed assembly from <c>Binary</c>, the <c>Entry</c> and the formatted <c>Data</c>.
+    /// </summary>
+    public static readonly TableDefinition ManagedAction = new("InstalloManagedAction",
+        Key("Action"),
+        Text("Export", 72, ColumnCategory.Text, nullable: true),
+        Text("Binary", 72, ColumnCategory.Identifier),
+        Text("Entry", 255, ColumnCategory.Text),
+        LongText("Data", ColumnCategory.Formatted, nullable: true),
+        Text("Deferred", 3, ColumnCategory.Text, set: "Yes;No"));
 
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);

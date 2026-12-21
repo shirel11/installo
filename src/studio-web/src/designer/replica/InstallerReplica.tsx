@@ -14,7 +14,7 @@ export function InstallerReplica(props: InstallerReplicaProps) {
   const env = makeEnv(props);
   return (
     <EnvProvider value={env}>
-      <div className={s.outer} style={{ width: 640 * zoom, height: 512 * zoom }} data-replica-outer="">
+      <div className={s.outer} style={{ width: 640 * zoom, height: 512 * zoom, direction: "ltr" }} data-replica-outer="">
         <div
           className={s.root}
           dir={lang === "he" ? "rtl" : "ltr"}
@@ -22,10 +22,21 @@ export function InstallerReplica(props: InstallerReplicaProps) {
           data-replica-root=""
           data-theme={dark ? "dark" : "light"}
           data-screen={props.screen.screen}
-          style={{ ...paletteVars(dark, props.accent), transform: zoom === 1 ? undefined : `scale(${zoom})` }}
+          // Physical and alignment properties are inline: the Studio language (Griffel) flips class rules, and the window follows the canvas language only.
+          style={{ ...paletteVars(dark, props.accent), left: 0, right: "auto", textAlign: "start", transformOrigin: "top left", transform: zoom === 1 ? undefined : `scale(${zoom})` }}
         >
           <div className={s.titleBar} data-replica-titlebar="">
-            <span className={s.titleIcon} aria-hidden="true" />
+            {props.product.iconUrl ? (
+              <img className={s.titleIcon} src={props.product.iconUrl} alt="" data-window-icon="product" />
+            ) : (
+              <svg className={s.titleIcon} viewBox="0 0 24 24" aria-hidden="true" data-window-icon="default">
+                <rect width="24" height="24" rx="5.3" fill="#0078D4" />
+                <g fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 5v9M8.5 10.5 12 14l3.5-3.5" />
+                  <path d="M6 16.5q0 2.5 2.5 2.5h7q2.5 0 2.5-2.5" />
+                </g>
+              </svg>
+            )}
             <span className={s.titleText}>{windowTitle(lang, props.product.name)}</span>
             <span className={s.titleGlyphs} aria-hidden="true">
               <span>{"\u2013"}</span>

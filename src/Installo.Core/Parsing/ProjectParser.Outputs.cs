@@ -55,7 +55,7 @@ public static partial class ProjectParser
         if (outputs.Get("msix") is not YamlMappingNode node)
             return outputs.Bool("msix", false) ? new MsixSpec() : null;
 
-        var map = new MapReader(ctx, node, "outputs.msix", "identityName", "publisher", "publisherDisplayName", "capabilities", "minVersion");
+        var map = new MapReader(ctx, node, "outputs.msix", "identityName", "publisher", "publisherDisplayName", "capabilities", "minVersion", "layout", "bundle", "appInstaller");
         var identity = map.String("identityName");
         if (identity is not null && !MsixIdentityName().IsMatch(identity))
             ctx.Error(ParseCodes.InvalidMsixIdentity, $"Invalid 'outputs.msix.identityName' '{identity}'. Use 3 to 50 letters, digits, dots and hyphens, for example Acme.Notes.", map.Get("identityName")!);
@@ -79,7 +79,28 @@ public static partial class ProjectParser
             PublisherDisplayName = map.String("publisherDisplayName"),
             Capabilities = capabilities,
             MinVersion = minVersion,
+            Layout = map.Enum("layout", MsixLayout.Vfs),
+            Bundle = map.StringList("bundle"),
+            AppInstaller = map.Map("appInstaller") is { } installer ? ReadAppInstaller(ctx, installer) : null,
         };
+    }
+
+    private static AppInstallerSpec? ReadAppInstaller(ParseContext ctx, YamlMappingNode node)
+    {
+        var map = new MapReader(ctx, node, "outputs.msix.appInstaller", "uri", "packageUri", "hoursBetweenUpdateChecks");
+        var uri = map.String("uri", required: true);
+        var packageUri = map.String("packageUri");
+        var hours = map.Int("hoursBetweenUpdateChecks", 24);
+        foreach (var (key, value) in new[] { ("uri", uri), ("packageUri", packageUri) })
+        {
+            if (value is not null && !(System.Uri.TryCreate(value, UriKind.Absolute, out var parsed) && parsed.Scheme is "https" or "http" or "file"))
+                ctx.Error(ParseCodes.InvalidAppInstaller, $"Invalid 'outputs.msix.appInstaller.{key}' '{value}'. Use an absolute https:// URL or a file share path such as file://server/share/app.appinstaller.", map.Get(key)!);
+        }
+
+        if (hours is < 0 or > 255)
+            ctx.Error(ParseCodes.InvalidAppInstaller, $"'outputs.msix.appInstaller.hoursBetweenUpdateChecks' must be 0 to 255, not {hours}.", map.Get("hoursBetweenUpdateChecks")!);
+
+        return uri is null ? null : new AppInstallerSpec(uri, packageUri, hours);
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9][-.A-Za-z0-9]{1,48}[A-Za-z0-9]$")]

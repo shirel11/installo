@@ -1,7 +1,7 @@
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, useSortable } from "@dnd-kit/sortable";
-import { Button, Tooltip, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
-import { Add16Regular, ChevronLeft16Regular, ChevronRight12Regular, ChevronRight16Regular, EyeOff16Regular, LockClosed16Regular } from "@fluentui/react-icons";
+import { Button, Checkbox, Popover, PopoverSurface, PopoverTrigger, Tooltip, ToggleButton, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
+import { Add16Regular, Flow16Regular, ChevronLeft16Regular, ChevronRight12Regular, ChevronRight16Regular, EyeOff16Regular, LockClosed16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../state/context";
 
@@ -21,11 +21,29 @@ export interface Step {
   locked?: boolean;
   /** Shown but edited elsewhere (the features screen). */
   external?: boolean;
+  /** The screen is not part of the flow being previewed: it is drawn dimmed, with this short badge ("Upgrade only"). */
+  off?: string;
+}
+
+/** A screen the "Simplify the upgrade flow" helper proposes to leave out of upgrades. */
+export interface Proposal {
+  key: string;
+  label: string;
 }
 
 const useStyles = makeStyles({
   wrap: { position: "relative", display: "flex", flexDirection: "column", gap: "8px", minWidth: 0, flexShrink: 0 },
-  stripWrap: { position: "relative", minWidth: 0 },
+  row: { display: "flex", alignItems: "flex-start", columnGap: "12px", minWidth: 0 },
+  stripWrap: { position: "relative", minWidth: 0, flex: "1 1 0" },
+  switchBox: { display: "flex", alignItems: "center", columnGap: "4px", flexShrink: 0, height: "32px" },
+  switchGroup: { display: "flex", columnGap: "2px", padding: "2px", borderRadius: "6px", backgroundColor: tokens.colorNeutralBackground3 },
+  switchItem: { minWidth: "unset", height: "26px", borderRadius: "4px" },
+  simplify: { display: "flex", flexDirection: "column", gap: "8px", maxWidth: "300px" },
+  simplifyHead: { margin: 0, fontSize: "13px", fontWeight: 600 },
+  simplifyNote: { margin: 0, fontSize: "12px", lineHeight: "16px", color: tokens.colorNeutralForeground2 },
+  simplifyRow: { display: "flex", gap: "8px", flexWrap: "wrap" },
+  stepOff: { opacity: 0.5 },
+  badge: { fontSize: "11px", lineHeight: "16px", paddingInline: "6px", borderRadius: "8px", backgroundColor: tokens.colorNeutralBackground3, color: tokens.colorNeutralForeground2, border: `1px solid ${tokens.colorNeutralStroke2}` },
   // One line that scrolls sideways; the fades and the arrows at its ends tell that there is more.
   strip: {
     display: "flex",
@@ -103,6 +121,12 @@ export interface FlowStripProps {
   onMove(from: number, to: number): void;
   onRename(page: number, title: string): void;
   onDelete(page: number): void;
+  /** The flow the strip and the canvas preview, and the way to change it. */
+  view: "install" | "upgrade";
+  onView(view: "install" | "upgrade"): void;
+  /** What "Simplify the upgrade flow" proposes, and what it does with the ones the person keeps ticked. */
+  proposals: Proposal[];
+  onSimplify(keys: string[]): void;
   /** Shown after a deletion, with the way back. */
   toast?: { message: string; onUndo(): void } | undefined;
   onDismissToast(): void;
@@ -223,6 +247,7 @@ export function FlowStrip(props: FlowStripProps) {
 
   return (
     <div className={styles.wrap} ref={rootRef}>
+      <div className={styles.row}>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={customKeys} strategy={horizontalListSortingStrategy}>
           <div className={styles.stripWrap}>
@@ -268,6 +293,8 @@ export function FlowStrip(props: FlowStripProps) {
           </div>
         </SortableContext>
       </DndContext>
+      <FlowSwitch view={props.view} onView={props.onView} proposals={props.proposals} onSimplify={props.onSimplify} />
+      </div>
       {props.toast && (
         <div className={styles.toast} role="status">
           <span>{props.toast.message}</span>
@@ -279,6 +306,73 @@ export function FlowStrip(props: FlowStripProps) {
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** "New install | Upgrade": which flow the strip and the canvas preview, and the helper that leaves screens out of upgrades. */
+function FlowSwitch({ view, onView, proposals, onSimplify }: Pick<FlowStripProps, "view" | "onView" | "proposals" | "onSimplify">) {
+  const t = useT();
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const toggle = (next: boolean) => {
+    // The proposals start ticked: the helper suggests, the person confirms each screen.
+    if (next) setPicked(proposals.map((p) => p.key));
+    setOpen(next);
+  };
+  return (
+    <div className={styles.switchBox} data-flow-switch="">
+      <div className={styles.switchGroup} role="group" aria-label={t("designer.flowview.label")}>
+        <ToggleButton size="small" className={styles.switchItem} appearance="subtle" checked={view === "install"} onClick={() => onView("install")} data-flow-view="install">
+          {t("designer.flowview.install")}
+        </ToggleButton>
+        <ToggleButton size="small" className={styles.switchItem} appearance="subtle" checked={view === "upgrade"} onClick={() => onView("upgrade")} data-flow-view="upgrade">
+          {t("designer.flowview.upgrade")}
+        </ToggleButton>
+      </div>
+      <Popover open={open} onOpenChange={(_, d) => toggle(d.open)} positioning="below-end" trapFocus>
+        <PopoverTrigger disableButtonEnhancement>
+          <Tooltip content={t("designer.flowview.simplify")} relationship="label">
+            <Button size="small" appearance="subtle" icon={<Flow16Regular />} aria-label={t("designer.flowview.simplify")} data-flow-simplify="" />
+          </Tooltip>
+        </PopoverTrigger>
+        <PopoverSurface aria-label={t("designer.flowview.simplify")}>
+          <div className={styles.simplify}>
+            <h4 className={styles.simplifyHead}>{t("designer.flowview.simplify")}</h4>
+            {proposals.length === 0 ? (
+              <p className={styles.simplifyNote} data-simplify-none="">
+                {t("designer.flowview.nothing")}
+              </p>
+            ) : (
+              <>
+                <p className={styles.simplifyNote}>{t("designer.flowview.simplifyNote")}</p>
+                {proposals.map((p) => (
+                  <Checkbox key={p.key} label={t("designer.flowview.skipIn", { name: p.label })} checked={picked.includes(p.key)} onChange={(_, d) => setPicked(d.checked ? [...picked, p.key] : picked.filter((x) => x !== p.key))} data-simplify-item={p.key} />
+                ))}
+                <p className={styles.simplifyNote}>{t("designer.flowview.keepsValue")}</p>
+                <div className={styles.simplifyRow}>
+                  <Button
+                    size="small"
+                    appearance="primary"
+                    disabled={picked.length === 0}
+                    onClick={() => {
+                      setOpen(false);
+                      onSimplify(picked);
+                    }}
+                    data-simplify-apply=""
+                  >
+                    {t("designer.flowview.apply")}
+                  </Button>
+                  <Button size="small" appearance="outline" onClick={() => setOpen(false)}>
+                    {t("designer.flowview.cancel")}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </PopoverSurface>
+      </Popover>
     </div>
   );
 }
@@ -310,6 +404,11 @@ function StepBody({ step, styles }: Pick<StepProps, "step" | "styles">) {
   return (
     <>
       {step.label}
+      {step.off !== undefined && (
+        <span className={styles.badge} data-flow-badge="">
+          {step.off}
+        </span>
+      )}
       {step.hidden && (
         <span className={styles.icon} aria-hidden="true">
           <EyeOff16Regular />
@@ -329,7 +428,7 @@ function StepButton({ step, sel, quiet, styles, onClick, onKeyDown }: StepProps)
     <Tooltip content={step.tip} relationship="description">
       <button
         type="button"
-        className={mergeClasses(styles.step, sel && styles.stepSelected, (step.hidden || step.external) && styles.stepMuted, quiet && !sel && styles.stepQuiet)}
+        className={mergeClasses(styles.step, sel && styles.stepSelected, (step.hidden || step.external) && styles.stepMuted, quiet && !sel && styles.stepQuiet, step.off !== undefined && styles.stepOff)}
         aria-current={sel ? "step" : undefined}
         tabIndex={sel ? 0 : -1}
         data-step={step.key}
@@ -352,7 +451,8 @@ function SortableStep(props: StepProps & { onDoubleClick(): void }) {
         ref={setNodeRef}
         type="button"
         style={move}
-        className={mergeClasses(styles.step, sel && styles.stepSelected, quiet && !sel && styles.stepQuiet, isDragging && styles.stepDragging)}
+        className={mergeClasses(styles.step, sel && styles.stepSelected, quiet && !sel && styles.stepQuiet, isDragging && styles.stepDragging, step.off !== undefined && styles.stepOff)}
+        data-flow-off={step.off !== undefined ? "" : undefined}
         aria-current={sel ? "step" : undefined}
         tabIndex={sel ? 0 : -1}
         data-step={step.key}
