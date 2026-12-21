@@ -149,7 +149,15 @@ internal static class IceCubLocator
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Move(extracted, destination, overwrite: true);
+            try
+            {
+                File.Move(extracted, destination, overwrite: true);
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && File.Exists(destination))
+            {
+                // Another caller extracted the same file first and may have it open: use that copy.
+            }
+
             return true;
         }
         catch (MsiException)
