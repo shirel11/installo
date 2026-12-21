@@ -34,7 +34,7 @@ public sealed record BundleResult(bool Success, string? OutputPath, IReadOnlyLis
 /// Writes <c>setup.exe</c>: the native bootstrapper plus the payload container described in <see cref="BundleFormat"/>.
 /// Sign the result afterwards (the container must exist before Authenticode signing).
 /// </summary>
-public static class BundleBuilder
+public static partial class BundleBuilder
 {
     /// <summary>Default output file name: <c>&lt;ProductName&gt;-&lt;Version&gt;-&lt;platform&gt;-setup.exe</c>.</summary>
     public static string DefaultFileName(InstalloProject project) =>
@@ -164,14 +164,29 @@ public static class BundleBuilder
             }
 
             var msiName = "msi/" + Sanitize(Path.GetFileName(msiPath));
+            List<BundlePackage>? chain = null;
+            BundleRegistration? registration = null;
+            if (project.Bundle.Chain.Count > 0)
+            {
+                if (!TryBuildChain(project, msiPath, msiName, options, work, downloader, diagnostics, payloadFiles, out var built, out var reg))
+                {
+                    return new BundleResult(false, null, diagnostics);
+                }
+
+                chain = built;
+                registration = reg;
+            }
+
             var msiInfo = new FileInfo(msiPath);
             var manifest = new BundleManifest(
-                1,
+                chain is null ? 1 : 2,
                 new BundleProduct(project.Product.Name, project.Product.Version.ToString(), project.Product.Manufacturer,
                     project.Product.Language, platform, ScopeName(project.Scope), project.Product.UpgradeCode.ToString("D").ToUpperInvariant()),
                 new BundleUi(options.Accent),
                 new BundleMsi(msiName, Sanitize(Path.GetFileName(msiPath)), msiInfo.Length, HashFile(msiPath)),
-                prerequisites);
+                prerequisites,
+                registration,
+                chain);
 
             var outDir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
             if (!string.IsNullOrEmpty(outDir))

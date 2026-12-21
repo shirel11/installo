@@ -368,6 +368,139 @@ std::vector<uint32_t> Codes(const Json* arr)
     return v;
 }
 
+// Detection rules of a prerequisite or chain package (same JSON shape).
+void ReadDetection(const Json& j, Prereq& p)
+{
+    if (const Json* d = j.Get(L"detection"))
+    {
+        p.matchAny = d->Str(L"match") == L"any";
+        if (const Json* rules = d->Get(L"rules"))
+        {
+            for (const auto& r : rules->items)
+            {
+                Rule rule;
+                rule.type = r.Str(L"type");
+                rule.hive = r.Str(L"hive");
+                rule.view = r.Str(L"view");
+                rule.key = r.Str(L"key");
+                rule.value = r.Str(L"value");
+                rule.op = r.Str(L"op");
+                rule.data = r.Str(L"data");
+                rule.framework = r.Str(L"framework");
+                rule.arch = r.Str(L"arch");
+                rule.packageFamily = r.Str(L"packageFamily");
+                rule.major = static_cast<int>(r.Int(L"major"));
+                rule.path = r.Str(L"path");
+                rule.productCode = r.Str(L"productCode");
+                rule.upgradeCode = r.Str(L"upgradeCode");
+                rule.minVersion = r.Str(L"minVersion");
+                rule.serviceName = r.Str(L"serviceName");
+                rule.state = r.Str(L"state");
+                rule.inf = r.Str(L"inf");
+                p.rules.push_back(std::move(rule));
+            }
+        }
+    }
+}
+
+std::vector<std::wstring> Texts(const Json* arr)
+{
+    std::vector<std::wstring> v;
+    if (arr)
+    {
+        for (const auto& x : arr->items) v.push_back(x.text);
+    }
+
+    return v;
+}
+
+// bundle.chain (format 2). Defense in depth: every package is pinned by SHA-256, msi and product carry a ProductCode, msp a patch code.
+bool LoadChain(const Json& root, Manifest& m, std::wstring& error)
+{
+    const Json* reg = root.Get(L"registration");
+    const Json* list = root.Get(L"chain");
+    if (!reg || !list || list->items.empty())
+    {
+        error = L"The bundle manifest has no chain or no registration.";
+        return false;
+    }
+
+    m.bundleId = reg->Str(L"bundleId");
+    m.bundleUpgradeCode = reg->Str(L"upgradeCode");
+    m.bundleVersion = reg->Str(L"version");
+    m.displayName = reg->Str(L"displayName", m.productName.c_str());
+    m.publisher = reg->Str(L"publisher");
+    m.perUser = reg->Bool(L"perUser");
+    if (m.bundleId.size() != 38 || m.bundleId[0] != L'{' || m.bundleUpgradeCode.empty() || m.bundleVersion.empty())
+    {
+        error = L"The bundle registration is incomplete.";
+        return false;
+    }
+
+    int products = 0;
+    for (const auto& j : list->items)
+    {
+        Prereq p;
+        p.id = j.Str(L"id");
+        p.name = j.Str(L"displayName", p.id.c_str());
+        p.kind = j.Str(L"kind");
+        p.url = j.Str(L"url");
+        p.sha256 = j.Str(L"sha256");
+        p.fileName = SanitizeFileName(j.Str(L"fileName"));
+        p.payload = j.Str(L"payload");
+        p.size = static_cast<uint64_t>(j.Int(L"size"));
+        p.args = j.Str(L"args");
+        p.uninstallArgs = j.Str(L"uninstallArgs");
+        p.repairArgs = j.Str(L"repairArgs");
+        p.productCode = j.Str(L"productCode");
+        p.patchCode = j.Str(L"patchCode");
+        p.targets = Texts(j.Get(L"targetProductCodes"));
+        p.vital = j.Bool(L"vital", true);
+        p.visible = j.Bool(L"visible");
+        p.success = Codes(j.Get(L"successExitCodes"));
+        p.reboot = Codes(j.Get(L"rebootExitCodes"));
+        if (const Json* props = j.Get(L"properties"))
+        {
+            for (const auto& x : props->items) p.properties.emplace_back(x.Str(L"name"), x.Str(L"value"));
+        }
+
+        if (const Json* when = j.Get(L"when"); when && when->type == Json::Type::Object)
+        {
+            p.whenArch = Texts(when->Get(L"arch"));
+            p.whenMinBuild = static_cast<uint32_t>(when->Int(L"minOsBuild"));
+            p.whenProperty = when->Str(L"property");
+        }
+
+        ReadDetection(j, p);
+        if (p.kind == L"product")
+        {
+            products++;
+            p.payload = m.msiPayload;
+            p.fileName = m.msiFileName;
+            p.sha256 = m.msiSha256;
+        }
+
+        const bool kindOk = p.kind == L"msi" || p.kind == L"msp" || p.kind == L"exe" || p.kind == L"product";
+        const bool codes = (p.kind != L"msi" && p.kind != L"product") || p.productCode.size() == 38;
+        if (!kindOk || p.id.empty() || p.fileName.empty() || (p.url.empty() && p.payload.empty()) || p.sha256.size() != 64 || !codes
+            || (p.kind == L"msp" && p.patchCode.size() != 38))
+        {
+            error = L"A chain package in the bundle manifest is incomplete: " + p.id;
+            return false;
+        }
+
+        m.chain.push_back(std::move(p));
+    }
+
+    if (products != 1)
+    {
+        error = L"The bundle chain must hold the product exactly once.";
+        return false;
+    }
+
+    return true;
+}
+
 } // namespace
 
 bool ParseJson(const std::string& utf8, Json& out, std::wstring& error)
@@ -377,7 +510,8 @@ bool ParseJson(const std::string& utf8, Json& out, std::wstring& error)
 
 bool LoadManifest(const Json& root, Manifest& m, std::wstring& error)
 {
-    if (root.Int(L"format") != 1)
+    const int64_t format = root.Int(L"format");
+    if (format != 1 && format != 2)
     {
         error = L"Unsupported bundle manifest format.";
         return false;
@@ -450,36 +584,7 @@ bool LoadManifest(const Json& root, Manifest& m, std::wstring& error)
                 }
             }
 
-            if (const Json* d = j.Get(L"detection"))
-            {
-                p.matchAny = d->Str(L"match") == L"any";
-                if (const Json* rules = d->Get(L"rules"))
-                {
-                    for (const auto& r : rules->items)
-                    {
-                        Rule rule;
-                        rule.type = r.Str(L"type");
-                        rule.hive = r.Str(L"hive");
-                        rule.view = r.Str(L"view");
-                        rule.key = r.Str(L"key");
-                        rule.value = r.Str(L"value");
-                        rule.op = r.Str(L"op");
-                        rule.data = r.Str(L"data");
-                        rule.framework = r.Str(L"framework");
-                        rule.arch = r.Str(L"arch");
-                        rule.packageFamily = r.Str(L"packageFamily");
-                        rule.major = static_cast<int>(r.Int(L"major"));
-                        rule.path = r.Str(L"path");
-                        rule.productCode = r.Str(L"productCode");
-                        rule.upgradeCode = r.Str(L"upgradeCode");
-                        rule.minVersion = r.Str(L"minVersion");
-                        rule.serviceName = r.Str(L"serviceName");
-                        rule.state = r.Str(L"state");
-                        rule.inf = r.Str(L"inf");
-                        p.rules.push_back(std::move(rule));
-                    }
-                }
-            }
+            ReadDetection(j, p);
 
             const bool kindOk = p.kind == L"exe" || p.kind == L"msi" || p.kind == L"msu" || p.kind == L"driver";
             if (!kindOk || (p.kind == L"driver" && (p.payload.empty() || p.files.empty())))
@@ -505,7 +610,7 @@ bool LoadManifest(const Json& root, Manifest& m, std::wstring& error)
         }
     }
 
-    return true;
+    return format == 1 || LoadChain(root, m, error);
 }
 
 } // namespace bs

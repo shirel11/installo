@@ -1,7 +1,8 @@
 // Installo bootstrapper (setup.exe): entry point, command line, elevation contract.
 //
 // Command line:  /quiet (/q)  /passive  /norestart  /log <file>  /layout <dir>  PROPERTY=value (passed to msiexec)
-// Internal:      /elevated /autostart /skip=<id,id> /logtoken <hex>  (second, elevated instance started by the first one)
+//                /uninstall  /repair  (a bundle with a chain: what Apps & Features runs)
+// Internal:      /elevated /autostart /skip=<id,id> /logtoken <hex> /keep=<id,id> (an upgrade: chain ids the newer bundle still owns)  (second, elevated instance started by the first one)
 //                The elevated instance ignores /log: it writes its logs into a protected folder named by the token, and the unelevated first
 //                instance (which waits for it) copies them to the requested /log location as the user.
 // Developer:     /preview page=... (only in a build made with build-native.ps1 -Preview, see Preview.cpp)
@@ -96,6 +97,20 @@ void CollectElevatedLogs(const std::wstring& token)
         }
     }
 
+    // The logs of chained msi packages: msi-<id>.log -> <log>-msi-<id>.log
+    WIN32_FIND_DATAW fd;
+    HANDLE find = LogPath().empty() ? INVALID_HANDLE_VALUE : FindFirstFileW((dir + L"\\msi-*.log").c_str(), &fd);
+    if (find != INVALID_HANDLE_VALUE)
+    {
+        const std::wstring derived = DerivedMsiLogPath(LogPath());
+        do
+        {
+            const std::wstring name = fd.cFileName;
+            CopyFileW((dir + L"\\" + name).c_str(), (derived.substr(0, derived.size() - 4) + name.substr(3)).c_str(), FALSE);
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+
     DeleteTree(dir);
 }
 
@@ -162,6 +177,15 @@ Options ParseCommandLine()
         else if (flag && name == L"norestart") o.norestart = true;
         else if (flag && name == L"elevated") o.elevated = true;
         else if (flag && name == L"autostart") o.autostart = true;
+        else if (flag && name == L"uninstall") o.uninstall = true;
+        else if (flag && name == L"repair") o.repair = true;
+        else if (flag && name.compare(0, 5, L"keep=") == 0)
+        {
+            for (const auto& id : Split(arg.substr(arg.find(L'=') + 1), L','))
+            {
+                if (!id.empty()) o.keep.push_back(id);
+            }
+        }
         else if (flag && (name == L"?" || name == L"help" || name == L"h")) o.help = true;
         else if (flag && name == L"log" && i + 1 < argc) o.logFile = argv[++i];
         else if (flag && name == L"layout" && i + 1 < argc) o.layoutDir = argv[++i];
@@ -397,6 +421,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
         return static_cast<int>(kExitBadCommandLine);
     }
 
+    if ((options.uninstall || options.repair) && m.chain.empty())
+    {
+        Log(L"invalid command line: /uninstall and /repair need a bundle with a chain");
+        if (!options.quiet)
+        {
+            MessageBoxW(nullptr, Tr(Str::Usage), (Isolate(m.productName) + L" " + Tr(Str::SetupSuffix)).c_str(), MB_OK | MB_ICONERROR | MessageBoxDirection());
+        }
+
+        return static_cast<int>(kExitBadCommandLine);
+    }
+
     if (options.help)
     {
         MessageBoxW(nullptr, Tr(Str::Usage), (Isolate(m.productName) + L" " + Tr(Str::SetupSuffix)).c_str(), MB_OK | MB_ICONINFORMATION | MessageBoxDirection());
@@ -437,7 +472,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
         return static_cast<int>(code);
     }
 
-    const int code = RunUi(engine, options.autostart || options.passive);
+    const int code = RunUi(engine, options.autostart || options.passive || options.uninstall || options.repair);
     Log(L"exit %d", code);
     return code;
 }

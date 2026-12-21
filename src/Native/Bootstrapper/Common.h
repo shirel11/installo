@@ -140,6 +140,15 @@ struct Prereq
     std::vector<uint32_t> success, reboot;
     bool matchAny = false;
     std::vector<Rule> rules;
+    // chain packages only (bundle.chain): kind is msi, msp, exe or product (the main MSI)
+    std::wstring uninstallArgs, repairArgs;            // exe
+    std::wstring productCode, patchCode;               // msi and product; msp
+    std::vector<std::wstring> targets;                 // msp: target ProductCodes
+    std::vector<std::pair<std::wstring, std::wstring>> properties; // msi and msp
+    bool vital = true, visible = false;
+    std::vector<std::wstring> whenArch;                // empty: any
+    uint32_t whenMinBuild = 0;
+    std::wstring whenProperty;                         // NAME or NAME=value from the command line
     // run time state
     bool installed = false;
     bool selected = true;
@@ -153,9 +162,29 @@ struct Manifest
     uint64_t msiSize = 0;
     std::vector<Prereq> prereqs;
     bool hebrew = false, rtl = false;
+    // chained bundle (format 2): the packages after the prerequisites, the main MSI included, and the Apps & Features entry
+    std::vector<Prereq> chain;
+    std::wstring bundleId, bundleUpgradeCode, bundleVersion, displayName, publisher;
+    bool perUser = false;
 };
 
 bool LoadManifest(const Json& root, Manifest& m, std::wstring& error);
+
+// ---------------------------------------------------------------- chain helpers (Chain.cpp, also built into the self test)
+enum class ChainAction { Install, Uninstall, Repair };
+/// -1, 0 or 1: dotted versions compared numerically.
+int CompareVersions(const std::wstring& a, const std::wstring& b);
+/// True when the package's `when` holds on a machine with this architecture (x86, x64, arm64), Windows build and command line properties.
+bool WhenHolds(const Prereq& p, const std::wstring& arch, uint32_t build, const std::vector<std::pair<std::wstring, std::wstring>>& properties);
+/// The msiexec arguments (after the program name) for an msi, msp or product package. `path` is the extracted file, `target` the
+/// ProductCode an msp is removed from, `log` the verbose log file (empty: none). Empty for an action the package kind does not support.
+std::wstring MsiexecArgs(const Prereq& p, ChainAction action, const std::wstring& path, const std::wstring& target, const std::wstring& log);
+/// The exe arguments of an exe package for the action (empty: the package does not support it).
+std::wstring ExeArgs(const Prereq& p, ChainAction action);
+/// True when `id` is in the list (ignoring case).
+bool IdListed(const std::vector<std::wstring>& ids, const std::wstring& id);
+/// " NAME=\"value\"" with quotes doubled, for msiexec.
+std::wstring MsiProperty(const std::wstring& name, const std::wstring& value);
 
 // ---------------------------------------------------------------- container (Container.cpp)
 struct Entry
@@ -249,6 +278,8 @@ bool Download(const std::wstring& url, const std::wstring& path, DownloadProgres
 struct Options
 {
     bool quiet = false, passive = false, norestart = false, elevated = false, autostart = false, help = false;
+    bool uninstall = false, repair = false;               // chained bundle maintenance (Apps & Features)
+    std::vector<std::wstring> keep;                       // internal (/keep=): chain ids a newer bundle still owns, not removed by /uninstall
     std::wstring logFile, layoutDir;
     std::wstring logToken;                                // internal: random hex naming the folder where the elevated instance leaves its logs
     std::vector<std::wstring> skip;                       // prerequisite ids the user unticked (elevated child)
@@ -313,7 +344,19 @@ private:
     void ReleaseGroup(const std::wstring& group);
     bool ObtainPayload(const Prereq& p, const std::wstring& dir, std::wstring& path, std::wstring& error);
     uint32_t RunProcess(const std::wstring& exe, const std::wstring& commandLine, const std::wstring& cwd, bool allowCancel, const std::wstring& lockGroup = L"");
-    uint32_t RunMsi(const std::wstring& msiPath);
+    uint32_t RunMsi(const std::wstring& msiPath, const std::wstring& extra = L"");
+    /// Installs the missing, selected prerequisites. 0 or the exit code after Fail and Cleanup.
+    uint32_t InstallPrereqs(int& step);
+    /// The chained bundle: install, repair (/repair) or uninstall (/uninstall), with rollback, registration and upgrade of older versions.
+    uint32_t RunChain();
+    bool Detected(const Prereq& p) const;
+    uint32_t RunPackage(const Prereq& p, ChainAction action, const std::wstring& path);
+    std::wstring ChainLog(const std::wstring& id) const;
+    struct Related { std::wstring key, version, cache; };
+    std::vector<Related> FindRelatedBundles() const;
+    std::wstring CacheDir() const;
+    bool Register(std::wstring& error);
+    void Unregister();
     uint32_t InstallPrereq(const Prereq& p, const std::wstring& payloadPath);
     void Step(int n, const std::wstring& title);
     void Fail(uint32_t code, const std::wstring& text);
@@ -333,12 +376,14 @@ enum class Str
     DoneTitle, DoneSub, DoneReboot, FailTitle, FailSub, FailCode, CancelledTitle, CancelledSub,
     CancelConfirm, CancelConfirmTitle, SetupSuffix, SpeedPerSecond, NotBundle,
     WaitingElevation, LogFileLabel, Usage, UnknownArgument, UnknownOption,
+    StepRemove, StepRepair, StepRollback, StepRegister, UninstallTitle, UninstallDone, RepairTitle,
     // failure texts (with %1, %2, %3 placeholders), see Err
     WorkDirFailed, MsiMissing, CancelledText, PayloadMissing, DriverPayloadInvalid, DriverInfInvalid, HashMismatch, NamedError,
     SignatureInvalid, SignerNotAccepted, PrereqFailed, VerifyFailed, MsiFailed,
     HttpsOnly, WinHttpUnavailable, CannotConnect, RequestCreateFailed, RequestFailed, HttpStatus, CannotCreateFile, DownloadInterrupted,
     CannotWriteDownload, PayloadHashMismatch, CannotExtract,
     ProductNotAccepted, NotMicrosoftRoot, DownloadTooLarge, PayloadChanged,
+    NewerInstalled, PackageRolledBack, RegisterFailed,
     Count
 };
 void SetLanguage(bool hebrew);
@@ -390,6 +435,7 @@ constexpr uint32_t kExitUserCancel = 1602;      // ERROR_INSTALL_USEREXIT
 constexpr uint32_t kExitBadCommandLine = 1639;  // ERROR_INVALID_COMMAND_LINE
 constexpr uint32_t kExitFailure = 1603;         // ERROR_INSTALL_FAILURE
 constexpr uint32_t kExitRebootRequired = 3010;  // ERROR_SUCCESS_REBOOT_REQUIRED
+constexpr uint32_t kExitNewerInstalled = 1638;  // ERROR_PRODUCT_VERSION: a newer version of the bundle is installed
 /// A prerequisite installer reported success, but its detection rule still fails afterwards (Installo specific).
 constexpr uint32_t kExitVerifyFailed = 20701;
 

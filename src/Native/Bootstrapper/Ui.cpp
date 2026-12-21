@@ -297,7 +297,15 @@ private:
     void OnDone();
     void Quit(int code);
     void PostUpdate();
-    std::wstring Fmt(Str s) const { return Expand(Tr(s), engine_.manifest.productName, engine_.manifest.productVersion); }
+    std::wstring Fmt(Str s) const { return Expand(Tr(Retitle(s)), engine_.manifest.productName, engine_.manifest.productVersion); }
+    // /uninstall and /repair (a chained bundle from Apps & Features) reuse the install pages with their own titles.
+    Str Retitle(Str s) const
+    {
+        if (s == Str::ProgressTitle && engine_.options.uninstall) return Str::UninstallTitle;
+        if (s == Str::ProgressTitle && engine_.options.repair) return Str::RepairTitle;
+        if (s == Str::DoneTitle && engine_.options.uninstall) return Str::UninstallDone;
+        return s;
+    }
     int DefaultId() const { return page_ == Page::Progress ? IDCANCEL : ID_NEXT; }
     void ReadSelections();
     static DWORD WINAPI WorkerMain(LPVOID param);

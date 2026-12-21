@@ -79,6 +79,10 @@ public static class ParseCodes
 
     /// <summary>The bundle accent color is not a <c>#RRGGBB</c> value.</summary>
     public const string InvalidBundleAccent = "INS1046";
+    /// <summary>A <c>bundle.chain</c> item is not valid (missing name or file, unknown type, bad condition or property).</summary>
+    public const string InvalidChainPackage = "INS1270";
+    /// <summary>Two <c>bundle.chain</c> items have the same id, or the chain names <c>product</c> twice.</summary>
+    public const string DuplicateChainPackage = "INS1271";
 
     /// <summary>An <c>expect</c> entry does not have exactly one assertion kind (file, registry, service, run, http, port, shortcut, environment).</summary>
     public const string ExpectKindCount = "INS1100";

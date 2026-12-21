@@ -36,4 +36,16 @@ public static class BundleCodes
     public const string DriverCatalogUnsigned = "INS3064";
     /// <summary>A catalog download without a pinned SHA-256 has no accepted signers or no expected product, so setup.exe could not verify it.</summary>
     public const string UnpinnedNotVerifiable = "INS3065";
+    /// <summary>The source file of a chain package does not exist.</summary>
+    public const string ChainSourceMissing = "INS3270";
+    /// <summary>The ProductCode (msi) or patch code and targets (msp) of a chain package, or of the main MSI, cannot be read.</summary>
+    public const string ChainPackageUnreadable = "INS3271";
+    /// <summary>Warning: an exe chain package has no detect rules, so it is installed on every run and its state is unknown.</summary>
+    public const string ChainExeWithoutDetect = "INS3272";
+    /// <summary>Warning: an exe chain package has no uninstallArguments, so rollback and uninstall leave it on the machine.</summary>
+    public const string ChainExeWithoutUninstall = "INS3273";
+    /// <summary>Warning: a chain msi has the same UpgradeCode as the main product, so one would remove the other.</summary>
+    public const string ChainSharesUpgradeCode = "INS3274";
+    /// <summary>Warning: an msp chain package has no detect rules and no target product, so it cannot be detected.</summary>
+    public const string ChainPatchWithoutTarget = "INS3275";
 }

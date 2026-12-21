@@ -63,10 +63,12 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1040"></a>`INS1040` | Error | A prerequisite id is not in the catalog. The message suggests the closest id and lists the valid ones. |
 | <a id="ins1041"></a>`INS1041` | Error | The same prerequisite is listed twice. |
 | <a id="ins1042"></a>`INS1042` | Error | `bundle.fileName` is not a plain file name ending in `.exe`. |
-| <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites`, so no `setup.exe` is built. |
+| <a id="ins1043"></a>`INS1043` | Warning | A `bundle` section exists but there are no `prerequisites` and no `chain`, so no `setup.exe` is built. |
 | <a id="ins1044"></a>`INS1044` | Error | A custom prerequisite is malformed: it needs exactly one of `source`, `url` (with `sha256`) or `driver`; `sha256` must be 64 hex digits; `url` must be https; `type` must be `exe`, `msi` or `msu`; `driver` must be an `.inf`; the exit codes must be numbers. |
 | <a id="ins1045"></a>`INS1045` | Error | A detect rule of a custom prerequisite is malformed (unknown kind, missing `key`, `minVersion` and `equals` together, an `msiProduct` rule without exactly one GUID, `all` and `any` together, and so on). |
 | <a id="ins1046"></a>`INS1046` | Error | `bundle.accent` is not a color in the form `#RRGGBB`. |
+| <a id="ins1270"></a>`INS1270` | Error | A `bundle.chain` item is not valid: no `name`, not exactly one of `source` or `url`, a `url` without `sha256`, an unknown type, `uninstallArguments` or `repairArguments` on an msi or msp, `properties` on an exe, a bad `when` or property name, or a `bundle.upgradeCode` that is not a GUID. See [Bundles](bundles.md). |
+| <a id="ins1271"></a>`INS1271` | Error | Two `bundle.chain` items have the same id, or `product` is listed twice. |
 | <a id="ins1090"></a>`INS1090` | Error | An `iis.appPools` entry is not valid: bad name, `managedRuntime`, `pipeline`, `startMode` or `identity`, a recycle time that is not `HH:mm`, or a minutes value that is too large. |
 | <a id="ins1091"></a>`INS1091` | Error | An application pool password problem: an account identity without `password`, a password that is not a `[PROPERTY]` reference (never write the password in the file), or a password on a built-in identity. |
 | <a id="ins1092"></a>`INS1092` | Error | An `iis.sites` or `iis.applications` entry is not valid: bad site name, URL path or physical path (it must be a folder below the install folder), or an application pool on a virtual directory. |
@@ -325,6 +327,12 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3063"></a>`INS3063` | Error | A driver prerequisite has no `.cat` catalog file next to the `.inf`. Windows refuses a driver package without a signed catalog. |
 | <a id="ins3064"></a>`INS3064` | Warning | The driver catalog is not Authenticode signed. The driver fails to install on machines with Secure Boot or driver signature enforcement. |
 | <a id="ins3065"></a>`INS3065` | Error | A catalog prerequisite download has no pinned SHA-256 and also no accepted signers or expected product, so `setup.exe` could not verify it. |
+| <a id="ins3270"></a>`INS3270` | Error | The `source` file of a `bundle.chain` package does not exist. |
+| <a id="ins3271"></a>`INS3271` | Error | The ProductCode of a chain msi or of the main MSI, or the patch code of a chain msp, cannot be read. |
+| <a id="ins3272"></a>`INS3272` | Warning | An exe chain package has no `detect` rules, so it runs on every install and is never seen as installed. |
+| <a id="ins3273"></a>`INS3273` | Warning | An exe chain package has no `uninstallArguments`, so a rollback or an uninstall of the bundle leaves it on the machine. |
+| <a id="ins3274"></a>`INS3274` | Warning | A chain msi has the same UpgradeCode as the main product, so installing one removes the other. |
+| <a id="ins3275"></a>`INS3275` | Warning | A chain msp names no target ProductCode and has no `detect` rules, so it is applied on every run. |
 | <a id="ins3070"></a>`INS3070` | Info | The `blocks` of the standard screens (`ui.screens`) are used only by the modern UI. The classic dialogs, which are the fallback, apply only `hidden` (folder screen). |
 | <a id="ins3071"></a>`INS3071` | Info | A page with `blocks` is too tall for one classic dialog, so the classic UI (the fallback) shows it split into several dialogs (titles with " (2)", " (3)"). The modern UI scrolls and is not affected. |
 | <a id="ins3072"></a>`INS3072` | Error | `requirements.architecture` contradicts `platform`: a package built for x64 or arm64 cannot require 32-bit Windows, and an arm64 package cannot require x64. |
