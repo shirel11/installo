@@ -1,3 +1,4 @@
+using System.Globalization;
 using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
 using Installo.Core.Model;
@@ -14,14 +15,14 @@ namespace Installo.Core.Build;
 /// <c>MergeModule.CABinet</c> and packed into the package cabinet with new File.Sequence numbers. The Module*Sequence tables are translated into the real
 /// sequence tables after the package sequences exist: standard actions keep their standard numbers, other actions are placed before or after
 /// their BaseAction in the first free number. Rows with the same key and the same data are merged once; the same key with different data is an error.
-/// Configurable modules (ModuleSubstitution, ModuleConfiguration) and tables Installo has no definition for are refused with a diagnostic.
+/// Configurable modules get their ModuleSubstitution cells from <c>mergeModules[].configuration</c>; tables Installo has no definition for are refused with a diagnostic.
 /// </remarks>
 internal sealed partial class PackagePlanner
 {
     private const int FileNoncompressed = 8192;
     private const int FileCompressed = 16384;
 
-    private static readonly HashSet<string> StandardFolderIds = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> StandardFolderIds = new(StringComparer.Ordinal)
     {
         "ProgramFilesFolder", "ProgramFiles64Folder", "CommonFilesFolder", "CommonFiles64Folder", "SystemFolder", "System64Folder",
         "WindowsFolder", "WindowsVolume", "ProgramMenuFolder", "StartMenuFolder", "StartupFolder", "DesktopFolder", "AppDataFolder",
@@ -133,14 +134,7 @@ internal sealed partial class PackagePlanner
     private bool ValidateModule(MergeModuleSpec spec, MergeModuleData data)
     {
         var name = data.Name;
-        var errors = false;
-        if (data.SubstitutionRows > 0 || data.ConfigurationRows > 0)
-        {
-            Report(Severity.Error, MergeModuleCodes.ConfigurableModule,
-                $"The merge module '{name}' is configurable ({data.SubstitutionRows} ModuleSubstitution and {data.ConfigurationRows} ModuleConfiguration rows). " +
-                "Configurable modules are not supported yet. Use a build of the module that is not configurable, or rebuild it with its configuration applied.");
-            errors = true;
-        }
+        var errors = !ApplyConfiguration(spec, data);
 
         if (data.UnsupportedTables.Count > 0)
         {
@@ -210,6 +204,119 @@ internal sealed partial class PackagePlanner
 
         return !errors;
     }
+
+    /// <summary>
+    /// Applies <c>mergeModules[].configuration</c> to a configurable module: every ModuleSubstitution cell gets its value with each
+    /// <c>[=Item]</c> replaced by the item value (or its DefaultValue). A bitfield item that is the whole value changes only the bits of its mask.
+    /// Returns false after reporting an error.
+    /// </summary>
+    private bool ApplyConfiguration(MergeModuleSpec spec, MergeModuleData data)
+    {
+        var name = data.Name;
+        var ok = true;
+        void Fail(string code, string message)
+        {
+            Report(Severity.Error, code, message);
+            ok = false;
+        }
+
+        var items = data.Configuration.ToDictionary(c => c.Name, StringComparer.Ordinal);
+        foreach (var key in spec.Configuration.Keys.Where(k => !items.ContainsKey(k)))
+        {
+            Fail(MergeModuleCodes.UnknownConfigurationItem, items.Count == 0
+                ? $"'mergeModules[].configuration' sets '{key}', but the merge module '{name}' is not configurable."
+                : $"The merge module '{name}' has no configuration item '{key}'. Its items: {string.Join(", ", items.Keys.Order(StringComparer.Ordinal))}.");
+        }
+
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var item in items.Values)
+        {
+            var value = spec.Configuration.TryGetValue(item.Name, out var given) ? given : item.DefaultValue;
+            if (string.IsNullOrEmpty(value) && (item.Attributes & 2) != 0)
+            {
+                Fail(MergeModuleCodes.InvalidConfigurationValue, $"The configuration item '{item.Name}' of the merge module '{name}' needs a value: set it in 'mergeModules[].configuration'.");
+            }
+            else if (item.Format is 2 or 3 && !string.IsNullOrEmpty(value) && !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            {
+                Fail(MergeModuleCodes.InvalidConfigurationValue, $"The configuration item '{item.Name}' of the merge module '{name}' is a number, not '{value}'.");
+            }
+
+            values[item.Name] = value;
+        }
+
+        if (!ok)
+        {
+            return false;
+        }
+
+        foreach (var substitution in data.Substitutions)
+        {
+            var (table, rows) = data.Tables.FirstOrDefault(t => t.Table.Name == substitution.Table);
+            var keys = table is null ? [] : Enumerable.Range(0, table.Columns.Count).Where(i => table.Columns[i].PrimaryKey).ToList();
+            var row = rows?.FirstOrDefault(r => string.Join(";", keys.Select(i => Convert.ToString(r[i], CultureInfo.InvariantCulture))) == substitution.Row);
+            var column = table is null ? -1 : Column(table, substitution.Column);
+            if (table is null || row is null || column < 0)
+            {
+                Fail(MergeModuleCodes.ConfigurableModule,
+                    $"The merge module '{name}' configures {substitution.Table}.{substitution.Column} of row '{substitution.Row}', which Installo cannot find among the rows it merges.");
+                continue;
+            }
+
+            var text = substitution.Value ?? "";
+            object? result;
+            var bitfield = items.Values.FirstOrDefault(i => i.Format == 3 && text == "[=" + i.Name + "]");
+            if (bitfield is not null)
+            {
+                var mask = int.TryParse(bitfield.ContextData, NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? m : -1;
+                var bits = int.TryParse(values[bitfield.Name], NumberStyles.Integer, CultureInfo.InvariantCulture, out var b) ? b : 0;
+                result = ((row[column] as int? ?? 0) & ~mask) | (bits & mask);
+            }
+            else
+            {
+                var unknown = ConfigurationReference().Matches(text).Select(m => m.Groups[1].Value).FirstOrDefault(n => !values.ContainsKey(n));
+                if (unknown is not null)
+                {
+                    Fail(MergeModuleCodes.InvalidConfigurationValue, $"A ModuleSubstitution value of the merge module '{name}' refers to '[={unknown}]', which is not a configuration item.");
+                    continue;
+                }
+
+                var replaced = ConfigurationReference().Replace(text, m => values[m.Groups[1].Value] ?? "");
+                if (table.Columns[column].Type is ColumnType.Short or ColumnType.Long)
+                {
+                    if (replaced.Length == 0)
+                    {
+                        result = null;
+                    }
+                    else if (int.TryParse(replaced, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+                    {
+                        result = number;
+                    }
+                    else
+                    {
+                        Fail(MergeModuleCodes.InvalidConfigurationValue, $"{substitution.Table}.{substitution.Column} of the merge module '{name}' is a number, but the configuration gives '{replaced}'.");
+                        continue;
+                    }
+                }
+                else
+                {
+                    result = replaced.Length == 0 ? null : replaced;
+                }
+            }
+
+            if (result is null && !table.Columns[column].Nullable)
+            {
+                Fail(MergeModuleCodes.InvalidConfigurationValue, $"{substitution.Table}.{substitution.Column} of the merge module '{name}' cannot be empty; give the configuration item a value.");
+                continue;
+            }
+
+            row[column] = result;
+        }
+
+        return ok;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[=([^\]]+)\]")]
+    private static partial System.Text.RegularExpressions.Regex ConfigurationReference();
 
     /// <summary>Directory id for the module root: INSTALLDIR, or a folder below it (created when no file set already made it).</summary>
     private string ResolveMergeDirectory(string? directory)
@@ -323,6 +430,11 @@ internal sealed partial class PackagePlanner
             else if (column.Name == "Feature_" && column.KeyTable == "Feature")
             {
                 result[i] = module.Feature;
+            }
+            else if (column.Category is not ColumnCategory.Identifier && text.Contains("[MergeRedirectFolder]", StringComparison.Ordinal))
+            {
+                // The redirected module root is not a directory of the package: its property is the chosen folder.
+                result[i] = text.Replace("[MergeRedirectFolder]", "[" + module.DirectoryId + "]", StringComparison.Ordinal);
             }
         }
 

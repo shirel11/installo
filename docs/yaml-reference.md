@@ -45,7 +45,10 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`scheduledTasks`](#top-level-keys) | list of object ([scheduledTask](#scheduledtask)) | Scheduled tasks registered from Task Scheduler XML files. |
 | [`configEdits`](#top-level-keys) | list of object ([configEdit](#configedit)) | Values written into installed config files at install time. |
 | [`permissions`](#top-level-keys) | list of object ([permission](#permission)) | Permissions granted on folders, registry keys or services. |
-| [`mergeModules`](#top-level-keys) | list of object ([mergeModule](#mergemodule)) | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
+| [`mergeModules`](#top-level-keys) | list of object ([mergeModule](#mergemodule)) | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration. |
+| [`module`](#top-level-keys) | object | Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it. |
+| [`patch`](#top-level-keys) | object | Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK). |
+| [`transforms`](#top-level-keys) | list of object | Transforms (.mst) written next to the MSI, for administrators who customize the package. |
 | [`fonts`](#top-level-keys) | list of object ([font](#font)) | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | [`iniFiles`](#top-level-keys) | list of object ([iniFile](#inifile)) | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | [`eventLogs`](#top-level-keys) | list of object ([eventLog](#eventlog)) | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
@@ -100,7 +103,10 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `scheduledTasks` | list of object ([scheduledTask](#scheduledtask)) | no | - | - | Scheduled tasks registered from Task Scheduler XML files. |
 | `configEdits` | list of object ([configEdit](#configedit)) | no | - | - | Values written into installed config files at install time. |
 | `permissions` | list of object ([permission](#permission)) | no | - | - | Permissions granted on folders, registry keys or services. |
-| `mergeModules` | list of object ([mergeModule](#mergemodule)) | no | - | - | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported. |
+| `mergeModules` | list of object ([mergeModule](#mergemodule)) | no | - | - | Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration. |
+| `module` | object | no | - | - | Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it. |
+| `patch` | object | no | - | - | Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK). |
+| `transforms` | list of object | no | - | - | Transforms (.mst) written next to the MSI, for administrators who customize the package. |
 | `fonts` | list of object ([font](#font)) | no | - | - | Fonts (.ttf, .otf, .ttc) installed with the package. A per-machine package registers them in the Windows fonts folder; a per-user package installs them for the current user (Windows 10 1809 or later). Not supported by dual-purpose packages. |
 | `iniFiles` | list of object ([iniFile](#inifile)) | no | - | - | Edits of INI files (Windows Installer IniFile and RemoveIniFile tables). Values may use formatted properties such as [DB_SERVER]. By default a written line is removed again on uninstall. |
 | `eventLogs` | list of object ([eventLog](#eventlog)) | no | - | - | Event Log sources registered under HKLM\SYSTEM\CurrentControlSet\Services\EventLog. Per-machine packages only. Uninstall removes the source key, never the log. |
@@ -121,6 +127,126 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `sql` | object ([sql](#sql)) | no | - | - | SQL Server scripts run by the installer through ODBC (ODBC Driver 18 for SQL Server, then 17, then the old SQL Server driver). Scripts are split into batches at lines that contain only GO, and run in the order listed. The server must be reachable from the target computer during the install, and the ODBC driver must be installed (add it as a prerequisite). A script cannot be undone by a rollback. Passwords never go into the package: a connection names a hidden property, which is passed when installing (msiexec /i app.msi DB_PASSWORD=...). See docs/sql.md. |
 | `updates` | object ([updates](#updates)) | no | - | - | Built-in updates. The product is installed together with a small updater (Installo.Updater.exe in the Updater folder of the install directory) that reads a JSON feed over https, verifies its signature with the public key given here, downloads the MSI of the newest version, verifies the SHA-256 (and the Authenticode signature when the product has a signing section) and runs it as a major upgrade. The application decides when to ask (checkOnStart is the setting for it); nothing runs by itself. Create and sign the feed with installo feed. See docs/updates.md. |
 | `bundle` | object | no | - | - | setup.exe (bootstrapper) settings. A build makes only the MSI; a setup.exe is built only when prerequisites or a chain exist and bundle.enabled is true (or this section sets offline, fileName, accent or chain). |
+
+No other keys are allowed.
+
+### module
+
+Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module identifier (an MSI identifier). |
+| `guid` | string | yes | - | - | The module GUID: keep it the same for every version of the module. |
+| `version` | string | yes | - | - |  |
+| `manufacturer` | string | yes | - | - |  |
+| `description` | string | no | - | - |  |
+| `language` | integer | no | `0` | - | Module language (LCID). 0 is language neutral. |
+| `dependencies` | list of object | no | - | - | Modules that must also be merged (ModuleDependency). |
+| `exclusions` | list of object | no | - | - | Modules that must not be merged with this one (ModuleExclusion). |
+
+No other keys are allowed.
+
+### module.dependencies[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
+| `language` | integer | no | - | - |  |
+| `minVersion` | string | no | - | - |  |
+| `maxVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### module.exclusions[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
+| `language` | integer | no | - | - |  |
+| `minVersion` | string | no | - | - |  |
+| `maxVersion` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### patch
+
+Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `baselines` | list of string | yes | - | at least 1 item(s) | Earlier MSIs the patch updates, relative to the YAML file. |
+| `output` | string | no | - | - | The .msp path. Next to the MSI, with the .msp extension, when omitted. |
+| `family` | string | no | `"InstalloPatch"` | - |  |
+| `sequence` | string | no | - | - | Patch sequence (a version) within the family. The product version when omitted. |
+| `supersede` | boolean | no | `true` | - | The patch replaces earlier patches of the family. |
+| `classification` | enum | no | `"Update"` | `Update`, `Hotfix`, `Security Update`, `Critical Update`, `Service Pack`, `Update Rollup` |  |
+| `alignProductCode` | boolean | no | `false` | - | The baselines and the target share one ProductCode (a small update). |
+| `allowRemoval` | boolean | no | `true` | - |  |
+| `displayName` | string | no | - | - |  |
+| `description` | string | no | - | - |  |
+| `moreInfoUrl` | string | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | - | File name of the transform, without .mst. |
+| `appliesTo` | enum | no | `"exact"` | `exact`, `family`, `any` |  |
+| `properties` | map of text to string or integer or boolean | no | - | - | Public property values. |
+| `features` | map of text to string or integer | no | - | - | Feature states by id: off or on, or an install level (0 to 32767). |
+| `registry` | object | no | - | - |  |
+| `shortcuts` | object | no | - | - |  |
+| `files` | object | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `set` | list of object | no | - | - |  |
+| `remove` | list of object | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry.set[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
+| `key` | string | yes | - | - |  |
+| `name` | string | no | - | - |  |
+| `value` | string or integer | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].registry.remove[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
+| `key` | string | yes | - | - |  |
+| `name` | string | no | - | - |  |
+| `value` | string or integer | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].shortcuts
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `remove` | list of string | no | - | - |  |
+
+No other keys are allowed.
+
+### transforms[].files
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `disable` | list of string | no | - | - | Files not to install: a path below INSTALLDIR or a unique file name. |
 
 No other keys are allowed.
 
@@ -827,6 +953,7 @@ A merge module (.msm) to merge into the package.
 | `feature` | string | no | - | - | Id of the feature that installs the module components. The first feature (the main feature) when omitted. |
 | `directory` | string | no | - | - | Where the module root folder goes: INSTALLDIR (default) or a folder path below it, for example shared\lib. |
 | `language` | integer | no | `0` | - | Language id (LCID) the module must have. 0 accepts the module language. |
+| `configuration` | map of text to string or integer or boolean | no | - | - | Values for a configurable module (ModuleConfiguration), by item name. Items left out take their default value. |
 
 No other keys are allowed.
 

@@ -32,6 +32,21 @@ public sealed record PatchRequest(string BaselineMsi, string TargetMsi, string O
 
     /// <summary>Full path of PatchWiz.dll; null to locate it.</summary>
     public string? PatchWizPath { get; init; }
+
+    /// <summary>More released MSIs the same patch updates (extra target images), besides <see cref="BaselineMsi"/>.</summary>
+    public IReadOnlyList<string> AdditionalBaselines { get; init; } = [];
+
+    /// <summary>Patch family (PatchSequence.PatchFamily): patches of one family sequence and supersede each other.</summary>
+    public string Family { get; init; } = "InstalloPatch";
+
+    /// <summary>Order of the patch in its family (a version); null uses the target ProductVersion.</summary>
+    public string? Sequence { get; init; }
+
+    /// <summary>True when the patch supersedes the earlier patches of its family (cumulative).</summary>
+    public bool Supersede { get; init; } = true;
+
+    /// <summary>Every baseline: <see cref="BaselineMsi"/> first, then <see cref="AdditionalBaselines"/>.</summary>
+    public IReadOnlyList<string> Baselines => [BaselineMsi, .. AdditionalBaselines];
 }
 
 /// <summary>Result of <see cref="PatchBuilder.Create"/>.</summary>
@@ -55,7 +70,7 @@ public static unsafe class PatchBuilder
     public static PatchResult Create(PatchRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        foreach (string file in new[] { request.BaselineMsi, request.TargetMsi })
+        foreach (string file in request.Baselines.Append(request.TargetMsi))
         {
             if (!File.Exists(file))
             {
@@ -63,7 +78,7 @@ public static unsafe class PatchBuilder
             }
         }
 
-        var found = new List<Diagnostic>(PatchGuard.Check(request.BaselineMsi, request.TargetMsi, request.AlignProductCode));
+        var found = new List<Diagnostic>(request.Baselines.SelectMany(b => PatchGuard.Check(b, request.TargetMsi, request.AlignProductCode)));
         if (found.Any(d => d.Severity == Severity.Error))
         {
             return new PatchResult(found, null);
@@ -80,12 +95,22 @@ public static unsafe class PatchBuilder
         Directory.CreateDirectory(work);
         try
         {
-            string baseline = Stage(request.BaselineMsi, Path.Combine(work, "baseline"));
+            var baselines = request.Baselines.Select((b, i) => Stage(b, Path.Combine(work, "baseline" + i))).ToList();
             string target = Stage(request.TargetMsi, Path.Combine(work, "target"));
-            string baselineCode, targetName, targetVersion;
-            using (MsiDatabase db = MsiDatabase.OpenReadOnly(baseline))
+            string targetName, targetVersion;
+            var baselineCodes = new List<string>();
+            foreach (string staged0 in baselines)
             {
-                baselineCode = Prop(db, "ProductCode");
+                using MsiDatabase db = MsiDatabase.OpenReadOnly(staged0);
+                baselineCodes.Add(Prop(db, "ProductCode"));
+            }
+
+            string baselineCode = baselineCodes[0];
+            if (request.AlignProductCode && baselineCodes.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            {
+                found.Add(new Diagnostic(PatchCodes.BaselinesDiffer, Severity.Error,
+                    $"alignProductCode rewrites the target ProductCode to one baseline, but the baselines have different ProductCodes ({string.Join(", ", baselineCodes.Distinct(StringComparer.OrdinalIgnoreCase))}). Build one patch per ProductCode, or keep the ProductCode fixed (product.productCode)."));
+                return new PatchResult(found, null);
             }
 
             if (request.AlignProductCode)
@@ -111,11 +136,11 @@ public static unsafe class PatchBuilder
             string staged = Path.Combine(work, "patch.msp");
             string pcp = Path.Combine(work, "patch.pcp");
             // PatchWiz needs uncompressed images, which is what an administrative install produces.
-            string baselineImage = Path.Combine(work, "image-baseline"), targetImage = Path.Combine(work, "image-target");
-            Directory.CreateDirectory(baselineImage);
-            Directory.CreateDirectory(targetImage);
-            foreach ((string msi, string dir) in new[] { (baseline, baselineImage), (target, targetImage) })
+            string targetImage = Path.Combine(work, "image-target");
+            var images = baselines.Select((b, i) => (Msi: b, Dir: Path.Combine(work, "image-baseline" + i))).Append((Msi: target, Dir: targetImage)).ToList();
+            foreach ((string msi, string dir) in images)
             {
+                Directory.CreateDirectory(dir);
                 uint admin = PatchValidator.AdminInstall(msi, dir);
                 if (admin != 0)
                 {
@@ -125,7 +150,8 @@ public static unsafe class PatchBuilder
                 }
             }
 
-            WritePcp(request, pcp, Path.Combine(baselineImage, Path.GetFileName(baseline)), Path.Combine(targetImage, Path.GetFileName(target)), staged, baselineCode, targetName, targetVersion);
+            var baselineImages = images.Take(baselines.Count).Select(x => Path.Combine(x.Dir, Path.GetFileName(x.Msi))).ToList();
+            WritePcp(request, pcp, baselineImages, Path.Combine(targetImage, Path.GetFileName(target)), staged, baselineCodes, targetName, targetVersion);
 
             string log = Path.Combine(work, "patchwiz.log");
             uint rc = Invoke(dll, pcp, staged, log, Path.Combine(work, "pwtemp"));
@@ -242,9 +268,10 @@ public static unsafe class PatchBuilder
     }
     /// <summary>Writes the PCP database from the documented PatchWiz schema.</summary>
     private static void WritePcp(
-        PatchRequest request, string pcp, string baseline, string target, string output, string baselineCode, string productName, string version)
+        PatchRequest request, string pcp, IReadOnlyList<string> baselines, string target, string output, IReadOnlyList<string> baselineCodes, string productName, string version)
     {
-        int highestSequence = Math.Max(HighestSequence(baseline), HighestSequence(target));
+        int highestSequence = baselines.Append(target).Max(HighestSequence);
+        string baselineCode = string.Join(";", baselineCodes.Distinct(StringComparer.OrdinalIgnoreCase));
         string upgradeCode = "", manufacturer = "";
         using (MsiDatabase db = MsiDatabase.OpenReadOnly(target))
         {
@@ -253,7 +280,7 @@ public static unsafe class PatchBuilder
         }
 
         string patchGuid = Guid.TryParse(upgradeCode, out Guid ns)
-            ? DeterministicGuid.CreateMsiString(ns, $"patch|{baselineCode}|{HashOf(baseline)}|{HashOf(target)}")
+            ? DeterministicGuid.CreateMsiString(ns, $"patch|{baselineCode}|{string.Join("|", baselines.Select(HashOf))}|{HashOf(target)}|{request.Family}|{request.Sequence}")
             : "{" + Guid.NewGuid().ToString().ToUpperInvariant() + "}";
         string display = request.DisplayName ?? $"Update to {productName} {version}";
 
@@ -301,13 +328,18 @@ public static unsafe class PatchBuilder
         }
 
         // Sequencing: one family per product, ordered by the target version. Supersede 1 makes the patch cumulative.
-        string sequence = MsiVersion.TryParse(version, out MsiVersion parsed, out _) ? $"{parsed.Major}.{parsed.Minor}.{parsed.Build}.{parsed.Revision ?? 0}" : "1.0.0.0";
-        db2.Execute("INSERT INTO `PatchSequence` (`PatchFamily`, `Target`, `Sequence`, `Supersede`) VALUES (?, ?, ?, ?)", FamilyName + "Patch", null, sequence, 1);
+        string sequence = request.Sequence is { } given && Version.TryParse(given, out Version? fixedSequence)
+            ? $"{fixedSequence.Major}.{fixedSequence.Minor}.{Math.Max(0, fixedSequence.Build)}.{Math.Max(0, fixedSequence.Revision)}"
+            : MsiVersion.TryParse(version, out MsiVersion parsed, out _) ? $"{parsed.Major}.{parsed.Minor}.{parsed.Build}.{parsed.Revision ?? 0}" : "1.0.0.0";
+        db2.Execute("INSERT INTO `PatchSequence` (`PatchFamily`, `Target`, `Sequence`, `Supersede`) VALUES (?, ?, ?, ?)", request.Family, null, sequence, request.Supersede ? 1 : 0);
         db2.Execute("INSERT INTO `ImageFamilies` (`Family`, `MediaSrcPropName`, `MediaDiskId`, `FileSequenceStart`) VALUES (?, ?, ?, ?)",
             FamilyName, FamilyName + "Source", 2, highestSequence + 1);
         db2.Execute("INSERT INTO `UpgradedImages` (`Upgraded`, `MsiPath`, `Family`) VALUES (?, ?, ?)", "Upgraded", target, FamilyName);
-        db2.Execute("INSERT INTO `TargetImages` (`Target`, `MsiPath`, `Upgraded`, `Order`, `ProductValidateFlags`, `IgnoreMissingSrcFiles`) VALUES (?, ?, ?, ?, ?, ?)",
-            "Target", baseline, "Upgraded", 1, "0x00000922", 0);
+        for (int i = 0; i < baselines.Count; i++)
+        {
+            db2.Execute("INSERT INTO `TargetImages` (`Target`, `MsiPath`, `Upgraded`, `Order`, `ProductValidateFlags`, `IgnoreMissingSrcFiles`) VALUES (?, ?, ?, ?, ?, ?)",
+                "Target" + (i + 1).ToString(CultureInfo.InvariantCulture), baselines[i], "Upgraded", i + 1, "0x00000922", 0);
+        }
         db2.Commit();
     }
 

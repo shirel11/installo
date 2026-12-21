@@ -131,7 +131,7 @@ public static class BuildPipeline
         return Path.Combine(
             yamlDir,
             "out",
-            SafeFileName($"{project.Product.Name}-{version}-{project.Platform.ToString().ToLowerInvariant()}.msi"));
+            SafeFileName($"{project.Product.Name}-{version}-{project.Platform.ToString().ToLowerInvariant()}{(project.Module is null ? ".msi" : ".msm")}"));
     }
 
     /// <summary>Replaces characters that are not valid in file names with an underscore.</summary>
@@ -246,6 +246,22 @@ public static class BuildPipeline
         // 5. ICE validation.
         if (!options.Validate)
             Progress("[5/8] ICE validation: skipped");
+        else if (project.Module is not null)
+        {
+            // A merge module is checked with the merge module rules (mergemod.cub), not the package rules.
+            Progress("[5/8] Validating the merge module (mergemod.cub)");
+            try
+            {
+                all.AddRange(IceValidator.ValidateMergeModule(msi));
+            }
+            catch (FileNotFoundException ex)
+            {
+                Progress("      ICE validation skipped: " + ex.Message);
+            }
+
+            if (HasErrors(all, false))
+                return Finish(null);
+        }
         else
         {
             Progress("[5/8] Validating (ICE)");
@@ -259,7 +275,7 @@ public static class BuildPipeline
         }
 
         // 6. Upgrade Guard.
-        if (baseline is null)
+        if (baseline is null || project.Module is not null)
             Progress("[6/8] Upgrade Guard: no baseline");
         else
         {
@@ -304,9 +320,13 @@ public static class BuildPipeline
                 return Finish(null);
         }
 
-        // 8. Outputs, after signing.
+        // Transforms and the patch are built from the signed MSI.
         List<string> written = bundle is null ? [] : [bundle];
-        if (!options.WriteOutputs)
+        if (!AdminOutputs.Write(project, msi, options.Validate, Progress, all, written) || HasErrors(all, false))
+            return Finish(null);
+
+        // 8. Outputs, after signing.
+        if (!options.WriteOutputs || project.Module is not null)
             Progress("[8/8] Outputs: skipped");
         else
         {

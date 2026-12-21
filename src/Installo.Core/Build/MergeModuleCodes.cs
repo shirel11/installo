@@ -21,7 +21,7 @@ public static class MergeModuleCodes
     /// <summary>The platform (error for a 64-bit module in a 32-bit package, warning the other way round) or language of a module does not match.</summary>
     public const string ModuleMismatch = "INS3201";
 
-    /// <summary>The module is configurable (ModuleSubstitution or ModuleConfiguration has rows), which is not supported.</summary>
+    /// <summary>A ModuleSubstitution row of a configurable module names a row or column that Installo does not merge (for example a sequence table).</summary>
     public const string ConfigurableModule = "INS3202";
 
     /// <summary>A module needs another module (ModuleDependency) that is not merged or is too old.</summary>
@@ -53,4 +53,25 @@ public static class MergeModuleCodes
 
     /// <summary>Info: the module language differs from the product language.</summary>
     public const string ModuleLanguageDiffers = "INS4202";
+
+    /// <summary>A product-only section (product, features, ui, upgrade ...) is used together with <c>module:</c>.</summary>
+    public const string ProductSectionInModule = "INS1380";
+
+    /// <summary><c>module.id</c>, <c>module.guid</c> or <c>module.language</c> is not valid.</summary>
+    public const string InvalidModule = "INS1381";
+
+    /// <summary>A <c>module.dependencies</c> or <c>module.exclusions</c> entry has no valid ModuleID or version.</summary>
+    public const string InvalidModuleReference = "INS1382";
+
+    /// <summary>An entry of <c>mergeModules[].configuration</c> is not <c>Name: value</c>.</summary>
+    public const string InvalidConfiguration = "INS1383";
+
+    /// <summary>The project uses something that a merge module cannot hold (a table that only a product package may have).</summary>
+    public const string NotSupportedInModule = "INS3380";
+
+    /// <summary><c>mergeModules[].configuration</c> names an item the configurable module does not have.</summary>
+    public const string UnknownConfigurationItem = "INS3381";
+
+    /// <summary>A configuration value is missing, has the wrong format, or a ModuleSubstitution row cannot be applied.</summary>
+    public const string InvalidConfigurationValue = "INS3382";
 }

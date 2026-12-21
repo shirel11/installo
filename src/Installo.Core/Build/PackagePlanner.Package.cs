@@ -269,8 +269,11 @@ internal sealed partial class PackagePlanner
         // ARPINSTALLLOCATION fills "InstallLocation" of the Add/Remove Programs entry. A type 51 action (property set from
         // a formatted string) right after CostFinalize, when INSTALLDIR is final, in the execute sequence only: it also
         // runs on the server in UI installs, where it sees the folder the user picked.
-        _rows.Add(MsiTables.CustomAction, SetArpLocationAction, 51, "ARPINSTALLLOCATION", "[INSTALLDIR]", null);
-        execExtras.Add(new StandardAction(SetArpLocationAction, 1010));
+        if (_project.Module is null)
+        {
+            _rows.Add(MsiTables.CustomAction, SetArpLocationAction, 51, "ARPINSTALLLOCATION", "[INSTALLDIR]", null);
+            execExtras.Add(new StandardAction(SetArpLocationAction, 1010));
+        }
 
         AddSequence(MsiTables.InstallExecuteSequence, StandardActions.InstallExecuteSequence, execExtras);
         AddSequence(MsiTables.InstallUISequence, StandardActions.InstallUISequence, upgradeCommon);

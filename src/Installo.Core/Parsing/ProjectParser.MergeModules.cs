@@ -42,7 +42,7 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "mergeModules[]", "file", "feature", "directory", "language");
+        var map = new MapReader(ctx, node, "mergeModules[]", "file", "feature", "directory", "language", "configuration");
         var file = map.String("file", required: true);
         var feature = CheckFeature(ctx, map, featureIds);
         var directory = map.String("directory");
@@ -65,7 +65,7 @@ public static partial class ProjectParser
                 map.Get("directory")!);
         }
 
-        return file is null ? null : new MergeModuleSpec(file, feature, directory, language);
+        return file is null ? null : new MergeModuleSpec(file, feature, directory, language) { Configuration = ReadModuleConfiguration(ctx, map.Map("configuration")) };
     }
 
     private static bool IsValidModuleDirectory(string directory)

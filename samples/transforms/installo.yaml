@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=../../schema/installo.schema.json
+# Transforms sample: 'installo build' writes the MSI and corp.mst next to it.
+# Use it with: msiexec /i "<msi>" TRANSFORMS=corp.mst
+schemaVersion: 1
+
+product:
+  name: Installo Transforms Demo
+  manufacturer: Installo Samples
+  version: 1.0.0
+  upgradeCode: 8E4A1C62-3B7F-4D09-A5E8-6F2D9B1C7A43
+
+platform: x64
+scope: perMachine
+installDir: "[ProgramFiles]\\[Manufacturer]\\[ProductName]"
+
+files:
+  - source: app/
+
+shortcuts:
+  - name: Transforms Demo
+    target: readme.txt
+
+registry:
+  - root: HKLM
+    key: Software\Installo Samples\Transforms Demo
+    name: Server
+    value: https://example.invalid
+    type: string
+
+transforms:
+  - name: corp
+    appliesTo: family
+    properties:
+      ARPNOREPAIR: "1"
+    registry:
+      set:
+        - { root: HKLM, key: 'Software\Installo Samples\Transforms Demo', name: Server, value: 'https://corp.example' }
+    shortcuts:
+      remove: [Transforms Demo]
+    files:
+      disable: ['bin\helper.txt']

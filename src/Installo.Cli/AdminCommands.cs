@@ -17,6 +17,9 @@ internal static partial class Commands
         if (args.Positionals.Count > 0 && args.Positionals[0] == "show")
             return TransformShow(ctx);
 
+        if (IsYaml(args))
+            return Build(ctx);
+
         if (args.Positionals.Count != 1 || args.Get("output") is not { } output)
         {
             ctx.Err.WriteLine("error: transform needs an MSI and an output: transform <product.msi> -o custom.mst [--set PROP=value]... [--disable-feature F] [--from customized.msi].");
@@ -71,6 +74,10 @@ internal static partial class Commands
             : ctx.Printer.Success($"Transform created ({DiagnosticPrinter.Counts(all)})"));
         return failed ? 1 : 0;
     }
+
+    /// <summary>True when the only argument is a YAML file: the command then runs the build, which writes the YAML transforms and patch.</summary>
+    private static bool IsYaml(ParsedArgs args) =>
+        args.Positionals.Count == 1 && Path.GetExtension(args.Positionals[0]) is ".yaml" or ".yml";
 
     private static int TransformShow(CommandContext ctx)
     {
@@ -141,15 +148,19 @@ internal static partial class Commands
         if (args.Positionals.Count > 0 && args.Positionals[0] == "show")
             return PatchShow(ctx);
 
-        if (args.Positionals.Count != 0 || args.Get("baseline") is not { } baselineArg || args.Get("target") is not { } targetArg || args.Get("output") is not { } output)
+        if (IsYaml(args))
+            return Build(ctx);
+
+        if (args.Positionals.Count != 0 || args.GetAll("baseline").Count == 0 || args.Get("target") is not { } targetArg || args.Get("output") is not { } output)
         {
-            ctx.Err.WriteLine("error: patch needs --baseline <v1.msi> --target <v1.1.msi> -o <update.msp>.");
+            ctx.Err.WriteLine("error: patch needs --baseline <v1.msi> --target <v1.1.msi> -o <update.msp>, or an installo.yaml with a 'patch:' section.");
             return 1;
         }
 
-        var baseline = Path.GetFullPath(baselineArg);
+        var baselines = args.GetAll("baseline").Select(Path.GetFullPath).ToList();
+        var baseline = baselines[0];
         var target = Path.GetFullPath(targetArg);
-        foreach (var file in new[] { baseline, target })
+        foreach (var file in baselines.Append(target))
         {
             if (!File.Exists(file))
             {
@@ -167,6 +178,10 @@ internal static partial class Commands
                 MoreInfoUrl = args.Get("more-info-url"),
                 Classification = args.Get("classification") ?? "Update",
                 PatchWizPath = args.Get("patchwiz"),
+                AdditionalBaselines = baselines.Skip(1).ToList(),
+                Family = args.Get("family") ?? "InstalloPatch",
+                Sequence = args.Get("sequence"),
+                Supersede = !args.Has("no-supersede"),
             },
             !args.Has("no-validate"),
             ctx.Progress);

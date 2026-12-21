@@ -39,6 +39,33 @@ prints the validation settings and one line per changed row (table, key, column,
 
 Transforms work with packages that use the embedded modern UI: the UI payload lives in the package and is untouched by a property transform.
 
+### Transforms in the YAML
+
+Transforms you ship with every release can live in the YAML. `installo build` (or `installo transform installo.yaml`) writes one `<name>.mst` per entry next to the MSI and checks it like the command does:
+
+```yaml
+transforms:
+  - name: corp
+    appliesTo: family              # exact (default), family or any
+    properties:
+      ARPNOREPAIR: "1"
+    features:
+      Docs: off                    # off, on, or an install level 0..32767
+    registry:
+      set:
+        - { root: HKLM, key: 'Software\Acme\App', name: Server, value: 'https://corp.example' }
+      remove:
+        - { root: HKLM, key: 'Software\Acme\App', name: Telemetry }
+    shortcuts:
+      remove: [Acme App]
+    files:
+      disable: ['bin\helper.exe']  # path below INSTALLDIR, or a unique file name
+```
+
+- `registry.set` changes a value the MSI already writes, or adds it in a new component of the first feature.
+- `registry.remove`, `shortcuts.remove` and `files.disable` must name something in the MSI (INS6150, INS6151, INS6152).
+- `files.disable` turns off the component of the file (condition `0`); other files of that component are not installed either (INS6153).
+
 ## Patches: `installo patch`
 
 ```powershell
@@ -96,12 +123,32 @@ PatchWiz needs uncompressed images, so Installo extracts the baseline and target
 
 Unless `--no-validate` is given, Installo applies the patch to a fresh administrative image of the baseline (under the temp folder) and compares every file with an administrative image of the target (SHA-256). Differences are INS6221. This checks the patch contents; it does not install anything on the machine.
 
+### Patches in the YAML
+
+A `patch:` section builds the `.msp` together with the new MSI (`installo build`, or `installo patch installo.yaml`):
+
+```yaml
+patch:
+  baselines:                         # relative to the YAML file
+    - releases/Acme-1.4.0-x64.msi
+    - releases/Acme-1.4.1-x64.msi
+  output: out/Acme-1.4.2.msp         # default: next to the MSI, .msp
+  family: AcmeUpdates                # default InstalloPatch
+  sequence: 1.4.2                    # default: product version
+  supersede: true                    # replaces earlier patches of the family
+  classification: Hotfix             # Update, Hotfix, Security Update, Critical Update, Service Pack, Update Rollup
+  alignProductCode: false
+  displayName: Acme 1.4.2
+```
+
+One patch targets every baseline (one `TargetImages` row each), so machines on 1.4.0 and on 1.4.1 take the same `.msp`. Each baseline gets the checks above. With `alignProductCode`, all baselines must share one ProductCode (INS6250). On the command line, repeat `--baseline` and use `--family`, `--sequence` and `--no-supersede` for the same result.
+
 ### `installo patch show`
 
 Prints title, manufacturer, patch code, classification, whether it can be removed, the target ProductCodes and the sequencing rows (family, sequence, whether it supersedes earlier patches).
 
 ## Limits
 
-- No `--add-registry` for transforms yet; edit a copy with Orca and use `--from` for table-level changes.
-- Patches are cumulative per baseline: create a patch from the original release to the newest build, not chains.
-- The patch targets the ProductCode of the baseline you pass; it does not apply to other versions.
+- Registry, shortcut and file edits are in YAML transforms only; for other table changes, edit a copy with Orca and use `--from`.
+- Patches are cumulative: create a patch from the released versions to the newest build, not chains.
+- The patch targets the ProductCodes of the baselines you list; it does not apply to other versions.

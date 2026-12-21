@@ -187,9 +187,62 @@
     },
     "mergeModules": {
       "type": "array",
-      "description": "Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules (ModuleSubstitution, ModuleConfiguration) are not supported.",
+      "description": "Merge modules (.msm) merged into the package by Installo itself (mergemod.dll is not needed). The module components, files, registry values, custom actions and sequence entries become part of the MSI. Configurable modules get their values from configuration.",
       "items": {
         "$ref": "#/$defs/mergeModule"
+      }
+    },
+    "module": {
+      "type": "object",
+      "description": "Build a merge module (.msm) instead of a product MSI. Product-only sections (product, features, upgrade, ui, pages, prerequisites, bundle, updates, instances, mergeModules, outputs, patch, transforms, checks) are not allowed with it.",
+      "additionalProperties": false,
+      "required": ["id", "guid", "version", "manufacturer"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 34, "description": "Module identifier (an MSI identifier)." },
+        "guid": { "type": "string", "description": "The module GUID: keep it the same for every version of the module." },
+        "version": { "type": "string" },
+        "manufacturer": { "type": "string" },
+        "description": { "type": "string" },
+        "language": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Module language (LCID). 0 is language neutral." },
+        "dependencies": { "type": "array", "description": "Modules that must also be merged (ModuleDependency).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } },
+        "exclusions": { "type": "array", "description": "Modules that must not be merged with this one (ModuleExclusion).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } }
+      }
+    },
+    "patch": {
+      "type": "object",
+      "description": "Build a patch (.msp) from earlier MSIs to the one this YAML builds. Needs PatchWiz.dll (Windows SDK).",
+      "additionalProperties": false,
+      "required": ["baselines"],
+      "properties": {
+        "baselines": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Earlier MSIs the patch updates, relative to the YAML file." },
+        "output": { "type": "string", "description": "The .msp path. Next to the MSI, with the .msp extension, when omitted." },
+        "family": { "type": "string", "default": "InstalloPatch" },
+        "sequence": { "type": "string", "description": "Patch sequence (a version) within the family. The product version when omitted." },
+        "supersede": { "type": "boolean", "default": true, "description": "The patch replaces earlier patches of the family." },
+        "classification": { "enum": ["Update", "Hotfix", "Security Update", "Critical Update", "Service Pack", "Update Rollup"], "default": "Update" },
+        "alignProductCode": { "type": "boolean", "default": false, "description": "The baselines and the target share one ProductCode (a small update)." },
+        "allowRemoval": { "type": "boolean", "default": true },
+        "displayName": { "type": "string" },
+        "description": { "type": "string" },
+        "moreInfoUrl": { "type": "string" }
+      }
+    },
+    "transforms": {
+      "type": "array",
+      "description": "Transforms (.mst) written next to the MSI, for administrators who customize the package.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "description": "File name of the transform, without .mst." },
+          "appliesTo": { "enum": ["exact", "family", "any"], "default": "exact" },
+          "properties": { "type": "object", "additionalProperties": { "type": ["string", "integer", "boolean"] }, "description": "Public property values." },
+          "features": { "type": "object", "additionalProperties": { "type": ["string", "integer"] }, "description": "Feature states by id: off or on, or an install level (0 to 32767)." },
+          "registry": { "type": "object", "additionalProperties": false, "properties": { "set": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } }, "remove": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } } } },
+          "shortcuts": { "type": "object", "additionalProperties": false, "properties": { "remove": { "type": "array", "items": { "type": "string" } } } },
+          "files": { "type": "object", "additionalProperties": false, "properties": { "disable": { "type": "array", "items": { "type": "string" }, "description": "Files not to install: a path below INSTALLDIR or a unique file name." } } }
+        }
       }
     },
     "fonts": {
@@ -1510,6 +1563,11 @@
           "maximum": 65535,
           "default": 0,
           "description": "Language id (LCID) the module must have. 0 accepts the module language."
+        },
+        "configuration": {
+          "type": "object",
+          "description": "Values for a configurable module (ModuleConfiguration), by item name. Items left out take their default value.",
+          "additionalProperties": { "type": ["string", "integer", "boolean"] }
         }
       }
     },

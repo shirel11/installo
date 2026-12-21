@@ -37,6 +37,25 @@ public sealed record TransformRequest(string BaseMsi, string OutputMst)
     /// (msiexec exit code 1603). Used by <c>installo test --rollback</c>; see <see cref="TransformBuilder.ForcedFailureAction"/>.
     /// </summary>
     public bool ForceRollback { get; init; }
+
+    /// <summary>Feature install levels to set (0 disables a feature, 1 installs it by default).</summary>
+    public IReadOnlyList<KeyValuePair<string, int>> FeatureLevels { get; init; } = [];
+
+    /// <summary>Registry values to change, or to add in a new component of the first top-level feature.</summary>
+    public IReadOnlyList<Model.TransformRegistryValue> SetRegistry { get; init; } = [];
+
+    /// <summary>Registry values of the package to remove.</summary>
+    public IReadOnlyList<Model.TransformRegistryValue> RemoveRegistry { get; init; } = [];
+
+    /// <summary>Shortcut names (the long name in the Shortcut table) to remove.</summary>
+    public IReadOnlyList<string> RemoveShortcuts { get; init; } = [];
+
+    /// <summary>Files (path below the install folder, or a file name) whose component gets the condition 0, so they are not installed.</summary>
+    public IReadOnlyList<string> DisableFiles { get; init; } = [];
+
+    /// <summary>True when the request changes nothing.</summary>
+    internal bool IsEmpty => Properties.Count == 0 && DisabledFeatures.Count == 0 && FromMsi is null && !ForceRollback && FeatureLevels.Count == 0
+        && SetRegistry.Count == 0 && RemoveRegistry.Count == 0 && RemoveShortcuts.Count == 0 && DisableFiles.Count == 0;
 }
 
 /// <summary>Creates transforms with <c>MsiDatabaseGenerateTransform</c> and <c>MsiCreateTransformSummaryInfo</c>.</summary>
@@ -86,7 +105,7 @@ public static partial class TransformBuilder
             return [Error(TransformCodes.Unreadable, $"The --from MSI was not found: {request.FromMsi}")];
         }
 
-        if (request.Properties.Count == 0 && request.DisabledFeatures.Count == 0 && request.FromMsi is null && !request.ForceRollback)
+        if (request.IsEmpty)
         {
             return [Error(TransformCodes.InvalidRequest, "Nothing to change. Use --set PROPERTY=value, --disable-feature <feature> or --from <customized.msi>.")];
         }
@@ -212,9 +231,21 @@ public static partial class TransformBuilder
             }
         }
 
-        if (request.DisabledFeatures.Count > 0)
+        if (request.DisabledFeatures.Count > 0 || request.FeatureLevels.Count > 0)
         {
             var features = ReadColumn(reference, "Feature", "Feature", "Level");
+            foreach (var (feature, level) in request.FeatureLevels)
+            {
+                if (!features.ContainsKey(feature))
+                {
+                    found.Add(Error(TransformCodes.FeatureNotFound,
+                        $"The feature '{feature}' does not exist. Features in this MSI: {string.Join(", ", features.Keys.Order())}."));
+                    continue;
+                }
+
+                edit.Execute("UPDATE `Feature` SET `Level` = ? WHERE `Feature` = ?", level, feature);
+            }
+
             foreach (string feature in request.DisabledFeatures)
             {
                 if (!features.ContainsKey(feature))
@@ -227,6 +258,8 @@ public static partial class TransformBuilder
                 edit.Execute("UPDATE `Feature` SET `Level` = 0 WHERE `Feature` = ?", feature);
             }
         }
+
+        ApplyTableEdits(request, reference, edit, found);
     }
 
     /// <summary>

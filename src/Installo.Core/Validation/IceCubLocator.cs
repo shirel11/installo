@@ -9,42 +9,50 @@ internal static class IceCubLocator
     internal const string EnvironmentVariable = "INSTALLO_DARICE_CUB";
     private const string CubName = "darice.cub";
 
+    /// <summary>Environment variable with the full path of mergemod.cub (the merge module ICE rules).</summary>
+    internal const string MergeModuleEnvironmentVariable = "INSTALLO_MERGEMOD_CUB";
+
     /// <summary>Returns the path of darice.cub or throws <see cref="FileNotFoundException"/> with instructions.</summary>
-    internal static string Locate()
+    internal static string Locate() => Locate(CubName, EnvironmentVariable);
+
+    /// <summary>Returns the path of mergemod.cub (ICE rules for merge modules), found like darice.cub, or throws <see cref="FileNotFoundException"/>.</summary>
+    internal static string LocateMergeModule() => Locate("mergemod.cub", MergeModuleEnvironmentVariable);
+
+    private static string Locate(string cubName, string environmentVariable)
     {
-        string? env = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        string? env = Environment.GetEnvironmentVariable(environmentVariable);
         if (!string.IsNullOrWhiteSpace(env))
         {
             return File.Exists(env)
                 ? env
-                : throw new FileNotFoundException($"{EnvironmentVariable} points to a file that does not exist: {env}", env);
+                : throw new FileNotFoundException($"{environmentVariable} points to a file that does not exist: {env}", env);
         }
 
         string? kits = KitsBin();
         if (kits is not null)
         {
-            foreach (string found in FindExtracted(kits))
+            foreach (string found in FindExtracted(kits, cubName))
             {
                 return found;
             }
         }
 
         string cache = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Installo", "cache", CubName);
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Installo", "cache", cubName);
         if (File.Exists(cache))
         {
             return cache;
         }
 
         string? msi = kits is null ? null : FindMsiVal2(kits);
-        if (msi is not null && TryExtract(msi, cache))
+        if (msi is not null && TryExtract(msi, cache, cubName))
         {
             return cache;
         }
 
         throw new FileNotFoundException(
-            $"{CubName} was not found. Install the Windows SDK component \"MSI Tools\" or set the {EnvironmentVariable} environment variable to the full path of {CubName}.",
-            CubName);
+            $"{cubName} was not found. Install the Windows SDK component \"MSI Tools\" or set the {environmentVariable} environment variable to the full path of {cubName}.",
+            cubName);
     }
 
     internal static string? KitsBin()
@@ -54,14 +62,14 @@ internal static class IceCubLocator
         return Directory.Exists(bin) ? bin : null;
     }
 
-    private static IEnumerable<string> FindExtracted(string bin)
+    private static IEnumerable<string> FindExtracted(string bin, string cubName)
     {
         foreach (string version in VersionDirs(bin))
         {
             foreach (string candidate in new[]
             {
-                Path.Combine(version, "x86", CubName),
-                Path.Combine(version, "Msi", CubName),
+                Path.Combine(version, "x86", cubName),
+                Path.Combine(version, "Msi", cubName),
             })
             {
                 if (File.Exists(candidate))
@@ -71,7 +79,7 @@ internal static class IceCubLocator
             }
         }
 
-        string msiDir = Path.Combine(Path.GetDirectoryName(bin) ?? bin, "Msi", CubName);
+        string msiDir = Path.Combine(Path.GetDirectoryName(bin) ?? bin, "Msi", cubName);
         if (File.Exists(msiDir))
         {
             yield return msiDir;
@@ -100,7 +108,7 @@ internal static class IceCubLocator
             .OrderByDescending(x => x.Version)
             .Select(x => x.Dir);
 
-    private static bool TryExtract(string msiPath, string destination)
+    private static bool TryExtract(string msiPath, string destination, string cubName)
     {
         string work = Path.Combine(Path.GetTempPath(), "installo-cub-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
@@ -110,7 +118,7 @@ internal static class IceCubLocator
             string? fileKey;
             using (MsiDatabase db = MsiDatabase.OpenReadOnly(msiPath))
             {
-                fileKey = FindFileKey(db);
+                fileKey = FindFileKey(db, cubName);
                 if (fileKey is null || !WriteCabinet(db, msiPath, cabPath))
                 {
                     return false;
@@ -160,7 +168,7 @@ internal static class IceCubLocator
         }
     }
 
-    private static string? FindFileKey(MsiDatabase db)
+    private static string? FindFileKey(MsiDatabase db, string cubName)
     {
         foreach (MsiRecord row in db.Query("SELECT `File`, `FileName` FROM `File`"))
         {
@@ -168,7 +176,7 @@ internal static class IceCubLocator
             {
                 string name = row.GetString(2) ?? string.Empty;
                 string longName = name.Contains('|') ? name[(name.IndexOf('|') + 1)..] : name;
-                if (string.Equals(longName, CubName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(longName, cubName, StringComparison.OrdinalIgnoreCase))
                 {
                     return row.GetString(1);
                 }
