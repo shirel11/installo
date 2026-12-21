@@ -327,6 +327,24 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         AssertNativeScaffold(msi, "Firewall");
     }
 
+    [NativeCaFact]
+    public void Firewall_BlockIcmpAndServiceRulesReachTheTable()
+    {
+        var project = NewProject(p => p with
+        {
+            Firewall =
+            [
+                new FirewallSpec("Test ping", Protocol: "icmpv4", Action: "block", IcmpTypes: "8:*", InterfaceTypes: "lan,remoteAccess"),
+                new FirewallSpec("Test svc", Port: "443", Service: "AcmeSvc", LocalAddresses: "LocalSubnet", EdgeTraversal: true),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        var rules = Query(msi, "SELECT `Name`, `Protocol`, `Action`, `IcmpTypes`, `Service`, `LocalAddresses`, `InterfaceTypes`, `EdgeTraversal` FROM `InstalloFirewall`", 8);
+        Assert.Equal("ICMPv4|Block|8:*|||Lan,RemoteAccess|No", string.Join("|", rules.Single(r => r[0] == "Test ping")[1..]));
+        Assert.Equal("TCP|Allow||AcmeSvc|LocalSubnet|All|Yes", string.Join("|", rules.Single(r => r[0] == "Test svc")[1..]));
+    }
+
     private static void AssertNativeScaffold(string msi, string feature)
     {
         var actions = Query(msi, "SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`", 4);
@@ -447,6 +465,27 @@ public sealed class PackageFeatureTests(ITestOutputHelper output) : BuildTestBas
         Assert.Equal(xml[1], xmlRow[3]);
         AssertNativeScaffold(msi, "JsonEdit");
         AssertNativeScaffold(msi, "XmlEdit");
+    }
+
+    [NativeCaFact]
+    public void ConfigEdits_ActionAndNamespacesReachTheTables()
+    {
+        WriteProjectFile(@"app\app.config", "<configuration><a b=\"1\"/></configuration>");
+        var project = NewProject(p => p with
+        {
+            ConfigEdits =
+            [
+                new ConfigEditSpec(@"data\config.json", ConfigFormat.Json, "/Urls", "http://x", Action: "add"),
+                new ConfigEditSpec("app.config", ConfigFormat.Xml, "/p:configuration/p:a", "", Action: "remove",
+                    Namespaces: new Dictionary<string, string> { ["p"] = "urn:a", ["q"] = "urn:b" }),
+            ],
+        });
+        var msi = BuildOk(project).OutputPath!;
+
+        Assert.Equal("Add", Query(msi, "SELECT `Action` FROM `InstalloJsonEdit`", 1).Single()[0]);
+        var xml = Query(msi, "SELECT `Action`, `Namespaces` FROM `InstalloXmlEdit`", 2).Single();
+        Assert.Equal("Remove", xml[0]);
+        Assert.Equal("p=urn:a;q=urn:b", xml[1]);
     }
 
     [NativeCaFact]

@@ -1359,7 +1359,14 @@
         "appPool": { "type": "string", "description": "Application pool of the site (a pool of this section or an existing one). Omit for the IIS default." },
         "bindings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/iisBinding" }, "description": "Bindings of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it)." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
       }
     },
     "iisApplication": {
@@ -1373,12 +1380,105 @@
         "appPool": { "type": "string", "description": "Application pool (applications only). Omit to use the pool of the site." },
         "type": { "enum": ["application", "virtualDirectory"], "default": "application", "description": "application, or a virtual directory below the root application of the site." },
         "existing": { "enum": ["fail", "reuse"], "default": "fail", "description": "An application or virtual directory with this path that exists before the install: fail or reuse." },
-        "feature": { "type": "string", "description": "Feature id; default is the main feature." }
+        "feature": { "type": "string", "description": "Feature id; default is the main feature." },
+        "authentication": { "$ref": "#/$defs/iisAuthentication" },
+        "defaultDocuments": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again." },
+        "compression": { "$ref": "#/$defs/iisCompression" },
+        "requestLimits": { "$ref": "#/$defs/iisRequestLimits" },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/iisHandler" }, "description": "Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/iisModule" }, "description": "Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added." },
+        "rewriteRules": { "type": "array", "items": { "$ref": "#/$defs/iisRewriteRule" }, "description": "URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it)." }
+      }
+    },
+    "iisAuthentication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.",
+      "properties": {
+        "anonymous": { "type": "boolean", "description": "Anonymous authentication." },
+        "windows": { "type": "boolean", "description": "Windows authentication (needs the IIS-WindowsAuthentication feature)." },
+        "basic": { "type": "boolean", "description": "Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only)." }
+      }
+    },
+    "iisCompression": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Compression of responses. Omit a key to keep what IIS has.",
+      "properties": {
+        "static": { "type": "boolean", "description": "Compress static files (needs IIS-HttpCompressionStatic)." },
+        "dynamic": { "type": "boolean", "description": "Compress dynamic responses (needs IIS-HttpCompressionDynamic)." }
+      }
+    },
+    "iisRequestLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Request filtering limits. Omit a key to keep what IIS has.",
+      "properties": {
+        "maxAllowedContentLength": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Largest request body in bytes (IIS default 30000000)." },
+        "maxUrl": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest URL (IIS default 4096)." },
+        "maxQueryString": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Longest query string (IIS default 2048)." }
+      }
+    },
+    "iisHandler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path"],
+      "description": "A handler mapping. Needs type or modules.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "path": { "type": "string", "minLength": 1, "description": "Request path pattern such as *.acme." },
+        "verb": { "type": "string", "default": "*", "description": "Verbs, * for all." },
+        "type": { "type": "string", "description": "Managed handler type such as Acme.Handler, Acme." },
+        "modules": { "type": "string", "description": "Native modules such as IsapiModule or FastCgiModule." },
+        "scriptProcessor": { "type": "string", "description": "Script processor for IsapiModule or FastCgiModule." },
+        "resourceType": { "enum": ["unspecified", "file", "directory", "either"], "description": "What the path must be on disk." },
+        "preCondition": { "type": "string", "description": "Precondition such as integratedMode." }
+      }
+    },
+    "iisModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "description": "A managed module.",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "type": { "type": "string", "minLength": 1, "description": "Type such as Acme.Audit, Acme." },
+        "preCondition": { "type": "string", "description": "Precondition such as managedHandler." }
+      }
+    },
+    "iisRewriteRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url"],
+      "description": "A URL Rewrite rule (inbound).",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Unique name." },
+        "url": { "type": "string", "minLength": 1, "description": "Regular expression matched against the URL path, for example (.*)." },
+        "action": { "enum": ["rewrite", "redirect", "abortRequest"], "default": "rewrite", "description": "What a match does." },
+        "to": { "type": "string", "description": "Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest." },
+        "redirectType": { "enum": ["permanent", "found", "seeOther", "temporary"], "default": "permanent", "description": "Redirect only: the status code (301, 302, 303, 307)." },
+        "ignoreCase": { "type": "boolean", "default": true, "description": "Match case-insensitively." },
+        "appendQueryString": { "type": "boolean", "default": true, "description": "Keep the query string on the target." },
+        "stopProcessing": { "type": "boolean", "default": false, "description": "Stop processing further rules when this one matches." },
+        "conditions": {
+          "type": "array",
+          "description": "Conditions that must all match.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input", "pattern"],
+            "properties": {
+              "input": { "type": "string", "description": "Server variable such as {HTTPS}." },
+              "pattern": { "type": "string", "description": "Regular expression." },
+              "negate": { "type": "boolean", "default": false, "description": "Match when the pattern does not." }
+            }
+          }
+        }
       }
     },
     "firewallRule": {
       "type": "object",
-      "description": "A firewall rule. Needs a program, a port, or both.",
+      "description": "A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.",
       "additionalProperties": false,
       "required": [
         "name"
@@ -1398,16 +1498,18 @@
             "string",
             "integer"
           ],
-          "description": "Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any."
+          "description": "Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp."
         },
         "protocol": {
           "enum": [
             "tcp",
             "udp",
-            "any"
+            "any",
+            "icmpv4",
+            "icmpv6"
           ],
           "default": "tcp",
-          "description": "Protocol."
+          "description": "Protocol. A port needs tcp or udp."
         },
         "direction": {
           "enum": [
@@ -1429,6 +1531,36 @@
         "feature": {
           "type": "string",
           "description": "Id of the owning feature."
+        },
+        "action": {
+          "enum": [
+            "allow",
+            "block"
+          ],
+          "default": "allow",
+          "description": "Allow or block the matching traffic."
+        },
+        "icmpTypes": {
+          "type": "string",
+          "description": "ICMP type:code pairs for protocol icmpv4 or icmpv6, for example \"8:*\" (echo request) or \"3:4,11:*\". Omit for all types."
+        },
+        "service": {
+          "type": "string",
+          "description": "Short name of a Windows service: the rule applies only to that service."
+        },
+        "localAddresses": {
+          "type": "string",
+          "description": "Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any."
+        },
+        "interfaceTypes": {
+          "type": "string",
+          "default": "all",
+          "description": "all, or a comma list of lan, wireless, remoteAccess."
+        },
+        "edgeTraversal": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only."
         }
       }
     },
@@ -1878,7 +2010,8 @@
         "passwordProperty": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_.]*$", "description": "auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties." },
         "encrypt": { "type": "boolean", "default": true, "description": "Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused." },
         "trustServerCertificate": { "type": "boolean", "default": false, "description": "Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server." },
-        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows." }
+        "createDatabase": { "type": "boolean", "default": false, "description": "Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password)." },
+        "versionTable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}(\\.[A-Za-z_][A-Za-z0-9_]{0,127})?$", "default": "dbo.InstalloScriptVersions", "description": "Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing." }
       }
     },
     "sqlScript": {
@@ -1897,7 +2030,10 @@
           "default": ["install"]
         },
         "continueOnError": { "type": "boolean", "default": false, "description": "Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given." },
-        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." }
+        "feature": { "type": "string", "description": "Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature." },
+        "rollback": { "type": "string", "description": "A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started." },
+        "version": { "type": ["string", "integer"], "description": "Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again." },
+        "ifDatabaseExists": { "type": "boolean", "default": false, "description": "Skip the script when the database does not exist (checked in master before createDatabase)." }
       }
     },
     "etwManifest": {
@@ -2220,7 +2356,7 @@
     },
     "configEdit": {
       "type": "object",
-      "description": "Sets a value in an installed JSON or XML file.",
+      "description": "Changes an installed JSON or XML file: sets a value (default), ensures it exists, adds an array item or XML element, or removes a value.",
       "additionalProperties": false,
       "required": [
         "file",
@@ -2250,7 +2386,7 @@
             "number",
             "boolean"
           ],
-          "description": "New value. May reference properties such as [LOG_LEVEL]. Optional for type null."
+          "description": "New value. May reference properties such as [LOG_LEVEL]. For an XML add edit, one XML element such as <add key=\"Mode\" value=\"Live\" />. Optional for type null and for remove."
         },
         "type": {
           "enum": [
@@ -2262,6 +2398,24 @@
           ],
           "default": "string",
           "description": "JSON value type."
+        },
+        "action": {
+          "enum": [
+            "set",
+            "ensure",
+            "add",
+            "remove"
+          ],
+          "default": "set",
+          "description": "set: writes the value (creates missing JSON objects; the XPath must match). ensure: writes the value only when the path is missing (XML: a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value); uninstall removes what it created. add: appends the value to the JSON array or XML element the path names, unless an equal item is already there; uninstall removes it. remove: removes the member, item, element or attribute; nothing happens when it is missing. Uninstall undoes add and ensure only while the file is still there (for example a permanent file); set and remove are not undone."
+        },
+        "namespaces": {
+          "type": "object",
+          "description": "XML only: prefixes used in the XPath (and in an add element), mapped to namespace URIs. Example: { p: urn:my-config }, then path /p:config/p:setting.",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },

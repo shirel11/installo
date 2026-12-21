@@ -83,7 +83,7 @@ std::wstring FormatField(MSIHANDLE h, const std::wstring& text) {
 enum class ColumnKind { Literal, Value, FileRef };
 
 ColumnKind KindOf(const std::wstring& column) {
-    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings", L"Server", L"Database", L"User"}) {
+    for (const wchar_t* name : {L"Value", L"Description", L"RemoteAddresses", L"LocalAddresses", L"Account", L"Url", L"PhysicalPath", L"Bindings", L"Server", L"Database", L"User"}) {
         if (column == name) {
             return ColumnKind::Value;
         }

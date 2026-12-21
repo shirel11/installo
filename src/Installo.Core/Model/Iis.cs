@@ -93,6 +93,9 @@ public sealed record IisSiteSpec(string Name, string Path)
 
     /// <summary>Feature id; null means the main feature.</summary>
     public string? Feature { get; init; }
+
+    /// <summary>Authentication, default documents, compression, request limits, handlers, modules and rewrite rules of the site.</summary>
+    public IisWebSettings Settings { get; init; } = new();
 }
 
 /// <summary>An application or virtual directory below a site.</summary>
@@ -112,7 +115,125 @@ public sealed record IisApplicationSpec(string Site, string Path, string Physica
 
     /// <summary>Feature id; null means the main feature.</summary>
     public string? Feature { get; init; }
+
+    /// <summary>Settings of the application or virtual directory (written for its URL path).</summary>
+    public IisWebSettings Settings { get; init; } = new();
 }
+
+/// <summary>
+/// IIS settings of a site or application, written into applicationHost.config for its location. Null or empty means "leave as IIS has it".
+/// Uninstall puts a changed value back and removes added items.
+/// </summary>
+public sealed record IisWebSettings
+{
+    /// <summary>Anonymous authentication on or off.</summary>
+    public bool? AnonymousAuthentication { get; init; }
+
+    /// <summary>Windows authentication on or off.</summary>
+    public bool? WindowsAuthentication { get; init; }
+
+    /// <summary>Basic authentication on or off.</summary>
+    public bool? BasicAuthentication { get; init; }
+
+    /// <summary>Default documents, put in front of the inherited ones in this order.</summary>
+    public IReadOnlyList<string> DefaultDocuments { get; init; } = [];
+
+    /// <summary>Static compression on or off.</summary>
+    public bool? StaticCompression { get; init; }
+
+    /// <summary>Dynamic compression on or off.</summary>
+    public bool? DynamicCompression { get; init; }
+
+    /// <summary>Request filtering: largest request body in bytes.</summary>
+    public long? MaxAllowedContentLength { get; init; }
+
+    /// <summary>Request filtering: longest URL.</summary>
+    public long? MaxUrl { get; init; }
+
+    /// <summary>Request filtering: longest query string.</summary>
+    public long? MaxQueryString { get; init; }
+
+    /// <summary>Handler mappings added.</summary>
+    public IReadOnlyList<IisHandlerSpec> Handlers { get; init; } = [];
+
+    /// <summary>Modules added.</summary>
+    public IReadOnlyList<IisModuleSpec> Modules { get; init; } = [];
+
+    /// <summary>URL Rewrite rules added (needs the IIS URL Rewrite module on the target computer).</summary>
+    public IReadOnlyList<IisRewriteRuleSpec> RewriteRules { get; init; } = [];
+
+    /// <summary>True when nothing is set.</summary>
+    public bool IsEmpty =>
+        AnonymousAuthentication is null && WindowsAuthentication is null && BasicAuthentication is null && DefaultDocuments.Count == 0
+        && StaticCompression is null && DynamicCompression is null && MaxAllowedContentLength is null && MaxUrl is null && MaxQueryString is null
+        && Handlers.Count == 0 && Modules.Count == 0 && RewriteRules.Count == 0;
+}
+
+/// <summary>A handler mapping.</summary>
+/// <param name="Name">Unique name.</param>
+/// <param name="Path">Request path pattern such as <c>*.acme</c>.</param>
+public sealed record IisHandlerSpec(string Name, string Path)
+{
+    /// <summary>Verbs, <c>*</c> for all.</summary>
+    public string Verb { get; init; } = "*";
+
+    /// <summary>Managed handler type; or use <see cref="Modules"/>.</summary>
+    public string? Type { get; init; }
+
+    /// <summary>Native modules such as <c>IsapiModule</c>.</summary>
+    public string? Modules { get; init; }
+
+    /// <summary>Script processor (with IsapiModule or FastCgiModule).</summary>
+    public string? ScriptProcessor { get; init; }
+
+    /// <summary>File, Directory, Either or Unspecified.</summary>
+    public string? ResourceType { get; init; }
+
+    /// <summary>Precondition such as <c>integratedMode</c>.</summary>
+    public string? PreCondition { get; init; }
+}
+
+/// <summary>A managed module.</summary>
+/// <param name="Name">Unique name.</param>
+/// <param name="Type">Type name such as <c>Acme.Audit, Acme</c>.</param>
+public sealed record IisModuleSpec(string Name, string Type)
+{
+    /// <summary>Precondition such as <c>managedHandler</c>.</summary>
+    public string? PreCondition { get; init; }
+}
+
+/// <summary>A URL Rewrite rule.</summary>
+/// <param name="Name">Unique name.</param>
+/// <param name="Url">Regular expression matched against the URL path.</param>
+public sealed record IisRewriteRuleSpec(string Name, string Url)
+{
+    /// <summary><c>rewrite</c>, <c>redirect</c> or <c>abortRequest</c>.</summary>
+    public string Action { get; init; } = "rewrite";
+
+    /// <summary>Target of a rewrite or redirect, for example <c>https://{HTTP_HOST}/{R:1}</c>.</summary>
+    public string? To { get; init; }
+
+    /// <summary>Redirect: <c>permanent</c>, <c>found</c>, <c>seeOther</c> or <c>temporary</c>.</summary>
+    public string RedirectType { get; init; } = "permanent";
+
+    /// <summary>Match case-insensitively.</summary>
+    public bool IgnoreCase { get; init; } = true;
+
+    /// <summary>Keep the query string.</summary>
+    public bool AppendQueryString { get; init; } = true;
+
+    /// <summary>Stop processing further rules when this one matches.</summary>
+    public bool StopProcessing { get; init; }
+
+    /// <summary>Conditions that must all match.</summary>
+    public IReadOnlyList<IisRewriteConditionSpec> Conditions { get; init; } = [];
+}
+
+/// <summary>A condition of a rewrite rule.</summary>
+/// <param name="Input">Server variable such as <c>{HTTPS}</c>.</param>
+/// <param name="Pattern">Regular expression.</param>
+/// <param name="Negate">True: the condition matches when the pattern does not.</param>
+public sealed record IisRewriteConditionSpec(string Input, string Pattern, bool Negate = false);
 
 /// <summary>Shared spelling rules of the IIS section.</summary>
 public static class IisSpecNames

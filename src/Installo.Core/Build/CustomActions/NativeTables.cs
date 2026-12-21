@@ -5,7 +5,7 @@ namespace Installo.Core.Build.CustomActions;
 /// <summary>
 /// The custom tables the native schedulers read (one per feature). Column names are part of the contract with the C++
 /// code in <c>src/Native/CustomActions</c>: the schedulers select the columns by name and hand each value to the deferred action under the
-/// same key. Only the "formatted" columns (Value, Description, RemoteAddresses, Url, Account) may hold <c>[PROPERTY]</c> references; the
+/// same key. Only the "formatted" columns (Value, Description, RemoteAddresses, LocalAddresses, Url, Account) may hold <c>[PROPERTY]</c> references; the
 /// deferred action resolves them (from the values saved at first install when a standard user repairs the product). File and Program take
 /// only a <c>[#FileKey]</c> reference. All other columns are copied unchanged, so a property can never alter a name, an XPath, a JSON
 /// pointer, task XML or an SDDL string.
@@ -20,11 +20,16 @@ public static partial class NativeTables
         Text("Description", 255, ColumnCategory.Formatted, nullable: true),
         Text("Program", 255, ColumnCategory.Formatted, nullable: true),
         Text("Port", 255, ColumnCategory.Text, nullable: true),
-        Text("Protocol", 8, ColumnCategory.Text, set: "TCP;UDP;Any"),
+        Text("Protocol", 8, ColumnCategory.Text, set: "TCP;UDP;Any;ICMPv4;ICMPv6"),
         Text("Direction", 8, ColumnCategory.Text, set: "In;Out"),
         Text("Action", 8, ColumnCategory.Text, set: "Allow;Block"),
         Text("Profiles", 64, ColumnCategory.Text),
-        Text("RemoteAddresses", 255, ColumnCategory.Formatted, nullable: true));
+        Text("RemoteAddresses", 255, ColumnCategory.Formatted, nullable: true),
+        Text("IcmpTypes", 255, ColumnCategory.Text, nullable: true),
+        Text("Service", 255, ColumnCategory.Text, nullable: true),
+        Text("LocalAddresses", 255, ColumnCategory.Formatted, nullable: true),
+        Text("InterfaceTypes", 64, ColumnCategory.Text),
+        Text("EdgeTraversal", 3, ColumnCategory.Text, set: "Yes;No"));
 
     /// <summary>Table read by the account right scheduler.</summary>
     public static readonly TableDefinition ServiceRight = new("InstalloServiceRight",
@@ -56,7 +61,8 @@ public static partial class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("Pointer", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"));
+        Text("ValueType", 8, ColumnCategory.Text, set: "String;Number;Boolean;Null;Json"),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the XML edit scheduler.</summary>
     public static readonly TableDefinition XmlEdit = new("InstalloXmlEdit",
@@ -65,7 +71,8 @@ public static partial class NativeTables
         Text("File", 255, ColumnCategory.Formatted),
         Text("XPath", 255, ColumnCategory.Text),
         LongText("Value", ColumnCategory.Formatted, nullable: true),
-        Text("Namespaces", 255, ColumnCategory.Text, nullable: true));
+        Text("Namespaces", 255, ColumnCategory.Text, nullable: true),
+        Text("Action", 8, ColumnCategory.Text, set: "Set;Ensure;Add;Remove"));
 
     /// <summary>Table read by the LocalMachine certificate scheduler (runs as SYSTEM).</summary>
     public static readonly TableDefinition Certificate = CertificateTable("InstalloCertificate");
@@ -90,7 +97,7 @@ public static partial class NativeTables
     public static readonly TableDefinition Iis = new("InstalloIis",
         Key("Iis"),
         ComponentColumn(),
-        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir"),
+        Text("Kind", 8, ColumnCategory.Text, set: "Pool;Site;App;VDir;Config"),
         Text("Name", 255, ColumnCategory.Text),
         Text("Path", 255, ColumnCategory.Text, nullable: true),
         Text("PhysicalPath", 255, ColumnCategory.Formatted, nullable: true),
@@ -105,7 +112,9 @@ public static partial class NativeTables
         Text("IdleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleMinutes", 8, ColumnCategory.Text, nullable: true),
         Text("RecycleAt", 255, ColumnCategory.Text, nullable: true),
-        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"));
+        Text("Existing", 8, ColumnCategory.Text, set: "Fail;Reuse"),
+        Text("Section", 128, ColumnCategory.Text, nullable: true),
+        LongText("Setting", ColumnCategory.Text, nullable: true));
 
     /// <summary>
     /// Table read by the SQL schedulers (one row per script, with its connection settings). Server, Database and User may hold <c>[PROPERTY]</c> references;
@@ -128,7 +137,11 @@ public static partial class NativeTables
         Text("ContinueOnError", 3, ColumnCategory.Text, set: "Yes;No"),
         Text("Binary", 72, ColumnCategory.Text, nullable: true),
         Text("File", 255, ColumnCategory.Formatted, nullable: true),
-        Text("Name", 255, ColumnCategory.Text));
+        Text("Name", 255, ColumnCategory.Text),
+        Text("RollbackBinary", 72, ColumnCategory.Text, nullable: true),
+        Text("Version", 64, ColumnCategory.Text, nullable: true),
+        Text("VersionTable", 255, ColumnCategory.Text, nullable: true),
+        Text("IfDatabaseExists", 3, ColumnCategory.Text, set: "Yes;No"));
 
     /// <summary>
     /// Table read by <c>Installo_Checks</c> (one row per check). It is not part of <see cref="All"/>: it has no component and no scheduler/rollback pair.

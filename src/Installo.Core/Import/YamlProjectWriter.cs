@@ -244,6 +244,15 @@ public static partial class YamlProjectWriter
         w.Line(2, "profiles: " + Scalar(f.Profiles));
         Optional(w, 2, "remoteAddresses", f.RemoteAddresses);
         Optional(w, 2, "feature", f.Feature);
+        Optional(w, 2, "action", f.Action == "allow" ? null : f.Action);
+        Optional(w, 2, "icmpTypes", f.IcmpTypes);
+        Optional(w, 2, "service", f.Service);
+        Optional(w, 2, "localAddresses", f.LocalAddresses);
+        Optional(w, 2, "interfaceTypes", f.InterfaceTypes == "all" ? null : f.InterfaceTypes);
+        if (f.EdgeTraversal)
+        {
+            w.Line(2, "edgeTraversal: true");
+        }
     }
 
     private static void WriteUrlReservation(Writer w, UrlReservationSpec u)
@@ -263,10 +272,28 @@ public static partial class YamlProjectWriter
         w.Item("file: " + Scalar(c.File));
         w.Line(2, "format: " + Name(c.Format));
         w.Line(2, "path: " + Scalar(c.Path));
-        w.Line(2, "value: " + Scalar(c.Value));
+        if (c.Action != "remove")
+        {
+            w.Line(2, "value: " + Scalar(c.Value));
+        }
+
         if (c.Format == ConfigFormat.Json && c.Type != "string")
         {
             w.Line(2, "type: " + c.Type);
+        }
+
+        if (c.Action != "set")
+        {
+            w.Line(2, "action: " + c.Action);
+        }
+
+        if (c.Namespaces is { Count: > 0 })
+        {
+            w.Line(2, "namespaces:");
+            foreach (var (prefix, uri) in c.Namespaces)
+            {
+                w.Line(3, $"{prefix}: {Scalar(uri)}");
+            }
         }
     }
 

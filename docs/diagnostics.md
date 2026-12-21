@@ -49,9 +49,9 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1015"></a>`INS1015` | Error | A literal secret was written where an environment variable name is required. |
 | <a id="ins1016"></a>`INS1016` | Error | The config edit format is not given and cannot be inferred from the file extension. |
 | <a id="ins1017"></a>`INS1017` | Error | A JSON pointer does not start with '/'. |
-| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has neither a program nor a port. |
+| <a id="ins1018"></a>`INS1018` | Error | A firewall rule has no program, port, service, ICMP protocol or remote addresses. |
 | <a id="ins1019"></a>`INS1019` | Error | A firewall port is not a number, a range or a comma list. |
-| <a id="ins1020"></a>`INS1020` | Error | A firewall rule uses protocol any together with a port. |
+| <a id="ins1020"></a>`INS1020` | Error | A firewall rule sets a port with a protocol other than tcp or udp. |
 | <a id="ins1021"></a>`INS1021` | Error | Firewall profiles are not all or a comma list of domain, private, public. |
 | <a id="ins1022"></a>`INS1022` | Error | A permission entry does not have exactly one of path, registry or service. |
 | <a id="ins1023"></a>`INS1023` | Error | A permission right is not allowed for the target kind. |
@@ -259,6 +259,18 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1369"></a>`INS1369` | Error | `data` or `impersonate` on an immediate action: they are for deferred, rollback and commit actions. |
 | <a id="ins1370"></a>`INS1370` | Error | The file of a `dll`, `exe` or `dotnet` action has an invalid path or the wrong extension. |
 | <a id="ins1371"></a>`INS1371` | Error | `dotnetVersion` on an action that is not `dotnet`, or lower than 8. |
+| <a id="ins1188"></a>`INS1188` | Error | A `sql` script `version` is empty, longer than 64 characters or has a line break, or a connection `versionTable` is not `name` or `schema.name`. |
+| <a id="ins1189"></a>`INS1189` | Error | A `sql` script `rollback` is not a `.sql` file. |
+| <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
+| <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
+| <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
+| <a id="ins1290"></a>`INS1290` | Error | A firewall rule has `icmpTypes` without protocol icmpv4 or icmpv6, or the list is not type:code pairs such as `8:*`. |
+| <a id="ins1291"></a>`INS1291` | Error | A firewall rule has `interfaceTypes` other than `all` or a comma list of lan, wireless, remoteAccess. |
+| <a id="ins1292"></a>`INS1292` | Error | A firewall rule sets `edgeTraversal` but is not an inbound allow rule. |
+| <a id="ins1293"></a>`INS1293` | Error | A config edit has `namespaces` on a JSON file, or a prefix or URI that is not valid. |
+| <a id="ins1294"></a>`INS1294` | Error | A config edit's `action` does not fit its path or value: a JSON pointer ending in `-` outside a set edit, an XML ensure edit whose XPath is not a simple absolute path, or an XML add edit whose value is not one element. |
+| <a id="ins1295"></a>`INS1295` | Error | A setting of an IIS site or application is not valid (authentication, default documents, compression, request limits, handlers or modules), or is listed twice. |
+| <a id="ins1296"></a>`INS1296` | Error | A URL Rewrite rule is not valid: a rewrite or redirect without `to`, an abortRequest with `to`, or `redirectType` on a rule that does not redirect. |
 
 Every code has an anchor, so a link such as `docs/diagnostics.md#ins1023` goes straight to its row. `installo serve` puts this link in the `href` of each diagnostic it sends to an editor.
 
@@ -449,6 +461,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3365"></a>`INS3365` | Error | A `dotnet` custom action is not a .NET assembly, targets .NET Framework, or has an invalid `.runtimeconfig.json`. |
 | <a id="ins3366"></a>`INS3366` | Error | The folder of a `dotnet` custom action packs to more than 16 MB. |
 | <a id="ins3367"></a>`INS3367` | Error | The `before`/`after` references of custom actions form a cycle, or there is no free sequence number next to the neighbour. |
+| <a id="ins3290"></a>`INS3290` | Error | Two `sql` scripts of one connection have the same file name and `version`, so the version table cannot tell them apart. |
 
 ## INS4xxx: Upgrade Guard
 
@@ -481,6 +494,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4130"></a>`INS4130` | Info | A site looks like an ASP.NET Core app. IIS needs the ASP.NET Core Hosting Bundle (the ASP.NET Core Module) on the target computer. The prerequisite catalog has the runtime only, so add the bundle as a custom prerequisite (see [IIS hosting](iis.md)). |
 | <a id="ins4131"></a>`INS4131` | Info | IIS must be turned on before the package is installed. The message lists the DISM feature names. |
 | <a id="ins4132"></a>`INS4132` | Warning | An ASP.NET Core site uses an application pool with a managed runtime. Use `managedRuntime: none`. |
+| <a id="ins4133"></a>`INS4133` | Info | URL Rewrite rules need the IIS URL Rewrite module on the target computer. |
 | <a id="ins4099"></a>`INS4099` | Error | An MSI file could not be read. |
 | <a id="ins4120"></a>`INS4120` | Warning | A certificate is added to `LocalMachine\Root`: every user and service on the machine trusts everything it issues. |
 | <a id="ins4121"></a>`INS4121` | Warning | A `currentUser` certificate in a per-machine package is added only for the account that runs the installer. |

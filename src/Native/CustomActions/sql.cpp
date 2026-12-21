@@ -1,6 +1,7 @@
 // SQL Server scripts through ODBC (sql.h, sqlext.h, odbc32.lib). Nothing is started as a process and no command line is built.
 // Table InstalloSql: Sql, Component_, Position, Connection, Server, Database, Auth (Windows|Sql), User, PasswordProperty, Encrypt, TrustServerCertificate,
-// CreateDatabase, When ("install,uninstall,repair"), ContinueOnError, Binary, File, Name. One row per script, with the settings of its connection.
+// CreateDatabase, When ("install,uninstall,repair"), ContinueOnError, Binary, File, Name, RollbackBinary, Version, VersionTable, IfDatabaseExists.
+// One row per script, with the settings of its connection.
 //   Server, Database and User may hold [PROPERTY] references (expanded at install time, from the values saved at first install when the product is
 //   repaired or removed). The script is the stream of the Binary table row named in Binary (read by the scheduler and carried as "Script"), or the
 //   installed file in File (read by the deferred action through a verified handle, refused in a folder that ordinary users can write to).
@@ -10,9 +11,13 @@
 // hands it to the deferred action as "Secret". It is never logged, never saved, and not part of the rollback data (neither is the script text).
 // Driver: "ODBC Driver 18 for SQL Server", then 17, then the old "SQL Server" driver (which cannot enforce encryption, so it is only used when Encrypt is No).
 // The chosen driver is written to the log. The connection string, the batches and the password are never logged; SQL errors are logged with the SQL state.
-// Rollback: a script cannot be undone. A database created for the install (CreateDatabase) is dropped again on rollback only when this install created it and
-// the login is a Windows one (the rollback data has no password). Uninstall never drops a database.
-// Journal: line 1 of <token>.<idx>.state is "created" when the install created the database.
+// Version: a script with a Version runs once per version. The table VersionTable (schema.name, created when missing) records Name and Version after the
+// script succeeded; when the pair is already there the script is skipped. IfDatabaseExists: the script is skipped when the database does not exist.
+// Rollback: a script cannot be undone by itself. RollbackBinary names the embedded rollback script: it is carried in the rollback data as "RollbackScript"
+// and run (best effort, every batch) when the install fails after the script started; then its version row is deleted. A database created for the
+// install (CreateDatabase) is dropped again on rollback only when this install created it and the password is known (Windows login, or a SQL login whose
+// script has a rollback script: only then the rollback data carries the password). Uninstall never drops a database.
+// Journal: line 1 of <token>.<idx>.state is "created" when the install created the database; <token>.<idx>.ran exists once the script started.
 #include "common.h"
 
 #include <sql.h>
@@ -94,7 +99,8 @@ void Scan(const std::wstring& line, LexState& state) {
     }
 }
 
-bool IsGoLine(const std::wstring& line) {
+// 0 when the line is not a batch separator, else the repeat count: 1 for "GO", n for "GO n" (like sqlcmd). Fails on "GO 0" or a count above 100000.
+unsigned GoCount(const std::wstring& line) {
     size_t begin = 0;
     size_t end = line.size();
     while (begin < end && (line[begin] == L' ' || line[begin] == L'\t' || line[begin] == 0xFEFF)) {
@@ -105,19 +111,52 @@ bool IsGoLine(const std::wstring& line) {
         --end;
     }
 
-    return end - begin == 2 && (line[begin] == L'G' || line[begin] == L'g') && (line[begin + 1] == L'O' || line[begin + 1] == L'o');
+    if (end - begin < 2 || !(line[begin] == L'G' || line[begin] == L'g') || !(line[begin + 1] == L'O' || line[begin + 1] == L'o')) {
+        return 0;
+    }
+
+    if (end - begin == 2) {
+        return 1;
+    }
+
+    size_t digits = begin + 2;
+    if (line[digits] != L' ' && line[digits] != L'\t') {
+        return 0;  // GOTO, GOOD ...
+    }
+
+    while (line[digits] == L' ' || line[digits] == L'\t') {
+        ++digits;
+    }
+
+    unsigned long long count = 0;
+    for (size_t i = digits; i < end; ++i) {
+        if (line[i] < L'0' || line[i] > L'9') {
+            return 0;  // not "GO <number>": ordinary text, the server reports it
+        }
+
+        count = count * 10 + static_cast<unsigned>(line[i] - L'0');
+        if (count > 100000) {
+            Fail(L"A 'GO n' line repeats a batch more than 100000 times.");
+        }
+    }
+
+    if (count == 0) {
+        Fail(L"A 'GO 0' line does not run its batch; use a count of 1 or more.");
+    }
+
+    return static_cast<unsigned>(count);
 }
 
 }  // namespace
 
-std::vector<std::wstring> SplitBatches(const std::wstring& script) {
-    std::vector<std::wstring> batches;
+std::vector<Batch> SplitBatches(const std::wstring& script) {
+    std::vector<Batch> batches;
     std::wstring current;
     LexState state;
     size_t pos = 0;
-    const auto flush = [&]() {
+    const auto flush = [&](unsigned count) {
         if (!IsBlank(current)) {
-            batches.push_back(current);
+            batches.push_back({current, count});
         }
 
         current.clear();
@@ -135,8 +174,9 @@ std::vector<std::wstring> SplitBatches(const std::wstring& script) {
         }
 
         const std::wstring line = script.substr(pos, end - pos);
-        if (state.Clear() && IsGoLine(line)) {
-            flush();
+        const unsigned count = state.Clear() ? GoCount(line) : 0;
+        if (count > 0) {
+            flush(count);
         } else {
             current += script.substr(pos, next - pos);
             Scan(line, state);
@@ -145,7 +185,7 @@ std::vector<std::wstring> SplitBatches(const std::wstring& script) {
         pos = next;
     }
 
-    flush();
+    flush(1);
     return batches;
 }
 
@@ -274,9 +314,11 @@ std::vector<Record> FilterAndOrder(const std::vector<Record>& records) {
 std::vector<Record> StripForRollback(const std::vector<Record>& records) {
     std::vector<Record> clean;
     for (const Record& record : records) {
+        // The password is needed by a rollback script, and only then kept.
+        const bool keepSecret = !record.Get(L"RollbackScript").empty();
         Record copy;
         for (const auto& pair : record.Values()) {
-            if (pair.first != L"Script" && pair.first != L"Secret" && pair.first != L"Password") {
+            if (pair.first != L"Script" && pair.first != L"Password" && (pair.first != L"Secret" || keepSecret)) {
                 copy.Set(pair.first, pair.second);
             }
         }
@@ -480,6 +522,29 @@ void CheckDatabaseName(const std::wstring& name) {
     }
 }
 
+}  // namespace
+
+std::wstring QuotedVersionTable(const std::wstring& table) {
+    const std::vector<std::wstring> parts = Split(table.empty() ? L"dbo.InstalloScriptVersions" : table, L'.');
+    std::wstring result;
+    for (const std::wstring& part : parts) {
+        bool ok = !part.empty() && part.size() <= 128 && !(part[0] >= L'0' && part[0] <= L'9');
+        for (const wchar_t c : part) {
+            ok = ok && ((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'_');
+        }
+
+        if (!ok || parts.size() > 2) {
+            Fail(L"The version table '" + table + L"' is not 'name' or 'schema.name' made of letters, digits and '_'.");
+        }
+
+        result += (result.empty() ? L"[" : L".[") + part + L"]";
+    }
+
+    return result;
+}
+
+namespace {
+
 // Opens a connection to the database (or to master when database is "master"), choosing the driver. Logs the driver.
 void Open(MSIHANDLE h, OdbcConnection& connection, const Record& r, const std::wstring& database) {
     const std::wstring driver = ChooseDriver(connection.Drivers());
@@ -519,6 +584,36 @@ std::wstring ScriptText(const Record& r) {
     return text;
 }
 
+// Runs the batches in order, each as often as its GO count says. Returns the number of failures that keepGoing ignored; fails otherwise.
+int RunBatches(MSIHANDLE h, OdbcConnection& connection, const std::vector<Batch>& batches, const std::wstring& label, bool keepGoing) {
+    int failed = 0;
+    for (size_t i = 0; i < batches.size(); ++i) {
+        for (unsigned run = 0; run < batches[i].count; ++run) {
+            std::wstring error;
+            std::vector<std::wstring> info;
+            const bool ok = connection.Execute(batches[i].text, error, info);
+            for (const std::wstring& message : info) {
+                LogInfo(h, L"Sql: " + message.substr(0, 1000));
+            }
+
+            if (ok) {
+                continue;
+            }
+
+            const std::wstring where = L"batch " + std::to_wstring(i + 1) + (batches[i].count > 1 ? L" (run " + std::to_wstring(run + 1) + L")" : L"") + L" of " +
+                                       label + L" failed: " + error;
+            if (!keepGoing) {
+                Fail(where);
+            }
+
+            ++failed;
+            LogInfo(h, L"Sql: " + where + L" (going on with the next batch)");
+        }
+    }
+
+    return failed;
+}
+
 void Apply(MSIHANDLE h, const Record& r) {
     const std::wstring phase = r.Get(L"Phase");
     const std::wstring name = r.Get(L"Name");
@@ -529,10 +624,19 @@ void Apply(MSIHANDLE h, const Record& r) {
     }
 
     CheckDatabaseName(database);
-    const std::vector<std::wstring> batches = SplitBatches(ScriptText(r));
+    const std::vector<Batch> batches = SplitBatches(ScriptText(r));
     if (batches.empty()) {
         LogInfo(h, L"Sql: " + label + L" has no statements, nothing to run.");
         return;
+    }
+
+    if (IsYes(r.Get(L"IfDatabaseExists"))) {
+        OdbcConnection master;
+        Open(h, master, r, L"master");
+        if (!master.HasValue(L"SELECT DB_ID(N'" + EscapeLiteral(database) + L"')")) {
+            LogInfo(h, L"Sql: " + label + L" skipped: the database '" + database + L"' does not exist (ifDatabaseExists).");
+            return;
+        }
     }
 
     if (IsYes(r.Get(L"CreateDatabase")) && phase != L"uninstall") {
@@ -555,42 +659,80 @@ void Apply(MSIHANDLE h, const Record& r) {
 
     OdbcConnection connection;
     Open(h, connection, r, database);
-    const bool keepGoing = IsYes(r.Get(L"ContinueOnError"));
-    LogInfo(h, L"Sql: running " + label + L" in " + std::to_wstring(batches.size()) + L" batch(es), phase " + phase + L".");
-    int failed = 0;
-    for (size_t i = 0; i < batches.size(); ++i) {
+    const std::wstring version = r.Get(L"Version");
+    std::wstring versionTable;
+    if (!version.empty()) {
+        versionTable = QuotedVersionTable(r.Get(L"VersionTable"));
         std::wstring error;
         std::vector<std::wstring> info;
-        const bool ok = connection.Execute(batches[i], error, info);
-        for (const std::wstring& message : info) {
-            LogInfo(h, L"Sql: " + message.substr(0, 1000));
+        const std::wstring create = L"IF OBJECT_ID(N'" + EscapeLiteral(versionTable) + L"', N'U') IS NULL CREATE TABLE " + versionTable +
+                                    L" ([Script] nvarchar(255) NOT NULL, [Version] nvarchar(64) NOT NULL, [AppliedAt] datetime2 NOT NULL DEFAULT SYSUTCDATETIME(), "
+                                    L"PRIMARY KEY ([Script], [Version]))";
+        if (!connection.Execute(create, error, info)) {
+            Fail(L"Could not create the version table " + versionTable + L": " + error);
         }
 
-        if (ok) {
-            continue;
+        if (connection.HasValue(L"SELECT 1 FROM " + versionTable + L" WHERE [Script] = N'" + EscapeLiteral(name) + L"' AND [Version] = N'" +
+                                EscapeLiteral(version) + L"'")) {
+            LogInfo(h, L"Sql: " + label + L" version " + version + L" already ran (recorded in " + versionTable + L"), skipped.");
+            return;
         }
+    }
 
-        const std::wstring where = L"batch " + std::to_wstring(i + 1) + L" of " + label + L" failed: " + error;
-        if (!keepGoing) {
-            Fail(where);
+    if (!r.Get(L"RollbackBinary").empty()) {
+        journal::Write(journal::PathFor(r, L"ran"), "ran");  // before the work: a failure half way still runs the rollback script
+    }
+
+    const bool keepGoing = IsYes(r.Get(L"ContinueOnError"));
+    LogInfo(h, L"Sql: running " + label + L" in " + std::to_wstring(batches.size()) + L" batch(es), phase " + phase + L".");
+    const int failed = RunBatches(h, connection, batches, label, keepGoing);
+    if (!version.empty() && failed == 0) {
+        std::wstring error;
+        std::vector<std::wstring> info;
+        if (!connection.Execute(L"INSERT INTO " + versionTable + L" ([Script], [Version]) VALUES (N'" + EscapeLiteral(name) + L"', N'" + EscapeLiteral(version) + L"')",
+                                error, info)) {
+            Fail(L"Could not record version " + version + L" of the " + label + L" in " + versionTable + L": " + error);
         }
-
-        ++failed;
-        LogInfo(h, L"Sql: " + where + L" (continueOnError: going on with the next batch)");
     }
 
     LogInfo(h, L"Sql: " + label + L" finished" + (failed == 0 ? L"." : L" with " + std::to_wstring(failed) + L" failed batch(es), which were ignored."));
 }
 
+// Runs the rollback script of a script that started, then removes its version row. Best effort: every batch runs, failures are logged.
+void RunRollbackScript(MSIHANDLE h, const Record& r) {
+    const std::wstring name = r.Get(L"Name");
+    const std::wstring label = L"rollback script of '" + name + L"' (connection '" + r.Get(L"Connection") + L"')";
+    CheckDatabaseName(r.Get(L"Database"));
+    OdbcConnection connection;
+    Open(h, connection, r, r.Get(L"Database"));
+    const int failed = RunBatches(h, connection, SplitBatches(r.Get(L"RollbackScript")), label, true);
+    if (!r.Get(L"Version").empty()) {
+        std::wstring error;
+        std::vector<std::wstring> info;
+        const std::wstring table = QuotedVersionTable(r.Get(L"VersionTable"));
+        connection.Execute(L"IF OBJECT_ID(N'" + EscapeLiteral(table) + L"', N'U') IS NOT NULL DELETE FROM " + table + L" WHERE [Script] = N'" + EscapeLiteral(name) +
+                               L"' AND [Version] = N'" + EscapeLiteral(r.Get(L"Version")) + L"'",
+                           error, info);
+    }
+
+    LogInfo(h, L"Sql: rollback: " + label + L" ran" + (failed == 0 ? L"." : L" with " + std::to_wstring(failed) + L" failed batch(es)."));
+}
+
 void Undo(MSIHANDLE h, const Record& r) {
     std::string state;
     if (!journal::Read(journal::PathFor(r, L"state"), state) || state != "created") {
-        LogInfo(h, L"Sql: rollback: nothing to undo for script '" + r.Get(L"Name") + L"' (a script that already ran cannot be undone).");
+        std::string ran;
+        if (!r.Get(L"RollbackScript").empty() && journal::Read(journal::PathFor(r, L"ran"), ran)) {
+            RunRollbackScript(h, r);
+            return;
+        }
+
+        LogInfo(h, L"Sql: rollback: nothing to undo for script '" + r.Get(L"Name") + L"' (a script without a rollback script cannot be undone).");
         return;
     }
 
     const std::wstring database = r.Get(L"Database");
-    if (EqualsIgnoreCase(r.Get(L"Auth"), L"Sql")) {
+    if (EqualsIgnoreCase(r.Get(L"Auth"), L"Sql") && !r.Has(L"Secret")) {
         LogInfo(h, L"Sql: rollback: the database '" + database +
                        L"' was created by this install and is left in place: a rollback has no SQL password. Drop it yourself when it is not needed.");
         return;
@@ -693,6 +835,16 @@ void PrepareData(MSIHANDLE h, const ScheduleSpec& spec) {
             item.Set(L"Script", text);
         }
 
+        const std::wstring rollbackBinary = record.Get(L"RollbackBinary");
+        if (!rollbackBinary.empty()) {
+            const std::wstring text = DecodeScript(ReadBinary(database, rollbackBinary));
+            if (text.find(kRefOpen) != std::wstring::npos || text.find(kRefClose) != std::wstring::npos || !IsSafeText(text)) {
+                Fail(L"The rollback script of '" + name + L"' contains a control character or U+E000 or U+E001, which cannot be passed to the installer actions.");
+            }
+
+            item.Set(L"RollbackScript", text);
+        }
+
         if (EqualsIgnoreCase(record.Get(L"Auth"), L"Sql")) {
             const std::wstring property = record.Get(L"PasswordProperty");
             if (!IsPropertyName(property)) {
@@ -727,7 +879,20 @@ void PrepareData(MSIHANDLE h, const ScheduleSpec& spec) {
         return;
     }
 
-    MsiSetPropertyW(h, spec.execProperty, EncodeData(prepared).c_str());
+    // The deferred action does not need the rollback script text: only the rollback data carries it.
+    std::vector<Record> execute;
+    for (const Record& record : prepared) {
+        Record copy;
+        for (const auto& pair : record.Values()) {
+            if (pair.first != L"RollbackScript") {
+                copy.Set(pair.first, pair.second);
+            }
+        }
+
+        execute.push_back(std::move(copy));
+    }
+
+    MsiSetPropertyW(h, spec.execProperty, EncodeData(execute).c_str());
     MsiSetPropertyW(h, spec.rollbackProperty, EncodeData(StripForRollback(prepared)).c_str());
 }
 
@@ -760,7 +925,8 @@ UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{
         L"Sql", L"InstalloSql",
         {L"Sql", L"Component_", L"Position", L"Connection", L"Server", L"Database", L"Auth", L"User", L"PasswordProperty", L"Encrypt",
-         L"TrustServerCertificate", L"CreateDatabase", L"When", L"ContinueOnError", L"Binary", L"File", L"Name"},
+         L"TrustServerCertificate", L"CreateDatabase", L"When", L"ContinueOnError", L"Binary", L"File", L"Name", L"RollbackBinary", L"Version",
+         L"VersionTable", L"IfDatabaseExists"},
         L"InstalloSqlExec", L"InstalloSqlRollback", false, false, true};
     return ScheduleWith(h, spec);
 }
@@ -776,7 +942,8 @@ UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{
         L"SqlRemove", L"InstalloSql",
         {L"Sql", L"Component_", L"Position", L"Connection", L"Server", L"Database", L"Auth", L"User", L"PasswordProperty", L"Encrypt",
-         L"TrustServerCertificate", L"CreateDatabase", L"When", L"ContinueOnError", L"Binary", L"File", L"Name"},
+         L"TrustServerCertificate", L"CreateDatabase", L"When", L"ContinueOnError", L"Binary", L"File", L"Name", L"RollbackBinary", L"Version",
+         L"VersionTable", L"IfDatabaseExists"},
         L"InstalloSqlRemoveExec", L"InstalloSqlRemoveRollback", false, true, true};
     return sql::ScheduleWith(h, spec);
 }

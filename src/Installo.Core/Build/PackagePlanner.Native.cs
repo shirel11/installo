@@ -170,24 +170,41 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(rule.Program) && string.IsNullOrWhiteSpace(rule.Port))
-            {
-                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"{what} needs a program or a port.");
-                continue;
-            }
-
             if (!TryParseProtocol(rule.Protocol, out var protocol) || !TryParseDirection(rule.Direction, out var direction)
-                || !TryParseProfiles(rule.Profiles, out var profiles))
+                || !TryParseProfiles(rule.Profiles, out var profiles) || rule.Action.ToLowerInvariant() is not ("allow" or "block")
+                || TryParseInterfaceTypes(rule.InterfaceTypes) is not { } interfaceTypes)
             {
                 Report(Severity.Error, BuildCodes.InvalidNativeAction,
-                    $"{what} has an invalid protocol '{rule.Protocol}' (tcp, udp, any), direction '{rule.Direction}' (in, out) or profiles '{rule.Profiles}' (all, or domain, private, public).");
+                    $"{what} has an invalid protocol '{rule.Protocol}' (tcp, udp, any, icmpv4, icmpv6), direction '{rule.Direction}' (in, out), action '{rule.Action}' (allow, block), " +
+                    $"profiles '{rule.Profiles}' (all, or domain, private, public) or interface types '{rule.InterfaceTypes}' (all, or lan, wireless, remoteAccess).");
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(rule.Port) && (protocol == FirewallProtocol.Any || !PortPattern().IsMatch(rule.Port.Replace(" ", "", StringComparison.Ordinal))))
+            var icmp = protocol is FirewallProtocol.IcmpV4 or FirewallProtocol.IcmpV6;
+            var allow = rule.Action.Equals("allow", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(rule.Program) && string.IsNullOrWhiteSpace(rule.Port) && string.IsNullOrWhiteSpace(rule.Service) && !icmp
+                && string.IsNullOrWhiteSpace(rule.RemoteAddresses))
+            {
+                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"{what} needs a program, a port, a service, an ICMP protocol or remote addresses.");
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(rule.Port) && (protocol is not (FirewallProtocol.Tcp or FirewallProtocol.Udp) || !PortPattern().IsMatch(rule.Port.Replace(" ", "", StringComparison.Ordinal))))
             {
                 Report(Severity.Error, BuildCodes.InvalidNativeAction,
                     $"{what} has port '{rule.Port}': use numbers, ranges and commas such as 80,443,5000-5010, with protocol tcp or udp.");
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(rule.IcmpTypes) && (!icmp || !Parsing.ProjectParser.IsValidIcmpTypes(rule.IcmpTypes)))
+            {
+                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"{what} has ICMP types '{rule.IcmpTypes}': use type:code pairs such as 8:* with protocol icmpv4 or icmpv6.");
+                continue;
+            }
+
+            if (rule.EdgeTraversal && (direction != FirewallDirection.In || !allow))
+            {
+                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"{what} sets edgeTraversal, which is only allowed on inbound allow rules.");
                 continue;
             }
 
@@ -218,8 +235,11 @@ internal sealed partial class PackagePlanner
             }
 
             result.Add(new FirewallRuleSpec(Claim(_otherIds, "fw_" + rule.Name), component, Fit(rule.Name, 255, what), program,
-                rule.Port?.Replace(" ", "", StringComparison.Ordinal), protocol, direction, true, profiles,
-                string.IsNullOrWhiteSpace(rule.RemoteAddresses) ? null : rule.RemoteAddresses));
+                rule.Port?.Replace(" ", "", StringComparison.Ordinal), protocol, direction, allow, profiles,
+                string.IsNullOrWhiteSpace(rule.RemoteAddresses) ? null : rule.RemoteAddresses, null,
+                string.IsNullOrWhiteSpace(rule.IcmpTypes) ? null : rule.IcmpTypes.Replace(" ", "", StringComparison.Ordinal),
+                string.IsNullOrWhiteSpace(rule.Service) ? null : rule.Service.Trim(),
+                string.IsNullOrWhiteSpace(rule.LocalAddresses) ? null : rule.LocalAddresses, interfaceTypes, rule.EdgeTraversal));
         }
 
         _at = null;
@@ -228,8 +248,24 @@ internal sealed partial class PackagePlanner
 
     private static bool TryParseProtocol(string text, out FirewallProtocol protocol)
     {
-        protocol = text.Trim().ToLowerInvariant() switch { "tcp" => FirewallProtocol.Tcp, "udp" => FirewallProtocol.Udp, _ => FirewallProtocol.Any };
-        return text.Trim().ToLowerInvariant() is "tcp" or "udp" or "any";
+        protocol = text.Trim().ToLowerInvariant() switch
+        {
+            "tcp" => FirewallProtocol.Tcp,
+            "udp" => FirewallProtocol.Udp,
+            "icmpv4" => FirewallProtocol.IcmpV4,
+            "icmpv6" => FirewallProtocol.IcmpV6,
+            _ => FirewallProtocol.Any,
+        };
+        return text.Trim().ToLowerInvariant() is "tcp" or "udp" or "any" or "icmpv4" or "icmpv6";
+    }
+
+    /// <summary>"all" or a comma list of lan, wireless, remoteAccess, as the native table spells it (All, Lan, Wireless, RemoteAccess); null when invalid.</summary>
+    private static string? TryParseInterfaceTypes(string text)
+    {
+        var parts = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => p.ToLowerInvariant() switch { "all" => "All", "lan" => "Lan", "wireless" => "Wireless", "remoteaccess" => "RemoteAccess", _ => null })
+            .Distinct().ToList();
+        return parts is ["All"] ? "All" : parts.Count == 0 || parts.Contains(null) || parts.Contains("All") ? null : string.Join(',', parts);
     }
 
     private static bool TryParseDirection(string text, out FirewallDirection direction)
@@ -404,6 +440,20 @@ internal sealed partial class PackagePlanner
 
             var target = $"[#{file.Key}]";
             _nativeTargets.Add(($"The config edit of '{edit.File}'", file.Source.RelPath, false));
+            var action = edit.Action.Trim().ToLowerInvariant() switch
+            {
+                "set" => "Set",
+                "ensure" => "Ensure",
+                "add" => "Add",
+                "remove" => "Remove",
+                _ => null,
+            };
+            if (action is null)
+            {
+                Report(Severity.Error, BuildCodes.InvalidNativeAction, $"The config edit of '{edit.File}' has action '{edit.Action}': use set, ensure, add or remove.");
+                continue;
+            }
+
             if (edit.Format == ConfigFormat.Json)
             {
                 var type = edit.Type.Trim().ToLowerInvariant() switch
@@ -421,11 +471,12 @@ internal sealed partial class PackagePlanner
                     continue;
                 }
 
-                json.Add(new JsonEditSpec(Claim(_otherIds, $"json_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, type.Value));
+                json.Add(new JsonEditSpec(Claim(_otherIds, $"json_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, type.Value, action));
             }
             else
             {
-                xml.Add(new XmlEditSpec(Claim(_otherIds, $"xml_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value));
+                var namespaces = edit.Namespaces is { Count: > 0 } ns ? string.Join(';', ns.Select(n => $"{n.Key}={n.Value}")) : null;
+                xml.Add(new XmlEditSpec(Claim(_otherIds, $"xml_{edit.File}_{edit.Path}"), file.ComponentId, target, edit.Path, edit.Value, namespaces, action));
             }
         }
 

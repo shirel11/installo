@@ -1,6 +1,8 @@
 // Windows Firewall rules through INetFwPolicy2.
-// Table InstalloFirewall: Rule, Component_, Name, Description, Program, Port, Protocol (TCP|UDP|Any),
-// Direction (In|Out), Action (Allow|Block), Profiles ("All" or a comma list of Domain,Private,Public), RemoteAddresses.
+// Table InstalloFirewall: Rule, Component_, Name, Description, Program, Port, Protocol (TCP|UDP|Any|ICMPv4|ICMPv6),
+// Direction (In|Out), Action (Allow|Block), Profiles ("All" or a comma list of Domain,Private,Public), RemoteAddresses,
+// IcmpTypes ("type:code" list, ICMP only), Service (service short name), LocalAddresses, InterfaceTypes ("All" or a comma list of
+// Lan,Wireless,RemoteAccess), EdgeTraversal (Yes|No, inbound allow rules only).
 // Port applies to local ports for inbound rules and to remote ports for outbound rules.
 // Every rule the package adds gets the grouping "Installo <ProductCode>", and only rules with that grouping are ever changed or removed.
 // A rule with the same name that has no such grouping (somebody else's) is never touched: install adds the package rule next to it and logs it.
@@ -158,20 +160,92 @@ long ParseProfiles(const std::wstring& text) {
     return profiles == 0 ? NET_FW_PROFILE2_ALL : profiles;
 }
 
-void AddRule(INetFwRules* rules, const Record& r) {
-    const std::wstring name = r.Require(L"Name");
-    const std::wstring protocolText = r.Get(L"Protocol").empty() ? L"TCP" : r.Get(L"Protocol");
-    LONG protocol = 0;
-    if (EqualsIgnoreCase(protocolText, L"TCP")) {
-        protocol = NET_FW_IP_PROTOCOL_TCP;
-    } else if (EqualsIgnoreCase(protocolText, L"UDP")) {
-        protocol = NET_FW_IP_PROTOCOL_UDP;
-    } else if (EqualsIgnoreCase(protocolText, L"Any")) {
-        protocol = NET_FW_IP_PROTOCOL_ANY;
-    } else {
-        Fail(L"Unknown firewall protocol '" + protocolText + L"' for rule '" + name + L"'.");
+}  // namespace
+
+LONG ParseProtocol(const std::wstring& text) {
+    if (text.empty() || EqualsIgnoreCase(text, L"TCP")) {
+        return NET_FW_IP_PROTOCOL_TCP;
     }
 
+    if (EqualsIgnoreCase(text, L"UDP")) {
+        return NET_FW_IP_PROTOCOL_UDP;
+    }
+
+    if (EqualsIgnoreCase(text, L"Any")) {
+        return NET_FW_IP_PROTOCOL_ANY;
+    }
+
+    if (EqualsIgnoreCase(text, L"ICMPv4")) {
+        return 1;
+    }
+
+    if (EqualsIgnoreCase(text, L"ICMPv6")) {
+        return 58;
+    }
+
+    Fail(L"Unknown firewall protocol '" + text + L"' (use TCP, UDP, Any, ICMPv4 or ICMPv6).");
+}
+
+bool IsValidIcmpTypes(const std::wstring& text) {
+    auto isByte = [](const std::wstring& t) {
+        if (t.empty() || t.size() > 3) {
+            return false;
+        }
+
+        for (wchar_t c : t) {
+            if (c < L'0' || c > L'9') {
+                return false;
+            }
+        }
+
+        return std::stoi(t) <= 255;
+    };
+
+    for (const std::wstring& part : Split(text, L',')) {
+        const size_t colon = part.find(L':');
+        if (colon == std::wstring::npos || part.find(L':', colon + 1) != std::wstring::npos) {
+            return false;
+        }
+
+        const std::wstring code = part.substr(colon + 1);
+        if (!isByte(part.substr(0, colon)) || !(code == L"*" || isByte(code))) {
+            return false;
+        }
+    }
+
+    return !text.empty();
+}
+
+std::wstring InterfaceTypesText(const std::wstring& text) {
+    if (text.empty() || EqualsIgnoreCase(text, L"All")) {
+        return L"All";
+    }
+
+    std::wstring result;
+    for (const std::wstring& raw : Split(text, L',')) {
+        const std::wstring item = Trim(raw);
+        if (!(EqualsIgnoreCase(item, L"Lan") || EqualsIgnoreCase(item, L"Wireless") || EqualsIgnoreCase(item, L"RemoteAccess"))) {
+            Fail(L"Unknown firewall interface type '" + item + L"' (use All, or a comma list of Lan, Wireless, RemoteAccess).");
+        }
+
+        result += (result.empty() ? L"" : L",") + item;
+    }
+
+    return result;
+}
+
+namespace {
+
+void AddRule(INetFwRules* rules, const Record& r) {
+    const std::wstring name = r.Require(L"Name");
+    LONG protocol = 0;
+    try {
+        protocol = ParseProtocol(r.Get(L"Protocol"));
+    } catch (const Error& e) {
+        Fail(e.message + L" Rule: '" + name + L"'.");
+    }
+
+    const bool icmp = protocol == 1 || protocol == 58;
     const std::wstring directionText = r.Get(L"Direction").empty() ? L"In" : r.Get(L"Direction");
     NET_FW_RULE_DIRECTION direction = NET_FW_RULE_DIR_IN;
     if (EqualsIgnoreCase(directionText, L"Out")) {
@@ -190,13 +264,26 @@ void AddRule(INetFwRules* rules, const Record& r) {
 
     const std::wstring program = r.Get(L"Program");
     const std::wstring port = r.Get(L"Port");
-    if (program.empty() && port.empty()) {
-        Fail(L"The firewall rule '" + name + L"' needs a program or a port.");
+    const std::wstring service = r.Get(L"Service");
+    const std::wstring icmpTypes = r.Get(L"IcmpTypes");
+    if (program.empty() && port.empty() && service.empty() && !icmp && r.Get(L"RemoteAddresses").empty()) {
+        Fail(L"The firewall rule '" + name + L"' needs a program, a port, a service, an ICMP protocol or remote addresses.");
     }
 
-    if (!port.empty() && protocol == NET_FW_IP_PROTOCOL_ANY) {
+    if (!port.empty() && protocol != NET_FW_IP_PROTOCOL_TCP && protocol != NET_FW_IP_PROTOCOL_UDP) {
         Fail(L"The firewall rule '" + name + L"' sets a port, so the protocol must be TCP or UDP.");
     }
+
+    if (!icmpTypes.empty() && (!icmp || !IsValidIcmpTypes(icmpTypes))) {
+        Fail(L"The firewall rule '" + name + L"' has ICMP types '" + icmpTypes + L"': use type:code pairs such as 8:* with protocol ICMPv4 or ICMPv6.");
+    }
+
+    const bool edge = r.Get(L"EdgeTraversal") == L"Yes";
+    if (edge && (direction != NET_FW_RULE_DIR_IN || action != NET_FW_ACTION_ALLOW)) {
+        Fail(L"The firewall rule '" + name + L"' allows edge traversal, which needs an inbound allow rule.");
+    }
+
+    const std::wstring interfaceTypes = InterfaceTypesText(r.Get(L"InterfaceTypes"));
 
     ComPtr<INetFwRule> rule;
     HRESULT hr = CoCreateInstance(__uuidof(NetFwRule), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&rule));
@@ -225,6 +312,20 @@ void AddRule(INetFwRules* rules, const Record& r) {
         }
     }
 
+    if (!icmpTypes.empty()) {
+        hr = rule->put_IcmpTypesAndCodes(Bstr(icmpTypes));
+        if (FAILED(hr)) {
+            FailHr(L"Invalid ICMP types '" + icmpTypes + L"' in firewall rule '" + name + L"'", hr);
+        }
+    }
+
+    if (!service.empty()) {
+        hr = rule->put_ServiceName(Bstr(service));
+        if (FAILED(hr)) {
+            FailHr(L"Invalid service name '" + service + L"' in firewall rule '" + name + L"'", hr);
+        }
+    }
+
     if (!r.Get(L"RemoteAddresses").empty()) {
         hr = rule->put_RemoteAddresses(Bstr(r.Get(L"RemoteAddresses")));
         if (FAILED(hr)) {
@@ -232,9 +333,25 @@ void AddRule(INetFwRules* rules, const Record& r) {
         }
     }
 
+    if (!r.Get(L"LocalAddresses").empty()) {
+        hr = rule->put_LocalAddresses(Bstr(r.Get(L"LocalAddresses")));
+        if (FAILED(hr)) {
+            FailHr(L"Invalid local address list in firewall rule '" + name + L"'", hr);
+        }
+    }
+
+    hr = rule->put_InterfaceTypes(Bstr(interfaceTypes));
+    if (FAILED(hr)) {
+        FailHr(L"Invalid interface types '" + interfaceTypes + L"' in firewall rule '" + name + L"'", hr);
+    }
+
     rule->put_Direction(direction);
     rule->put_Action(action);
     rule->put_Profiles(ParseProfiles(r.Get(L"Profiles")));
+    if (edge) {
+        rule->put_EdgeTraversal(VARIANT_TRUE);
+    }
+
     rule->put_Enabled(VARIANT_TRUE);
 
     hr = rules->Add(rule.Get());
@@ -295,7 +412,8 @@ void Undo(MSIHANDLE h, const Record& r) {
 UINT Schedule(MSIHANDLE h) {
     const ScheduleSpec spec{
         L"Firewall", L"InstalloFirewall",
-        {L"Rule", L"Component_", L"Name", L"Description", L"Program", L"Port", L"Protocol", L"Direction", L"Action", L"Profiles", L"RemoteAddresses"},
+        {L"Rule", L"Component_", L"Name", L"Description", L"Program", L"Port", L"Protocol", L"Direction", L"Action", L"Profiles", L"RemoteAddresses",
+         L"IcmpTypes", L"Service", L"LocalAddresses", L"InterfaceTypes", L"EdgeTraversal"},
         L"InstalloFirewallExec", L"InstalloFirewallRollback", false};
     return RunSchedule(h, spec);
 }

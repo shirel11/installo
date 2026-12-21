@@ -791,18 +791,24 @@ No other keys are allowed.
 
 Used by: `firewall`.
 
-A firewall rule. Needs a program, a port, or both.
+A firewall rule. Needs a program, a port, a service, an ICMP protocol or remoteAddresses.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `name` | string | yes | - | min length 1 | Rule display name. |
 | `program` | string | no | - | - | Installed program, relative to INSTALLDIR. |
-| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Not allowed with protocol any. |
-| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any` | Protocol. |
+| `port` | string or integer | no | - | - | Port (8080), range (5000-5010) or comma list (80,443). Needs protocol tcp or udp. |
+| `protocol` | enum | no | `"tcp"` | `tcp`, `udp`, `any`, `icmpv4`, `icmpv6` | Protocol. A port needs tcp or udp. |
 | `direction` | enum | no | `"in"` | `in`, `out` | Traffic direction. |
 | `profiles` | string | no | `"all"` | - | all, or a comma list of domain, private, public. |
 | `remoteAddresses` | string | no | - | - | Remote scope, for example LocalSubnet. Omit for any. |
 | `feature` | string | no | - | - | Id of the owning feature. |
+| `action` | enum | no | `"allow"` | `allow`, `block` | Allow or block the matching traffic. |
+| `icmpTypes` | string | no | - | - | ICMP type:code pairs for protocol icmpv4 or icmpv6, for example "8:*" (echo request) or "3:4,11:*". Omit for all types. |
+| `service` | string | no | - | - | Short name of a Windows service: the rule applies only to that service. |
+| `localAddresses` | string | no | - | - | Local scope, for example 10.0.0.5 or LocalSubnet. Omit for any. |
+| `interfaceTypes` | string | no | `"all"` | - | all, or a comma list of lan, wireless, remoteAccess. |
+| `edgeTraversal` | boolean | no | `false` | - | Let inbound traffic through NAT edge devices (Teredo). Inbound allow rules only. |
 
 No other keys are allowed.
 
@@ -916,15 +922,17 @@ No other keys are allowed.
 
 Used by: `configEdits`.
 
-Sets a value in an installed JSON or XML file.
+Changes an installed JSON or XML file: sets a value (default), ensures it exists, adds an array item or XML element, or removes a value.
 
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `file` | string | yes | - | min length 1 | Installed file relative to INSTALLDIR. |
 | `format` | enum | no | - | `json`, `xml` | File format. Inferred from the extension when omitted (.json is JSON, .xml and .config are XML). |
 | `path` | string | yes | - | min length 1 | JSON pointer starting with '/' (json) or an XPath 1.0 expression (xml). |
-| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. Optional for type null. |
+| `value` | string or number or boolean | no | - | - | New value. May reference properties such as [LOG_LEVEL]. For an XML add edit, one XML element such as &lt;add key="Mode" value="Live" />. Optional for type null and for remove. |
 | `type` | enum | no | `"string"` | `string`, `number`, `boolean`, `null`, `raw` | JSON value type. |
+| `action` | enum | no | `"set"` | `set`, `ensure`, `add`, `remove` | set: writes the value (creates missing JSON objects; the XPath must match). ensure: writes the value only when the path is missing (XML: a simple absolute XPath such as /configuration/appSettings/add[@key='Mode']/@value); uninstall removes what it created. add: appends the value to the JSON array or XML element the path names, unless an equal item is already there; uninstall removes it. remove: removes the member, item, element or attribute; nothing happens when it is missing. Uninstall undoes add and ensure only while the file is still there (for example a permanent file); set and remove are not undone. |
+| `namespaces` | map of text to string | no | - | values: min length 1 | XML only: prefixes used in the XPath (and in an add element), mapped to namespace URIs. Example: { p: urn:my-config }, then path /p:config/p:setting. |
 
 No other keys are allowed.
 
@@ -1371,6 +1379,13 @@ Used by: `iis.sites`.
 | `bindings` | list of object ([iisBinding](#iisbinding)) | yes | - | at least 1 item(s) | Bindings of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | A site with this name that exists before the install: fail stops the install, reuse uses it as it is (and never removes it). |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 
@@ -1390,6 +1405,110 @@ Used by: `iis.sites.bindings`.
 
 No other keys are allowed.
 
+## iisAuthentication
+
+Used by: `iis.sites.authentication`, `iis.applications.authentication`.
+
+Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `anonymous` | boolean | no | - | - | Anonymous authentication. |
+| `windows` | boolean | no | - | - | Windows authentication (needs the IIS-WindowsAuthentication feature). |
+| `basic` | boolean | no | - | - | Basic authentication (needs the IIS-BasicAuthentication feature; use it with https only). |
+
+No other keys are allowed.
+
+## iisCompression
+
+Used by: `iis.sites.compression`, `iis.applications.compression`.
+
+Compression of responses. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `static` | boolean | no | - | - | Compress static files (needs IIS-HttpCompressionStatic). |
+| `dynamic` | boolean | no | - | - | Compress dynamic responses (needs IIS-HttpCompressionDynamic). |
+
+No other keys are allowed.
+
+## iisRequestLimits
+
+Used by: `iis.sites.requestLimits`, `iis.applications.requestLimits`.
+
+Request filtering limits. Omit a key to keep what IIS has.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `maxAllowedContentLength` | integer | no | - | - | Largest request body in bytes (IIS default 30000000). |
+| `maxUrl` | integer | no | - | - | Longest URL (IIS default 4096). |
+| `maxQueryString` | integer | no | - | - | Longest query string (IIS default 2048). |
+
+No other keys are allowed.
+
+## iisHandler
+
+Used by: `iis.sites.handlers`, `iis.applications.handlers`.
+
+A handler mapping. Needs type or modules.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `path` | string | yes | - | min length 1 | Request path pattern such as *.acme. |
+| `verb` | string | no | `"*"` | - | Verbs, * for all. |
+| `type` | string | no | - | - | Managed handler type such as Acme.Handler, Acme. |
+| `modules` | string | no | - | - | Native modules such as IsapiModule or FastCgiModule. |
+| `scriptProcessor` | string | no | - | - | Script processor for IsapiModule or FastCgiModule. |
+| `resourceType` | enum | no | - | `unspecified`, `file`, `directory`, `either` | What the path must be on disk. |
+| `preCondition` | string | no | - | - | Precondition such as integratedMode. |
+
+No other keys are allowed.
+
+## iisModule
+
+Used by: `iis.sites.modules`, `iis.applications.modules`.
+
+A managed module.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `type` | string | yes | - | min length 1 | Type such as Acme.Audit, Acme. |
+| `preCondition` | string | no | - | - | Precondition such as managedHandler. |
+
+No other keys are allowed.
+
+## iisRewriteRule
+
+Used by: `iis.sites.rewriteRules`, `iis.applications.rewriteRules`.
+
+A URL Rewrite rule (inbound).
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `name` | string | yes | - | min length 1 | Unique name. |
+| `url` | string | yes | - | min length 1 | Regular expression matched against the URL path, for example (.*). |
+| `action` | enum | no | `"rewrite"` | `rewrite`, `redirect`, `abortRequest` | What a match does. |
+| `to` | string | no | - | - | Target of a rewrite or redirect, for example https://{HTTP_HOST}/{R:1}. Not for abortRequest. |
+| `redirectType` | enum | no | `"permanent"` | `permanent`, `found`, `seeOther`, `temporary` | Redirect only: the status code (301, 302, 303, 307). |
+| `ignoreCase` | boolean | no | `true` | - | Match case-insensitively. |
+| `appendQueryString` | boolean | no | `true` | - | Keep the query string on the target. |
+| `stopProcessing` | boolean | no | `false` | - | Stop processing further rules when this one matches. |
+| `conditions` | list of object | no | - | - | Conditions that must all match. |
+
+No other keys are allowed.
+
+### iisRewriteRule.conditions[]
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `input` | string | yes | - | - | Server variable such as {HTTPS}. |
+| `pattern` | string | yes | - | - | Regular expression. |
+| `negate` | boolean | no | `false` | - | Match when the pattern does not. |
+
+No other keys are allowed.
+
 ## iisApplication
 
 Used by: `iis.applications`.
@@ -1403,6 +1522,13 @@ Used by: `iis.applications`.
 | `type` | enum | no | `"application"` | `application`, `virtualDirectory` | application, or a virtual directory below the root application of the site. |
 | `existing` | enum | no | `"fail"` | `fail`, `reuse` | An application or virtual directory with this path that exists before the install: fail or reuse. |
 | `feature` | string | no | - | - | Feature id; default is the main feature. |
+| `authentication` | object ([iisAuthentication](#iisauthentication)) | no | - | - | Authentication of the site or application (written into applicationHost.config). Omit a key to keep what IIS has. Uninstall puts back the value this package replaced, unless it was changed since. |
+| `defaultDocuments` | list of string | no | - | items: min length 1 | Default documents, put in front of the inherited ones in this order, for example [index.html]. Uninstall removes them again. |
+| `compression` | object ([iisCompression](#iiscompression)) | no | - | - | Compression of responses. Omit a key to keep what IIS has. |
+| `requestLimits` | object ([iisRequestLimits](#iisrequestlimits)) | no | - | - | Request filtering limits. Omit a key to keep what IIS has. |
+| `handlers` | list of object ([iisHandler](#iishandler)) | no | - | - | Handler mappings added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `modules` | list of object ([iisModule](#iismodule)) | no | - | - | Managed modules added (an existing one with the same name is left as it is). Uninstall removes the ones this package added. |
+| `rewriteRules` | list of object ([iisRewriteRule](#iisrewriterule)) | no | - | - | URL Rewrite rules added. Needs the IIS URL Rewrite module on the target computer (the install stops with a clear message without it). |
 
 No other keys are allowed.
 
@@ -1589,7 +1715,8 @@ A SQL Server connection.
 | `passwordProperty` | string | no | - | pattern `^[A-Z_][A-Z0-9_.]*$` | auth: sql only. NAME of the hidden public property that holds the password, for example DB_PASSWORD. It is passed on the msiexec command line, never saved and never logged, so uninstall and repair scripts need it again. Do not define it under properties. |
 | `encrypt` | boolean | no | `true` | - | Require an encrypted connection. The old SQL Server ODBC driver cannot enforce this, so with encrypt: true it is refused. |
 | `trustServerCertificate` | boolean | no | `false` | - | Do not validate the server certificate. The connection is still encrypted but does not prove that it reaches the right server. |
-| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows. |
+| `createDatabase` | boolean | no | `false` | - | Create the database before the scripts run when it does not exist (needs the permission to). It is never dropped on uninstall. A failed install drops it again only when this install created it and auth is windows (or a script has a rollback script, which carries the password). |
+| `versionTable` | string | no | `"dbo.InstalloScriptVersions"` | pattern `^[A-Za-z_][A-Za-z0-9_]{0,127}(\.[A-Za-z_][A-Za-z0-9_]{0,127})?$` | Table (name or schema.name) that records which script versions ran, for scripts with a version. Created when missing. |
 
 No other keys are allowed.
 
@@ -1607,6 +1734,9 @@ A SQL script.
 | `when` | list of string | no | `install` | items: `install`, `uninstall`, `repair` | When the script runs: install (first install of the component), uninstall (removal; not while a major upgrade replaces the product), repair (reinstall of an installed component, which includes minor upgrades and patches). A single text value is accepted. |
 | `continueOnError` | boolean | no | `false` | - | Go on with the next batch after an error (the error is logged). Default: the install fails and is rolled back. For an uninstall or repair script it also lets the install go on when the password is not given. |
 | `feature` | string | no | - | - | Id of a feature: install and repair run only when it is installed locally, uninstall only when it is removed. Default: the main feature. |
+| `rollback` | string | no | - | - | A .sql file next to the YAML file, stored inside the MSI, that undoes this script. It runs (every batch, errors are logged) when the install fails after this script started. |
+| `version` | string or integer | no | - | - | Run the script once per version: after it succeeds, its file name and this version are recorded in the versionTable of the connection, and a later install, repair or upgrade skips it while that row exists. Change the version to run it again. |
+| `ifDatabaseExists` | boolean | no | `false` | - | Skip the script when the database does not exist (checked in master before createDatabase). |
 
 No other keys are allowed.
 
