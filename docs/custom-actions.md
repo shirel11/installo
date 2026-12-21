@@ -9,7 +9,7 @@ customActions:
     dotnet: setup-actions\bin\Release\net8.0\Contoso.Setup.Actions.dll
     entry: Contoso.Setup.Actions.Database.Migrate
     data: "DIR=[INSTALLDIR];SERVER=[DB_SERVER]"
-    when: [install, upgrade]
+    when: install          # also runs when a newer version replaces an older one
 
   # Undo it if a later step fails.
   - id: MigrateDatabaseUndo
