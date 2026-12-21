@@ -130,7 +130,10 @@ public static partial class NativeCustomActions
     private static readonly Feature Sql = new("Sql", NativeTables.Sql, 5790);
     private static readonly Feature SqlRemove = new("SqlRemove", NativeTables.Sql, 3450);
 
-    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask, Sql, SqlRemove];
+    // Drivers: after InstallServices (5800) and before StartServices (5900), so a service of the product finds its driver.
+    private static readonly Feature Driver = new("Driver", NativeTables.Driver, 5810);
+
+    private static readonly Feature[] Features = [ServiceRight, UrlAcl, Firewall, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, ScheduledTask, Sql, SqlRemove, Driver];
 
     /// <summary>
     /// Names of the properties that carry <c>CustomActionData</c> (the deferred, rollback and commit actions of the plan). They must be listed in
@@ -209,6 +212,7 @@ public static partial class NativeCustomActions
             (UserCertificate, [.. specs.Certificates.Where(c => c.CurrentUser).Select(c => c.ToRow())]),
             (ScheduledTask, [.. specs.ScheduledTasks.Select(Row)]),
             (Iis, [.. specs.IisItems.Select(Row)]),
+            (Driver, [.. specs.Drivers.Select(Row)]),
         };
 
         // One table serves two features: install and repair scripts, and uninstall scripts (which run earlier in the sequence).
@@ -374,6 +378,7 @@ public static partial class NativeCustomActions
 
         ValidateChecksAndSteps(specs, problems);
         ValidateIis(specs, problems);
+        ValidateDrivers(specs, problems);
         foreach (var s in specs.SqlScripts)
         {
             Literal("SQL script", s.Id, "Connection", s.Connection);

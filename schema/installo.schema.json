@@ -293,7 +293,7 @@
     },
     "drivers": {
       "type": "array",
-      "description": "Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows.",
+      "description": "Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\\SOFTWARE\\Installo\\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md.",
       "items": {
         "$ref": "#/$defs/driver"
       }
@@ -1212,7 +1212,7 @@
           "description": "Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty."
         },
         "msix": {
-          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder.",
+          "description": "Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md.",
           "default": false,
           "oneOf": [
             { "type": "boolean" },
@@ -1244,7 +1244,29 @@
                   "type": "string",
                   "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$",
                   "default": "10.0.17763.0",
-                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809."
+                  "description": "Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services."
+                },
+                "layout": {
+                  "type": "string",
+                  "enum": ["vfs", "root"],
+                  "default": "vfs",
+                  "description": "vfs: the files go below VFS in the folder that matches the install folder (VFS\\ProgramFilesX64\\<Manufacturer>\\<Product>), so the program finds them at its usual path. root: the files go to the package root."
+                },
+                "bundle": {
+                  "type": "array",
+                  "description": "Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one <name>.msixbundle with this package.",
+                  "items": { "type": "string" }
+                },
+                "appInstaller": {
+                  "type": "object",
+                  "description": "Write <name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.",
+                  "additionalProperties": false,
+                  "required": ["uri"],
+                  "properties": {
+                    "uri": { "type": "string", "description": "Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path." },
+                    "packageUri": { "type": "string", "description": "Where the package is published. Default: the package file name next to uri." },
+                    "hoursBetweenUpdateChecks": { "type": "integer", "minimum": 0, "maximum": 255, "default": 24, "description": "Hours between update checks when the app starts (0 checks at every start)." }
+                  }
                 }
               }
             }
@@ -2110,7 +2132,9 @@
       "required": ["inf"],
       "properties": {
         "inf": { "type": "string", "description": "Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it)." },
-        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed." }
+        "feature": { "type": "string", "description": "Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. Without it the driver follows its .inf file." },
+        "force": { "type": "boolean", "default": false, "description": "Install the driver on matching devices even when it is not a better match than their current driver (DIIRFLAG_FORCE_INF)." },
+        "stageOnly": { "type": "boolean", "default": false, "description": "Only add the package to the Driver Store; Windows installs it when a matching device is connected. Cannot be combined with force." }
       }
     },
     "certificate": {

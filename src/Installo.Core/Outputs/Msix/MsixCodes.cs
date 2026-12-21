@@ -1,6 +1,6 @@
 namespace Installo.Core.Outputs.Msix;
 
-/// <summary>Diagnostic codes of the MSIX output (INS6401 to INS6449).</summary>
+/// <summary>Diagnostic codes of the MSIX output (INS6401 to INS6469).</summary>
 public static class MsixCodes
 {
     /// <summary>Warning: no publisher is set, so <c>CN=&lt;manufacturer&gt;</c> is used; it must equal the signing certificate subject.</summary>
@@ -104,4 +104,25 @@ public static class MsixCodes
 
     /// <summary>Info: the installer UI, properties and upgrade rules do not exist in MSIX.</summary>
     public const string InstallerBehavior = "INS6448";
+
+    /// <summary>Warning: device drivers cannot be part of an MSIX.</summary>
+    public const string Drivers = "INS6450";
+
+    /// <summary>Warning: SQL scripts are not run.</summary>
+    public const string Sql = "INS6451";
+
+    /// <summary>Warning: checks and steps (the native custom actions of the installer) do not run.</summary>
+    public const string CustomActions = "INS6452";
+
+    /// <summary>Info: services, COM servers or firewall rules are declared as manifest extensions (with the capabilities and Windows version they need).</summary>
+    public const string Extensions = "INS6453";
+
+    /// <summary>Info: registry values are in <c>Registry.dat</c> (HKLM) and <c>User.dat</c> (HKCU) of the package.</summary>
+    public const string RegistryHive = "INS6454";
+
+    /// <summary>Error: the <c>.msixbundle</c> could not be written (a listed package is missing, or makeappx failed).</summary>
+    public const string Bundle = "INS6455";
+
+    /// <summary>Info: the <c>.appinstaller</c> file was written.</summary>
+    public const string AppInstaller = "INS6456";
 }

@@ -10,9 +10,11 @@ using Installo.Core.Signing;
 namespace Installo.Core.Outputs.Msix;
 
 /// <summary>
-/// Writes an MSIX package (Desktop Bridge, full trust) for the same project as the MSI: the files that the MSI installs go to the
-/// package root, <c>AppxManifest.xml</c> declares one application per shortcut target, and the logos come from <c>product.icon</c>.
-/// The package is packed with <c>makeappx.exe</c> from the Windows SDK and signed with the project's <c>signing:</c> settings.
+/// Writes an MSIX package (Desktop Bridge, full trust) for the same project as the MSI: the files that the MSI installs go below <c>VFS</c>
+/// in the folder that matches the install folder (or to the package root), registry values into <c>Registry.dat</c> and <c>User.dat</c>,
+/// <c>AppxManifest.xml</c> declares one application per shortcut target plus services, COM servers and firewall rules, and the logos come
+/// from <c>product.icon</c>. The package is packed with <c>makeappx.exe</c> from the Windows SDK and signed with the project's <c>signing:</c>
+/// settings; it can be bundled with other architectures and published with an <c>.appinstaller</c> file.
 /// Without <c>makeappx.exe</c> the unpacked package folder stays next to the outputs.
 /// </summary>
 public static partial class MsixWriter
@@ -65,8 +67,11 @@ public static partial class MsixWriter
                 $"No outputs.msix.publisher is set, so '{publisher}' is used. Windows only accepts the package when this equals the subject of the signing certificate."));
         }
 
-        var relative = harvested.Select(f => f.RelPath).ToList();
-        var applications = PlanApplications(project, relative, diagnostics);
+        var root = spec.Layout == MsixLayout.Root ? "" : VfsRoot(project);
+        var relative = harvested.Select(f => root + f.RelPath).ToList();
+        var inPackage = relative.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string? PackagePath(string path) => inPackage.TryGetValue(root + Names.NormalizeRelative(path), out var actual) ? actual : null;
+        var applications = PlanApplications(project, relative, root, diagnostics);
         if (applications.Count == 0)
         {
             diagnostics.Add(new Diagnostic(MsixCodes.NoExecutable, Severity.Error,
@@ -74,6 +79,7 @@ public static partial class MsixWriter
             return new OutputsResult(files, diagnostics);
         }
 
+        var extensions = MsixExtensions.Build(project, PackagePath, spec.MinVersion ?? MsixSpec.DefaultMinVersion, diagnostics);
         var input = new MsixManifestInput(
             spec.IdentityName ?? DefaultIdentityName(project.Product),
             publisher,
@@ -82,9 +88,12 @@ public static partial class MsixWriter
             project.Platform switch { Platform.X86 => "x86", Platform.Arm64 => "arm64", _ => "x64" },
             project.Product.Name,
             MsixManifest.LanguageTag(project.Product.Language),
-            spec.MinVersion ?? MsixSpec.DefaultMinVersion,
-            MsixManifest.NormalizeCapabilities(spec.Capabilities),
-            applications);
+            extensions.MinVersion,
+            MsixManifest.NormalizeCapabilities([.. spec.Capabilities, .. extensions.Capabilities]),
+            applications,
+            root,
+            extensions.Extensions,
+            extensions.PackageExtensions);
 
         var layout = Path.Combine(folder, LayoutFolderName);
         var msixPath = Path.ChangeExtension(info.Path, ".msix");
@@ -95,8 +104,9 @@ public static partial class MsixWriter
             if (Directory.Exists(layout))
                 Directory.Delete(layout, true);
             Directory.CreateDirectory(layout);
-            CopyFiles(harvested, layout, diagnostics);
+            CopyFiles(harvested, layout, root, diagnostics);
             WriteAssets(project, layout, diagnostics);
+            MsixRegistry.Write(project, layout, diagnostics);
             File.WriteAllText(Path.Combine(layout, "AppxManifest.xml"), MsixManifest.Build(input, project), new UTF8Encoding(false));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -105,8 +115,11 @@ public static partial class MsixWriter
             return new OutputsResult(files, diagnostics);
         }
 
-        diagnostics.Add(new Diagnostic(MsixCodes.PackageRootLayout, Severity.Info,
-            "The files are placed at the package root, not under VFS. A program that reads its install folder from the registry or a fixed Program Files path will not find them."));
+        if (root.Length == 0)
+        {
+            diagnostics.Add(new Diagnostic(MsixCodes.PackageRootLayout, Severity.Info,
+                "The files are placed at the package root, not under VFS. A program that reads its install folder from the registry or a fixed Program Files path will not find them."));
+        }
         if (project.Features.Count > 1)
         {
             diagnostics.Add(new Diagnostic(MsixCodes.FeaturesFlattened, Severity.Info,
@@ -115,7 +128,8 @@ public static partial class MsixWriter
 
         diagnostics.AddRange(MsixReport.Unsupported(project));
 
-        var packed = Pack(layout, msixPath, makeAppxPath, diagnostics);
+        var makeAppx = makeAppxPath is null ? MakeAppxLocator.Find() : File.Exists(makeAppxPath) ? makeAppxPath : null;
+        var packed = Pack(layout, msixPath, makeAppx, diagnostics);
         var signed = false;
         if (packed)
         {
@@ -137,6 +151,21 @@ public static partial class MsixWriter
         {
             files.Add(layout);
         }
+
+        var published = packed ? msixPath : null;
+        if (packed && spec.Bundle.Count > 0)
+        {
+            published = MsixDistribution.Bundle(project, spec, msixPath, input.Version, makeAppx!, diagnostics);
+            if (published is not null)
+            {
+                files.Add(published);
+                if (signing is not null)
+                    diagnostics.AddRange(new CodeSigner().Sign([published], signing));
+            }
+        }
+
+        if (published is not null && spec.AppInstaller is not null)
+            files.Add(MsixDistribution.WriteAppInstaller(spec.AppInstaller, input, published, diagnostics));
 
         MsixReport.Write(reportPath, input, packed ? msixPath : null, signed, diagnostics);
         files.Add(reportPath);
@@ -165,7 +194,28 @@ public static partial class MsixWriter
     private static string EscapeDistinguishedName(string value) =>
         value.IndexOfAny([',', '+', '"', '\\', '<', '>', ';', '=', '#']) < 0 ? value : "\"" + value.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
-    private static List<MsixApplication> PlanApplications(InstalloProject project, IReadOnlyList<string> files, List<Diagnostic> diagnostics)
+    /// <summary>
+    /// The package folder that stands for the install folder, for example <c>VFS\ProgramFilesX64\Acme\Notes\</c>. Windows shows the files of a
+    /// <c>VFS</c> folder to the app at the real path (C:\Program Files\Acme\Notes), so a program that looks there finds them.
+    /// </summary>
+    public static string VfsRoot(InstalloProject project)
+    {
+        var layout = InstallLayout.Parse(project, _ => { });
+        var known = layout?.Root switch
+        {
+            "ProgramFiles64Folder" => "ProgramFilesX64",
+            "ProgramFilesFolder" => "ProgramFilesX86",
+            "CommonFiles64Folder" => "ProgramFilesCommonX64",
+            "CommonFilesFolder" => "ProgramFilesCommonX86",
+            "CommonAppDataFolder" => "Common AppData",
+            "LocalAppDataFolder" => "Local AppData",
+            "AppDataFolder" => "AppData",
+            _ => null,
+        };
+        return known is null ? "" : string.Join('\\', layout!.Segments.Prepend(known).Prepend("VFS")) + "\\";
+    }
+
+    private static List<MsixApplication> PlanApplications(InstalloProject project, IReadOnlyList<string> files, string root, List<Diagnostic> diagnostics)
     {
         var byPath = files.ToDictionary(f => f, StringComparer.OrdinalIgnoreCase);
         var apps = new List<MsixApplication>();
@@ -173,7 +223,7 @@ public static partial class MsixWriter
 
         string? Find(string path)
         {
-            var key = Names.NormalizeRelative(path);
+            var key = root + Names.NormalizeRelative(path);
             return byPath.TryGetValue(key, out var actual) ? actual : null;
         }
 
@@ -246,20 +296,21 @@ public static partial class MsixWriter
         return apps;
     }
 
-    private static void CopyFiles(IReadOnlyList<HarvestedFile> files, string layout, List<Diagnostic> diagnostics)
+    private static void CopyFiles(IReadOnlyList<HarvestedFile> files, string layout, string root, List<Diagnostic> diagnostics)
     {
         var logoPaths = Logos.Select(l => MsixManifest.AssetsFolder + "\\" + l.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var file in files)
         {
-            var first = file.RelPath.Split('\\')[0];
-            if (ReservedRootNames.Contains(first, StringComparer.OrdinalIgnoreCase) || logoPaths.Contains(file.RelPath))
+            var path = root + file.RelPath;
+            var first = path.Split('\\')[0];
+            if (ReservedRootNames.Concat(["Registry.dat", "User.dat", "UserClasses.dat"]).Contains(first, StringComparer.OrdinalIgnoreCase) || logoPaths.Contains(path))
             {
                 diagnostics.Add(new Diagnostic(MsixCodes.ReservedFileName, Severity.Warning,
                     $"'{file.RelPath}' uses a name that an MSIX reserves for the package itself, so it is left out. Put it in a subfolder with 'target'."));
                 continue;
             }
 
-            var destination = Path.Combine(layout, file.RelPath);
+            var destination = Path.Combine(layout, path);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file.SourcePath, destination, true);
         }
@@ -299,9 +350,8 @@ public static partial class MsixWriter
         }
     }
 
-    private static bool Pack(string layout, string msixPath, string? makeAppxPath, List<Diagnostic> diagnostics)
+    private static bool Pack(string layout, string msixPath, string? makeAppx, List<Diagnostic> diagnostics)
     {
-        var makeAppx = makeAppxPath is null ? MakeAppxLocator.Find() : File.Exists(makeAppxPath) ? makeAppxPath : null;
         if (makeAppx is null)
         {
             diagnostics.Add(new Diagnostic(MsixCodes.MakeAppxNotFound, Severity.Info,

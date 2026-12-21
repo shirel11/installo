@@ -577,7 +577,7 @@ Everything the installer changes on the computer besides copying files. All of i
 | **Permissions** | Who may read, write or run what: simple levels, detailed rights or SDDL, with warnings for dangerous grants. | `permissions` |
 | **Config files and scripts** | Edits to installed JSON or XML files, and scripts run at install, uninstall or repair. | `configEdits`, `scripts` |
 | **Custom actions** (advanced) | Your own code: a native DLL function, a stored program, a C# method, or a property or directory setter. See [Custom actions](custom-actions.md). | `customActions` |
-| **Drivers** | Device drivers installed with `pnputil`. | `drivers` |
+| **Drivers** | Device drivers added to the Driver Store and installed on matching devices. | `drivers` |
 | **Upgrades and properties** | How new versions replace old ones, and installer properties. | `upgrade`, `properties` |
 | **IIS** (advanced) | Application pools and sites. | `iis` |
 | **SQL** (advanced) | SQL Server scripts through ODBC. | `sql` |
@@ -694,6 +694,8 @@ outputs:
   wingetPackageId: Acme.Agent
   guide: true
 ```
+
+The MSIX places the files under `VFS` at their install folder, puts HKLM and HKCU values into `Registry.dat` and `User.dat`, and declares services, COM servers and firewall rules in the manifest. It can be bundled with other architectures (`.msixbundle`) and published with an `.appinstaller` file for automatic updates. What has no MSIX form (drivers, SQL, scripts, checks and steps, IIS) is listed as INS64xx warnings.
 
 See [MSIX](msix.md) and [For IT admins](it-admins.md) for transforms and patches.
 

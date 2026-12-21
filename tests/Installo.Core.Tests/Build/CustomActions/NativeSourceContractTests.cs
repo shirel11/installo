@@ -65,6 +65,7 @@ public partial class NativeSourceContractTests
                     new("L", "C", "My", true, "b.pfx", Convert.ToBase64String([1, 2, 3]), "CERT_PASSWORD", CurrentUser: true),
                 ],
                 IisItems = [new IisItemSpec("I", "C", IisItemKind.Site, "s") { PhysicalPath = "x", Bindings = "http|*|80||||0" }],
+                Drivers = [new DriverRowSpec("D", "C", "[#f]", "d.inf", "", "{8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93}")],
                 SqlScripts =
                 [
                     new SqlScriptRowSpec("Q", "C", 1, "c", "s", "d")

@@ -127,6 +127,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1087"></a>`INS1087` | Error | A `requirements.custom` entry has no `condition`, or the condition is not well formed. |
 | <a id="ins1088"></a>`INS1088` | Error | A driver `inf` is not a `.inf` file given as a path relative to the install folder (no drive, no `..`, none of `: * ? " < > \| [ ]`). |
 | <a id="ins1089"></a>`INS1089` | Error | `drivers` is used in a package that is not `scope: perMachine`: installing a driver needs administrator rights. |
+| <a id="ins1300"></a>`INS1300` | Error | A driver sets both `force` and `stageOnly`: `force` only matters when the driver is installed on devices. |
 | <a id="ins1110"></a>`INS1110` | Error | An `iniFiles` section or key name is blank or contains a line break. |
 | <a id="ins1111"></a>`INS1111` | Error or warning | An `iniFiles` entry has no `value` although its action needs one (error: Windows Installer cannot write an empty value), or has a `value` with `action: remove`, which ignores it (warning). |
 | <a id="ins1112"></a>`INS1112` | Error | `iniFiles[].file` is not a relative file name: it has a drive, a leading or trailing backslash, `..`, or characters Windows does not allow. |
@@ -184,6 +185,7 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1195"></a>`INS1195` | Error | `outputs.msix.publisher` is not a distinguished name such as `CN=Acme Ltd`. |
 | <a id="ins1196"></a>`INS1196` | Error | An `outputs.msix.capabilities` entry is not a capability name (letters and digits, starting with a letter). |
 | <a id="ins1197"></a>`INS1197` | Error | `outputs.msix.minVersion` is not four numbers such as `10.0.17763.0`. |
+| <a id="ins1301"></a>`INS1301` | Error | `outputs.msix.appInstaller` has a `uri` or `packageUri` that is not an absolute `https`, `http` or `file` URI, or `hoursBetweenUpdateChecks` outside 0 to 255. |
 | <a id="ins1198"></a>`INS1198` | Error | A rule in `actions` of a screen or page has no `on`, or an `on` that is not `enter`, `next`, `change` or `click`. |
 | <a id="ins1199"></a>`INS1199` | Error | The `target` of a rule is wrong: `change` needs the id of a field and `click` the id of a link on the same screen; `enter` and `next` take no `target`. |
 | <a id="ins1200"></a>`INS1200` | Error | A rule has none or more than one action key (`open`, `run`, `goto`, `copy`, `set`, `message`), or a key that belongs to another action (`args` and `wait` need `run`, `value` needs `set`, `title` and `kind` need `message`). |
@@ -346,9 +348,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3074"></a>`INS3074` | Error | Two requirements produce the same launch condition. |
 | <a id="ins3075"></a>`INS3075` | Error | The `inf` file of a `drivers` entry is not among the installed files. |
 | <a id="ins3076"></a>`INS3076` | Warning | A script uses `when: upgrade`, but `product.productCode` is fixed (minor upgrade or patch mode), so there is no major upgrade and the script never runs. |
-| <a id="ins3077"></a>`INS3077` | Error | More than 12 `drivers`: that is all the reserved sequence numbers hold. |
-| <a id="ins3078"></a>`INS3078` | Info | Drivers are added with `pnputil` as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
-| <a id="ins3080"></a>`INS3080` | Error | The installed path of a driver is too long for the 255 characters of the data passed to the driver action. |
+| <a id="ins3078"></a>`INS3078` | Info | Drivers are added to the Driver Store as LocalSystem: the `.inf`, `.sys` and `.cat` files must be installed with the package, and the driver must be signed for the target Windows. A driver still used by a device when the product is removed stays on the computer. |
 | <a id="ins3090"></a>`INS3090` | Info | `ui.screens.features` is set, but no feature is both optional and visible (not `required`, not `hidden`), so the features screen is never shown. |
 | <a id="ins3099"></a>`INS3099` | Error | Unexpected internal failure while building. |
 | <a id="ins3100"></a>`INS3100` | Error | A version given by the caller (MSBuild `InstalloVersion` or the project `Version`) is not a valid product version. |
@@ -577,22 +577,22 @@ The MSIX output (`outputs.msix`, `installo outputs --msix`). See [msix.md](msix.
 | <a id="ins6407"></a>`INS6407` | Error | The package folder could not be written. |
 | <a id="ins6409"></a>`INS6409` | Warning | A file uses a name the MSIX reserves (`AppxManifest.xml`, `AppxBlockMap.xml`, `[Content_Types].xml`, `Assets\Square44x44Logo.png` and the other generated logos) and is left out. |
 | <a id="ins6410"></a>`INS6410` | Info | `product.icon` is not set or not a usable `.ico`, so the logos are a plain colored square. |
-| <a id="ins6412"></a>`INS6412` | Info | Files are placed at the package root, not under `VFS`. |
+| <a id="ins6412"></a>`INS6412` | Info | Files are placed at the package root, not under `VFS` (`layout: root`). |
 | <a id="ins6413"></a>`INS6413` | Info | The install scope is not used: an MSIX installs per user. |
 | <a id="ins6414"></a>`INS6414` | Info | An MSIX has no features; the files of all features are included. |
 | <a id="ins6415"></a>`INS6415` | Info | A program that only serves a file association or protocol became an application without a Start menu entry. |
 | <a id="ins6420"></a>`INS6420` | Info | A shortcut was not converted: its target is not an installed `.exe`, it is a desktop or startup shortcut, or it has arguments or a start-in folder. |
 | <a id="ins6423"></a>`INS6423` | Info | Extra verbs, arguments and icons of file associations and protocols are not converted. |
-| <a id="ins6430"></a>`INS6430` | Warning | `services` are not part of the MSIX. |
-| <a id="ins6431"></a>`INS6431` | Warning | `registry` values are not written. |
+| <a id="ins6430"></a>`INS6430` | Warning | A service is not declared (its account is not LocalSystem, LocalService or NetworkService, or its executable is not in the package), or is declared without its arguments, dependencies, recovery or delayed start. |
+| <a id="ins6431"></a>`INS6431` | Warning | Registry values are not in the package: not below `SOFTWARE`, not HKLM or HKCU, with an installer reference such as `[INSTALLDIR]`, or not a valid value of their type. |
 | <a id="ins6432"></a>`INS6432` | Warning | `environment` changes are not applied. |
 | <a id="ins6433"></a>`INS6433` | Warning | `scripts` do not run. |
 | <a id="ins6434"></a>`INS6434` | Warning | `iis` is not applied. |
 | <a id="ins6435"></a>`INS6435` | Warning | `certificates` are not added to the stores. |
 | <a id="ins6436"></a>`INS6436` | Warning | `fonts` are not registered. |
-| <a id="ins6437"></a>`INS6437` | Warning | `com` registration is not part of the package. |
+| <a id="ins6437"></a>`INS6437` | Warning | A COM class is not declared (a .NET class, or its server is not in the package), or type libraries and interfaces are not registered. |
 | <a id="ins6438"></a>`INS6438` | Warning | ETW providers and performance counters (`instrumentation`) are not registered. |
-| <a id="ins6439"></a>`INS6439` | Warning | `firewall` rules and `urlReservations` are not created. |
+| <a id="ins6439"></a>`INS6439` | Warning | A firewall rule is not declared (no program, the program is not in the package, or it limits remote addresses), or `urlReservations` are not created. |
 | <a id="ins6440"></a>`INS6440` | Warning | `scheduledTasks` are not created. |
 | <a id="ins6441"></a>`INS6441` | Warning | `permissions` are not applied. |
 | <a id="ins6442"></a>`INS6442` | Warning | `configEdits` and `iniFiles` are not applied. |
@@ -602,6 +602,13 @@ The MSIX output (`outputs.msix`, `installo outputs --msix`). See [msix.md](msix.
 | <a id="ins6446"></a>`INS6446` | Warning | `prerequisites` are not installed. |
 | <a id="ins6447"></a>`INS6447` | Warning | `instances` are not supported. |
 | <a id="ins6448"></a>`INS6448` | Info | The installer UI, properties, features and upgrade settings do not exist in an MSIX. |
+| <a id="ins6450"></a>`INS6450` | Warning | `drivers` are not installed: an MSIX cannot contain drivers. |
+| <a id="ins6451"></a>`INS6451` | Warning | `sql` scripts do not run. |
+| <a id="ins6452"></a>`INS6452` | Warning | `checks` and `steps` do not run: an MSIX has no custom actions. |
+| <a id="ins6453"></a>`INS6453` | Info | Services (`desktop6:Service`), COM servers (`com:ComServer`) or firewall rules (`desktop2:FirewallRules`) are declared in the manifest. Services add the `packagedServices` capability (and `localSystemServices`), raise the minimum Windows version to 10.0.19041.0, and need an administrator to install the package. |
+| <a id="ins6454"></a>`INS6454` | Info | Registry values are in the package: HKLM in `Registry.dat`, HKCU in `User.dat`. |
+| <a id="ins6455"></a>`INS6455` | Error | The `.msixbundle` was not written: a package listed in `bundle` does not exist, or `makeappx bundle` failed. |
+| <a id="ins6456"></a>`INS6456` | Info | The `.appinstaller` file was written. |
 
 Signing the MSIX uses the same codes as the MSI (INS5001 to INS5005). A publisher that differs from the certificate subject shows up as INS5003 with the `signtool` message.
 

@@ -39,12 +39,13 @@ internal sealed partial class PackagePlanner
         var sqlScripts = BuildSql();
         var checks = BuildChecks();
         var steps = BuildSteps();
+        var drivers = BuildDrivers();
         if (HasErrors)
         {
             return;
         }
 
-        var featureCount = firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count + sqlScripts.Count + checks.Count + steps.Count;
+        var featureCount = firewall.Count + rights.Count + urls.Count + tasks.Count + json.Count + xml.Count + certificates.Count + iis.Count + sqlScripts.Count + checks.Count + steps.Count + drivers.Count;
         var inherit = !FixedProductCode;
         var specs = new NativeCustomActionSpecs
         {
@@ -59,6 +60,7 @@ internal sealed partial class PackagePlanner
             SqlScripts = sqlScripts,
             Checks = checks,
             Steps = steps,
+            Drivers = drivers,
             InheritInstallLocation = inherit,
         };
 

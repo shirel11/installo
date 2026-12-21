@@ -729,6 +729,19 @@ static void SqlTests() {
 
 // ---------------------------------------------------------------- Folder of the installed older version
 
+static void DriverTests() {
+    Report(driver::PublishedName(L"C:\\Windows\\INF\\OEM12.INF") == L"oem12.inf", "the published name is found in a path, in lower case");
+    Report(driver::PublishedName(L"Driver package added successfully.\r\nPublished Name: oem7.inf\r\n") == L"oem7.inf", "the published name is found in pnputil output");
+    Report(driver::PublishedName(L"oem.inf").empty() && driver::PublishedName(L"myoem3.inf").empty() && driver::PublishedName(L"oem3.infx").empty(),
+           "text that only looks like a published name is refused");
+    Report(driver::PublishedName(L"").empty(), "no published name in empty text");
+    const auto both = driver::ParseOptions(L" Force , stageonly ");
+    Report(both.force && both.stageOnly, "driver options are read in any case with blanks");
+    const auto none = driver::ParseOptions(L"");
+    Report(!none.force && !none.stageOnly, "no driver options by default");
+    Report(ThrowsText([] { driver::ParseOptions(L"force,reboot"); }, L"reboot"), "an unknown driver option is refused");
+}
+
 static void InstallDirTests() {
     const auto codes = installdir::ProductCodes(L"{01234567-89AB-CDEF-0123-456789ABCDEF};;1.2.3; {11111111-2222-3333-4444-555555555555} ;{bad}");
     Report(codes.size() == 2 && codes[0] == L"{01234567-89AB-CDEF-0123-456789ABCDEF}" && codes[1] == L"{11111111-2222-3333-4444-555555555555}",
@@ -982,6 +995,7 @@ static void StepTests() {
 int main() {
     ComScope com;
     InstallDirTests();
+    DriverTests();
     JsonTests();
     DataTests();
     IdentityTests();

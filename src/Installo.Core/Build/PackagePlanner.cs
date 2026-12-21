@@ -116,7 +116,6 @@ internal sealed partial class PackagePlanner
             BuildScripts();
             BuildCustomActions();
             BuildRequirements();
-            BuildDrivers();
             BuildInstrumentation();
             BuildCom();
             BuildPermissions();

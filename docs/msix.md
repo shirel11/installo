@@ -15,6 +15,11 @@ outputs:
     # publisherDisplayName: Acme Ltd           # default: the manufacturer
     # capabilities: [internetClient]           # runFullTrust is always included
     # minVersion: 10.0.17763.0                 # default (Windows 10 1809)
+    # layout: vfs                              # default; root puts the files at the package root
+    # bundle: [../arm64/out/Acme Notes.msix]   # other architectures, bundled into one .msixbundle
+    # appInstaller:                            # write an .appinstaller file for install and updates
+    #   uri: https://downloads.acme.example/notes/Acme Notes.appinstaller
+    #   hoursBetweenUpdateChecks: 24
 ```
 
 `outputs.msix: true` uses the defaults. The package is written when you run `installo build` (after the MSI is signed) or `installo outputs <msi> <installo.yaml> --msix`.
@@ -26,13 +31,19 @@ outputs:
 | `<name>.msix` | Next to the MSI. |
 | `msix-report.md` | In the `outputs` folder: package facts and everything the MSIX cannot do. |
 | `msix-layout\` | In the `outputs` folder, only when the package could not be packed (see below). |
+| `<name>.msixbundle` | Next to the MSI, with `bundle` (see [bundles](#bundles-and-app-installer)). |
+| `<name>.appinstaller` | Next to the MSI, with `appInstaller`. |
 
 ## What is converted
 
 | MSI side | MSIX side |
 |---|---|
 | `product.version` (3 parts) | Four-part version `major.minor.build.0`. The fourth part is always 0 because the Microsoft Store reserves it. A part above 65535 is capped. |
-| `files` | Copied to the **package root** with the same relative paths (the harvester is the same as for the MSI, with the same excludes). They are not placed under `VFS`, so a program that reads its folder from the registry or from a fixed `Program Files` path will not find its files. |
+| `files` | Copied below `VFS` in the folder that matches the install folder, with the same relative paths (the harvester is the same as for the MSI, with the same excludes). `[ProgramFiles]\Acme\Notes` on x64 becomes `VFS\ProgramFilesX64\Acme\Notes`, so the program also finds its files at `C:\Program Files\Acme\Notes`. Other roots: `ProgramFilesX86`, `ProgramFilesCommonX64`, `ProgramFilesCommonX86`, `Common AppData`, `Local AppData` (per-user `[ProgramFiles]` too) and `AppData`. With `layout: root` the files go to the package root instead (INS6412). |
+| `registry` (HKLM and HKCU, below `SOFTWARE`) | `Registry.dat` (HKLM) and `User.dat` (HKCU) in the package (INS6454). The app sees them merged with the real registry; other programs do not. Values with an installer reference such as `[INSTALLDIR]`, other roots and keys outside `SOFTWARE` are left out (INS6431). |
+| `services` running as LocalSystem, LocalService or NetworkService | `desktop6:Service` (`windows.service`), with the `packagedServices` capability (and `localSystemServices` for LocalSystem). The minimum Windows version becomes 10.0.19041.0 (Windows 10 2004), and installing the package needs an administrator. Arguments, dependencies, recovery and delayed start are not part of a packaged service (INS6430). |
+| `com.classes` with a native server | `com:ComServer`: an `.exe` becomes an `ExeServer`, a DLL a `SurrogateServer` class with its threading model, plus the ProgIds. .NET classes, type libraries and interfaces are not declared (INS6437). |
+| `firewall` rules for a program of the package | `desktop2:FirewallRules` (`windows.firewallRules`): one rule per port range, protocol and profile, added when the package is installed and removed with it. Rules without a program or with remote addresses are left out (INS6439). |
 | `shortcuts` to an installed `.exe` | One `Application` per executable (`EntryPoint="Windows.FullTrustApplication"`), named after the shortcut, with a Start menu entry. |
 | `fileAssociations` | `windows.fileTypeAssociation` extension with the extensions and the description. |
 | `protocols` | `windows.protocol` extension. |
@@ -50,17 +61,24 @@ Everything below is reported as a warning or info in the build output and in `ms
 
 | Area | Why |
 |---|---|
-| Windows services | A packaged service needs the `desktop6` service extension and elevated capabilities. Add it by hand or keep the MSI. |
-| Registry values | No writes to HKLM. Registry content in a package needs a `Registry.dat` from the MSIX Packaging Tool. HKCU writes of the program at run time are virtualized. |
+| Drivers | An MSIX cannot contain device drivers (INS6450). Keep the MSI or ship the driver as its own package. |
+| Services with a user account, port-only firewall rules, .NET COM classes, type libraries | No manifest form (INS6430, INS6439, INS6437). |
+| Registry values outside HKLM and HKCU `SOFTWARE`, or with `[PROPERTY]` references | Not part of a package hive (INS6431). |
 | Environment variables | The user or machine environment cannot be changed. |
-| `scripts`, custom actions | An MSIX has no install-time code. Move the work to the first run of the program. |
-| IIS, certificates, fonts, COM, ETW and performance counters, Event Log sources | Machine-wide registrations. Some have manifest extensions (for example `windows.comServer`) that you can add by hand. |
-| Firewall rules, URL reservations, scheduled tasks, permissions, config and INI edits | Machine changes at install time. |
+| `scripts`, `checks`, `steps`, SQL scripts | An MSIX has no install-time code (INS6433, INS6452, INS6451). Move the work to the first run of the program. |
+| IIS, certificates, fonts, ETW and performance counters, Event Log sources | Machine-wide registrations. |
+| URL reservations, scheduled tasks, permissions, config and INI edits | Machine changes at install time. |
 | Context menu entries | Packaged apps can add menu items only with an `IExplorerCommand` COM server. |
 | Merge modules, prerequisites, instances | Not part of the package. An MSIX depends on framework packages instead of installers. |
 | Desktop and startup shortcuts, shortcut arguments | The Start menu entry is the only shortcut. A startup entry can be added as a `startupTask`. |
 | File association verbs, arguments and icons | Windows passes the file to the program and uses the application logo. |
 | Scope, UI, properties, features, upgrade settings | An MSIX installs per user, has no installer UI, no properties and no features (the files of all features are included). Windows upgrades when the version is higher. An admin can provision for all users with DISM. |
+
+## Bundles and App Installer
+
+An `.msixbundle` holds one package per architecture, and Windows installs the one that fits. Build the project once per platform (for example with `platform: ${arch}` and `installo build --var arch=arm64`), then list the other packages in `bundle` of the last build. Installo packs them with this package into `<name>.msixbundle` (`makeappx bundle`, version = package version) and signs the bundle with the same `signing:` settings. A listed package that does not exist is an error (INS6455). All packages must have the same identity name and publisher.
+
+`appInstaller` writes `<name>.appinstaller` next to the package (the bundle when there is one). Publish it at `uri` and the package next to it (or at `packageUri`). Users install by opening the file, and Windows checks it for a newer version every `hoursBetweenUpdateChecks` hours when the app starts (`OnLaunch`).
 
 ## Publisher and signing
 

@@ -34,7 +34,7 @@ public static class RequirementCodes
     public const string Duplicate = "INS3074";
 }
 
-/// <summary>Diagnostic codes of the <c>drivers</c> section: INS1088-INS1089 (YAML), INS3075, INS3077, INS3078 and INS3080 (builder).</summary>
+/// <summary>Diagnostic codes of the <c>drivers</c> section: INS1088-INS1089 and INS1300 (YAML), INS3075 and INS3078 (builder).</summary>
 public static class DriverCodes
 {
     /// <summary>A driver <c>inf</c> is blank, absolute, contains '..' or is not a <c>.inf</c> file.</summary>
@@ -46,12 +46,9 @@ public static class DriverCodes
     /// <summary>The <c>inf</c> file of a driver is not among the installed files.</summary>
     public const string InfNotInstalled = "INS3075";
 
-    /// <summary>More drivers than the reserved sequence numbers hold (12).</summary>
-    public const string TooMany = "INS3077";
+    /// <summary>A driver sets both <c>force</c> and <c>stageOnly</c>.</summary>
+    public const string ForceWithStageOnly = "INS1300";
 
-    /// <summary>The installed path of a driver is too long for the 255 characters of the data passed to the driver action.</summary>
-    public const string InfPathTooLong = "INS3080";
-
-    /// <summary>Drivers are added with pnputil as LocalSystem and must be signed (information).</summary>
+    /// <summary>Drivers are added to the Driver Store as LocalSystem and must be signed (information).</summary>
     public const string Notes = "INS3078";
 }

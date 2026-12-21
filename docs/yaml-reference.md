@@ -57,7 +57,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | [`checks`](#top-level-keys) | list of object ([check](#check)) | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
 | [`steps`](#top-level-keys) | list of object ([step](#step)) | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | [`requirements`](#top-level-keys) | object ([requirements](#requirements)) | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
-| [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
+| [`drivers`](#top-level-keys) | list of object ([driver](#driver)) | Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md. |
 | [`certificates`](#top-level-keys) | list of object ([certificate](#certificate)) | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | [`pages`](#top-level-keys) | list of object ([page](#page)) | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | [`prerequisites`](#top-level-keys) | list of string or object | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -115,7 +115,7 @@ Paths in the file are relative to the folder that contains `installo.yaml`. Prop
 | `checks` | list of object ([check](#check)) | no | - | - | Validations of any value that change nothing on the machine. Each one runs when the user presses Next on the screen or page named by on (default ready), and again when the install starts. See docs/steps.md. |
 | `steps` | list of object ([step](#step)) | no | - | - | Operations during the install: copy a file or folder, create a folder, write a file, run a script, close a program. Each step runs before the files are copied, after them, or at the end, in the kinds of setup listed in on. See docs/steps.md. |
 | `requirements` | object ([requirements](#requirements)) | no | - | - | What the computer must have before the install starts. Every item becomes a launch condition with a message in the product language (English or Hebrew; write your own with message). A product that is already installed can still be repaired and removed when the computer no longer meets them. Each key is optional. |
-| `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages installed with pnputil /add-driver /install (per-machine packages only). Each driver is added by a deferred custom action with a rollback, and removed again on uninstall with pnputil /delete-driver; the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. |
+| `drivers` | list of object ([driver](#driver)) | no | - | - | Device driver packages added to the Driver Store and installed on matching devices by the native driver action (DiInstallDriver, per-machine packages only). Each driver has a rollback, requests a restart when Windows needs one, and is removed again on uninstall (DiUninstallDriver); the published name (oem12.inf) is remembered under HKLM\SOFTWARE\Installo\Drivers. A major upgrade keeps the driver. The .inf, .sys and .cat files must be part of files, and the driver must be signed for the target Windows. See docs/drivers.md. |
 | `certificates` | list of object ([certificate](#certificate)) | no | - | - | Certificates added to Windows certificate stores on install and removed on uninstall, only when this package added them. Prefer public certificates (.cer); a PFX stores the private key in the MSI. |
 | `pages` | list of object ([page](#page)) | no | - | - | Custom wizard pages shown between the install folder page and the Ready page. Every field is a public property. |
 | `prerequisites` | list of string or object | no | - | items: `dotnet-runtime-8`, `dotnet-runtime-9`, `dotnet-runtime-10`, `dotnet-desktop-8`, `dotnet-desktop-9`, `dotnet-desktop-10`, `aspnetcore-8`, `aspnetcore-9`, `aspnetcore-10`, `vcredist-2015-2022`, `webview2`, `windows-app-sdk-2.7` | Runtimes installed by setup.exe before the MSI (catalog ids). A setup.exe is built next to the MSI when this list is not empty. |
@@ -700,7 +700,7 @@ Extra deployment outputs.
 | `sbomFormat` | string | no | `"cycloneDx"` | `cycloneDx`, `spdx`, `both` | SBOM format: CycloneDX 1.5 JSON, SPDX 2.3 JSON, or both. |
 | `psadt` | boolean | no | `false` | - | Write a PSAppDeployToolkit v4 template folder (Invoke-AppDeployToolkit.ps1, the MSI in Files, a README). It does not contain PSADT itself. |
 | `answers` | boolean | no | `false` | - | Write an answer file (.properties) that documents every public property, plus a .ps1 and .cmd that pass it to msiexec. Secret properties stay empty. |
-| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go to the package root and every shortcut target .exe becomes an application; file associations and protocols are declared in the manifest. What an MSIX cannot do (services, registry, environment variables, scripts, IIS, certificates, fonts, COM, firewall, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. |
+| `msix` | boolean or object | no | `false` | - | Also write an MSIX package (Desktop Bridge, full trust) next to the MSI, packed with makeappx.exe from the Windows SDK and signed with the signing section. Use true for the defaults, or a mapping. Files go below VFS in the folder of the install folder, every shortcut target .exe becomes an application, file associations and protocols, services (desktop6), COM servers and firewall rules are declared in the manifest, and HKLM and HKCU SOFTWARE values go into Registry.dat and User.dat. What an MSIX cannot do (drivers, environment variables, scripts, checks and steps, SQL, IIS, certificates, fonts, tasks, merge modules, prerequisites) is reported as INS64xx and listed in msix-report.md. Without makeappx.exe the unpacked package folder is left in the outputs folder. See docs/msix.md. |
 | `admx` | object | no | - | - | Write Group Policy templates (admx\&lt;Product>.admx and admx\en-US\&lt;Product>.adml) for the settings of the application, so admins can configure them by GPO. The policies write registry values your application reads; Group Policy cannot set MSI properties. Values go under Software\Policies\&lt;Manufacturer>\&lt;Product> unless a key is given. |
 
 No other keys are allowed.
@@ -721,7 +721,22 @@ No other keys are allowed.
 | `identityName` | string | no | - | pattern `^[A-Za-z0-9][-.A-Za-z0-9]{1,48}[A-Za-z0-9]$` | Package identity name: 3 to 50 letters, digits, dots and hyphens. Default: &lt;Manufacturer>.&lt;Product> without other characters. |
 | `publisherDisplayName` | string | no | - | - | Publisher name shown to users. Default: the manufacturer. |
 | `capabilities` | list of string | no | `runFullTrust` | items: pattern `^[A-Za-z][A-Za-z0-9]*$` | Capability names, for example internetClient. runFullTrust is always added because every application runs with full trust. |
-| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. |
+| `minVersion` | string | no | `"10.0.17763.0"` | pattern `^\d{1,5}\.\d{1,5}\.\d{1,5}\.\d{1,5}$` | Minimum Windows version (four parts). 10.0.17763.0 is Windows 10 1809. Raised to 10.0.19041.0 when the package declares services. |
+| `layout` | string | no | `"vfs"` | `vfs`, `root` | vfs: the files go below VFS in the folder that matches the install folder (VFS\ProgramFilesX64\&lt;Manufacturer>\&lt;Product>), so the program finds them at its usual path. root: the files go to the package root. |
+| `bundle` | list of string | no | - | - | Other .msix packages (paths relative to this file), built from the same project for other architectures, to put into one &lt;name>.msixbundle with this package. |
+| `appInstaller` | object | no | - | - | Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts. |
+
+No other keys are allowed.
+
+### outputs.msix.appInstaller
+
+Write &lt;name>.appinstaller next to the package (the bundle when there is one): Windows installs from it and checks it for updates when the app starts.
+
+| Key | Type | Required | Default | Allowed values | Description |
+|---|---|---|---|---|---|
+| `uri` | string | yes | - | - | Where the .appinstaller file itself is published: an absolute https:// URL or a file:// share path. |
+| `packageUri` | string | no | - | - | Where the package is published. Default: the package file name next to uri. |
+| `hoursBetweenUpdateChecks` | integer | no | `24` | - | Hours between update checks when the app starts (0 checks at every start). |
 
 No other keys are allowed.
 
@@ -1169,7 +1184,9 @@ A device driver package.
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `inf` | string | yes | - | - | Installed .inf file, relative to the install folder (it must be one of the installed files; its .sys and .cat files must be installed next to it). |
-| `feature` | string | no | - | - | Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. |
+| `feature` | string | no | - | - | Id of a feature: the driver is added only when it is installed locally and removed when the feature is removed. Without it the driver follows its .inf file. |
+| `force` | boolean | no | `false` | - | Install the driver on matching devices even when it is not a better match than their current driver (DIIRFLAG_FORCE_INF). |
+| `stageOnly` | boolean | no | `false` | - | Only add the package to the Driver Store; Windows installs it when a matching device is connected. Cannot be combined with force. |
 
 No other keys are allowed.
 

@@ -10,7 +10,7 @@ namespace Installo.Core.Build.CustomActions;
 /// only a <c>[#FileKey]</c> reference. All other columns are copied unchanged, so a property can never alter a name, an XPath, a JSON
 /// pointer, task XML or an SDDL string.
 /// </summary>
-public static class NativeTables
+public static partial class NativeTables
 {
     /// <summary>Table read by the firewall scheduler.</summary>
     public static readonly TableDefinition Firewall = new("InstalloFirewall",
@@ -75,7 +75,7 @@ public static class NativeTables
 
     /// <summary>All custom tables.</summary>
     // A property, not a field: Iis and Sql are declared below, so a field initializer would read them while still null.
-    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, Sql];
+    public static IReadOnlyList<TableDefinition> All => [Firewall, ServiceRight, UrlAcl, ScheduledTask, JsonEdit, XmlEdit, Certificate, UserCertificate, Iis, Sql, Driver];
 
     // PasswordProperty is the NAME of a hidden property, read by the scheduler at first install; the table never holds a secret.
     private static TableDefinition CertificateTable(string name) => new(name,

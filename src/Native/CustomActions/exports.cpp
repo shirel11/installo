@@ -48,6 +48,10 @@ INSTALLO_EXPORT(Installo_SqlRemoveSchedule, installo::sqlremove::Schedule)
 INSTALLO_EXPORT(Installo_SqlRemoveExecute, installo::sqlremove::Execute)
 INSTALLO_EXPORT(Installo_SqlRemoveRollback, installo::sqlremove::Rollback)
 
+INSTALLO_EXPORT(Installo_DriverSchedule, installo::driver::Schedule)
+INSTALLO_EXPORT(Installo_DriverExecute, installo::driver::Execute)
+INSTALLO_EXPORT(Installo_DriverRollback, installo::driver::Rollback)
+
 INSTALLO_EXPORT(Installo_InheritInstallDir, installo::installdir::Inherit)
 
 INSTALLO_EXPORT(Installo_Commit, installo::Commit)

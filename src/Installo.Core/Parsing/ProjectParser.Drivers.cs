@@ -26,9 +26,15 @@ public static partial class ProjectParser
             return null;
         }
 
-        var map = new MapReader(ctx, node, "drivers[]", "inf", "feature");
+        var map = new MapReader(ctx, node, "drivers[]", "inf", "feature", "force", "stageOnly");
         var inf = map.String("inf", required: true);
         var feature = CheckFeature(ctx, map, featureIds);
+        var force = map.Bool("force", false);
+        var stageOnly = map.Bool("stageOnly", false);
+        if (force && stageOnly)
+        {
+            ctx.Error(DriverCodes.ForceWithStageOnly, "A driver cannot use both 'force' and 'stageOnly': 'force' only matters when the driver is installed on devices.", map.Get("force")!);
+        }
         if (inf is null)
         {
             return null;
@@ -41,6 +47,6 @@ public static partial class ProjectParser
             return null;
         }
 
-        return new DriverSpec(inf, feature);
+        return new DriverSpec(inf, feature) { Force = force, StageOnly = stageOnly };
     }
 }
