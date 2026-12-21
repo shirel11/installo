@@ -321,8 +321,13 @@ internal sealed partial class MsiSession : IDisposable
     public static MsiSession Open(string msi)
     {
         MsiSetInternalUI(2 /* INSTALLUILEVEL_NONE */, IntPtr.Zero);
-        var log = Path.ChangeExtension(msi, ".log");
-        MsiEnableLog(0x7FFF /* every message kind */, log, 2 /* flush each line */);
+        // MsiEnableLog is process wide and would break other installer tests running in parallel, so only on request.
+        var log = Environment.GetEnvironmentVariable("INSTALLO_TEST_MSI_LOG") == "1" ? Path.ChangeExtension(msi, ".log") : null;
+        if (log is not null)
+        {
+            MsiEnableLog(0x7FFF /* every message kind */, log, 2 /* flush each line */);
+        }
+
         // Flag 0: with MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE the engine is "restricted" and refuses custom actions (as in IceValidator).
         // 1618: another install holds the installer mutex; wait for it.
         var rc = MsiOpenPackageEx(msi, 0, out var handle);
@@ -351,7 +356,7 @@ internal sealed partial class MsiSession : IDisposable
                 log = reader.ReadToEnd();
             }
 
-            Assert.Fail($"{action} returned {rc}, expected {expected}. Log:\n{(log.Length > 6000 ? log[^6000..] : log)}");
+            Assert.Fail($"{action} returned {rc}, expected {expected}. Set INSTALLO_TEST_MSI_LOG=1 for the installer log.\n{(log.Length > 6000 ? log[^6000..] : log)}");
         }
     }
 
