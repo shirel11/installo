@@ -2,7 +2,7 @@
 
 This page is written for an AI model (Claude, Copilot, ChatGPT or any other) that turns a user's description of an application into a working `installo.yaml`. A person can read it too: it is the shortest path from "what I need" to a file that builds.
 
-Give the model this page first. It tells the model what to ask, which sections to use, which rules break builds, and how to check the result. For the exact fields of a section, the model then reads only that section of the [YAML reference](yaml-reference.md).
+Give the model this page first. For Claude Code, the `installo-yaml` skill in `.claude/skills/installo-yaml` goes further: discovery of the files and of what the app needs, a full question bank, screens and pages, special actions and a final review, each in its own reference file. It tells the model what to ask, which sections to use, which rules break builds, and how to check the result. For the exact fields of a section, the model then reads only that section of the [YAML reference](yaml-reference.md).
 
 ## Sources of truth
 
@@ -36,7 +36,7 @@ The `installo` command is `src\Installo.Cli\bin\Debug\net10.0-windows\installo.e
 | Ask | Why it matters | Default when the user does not know |
 |---|---|---|
 | Product name, company, version | `product.name`, `product.manufacturer`, `product.version` | Version `1.0.0` |
-| Where are the files to install (publish folder) | `files[].source` | Ask; it is required |
+| Where are the files to install: one or several folders, files or globs, relative, absolute or on a share | `files[].source`, `files[].target` | Search the build output first; ask when nothing or several candidates are found |
 | Kind of app: desktop, service, web (IIS or Kestrel), console tool, add-in, driver | Picks the template and the sections | - |
 | For all users (admin) or only the current user | `scope` | `perMachine` |
 | Architecture | `platform` | `x64` |
