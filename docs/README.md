@@ -12,6 +12,7 @@ If you have never built an MSI before, read in this order: [Getting started](get
 | Understand what Installo does for me, and why | [Concepts](concepts.md) |
 | Use the visual editor, page by page | [User guide](user-guide.md) |
 | Get a working YAML for my kind of app | [Templates](templates.md) and the [Cookbook](cookbook.md) |
+| Let an AI assistant write the YAML from my description | [AI guide](ai-guide.md) (and the `installo-yaml` skill in `.claude/skills` for Claude Code) |
 | Read this in Hebrew | [המדריך למשתמש](he/user-guide.md) and [תחילת עבודה](he/getting-started.md) |
 
 ## Guides by task

@@ -4,7 +4,8 @@ obj/
 *.user
 TestResults/
 out/
-.claude/
+.claude/*
+!.claude/skills/
 
 # Built by samples/instrumentation/build-resources.ps1
 samples/instrumentation/app/Provider.dll
