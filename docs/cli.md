@@ -41,7 +41,9 @@ installo init --list-templates
 
 ### `installo lint`
 
-Parses the YAML and prints diagnostics (INS1xxx). Does not touch files or build anything.
+Parses the YAML (INS1xxx) and runs the checks of the build (INS3xxx and INS4xxx, including the permission security rules INS3032 to INS3036) without writing an MSI. It reads file names and sizes, not their content, and does not run ICE validation, signing or the Upgrade Guard.
+
+When a `files` source does not exist yet (the program is not published), lint still reports warnings and the errors that do not depend on the installed files, and adds INS4183. The remaining errors come from `installo build`.
 
 ```
 installo lint [<installo.yaml or folder>] [--profile <name>] [--var name=value]...

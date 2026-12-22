@@ -64,6 +64,17 @@ internal sealed partial class PackagePlanner
     /// <summary>Stops the planning; checked per file and between the steps.</summary>
     public CancellationToken CancellationToken { get; init; }
 
+    /// <summary>
+    /// Checks only (<c>installo lint</c>): runs every rule of the plan without reading the content of payload files and without
+    /// stopping at the first failing step. <see cref="Plan"/> then returns null.
+    /// </summary>
+    public bool LintOnly { get; init; }
+
+    /// <summary>A file set matched nothing, so rules that need an installed file may report it as missing.</summary>
+    public bool PayloadMissing { get; private set; }
+
+    private bool Stop => HasErrors && !LintOnly;
+
     private bool Is64Bit => _project.Platform != Platform.X86;
 
     private string PlatformName => _project.Platform switch
@@ -85,7 +96,8 @@ internal sealed partial class PackagePlanner
 
         var layout = InstallLayout.Parse(_project, _diagnostics.Add);
         var files = Harvester.Harvest(_project, _features[0].Id, _featureIds, _diagnostics.Add, CancellationToken);
-        if (layout is null || HasErrors)
+        PayloadMissing = _diagnostics.Any(d => d.Code is BuildCodes.MissingSource or BuildCodes.EmptyMatch);
+        if (layout is null || Stop)
         {
             return null;
         }
@@ -96,12 +108,12 @@ internal sealed partial class PackagePlanner
         ResolveVersion(files);
         AddUpdater(files);
         ValidateUserProperties();
-        if (HasErrors)
+        if (Stop)
         {
             return null;
         }
 
-        string contentHash;
+        var contentHash = "";
         try
         {
             CheckScopeWarnings();
@@ -130,12 +142,15 @@ internal sealed partial class PackagePlanner
             CheckFixedProductCode();
             CheckReplaceChanged();
             ReportSequenceSummary();
-            if (HasErrors)
+            if (Stop)
             {
                 return null;
             }
 
-            contentHash = ComputeContentHash(files);
+            if (!LintOnly)
+            {
+                contentHash = ComputeContentHash(files);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -157,7 +172,7 @@ internal sealed partial class PackagePlanner
         SequenceCustomActions();
         BuildMedia();
         CheckCodepage();
-        if (HasErrors)
+        if (LintOnly || HasErrors)
         {
             return null;
         }

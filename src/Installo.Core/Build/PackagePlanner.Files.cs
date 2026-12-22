@@ -100,7 +100,7 @@ internal sealed partial class PackagePlanner
             AddFile(_filesByPath[file.RelPath]);
         }
 
-        if (_layout.InUserProfile)
+        if (_layout.InUserProfile && files.Count > 0)
         {
             AddProfileFolderRemoval();
         }
@@ -133,7 +133,10 @@ internal sealed partial class PackagePlanner
         string? language = null;
         try
         {
-            (version, language) = FileInfoReader.GetFileVersion(source.SourcePath);
+            if (!LintOnly)
+            {
+                (version, language) = FileInfoReader.GetFileVersion(source.SourcePath);
+            }
         }
         catch (MsiException ex)
         {
@@ -157,7 +160,7 @@ internal sealed partial class PackagePlanner
         _rows.Add(MsiTables.FeatureComponents, source.Feature, entry.ComponentId);
         _cabinetFiles.Add(new CabEntry(source.SourcePath, entry.Key));
 
-        if (version is null)
+        if (version is null && !LintOnly)
         {
             // Unversioned files are compared by hash, so a file the user modified is not silently replaced.
             var md5 = Digest(source.SourcePath).Md5;
