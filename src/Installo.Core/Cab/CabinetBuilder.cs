@@ -70,7 +70,8 @@ public sealed class CabinetBuilder
     /// <summary>Writes the cabinet to <paramref name="cabPath"/>, replacing any existing file.</summary>
     /// <exception cref="CabinetException">FCI failed or the input exceeds the 2 GB or 65535 files cabinet limit.</exception>
     /// <exception cref="FileNotFoundException">A source file disappeared after it was added.</exception>
-    public unsafe void Build(string cabPath, CabCompression compression = CabCompression.Mszip)
+    /// <exception cref="OperationCanceledException">Cancelled; no cabinet file is left.</exception>
+    public unsafe void Build(string cabPath, CabCompression compression = CabCompression.Mszip, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(cabPath);
         if (_entries.Count == 0)
@@ -95,6 +96,7 @@ public sealed class CabinetBuilder
             _ => throw new ArgumentOutOfRangeException(nameof(compression)),
         };
 
+        cancellationToken.ThrowIfCancellationRequested();
         string fullCabPath = Path.GetFullPath(cabPath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullCabPath)!);
         if (File.Exists(fullCabPath)) File.Delete(fullCabPath);
@@ -102,7 +104,7 @@ public sealed class CabinetBuilder
         string tempDir = Path.Combine(Path.GetTempPath(), "installo-cab-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
-        var session = new FciSession(tempDir);
+        var session = new FciSession(tempDir, cancellationToken);
         const string VirtualCab = "installo.cab";
         session.MapName(VirtualCab, fullCabPath);
 
@@ -165,6 +167,11 @@ public sealed class CabinetBuilder
             }
             hfci = 0;
             ok = true;
+        }
+        catch (CabinetException) when (cancellationToken.IsCancellationRequested)
+        {
+            // FCI stops because a callback refused to read; report the cancel, not an FCI error.
+            throw new OperationCanceledException(cancellationToken);
         }
         finally
         {

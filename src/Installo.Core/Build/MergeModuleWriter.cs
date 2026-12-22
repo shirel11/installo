@@ -88,7 +88,8 @@ internal static partial class MergeModuleWriter
     private static partial Regex ConditionComponent();
 
     /// <summary>Converts the plan and writes the module. Returns false after reporting an error.</summary>
-    public static bool Write(PackagePlan plan, InstalloProject project, string msmPath, string intermediateDirectory, List<Diagnostic> diagnostics)
+    public static bool Write(PackagePlan plan, InstalloProject project, string msmPath, string intermediateDirectory, List<Diagnostic> diagnostics,
+        CancellationToken cancellationToken = default)
     {
         var module = project.Module!;
         var rows = Convert(plan, project, module, out var cabinet, diagnostics);
@@ -108,7 +109,7 @@ internal static partial class MergeModuleWriter
                     builder.Add(entry.SourcePath, entry.Key);
                 }
 
-                builder.Build(cabPath, CabCompression.Mszip);
+                builder.Build(cabPath, CabCompression.Mszip, cancellationToken);
             }
 
             using (var db = MsiDatabase.Create(msmPath))

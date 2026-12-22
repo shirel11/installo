@@ -20,7 +20,7 @@ internal static class Harvester
     /// asks for it, so a build says it once.
     /// </summary>
     public static List<HarvestedFile> Harvest(InstalloProject project, string firstFeature, ISet<string> featureIds, Action<Diagnostic> report,
-        bool warnOutsideProject = false)
+        bool warnOutsideProject = false, CancellationToken cancellationToken = default)
     {
         var all = new List<HarvestedFile>();
         foreach (var set in project.Files)
@@ -36,7 +36,7 @@ internal static class Harvester
                 continue;
             }
 
-            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere, warnOutsideProject);
+            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere, warnOutsideProject, cancellationToken);
         }
 
         var seen = new Dictionary<string, HarvestedFile>(StringComparer.OrdinalIgnoreCase);
@@ -68,7 +68,7 @@ internal static class Harvester
     /// folder are not followed and get a warning each; a source that itself is a link is followed, because it was named.
     /// </summary>
     internal static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report,
-        bool warnOutsideProject = false)
+        bool warnOutsideProject = false, CancellationToken cancellationToken = default)
     {
         if (!TryNormalizeTarget(set.Target, out var target))
         {
@@ -147,6 +147,7 @@ internal static class Harvester
             {
                 foreach (var entry in current.Folder.EnumerateFileSystemInfos("*", options))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var rel = Path.GetRelativePath(baseDirectory, entry.FullName).Replace('\\', '/');
                     var folder = entry as DirectoryInfo;
                     if (folder is not null ? current.Depth >= maxDepth : !include(rel))

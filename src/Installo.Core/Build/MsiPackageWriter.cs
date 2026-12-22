@@ -8,7 +8,7 @@ namespace Installo.Core.Build;
 internal static class MsiPackageWriter
 {
     /// <summary>Creates the cabinet and the database. The file at <paramref name="msiPath"/> is complete after the call.</summary>
-    public static void Write(PackagePlan plan, string msiPath, string intermediateDirectory)
+    public static void Write(PackagePlan plan, string msiPath, string intermediateDirectory, CancellationToken cancellationToken = default)
     {
         var cabPath = Path.Combine(intermediateDirectory, "installo-" + Guid.NewGuid().ToString("N") + ".cab");
         try
@@ -19,8 +19,9 @@ internal static class MsiPackageWriter
                 cabinet.Add(entry.SourcePath, entry.Key);
             }
 
-            cabinet.Build(cabPath, CabCompression.Mszip);
+            cabinet.Build(cabPath, CabCompression.Mszip, cancellationToken);
             WriteDatabase(plan, msiPath, cabPath);
+            cancellationToken.ThrowIfCancellationRequested();
             InstanceTransformWriter.Embed(plan, msiPath, intermediateDirectory);
             FixRootEntryTime(msiPath, plan.Timestamp);
         }

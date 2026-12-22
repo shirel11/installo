@@ -87,6 +87,16 @@ Windows Installer rules for keeping a ProductCode, checked against the baseline:
 
 Also needed for patches: **existing files keep their File.Sequence numbers**. Build with the previous MSI as baseline (`installo build --baseline <previous.msi>` or `upgrade.baseline`). Files that existed keep their number, new files get numbers after the highest baseline number (the cabinet stays one cabinet, in sequence order, `Media.LastSequence` is the highest number), and removed files leave gaps. Without a baseline the numbers are 1..n in the deterministic file order, so adding a file that sorts early renumbers the files after it and breaks patches. Component GUIDs come from the UpgradeCode, platform and target path, so they stay the same across versions. See [it-admins.md](it-admins.md#patches-installo-patch).
 
+## The rule for component GUIDs
+
+A file's component GUID comes from the UpgradeCode, the platform and the path it is installed to (install folder plus `target` plus the path below `source`). Where the file comes from on the build machine does not matter.
+
+- Moving or renaming the `source` folder is safe as long as the installed paths stay the same.
+- Changing `target`, `installDir` or a file name installs a different path, so it is a different component. In a major upgrade that is fine. With a fixed `productCode` (minor upgrade or patch) it is not allowed: the baseline component is missing (INS4143).
+- A file that stays at the same installed path must keep its component GUID (INS4010), and a GUID that stays must keep its key path (INS4008) and folder (INS4009).
+
+The Upgrade Guard checks this only when it has a baseline, so build every release with `--baseline` or `upgrade.baseline`.
+
 ## Why the 4th version field is ignored
 
 Windows Installer compares only the first three fields of `ProductVersion` (`major.minor.build`) when it decides about upgrades. `1.4.0.1` and `1.4.0.2` look identical to it, so an MSI that differs only in the 4th field is not an upgrade and will not be offered as one.

@@ -1,4 +1,5 @@
 using Installo.Core.Authoring;
+using Installo.Core.Build;
 using Installo.Core.Diagnostics;
 using Installo.Core.Parsing;
 using Installo.Core.Validation;
@@ -57,7 +58,7 @@ internal static partial class Commands
         return 0;
     }
 
-    /// <summary>Parses only and prints diagnostics.</summary>
+    /// <summary>Parses the YAML, runs the build's checks without writing anything and prints diagnostics.</summary>
     public static int Lint(CommandContext ctx)
     {
         if (!TryResolveYaml(ctx, out var yaml))
@@ -66,11 +67,18 @@ internal static partial class Commands
         if (!TryParseOptions(ctx, out var parseOptions))
             return 1;
         var parse = ProjectLoader.LoadFile(yaml, parseOptions);
-        ctx.Print(parse.Diagnostics.ToList());
-        var failed = parse.HasErrors;
+        var diagnostics = parse.Diagnostics.ToList();
+        if (!parse.HasErrors && parse.Project is { } project)
+        {
+            var baseline = project.Upgrade.Baseline is { Length: > 0 } rel ? Path.GetFullPath(Path.Combine(Path.GetDirectoryName(yaml)!, rel)) : null;
+            diagnostics.AddRange(MsiBuilder.Check(project, File.Exists(baseline) ? baseline : null));
+        }
+
+        ctx.Print(diagnostics);
+        var failed = HasErrors(diagnostics, false);
         ctx.Summary(failed
-            ? ctx.Printer.Failure($"Lint failed ({DiagnosticPrinter.Counts(parse.Diagnostics)})")
-            : ctx.Printer.Success($"Lint passed ({DiagnosticPrinter.Counts(parse.Diagnostics)})"));
+            ? ctx.Printer.Failure($"Lint failed ({DiagnosticPrinter.Counts(diagnostics)})")
+            : ctx.Printer.Success($"Lint passed ({DiagnosticPrinter.Counts(diagnostics)})"));
         return failed ? 1 : 0;
     }
 

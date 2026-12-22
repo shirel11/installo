@@ -521,6 +521,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4180"></a>`INS4180` | Info | An ETW manifest has no `resourceFile`, so `wevtutil` uses the `resourceFileName` and `messageFileName` written in the manifest: they must be the full paths of the installed file. |
 | <a id="ins4181"></a>`INS4181` | Info | Performance counters are registered machine-wide with `lodctr.exe`; the counter DLL must stay in the install folder while they are registered. |
 | <a id="ins4182"></a>`INS4182` | Warning | `instrumentation` is registered by LocalSystem commands that need administrator rights, but the package is per-user. |
+| <a id="ins4183"></a>`INS4183` | Info | `installo lint`: a `files` source is not there, so errors that depend on the installed files were not checked. |
 | <a id="ins4200"></a>`INS4200` | Warning | A merge module writes to `HKEY_LOCAL_MACHINE` but the package is per-user. |
 | <a id="ins4201"></a>`INS4201` | Info | A merge module has custom actions, which run code during install and uninstall. Review them. |
 | <a id="ins4202"></a>`INS4202` | Info | The language of a merge module differs from `product.language`. |
@@ -552,7 +553,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4363"></a>`INS4363` | Info | A deferred custom action has no rollback action in the package, so its changes stay when a later step fails. |
 | <a id="ins4364"></a>`INS4364` | Warning | `dotnet` custom actions need the .NET runtime, but no bundle is built, so nothing installs it. |
 
-Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
+Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise, and always an error for a minor upgrade or patch (fixed `productCode`).
 
 ## INS5xxx: signing
 
