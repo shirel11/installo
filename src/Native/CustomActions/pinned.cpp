@@ -29,6 +29,74 @@ bool IsPackageIdentity(const std::wstring& name) {
     return false;
 }
 
+// Properties of the current run. The first install's value would be wrong in a repair or removal (an upgrade would look like an uninstall), so they
+// are taken live. A user can set the upper case ones, so each has a shape that holds no text of the user's choice.
+struct RunState {
+    const wchar_t* name;
+    const wchar_t* characters;  // besides letters and digits
+};
+
+constexpr RunState kRunStates[] = {
+    {L"UPGRADINGPRODUCTCODE", nullptr}, {L"INSTALLO_OLDER_FOUND", nullptr},  // product codes
+    {L"REMOVE", L"_.,"}, {L"REINSTALL", L"_.,"}, {L"ADDLOCAL", L"_.,"}, {L"ADDSOURCE", L"_.,"}, {L"ADDDEFAULT", L"_.,"}, {L"ADVERTISE", L"_.,"},
+    {L"REINSTALLMODE", L""}, {L"Installed", L":/-. "}, {L"UILevel", L""}, {L"ProductState", L"-"}, {L"Preselected", L""}, {L"Privileged", L""},
+    {L"VersionNT", L""}, {L"VersionNT64", L""}, {L"WindowsBuild", L""}, {L"ServicePackLevel", L""}, {L"MsiNTProductType", L""},
+};
+
+const RunState* FindRunState(const std::wstring& name) {
+    for (const RunState& state : kRunStates) {
+        if (name == state.name) {
+            return &state;
+        }
+    }
+
+    return nullptr;
+}
+
+// A [#File], [!File] or [$Component] reference is saved like a property, under a name no property can have on a command line (lower case letters).
+constexpr const wchar_t* kReferencePrefix = L"InstalloRef.";
+
+// Replaces those references by markers and collects what Windows Installer makes of them. Everything else stays for BuildTemplate.
+std::wstring MarkReferences(MSIHANDLE h, const std::wstring& raw, std::map<std::wstring, std::wstring>& values) {
+    std::wstring result;
+    size_t i = 0;
+    while (i < raw.size()) {
+        const size_t close = raw[i] == L'[' ? raw.find(L']', i + 1) : std::wstring::npos;
+        if (close == std::wstring::npos) {
+            result += raw[i++];
+            continue;
+        }
+
+        const std::wstring inner = raw.substr(i + 1, close - i - 1);
+        const bool escape = inner.size() == 2 && inner[0] == L'\\';
+        if (inner.size() > 1 && (inner[0] == L'#' || inner[0] == L'!' || inner[0] == L'$') && IsPropertyName(inner.substr(1))) {
+            const std::wstring name = kReferencePrefix + std::wstring(inner[0] == L'#' ? L"File." : inner[0] == L'!' ? L"Short." : L"Folder.") + inner.substr(1);
+            values[name] = internal::FormatField(h, L"[" + inner + L"]");
+            result += kRefOpen + name + kRefClose;
+            i = close + 1;
+        } else if (escape || IsPropertyName(inner)) {
+            result += raw.substr(i, close - i + 1);
+            i = close + 1;
+        } else {
+            result += raw[i++];
+        }
+    }
+
+    return result;
+}
+
+bool IsDirectory(MSIHANDLE database, const std::wstring& name) {
+    PMSIHANDLE view;
+    PMSIHANDLE row;
+    return MsiDatabaseOpenViewW(database, (L"SELECT `Directory` FROM `Directory` WHERE `Directory`='" + name + L"'").c_str(), &view) == ERROR_SUCCESS &&
+           MsiViewExecute(view, 0) == ERROR_SUCCESS && MsiViewFetch(view, &row) == ERROR_SUCCESS;
+}
+
+// ProgramFiles64Folder and the like: set by Windows Installer, and with a lower case letter nobody can pass them.
+bool IsSystemFolder(const std::wstring& name) {
+    return name.size() > 6 && name.compare(name.size() - 6, 6, L"Folder") == 0;
+}
+
 void Append(MSIHANDLE h, const wchar_t* property, const std::wstring& data) {
     const std::wstring current = GetProperty(h, property);
     MsiSetPropertyW(h, property, (current.empty() ? data : current + kRecordSeparator + data).c_str());
@@ -40,6 +108,38 @@ std::wstring Number(size_t value) {
 }
 
 }  // namespace
+
+bool IsRunState(const std::wstring& name) { return FindRunState(name) != nullptr; }
+
+bool IsRunStateValue(const std::wstring& name, const std::wstring& value) {
+    const RunState* state = FindRunState(name);
+    if (state == nullptr) {
+        return false;
+    }
+
+    if (value.empty()) {
+        return true;
+    }
+
+    if (state->characters == nullptr) {
+        for (const std::wstring& code : Split(value, L';')) {
+            if (!IsProductCode(code)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    for (const wchar_t c : value) {
+        const bool plain = (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
+        if (!plain && wcschr(state->characters, c) == nullptr) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 bool RunsAsSystem() {
     HANDLE token = nullptr;
@@ -161,37 +261,72 @@ Record Scheduler::NewRecord(const wchar_t* op) const {
 }
 
 void Scheduler::Add(Record& record, const std::wstring& prefix, const std::wstring& raw) {
+    const bool lenient = removing_ || (maintenance_ && record.Get(L"Op") == L"remove");
+    const auto refuse = [&](const std::wstring& name, const wchar_t* why) {
+        if (!lenient) {
+            Fail(L"The property " + name + why + L" Installation stopped.");
+        }
+
+        LogInfo(h_, L"The property " + name + why + L" The removal continues without it.");
+    };
+
+    std::map<std::wstring, std::wstring> references;
     std::set<std::wstring> refs;
-    std::vector<Piece> pieces = SplitPieces(internal::BuildTemplate(h_, raw, refs));
+    std::vector<Piece> pieces = SplitPieces(internal::BuildTemplate(h_, MarkReferences(h_, raw, references), refs));
+    for (const auto& pair : references) {
+        refs.insert(pair.first);
+    }
+
     for (Piece& piece : pieces) {
         const std::wstring name = piece.value ? piece.text.substr(1, piece.text.size() - 2) : L"";
         if (IsPackageIdentity(name)) {
             piece.text = internal::AuthoredDefault(database_, name);
+        } else if (IsRunState(name)) {
+            piece.text = GetProperty(h_, name.c_str());
+            if (!IsRunStateValue(name, piece.text)) {
+                refuse(name, L" does not have the form Windows Installer gives it.");
+                piece.text.clear();
+            }
         }
     }
 
     PutPieces(record, prefix, pieces);
     for (const std::wstring& name : refs) {
-        if (IsPackageIdentity(name)) {
+        if (IsPackageIdentity(name) || IsRunState(name)) {
             continue;
         }
 
-        const std::wstring value = GetProperty(h_, name.c_str());
+        const auto reference = references.find(name);
+        std::wstring value = reference != references.end() ? reference->second : GetProperty(h_, name.c_str());
         if (!IsSafeText(value)) {
-            Fail(L"The property " + name + L" contains a control character, which is not allowed. Installation stopped.");
+            refuse(name, L" contains a control character, which is not allowed.");
+            value.clear();
         }
 
         record.Set(L"P." + name, value);
-        record.Set(L"D." + name, internal::AuthoredDefault(database_, name));
-        // A hidden property holds a secret: it is used by this run only and never written to the registry.
-        if (!maintenance_ && hidden_.find(name) == hidden_.end()) {
+        if (maintenance_) {
+            // Only used when nothing was saved. The live value is fine for what Windows Installer itself resolves; a folder without a value is
+            // left out, so the action stops (or is skipped in a removal) instead of using a path without its folder.
+            std::wstring fallback = internal::AuthoredDefault(database_, name);
+            if (fallback.empty() && (reference != references.end() || IsSystemFolder(name))) {
+                fallback = value;
+            }
+
+            if (!fallback.empty() || !IsDirectory(database_, name)) {
+                record.Set(L"D." + name, fallback);
+            }
+        } else if (hidden_.find(name) == hidden_.end() && !(value.empty() && reference != references.end())) {
+            // A hidden property holds a secret: it is used by this run only and never written to the registry. A file that is not being installed
+            // has no path yet, so there is nothing to save for it.
             save_[name] = value;
         }
     }
 }
 
 void Scheduler::Finish() {
-    if (!save_.empty()) {
+    if (maintenance_ && !removing_) {
+        Append(h_, kSaveProperty, EncodeData({NewRecord(L"save")}));  // only recovers INSTALLDIR, before RegisterProduct can rewrite its source
+    } else if (!save_.empty()) {
         Record record = NewRecord(L"save");
         for (const auto& pair : save_) {
             record.Set(L"P." + pair.first, pair.second);
@@ -243,7 +378,13 @@ UINT Execute(MSIHANDLE h) {
 
         for (const Record& record : ParseData(GetProperty(h, L"CustomActionData"))) {
             ValidateRecord(record);
-            internal::SaveValues(record);
+            if (record.Get(L"Mode") == L"maintenance") {
+                std::map<std::wstring, std::wstring> storage;
+                bool loaded = false;
+                internal::LoadSaved(record, storage, loaded);
+            } else {
+                internal::SaveValues(record);
+            }
         }
 
         LogInfo(h, L"Settings: install settings saved.");
@@ -261,7 +402,11 @@ UINT Rollback(MSIHANDLE h) {
     try {
         if (RunsAsSystem()) {
             for (const Record& record : ParseData(GetProperty(h, L"CustomActionData"))) {
-                propstore::Purge(record.Get(L"ProductCode"));  // rollback of a first install: the settings must not outlive the product
+                // Rollback of a first install: the settings must not outlive the product. Its registration is already undone at this point, so a
+                // registered product means this was no first install, whatever the record says.
+                if (!installdir::IsInstalledForMachine(record.Get(L"ProductCode"))) {
+                    propstore::Purge(record.Get(L"ProductCode"));
+                }
             }
         }
     } catch (const Error& e) {

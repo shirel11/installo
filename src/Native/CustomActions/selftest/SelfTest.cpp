@@ -612,6 +612,60 @@ static void PinnedTests() {
     }
 
     Report(Throws([&] { ScriptLine(L"C:\\App\\x.vbs", {}); }), "another file type is refused");
+    for (const wchar_t* bad : {L"a\xFF02 /evil", L"a\xFF3C"}) {
+        Report(Throws([&] { ScriptLine(exe, {{true, bad}}); }), "a character that becomes a quote or backslash in an ANSI program is refused");
+    }
+
+    Report(!Throws([&] { ScriptLine(exe, {{true, L"\x05D0\x00E9\x4E2D"}}); }), "other letters are fine");
+
+    // An empty value stays an argument; inside the author's text or quotes it adds nothing.
+    Report(ScriptLine(exe, {{false, L"-A "}, {true, L""}, {false, L" -B"}}) == L"\"C:\\App\\Tool.exe\" -A \"\" -B", "an empty value stays an argument");
+    Report(ScriptLine(cmd, {{true, L""}, {false, L" two"}}) == L"\"C:\\Windows\\System32\\cmd.exe\" /d /c \"\"C:\\App\\t.cmd\" \"\" two\"", "an empty value stays an argument of a batch file");
+    Report(ScriptLine(exe, {{false, L"/a:"}, {true, L""}, {false, L" \""}, {true, L""}, {false, L"\""}}) == L"\"C:\\App\\Tool.exe\" /a: \"\"", "an empty value in author text or quotes adds nothing");
+
+    // Backslashes on both sides of a value: the quote after them still closes, and the next value is still seen as unquoted.
+    for (const wchar_t* sub : {L"", L"\\", L"x\\", L"\\\\"}) {
+        const std::wstring line = ScriptLine(exe, {{false, L"\"C:\\"}, {true, sub}, {false, L"\" -Name "}, {true, L"a b"}});
+        int count = 0;
+        LPWSTR* argv = CommandLineToArgvW(line.c_str(), &count);
+        Report(argv != nullptr && count == 4 && std::wstring(argv[1]) == std::wstring(L"C:\\") + sub && std::wstring(argv[2]) == L"-Name" && std::wstring(argv[3]) == L"a b",
+               "backslashes around a value do not escape the closing quote");
+        LocalFree(argv);
+    }
+
+    // Properties of the current run are live, but only in the form Windows Installer gives them.
+    Report(pinned::IsRunState(L"UPGRADINGPRODUCTCODE") && pinned::IsRunState(L"REMOVE") && !pinned::IsRunState(L"SERVER") && !pinned::IsRunState(L"PATCH"), "run state names");
+    Report(pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"") && pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF}") &&
+               !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"1") && !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF} /evil"),
+           "an upgrade code list holds product codes only");
+    Report(pinned::IsRunStateValue(L"REMOVE", L"ALL") && pinned::IsRunStateValue(L"REINSTALL", L"Main,Server_1") && !pinned::IsRunStateValue(L"REMOVE", L"ALL /evil") &&
+               !pinned::IsRunStateValue(L"REINSTALL", L"-x") && pinned::IsRunStateValue(L"UILevel", L"5") && pinned::IsRunStateValue(L"Installed", L"2026/12/22 10:00:00"),
+           "feature lists and numbers hold no other text");
+
+    // A product that never saved INSTALLDIR: no relative path, and nothing empty goes to the store.
+    {
+        Record lost = GoodRecord();
+        lost.Set(L"Mode", L"maintenance");
+        lost.Set(L"Run", open + L"INSTALLDIR" + close + L"a.ps1");
+        lost.Set(L"D.INSTALLDIR", L"");
+        std::map<std::wstring, std::wstring> filled;
+        Report(!ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "INSTALLDIR is never replaced by a default");
+        lost.Set(L"Run", open + L"OTHER" + close + L"x");
+        lost.Set(L"D.OTHER", L"");
+        Report(ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "an empty default is not saved");
+    }
+
+    // A record that claims to be a first install: a saved value still wins.
+    {
+        Record claimed = GoodRecord();
+        claimed.Set(L"Value", open + L"A" + close + open + L"NEW" + close);
+        claimed.Set(L"P.A", L"EVIL");
+        claimed.Set(L"P.NEW", L"n");
+        const std::map<std::wstring, std::wstring> kept{{L"A", L"saved"}};
+        Report(ExpandRecord(claimed, &kept, expanded, reason) && expanded.Get(L"Value") == L"savedn", "saved values win over an install record");
+    }
+
+    Report(!installdir::IsInstalledForMachine(L"{01234567-89AB-CDEF-0123-456789ABCDEF}") && installdir::MachineLocation(L"{01234567-89AB-CDEF-0123-456789ABCDEF}").empty(), "an unknown product is not installed");
 
     // Programs run as LocalSystem must be out of reach of ordinary users.
     wchar_t temp[MAX_PATH]{};
@@ -630,6 +684,9 @@ static void PinnedTests() {
 
     Report(!UnprotectedProgramReason(file).empty(), "a program in a user's temp folder is not protected");
     Report(!UnprotectedProgramReason(L"\\\\server\\share\\a.exe").empty() && !UnprotectedProgramReason(L"scripts\\a.exe").empty(), "a network or relative path is not protected");
+    Report(!UnprotectedTargetReason(std::wstring(temp) + L"installo-no-such-folder\\sub\\a.exe").empty(), "a new folder below a user's temp folder is not protected");
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\installo-no-such-folder\\sub\\a.exe", installed, MAX_PATH);
+    Report(UnprotectedTargetReason(installed).empty(), "a new folder below Program Files is protected");
     DeleteFileW(file.c_str());
 }
 

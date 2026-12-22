@@ -74,7 +74,7 @@ A standard user may be able to start a repair of a per-machine product and pass 
 
 | Kind | `[PROPERTY]` in `data` or `arguments` |
 |---|---|
-| `dotnet` | A repair or uninstall uses the values saved at first install, never those of its command line (hidden properties are not saved: they get the default of the package). `session.GetData` returns each value as one text, even when it contains `;` or `=`, so a value cannot add a key. An environment reference (`[%NAME]`) is an error (INS3037). |
+| `dotnet` | A repair or uninstall uses the values saved at first install, never those of its command line (hidden properties are not saved: they get the default of the package). `session.GetData` returns each value as one text, even when it contains `;` or `=`, so a value cannot add a key. An environment reference (`[%NAME]`) is an error (INS3037), and braces are passed as written (INS4173). Properties of the current run are live, as for [scripts](scripts.md#security). |
 | `dll`, `exe` | Windows Installer formats the text in every run, with the live values and without any encoding: a value `x;B=1` in `A=[INPUT]` looks like a second key. The build warns (INS4172) when such an action can run in a repair or uninstall. Use `when: [install]`, `impersonate: true`, a `dotnet` action or a [step](steps.md), and check the values in your code. |
 
 ## C# custom actions

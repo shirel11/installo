@@ -119,6 +119,15 @@ internal sealed partial class PackagePlanner
                         continue;
                     }
 
+                    if (spec.Data is not null)
+                    {
+                        WarnAboutBraces(spec.Data, $"The data of {what}", spec);
+                        if (RunsInMaintenance(spec))
+                        {
+                            WarnAboutRunProperties(spec.Data, $"The data of {what}", spec);
+                        }
+                    }
+
                     needsNativeDll = true;
                     _rows.Add(MsiTables.Binary, spec.Id, payload);
                     string? export = null;

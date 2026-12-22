@@ -349,6 +349,14 @@ public sealed partial class CustomActionBuildTests : BuildTestBase
         Assert.Contains(Errors(Build(With(new CustomActionSpec("Later", CustomActionKind.DotNet, typeof(CustomActionBuildTests).Assembly.Location, "A.B.C", CustomActionExecution.Deferred) { Data = "A=[%TEMP]" }))),
             d => d.Code == BuildCodes.NativeReferenceNotExpanded);
 
+    [TestActionsFact]
+    public void BracesAndFrozenRunPropertiesInDotNetDataWarn()
+    {
+        var result = Build(With(DotNet("Later", "ReadData", CustomActionExecution.Deferred) with { Data = "A={[INPUT]};B=[PATCH]" }));
+        Assert.Contains(result.Diagnostics, d => d.Code == ScriptCodes.BracesAreLiteral && d.Severity == Severity.Warning);
+        Assert.Contains(result.Diagnostics, d => d.Code == ScriptCodes.RunPropertyIsFrozen && d.Severity == Severity.Warning);
+    }
+
     [Fact]
     public void NativeActionsThatGetAUserValueAsSystemInARepairWarn()
     {

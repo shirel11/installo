@@ -34,8 +34,9 @@ internal sealed partial class PackagePlanner
     private const int ScriptTypeNoImpersonate = 2048;
     private const int ScriptTypeHideTarget = 8192;
 
-    // Right before the first uninstall script (1810), so both schedulers (scripts, .NET actions) ran before the settings are saved.
-    private const int ScriptScheduleSequence = 1807;
+    // The scheduler checks the values and the folder of a first install, so it runs before the old version is removed (RemoveExistingProducts, 1410)
+    // and before anything is copied. The settings are saved right before the first uninstall script (1810), and before RegisterProduct (6100).
+    private const int ScriptScheduleSequence = 1409;
     private const int SettingsRollbackSequence = 1808;
     private const int SettingsExecuteSequence = 1809;
 
@@ -223,16 +224,17 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
+            if (spec.Feature is not null || spec.When.Any(w => w is ScriptPhase.Repair or ScriptPhase.Uninstall))
+            {
+                WarnAboutRunProperties(text, $"The arguments of {what}", spec);
+            }
+
             if (!CheckDeferredText(text, $"The arguments of {what}", spec))
             {
                 return false;
             }
 
-            if (ConditionalGroup().IsMatch(text))
-            {
-                Report(Severity.Warning, ScriptCodes.BracesAreLiteral,
-                    $"The arguments of {what} have a property reference inside braces. A script that runs as LocalSystem gets the braces as written; they do not make the text optional.", spec);
-            }
+            WarnAboutBraces(text, $"The arguments of {what}", spec);
         }
 
         return true;
@@ -255,6 +257,32 @@ internal sealed partial class PackagePlanner
         }
 
         return true;
+    }
+
+    private void WarnAboutBraces(string text, string what, object at)
+    {
+        if (ConditionalGroup().IsMatch(text))
+        {
+            Report(Severity.Warning, ScriptCodes.BracesAreLiteral,
+                $"{what} have a property reference inside braces. The braces are passed as written; they do not make the text optional.", at);
+        }
+    }
+
+    // Set by Windows Installer or the user for one run. The ones with a fixed shape (kRunStates in pinned.cpp: UPGRADINGPRODUCTCODE, REMOVE, REINSTALL,
+    // Installed, UILevel ...) reach the action live; these do not.
+    private static readonly string[] FrozenRunProperties =
+    [
+        "ACTION", "AFTERREBOOT", "ComputerName", "Date", "LogonUser", "OriginalDatabase", "PATCH", "RESUME", "ROOTDRIVE", "SOURCEDIR", "SourceDir", "TRANSFORMS",
+        "Time", "UserLanguageID", "UserSID", "MSIPATCHREMOVE", "MsiPatchRemovalList", "MsiSystemRebootPending", "ReplacedInUseFiles", "UpdateStarted",
+    ];
+
+    private void WarnAboutRunProperties(string text, string what, object at)
+    {
+        if (AnyPropertyReference().Matches(text).Select(m => m.Groups[1].Value).FirstOrDefault(FrozenRunProperties.Contains) is { } name)
+        {
+            Report(Severity.Warning, ScriptCodes.RunPropertyIsFrozen,
+                $"{what} use [{name}], which describes one run of the installer. A repair or uninstall gets the value of the first install, not its own.", at);
+        }
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\{[^{}]*\[[A-Za-z_][A-Za-z0-9_.]*\][^{}]*\}")]

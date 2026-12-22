@@ -129,6 +129,8 @@ bool IsFolderWritableByUsers(const std::wstring& folder);
 // Why a program must not be started as LocalSystem: it is not on a local drive, is behind a link, or the file, its folder or a folder above it can be
 // changed or replaced by an account other than SYSTEM, Administrators and TrustedInstaller. Empty when it is fine. Fails when the file is missing.
 std::wstring UnprotectedProgramReason(const std::wstring& path);
+// The same question before the file is installed: judges the nearest existing folder and what a new folder or file below it would inherit.
+std::wstring UnprotectedTargetReason(const std::wstring& path);
 
 // Settings saved at first install under HKLM\SOFTWARE\Installo\Products\<ProductCode>\Properties (administrators and SYSTEM only).
 namespace propstore {
@@ -359,6 +361,10 @@ UINT Inherit(MSIHANDLE h);
 std::vector<std::wstring> ProductCodes(const std::wstring& found);
 // The folder with a trailing backslash, or empty when it is not a usable absolute path (drive or UNC, no control or wildcard characters). Exposed for tests.
 std::wstring NormalizeLocation(const std::wstring& location);
+bool InstallsPerMachine(MSIHANDLE h);
+// Whether the product is registered as installed for the machine, and its InstallLocation (normalized, empty when unknown). Both come from HKLM.
+bool IsInstalledForMachine(const std::wstring& productCode);
+std::wstring MachineLocation(const std::wstring& productCode);
 }  // namespace installdir
 UINT Commit(MSIHANDLE h);
 
@@ -366,6 +372,7 @@ UINT Commit(MSIHANDLE h);
 namespace internal {
 std::wstring NewToken();
 std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs);
+std::wstring FormatField(MSIHANDLE h, const std::wstring& text);
 std::wstring FetchString(MSIHANDLE record, unsigned field);
 std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name);
 void AppendCommitRecord(MSIHANDLE h, const Record& record);
@@ -405,9 +412,11 @@ public:
     Scheduler(MSIHANDLE h, MSIHANDLE database);
     // A record with the keys ValidateRecord needs. op: install or remove.
     Record NewRecord(const wchar_t* op) const;
-    // Adds the pieces of an author text, and the live value and authored default of every property it refers to.
+    // Adds the pieces of an author text, and the live value and authored default of every property it refers to. A bad value stops the install or
+    // repair; in a removal it becomes empty, so the product stays removable.
     void Add(Record& record, const std::wstring& prefix, const std::wstring& raw);
     bool Removing() const { return removing_; }
+    bool Maintenance() const { return maintenance_; }
     // Call once, after the last Add: passes the values to save to the settings action, and the cleanup of an uninstall to the commit action.
     void Finish();
 
@@ -421,9 +430,13 @@ private:
     std::map<std::wstring, std::wstring> save_;
 };
 
+// Properties that describe the current run (UPGRADINGPRODUCTCODE, REMOVE, REINSTALL, Installed, UILevel ...). They are never saved: the value of
+// this run is used when it has the expected shape. Exposed for tests: whether the name is one, and whether the value has its shape.
+bool IsRunState(const std::wstring& name);
+bool IsRunStateValue(const std::wstring& name, const std::wstring& value);
 // The record with its property values: the saved ones in a maintenance run as LocalSystem, else the live ones.
 Record Resolve(const Record& record, bool system);
-// Deferred: saves the values of a first install. Rollback: deletes them again.
+// Deferred: saves the values of a first install, and recovers a missing INSTALLDIR in maintenance. Rollback: deletes them again.
 UINT Execute(MSIHANDLE h);
 UINT Rollback(MSIHANDLE h);
 }  // namespace pinned

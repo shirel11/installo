@@ -196,7 +196,9 @@ public sealed class ScriptTests : BuildTestBase
         Assert.Equal(new[] { "Repair", @"[INSTALLDIR]scripts\setup.ps1", "[UNDO]", "Yes" }, SystemRow(msi, "InstalloScript1RepairRollback"));
 
         var sequence = Query(msi, "SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`", 2).ToDictionary(r => r[0]!, r => int.Parse(r[1]!));
-        Assert.InRange(sequence["InstalloScheduleScripts"], sequence["InstallInitialize"] + 1, sequence["InstalloSettingsRollback"] - 1);
+        // The values and the folder are checked before the old version is removed and before anything is copied.
+        Assert.InRange(sequence["InstalloScheduleScripts"], sequence["InstallValidate"] + 1, sequence["RemoveExistingProducts"] - 1);
+        Assert.InRange(sequence["InstalloSettingsRollback"], sequence["InstallInitialize"] + 1, sequence["RegisterProduct"] - 1);
         Assert.True(sequence["InstalloSettingsRollback"] < sequence["InstalloSettingsExec"] && sequence["InstalloSettingsExec"] < 1810, "the values are saved before any script runs");
         Assert.True(sequence["InstalloCommit"] < sequence["InstallFinalize"], "the commit action deletes the saved values on uninstall");
     }
@@ -217,7 +219,7 @@ public sealed class ScriptTests : BuildTestBase
         Assert.Contains("D.NAME=", fields); // used when nothing was saved, never the live value
         Assert.Contains("Arguments.00003V=" + project.Product.Version, fields); // always the version of the package
         Assert.Single(fields, f => f.Contains("-Evil", StringComparison.Ordinal) && f.StartsWith("P.NAME=", StringComparison.Ordinal));
-        Assert.Empty(session.GetProperty("InstalloSettingsExec")); // a repair saves nothing from its command line
+        Assert.DoesNotContain("P.", session.GetProperty("InstalloSettingsExec"), StringComparison.Ordinal); // a repair saves nothing from its command line
     }
 
     /// <summary>Runs the deferred entry point as an immediate action in the test process, so as the current user: a value stays one argument or is refused.</summary>
@@ -236,11 +238,12 @@ public sealed class ScriptTests : BuildTestBase
         using var session = MsiSession.Open(msi);
         void Run(string name, uint expected)
         {
+            // Schedule with a harmless value, then put the tested one into the data: the deferred action has to refuse it on its own as well.
+            session.SetProperty("ALLUSERS", ""); // the test folder is writable by this user
             session.SetProperty("INSTALLDIR", app + "\\");
-            session.SetProperty("NAME", name);
-            session.SetProperty("InstalloScript1Install", "");
+            session.SetProperty("NAME", "PLACEHOLDER");
             session.Expect(0, "InstalloScheduleScripts");
-            session.SetProperty("CustomActionData", session.GetProperty("InstalloScript1Install"));
+            session.SetProperty("CustomActionData", session.GetProperty("InstalloScript1Install").Replace("PLACEHOLDER", name, StringComparison.Ordinal));
             session.Expect(expected, "RunNow");
         }
 
@@ -252,6 +255,106 @@ public sealed class ScriptTests : BuildTestBase
         Run("a & echo pwned", 1603);
         Run("a\" b", 1603);
         Assert.False(File.Exists(output), "the script must not run with a refused value");
+    }
+
+    /// <summary>Opens the package as a first install into the test folder, per user (so the folder itself is not judged).</summary>
+    private MsiSession OpenFirstInstall(ScriptSpec script, string? folder = null)
+    {
+        var session = MsiSession.Open(BuildOk(WithScripts(script)).OutputPath!);
+        session.SetProperty("ALLUSERS", "");
+        session.SetProperty("INSTALLDIR", folder ?? Path.Combine(Project, "app") + "\\");
+        return session;
+    }
+
+    [NativeCaFact]
+    public void AValueThatWouldBreakALaterUninstallScriptStopsTheFirstInstall()
+    {
+        var script = new ScriptSpec(@"scripts\tidy.cmd", "\"[INSTALLDIR]\"") { When = [ScriptPhase.Uninstall] };
+        using (var session = OpenFirstInstall(script, @"C:\Program Files\R&D\"))
+        {
+            session.Expect(1603, "InstalloScheduleScripts");
+            session.SetProperty("INSTALLDIR", @"C:\Program Files\RD\");
+            session.Expect(0, "InstalloScheduleScripts");
+        }
+
+        // The same for the arguments of a rollback file.
+        using var rollback = OpenFirstInstall(new ScriptSpec(@"scripts\setup.ps1") { Rollback = @"scripts\tidy.cmd", RollbackArguments = "[NAME]" });
+        rollback.SetProperty("NAME", "a&b");
+        rollback.Expect(1603, "InstalloScheduleScripts");
+    }
+
+    [NativeCaFact]
+    public void ABadValueNeverBlocksARemoval()
+    {
+        using var session = OpenFirstInstall(new ScriptSpec(@"scripts\tidy.cmd", "[NAME] [UPGRADINGPRODUCTCODE]") { When = [ScriptPhase.Uninstall, ScriptPhase.Repair] });
+        session.SetProperty("Installed", "1");
+        session.SetProperty("REMOVE", "ALL");
+        session.SetProperty("NAME", "a\u001Fb");
+        session.SetProperty("UPGRADINGPRODUCTCODE", "x & y");
+        session.Expect(0, "InstalloScheduleScripts");
+
+        session.SetProperty("REMOVE", ""); // a repair is strict
+        session.Expect(1603, "InstalloScheduleScripts");
+    }
+
+    [NativeCaFact]
+    public void RunStateIsTheOneOfThisRunAndOnlyInItsOwnForm()
+    {
+        using var session = OpenFirstInstall(new ScriptSpec(@"scripts\setup.ps1", "-Upgrading \"[UPGRADINGPRODUCTCODE]\" -Remove [REMOVE]") { When = [ScriptPhase.Repair, ScriptPhase.Uninstall] });
+        const string code = "{01234567-89AB-CDEF-0123-456789ABCDEF}";
+        session.SetProperty("Installed", "1");
+        session.SetProperty("REMOVE", "ALL");
+        session.SetProperty("UPGRADINGPRODUCTCODE", code);
+        session.Expect(0, "InstalloScheduleScripts");
+        var fields = session.GetProperty("InstalloScript1Uninstall").Split('\u001F');
+        Assert.Contains("Arguments.00001V=" + code, fields);
+        Assert.Contains("Arguments.00003V=ALL", fields);
+        Assert.DoesNotContain(fields, f => f.StartsWith("P.UPGRADING", StringComparison.Ordinal) || f.StartsWith("P.REMOVE", StringComparison.Ordinal));
+
+        session.SetProperty("REMOVE", "");
+        session.SetProperty("UPGRADINGPRODUCTCODE", "x -Evil"); // a repair with a made up value
+        session.Expect(1603, "InstalloScheduleScripts");
+    }
+
+    [NativeCaFact]
+    public void FileReferencesAreValuesToo()
+    {
+        var msi = BuildOk(WithScripts(new ScriptSpec(@"scripts\setup.ps1"))).OutputPath!;
+        var key = Query(msi, "SELECT `File`, `FileName` FROM `File`", 2).First(r => r[1]!.Contains("setup.ps1", StringComparison.OrdinalIgnoreCase))[0]!;
+        using var session = OpenFirstInstall(new ScriptSpec(@"scripts\setup.ps1", $"-Config [#{key}] -Text [\\[]x]"));
+        session.Expect(0, "InstalloScheduleScripts");
+        var fields = session.GetProperty("InstalloScript1Install").Split('\u001F');
+        Assert.Contains($"Arguments.00001V=\uE000InstalloRef.File.{key}\uE001", fields);
+        Assert.Contains("Arguments.00002T= -Text [x]", fields);
+        Assert.Contains(fields, f => f.StartsWith($"P.InstalloRef.File.{key}=", StringComparison.Ordinal));
+    }
+
+    [NativeCaFact]
+    public void AFolderUsersCanWriteIsRefusedBeforeAnythingIsCopied()
+    {
+        using (var session = OpenFirstInstall(new ScriptSpec(@"scripts\setup.ps1"), Path.Combine(Root, "new") + "\\"))
+        {
+            session.Expect(0, "InstalloScheduleScripts"); // per user: nothing to protect
+            session.SetProperty("ALLUSERS", "1");
+            session.Expect(1603, "InstalloScheduleScripts");
+            session.SetProperty("INSTALLDIR", @"C:\Program Files\Installo no such folder\");
+            session.Expect(0, "InstalloScheduleScripts");
+        }
+
+        // A script whose condition is false does not run, so the folder does not matter.
+        using var off = OpenFirstInstall(new ScriptSpec(@"scripts\setup.ps1", Condition: "EXTRA = 1"), Path.Combine(Root, "new") + "\\");
+        off.SetProperty("ALLUSERS", "1");
+        off.Expect(0, "InstalloScheduleScripts");
+    }
+
+    [Fact]
+    public void PropertiesOfOneRunThatStayFrozenWarn()
+    {
+        bool Warns(string arguments, ScriptPhase phase) => Build(WithScripts(new ScriptSpec(@"scripts\setup.ps1", arguments) { When = [phase] }))
+            .Diagnostics.Any(d => d.Code == ScriptCodes.RunPropertyIsFrozen && d.Severity == Severity.Warning);
+        Assert.True(Warns("-Patch [PATCH]", ScriptPhase.Repair));
+        Assert.False(Warns("-Patch [PATCH]", ScriptPhase.Install));
+        Assert.False(Warns("-Upgrading [UPGRADINGPRODUCTCODE] -Ui [UILevel]", ScriptPhase.Uninstall));
     }
 
     [Fact]

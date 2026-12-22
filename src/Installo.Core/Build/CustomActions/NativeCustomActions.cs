@@ -262,7 +262,8 @@ public static partial class NativeCustomActions
             }
         }
 
-        if (rowsByFeature.Count > 0)
+        // Steps save values and keep a journal too, so a package with steps only needs it as well.
+        if (rowsByFeature.Count > 0 || specs.Steps.Count > 0)
         {
             customActions.Add(CommitActionRow);
             sequence.Add(CommitSequenceRow);
