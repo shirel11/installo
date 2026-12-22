@@ -47,6 +47,11 @@ internal sealed class FakeVerifier(bool signed) : IAuthenticodeVerifier
 {
     public int Calls { get; private set; }
 
+    /// <summary>Publisher per file name; a file that is not listed is signed by "Acme".</summary>
+    public Dictionary<string, string?> Publishers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? Publisher(string path) => Publishers.TryGetValue(Path.GetFileName(path), out var name) ? name : "Acme";
+
     public bool IsSigned(string path, out string detail)
     {
         Calls++;
@@ -64,7 +69,7 @@ internal sealed class FakeLauncher : IMsiLauncher
     /// <summary>Checks made while the package is supposed to be locked.</summary>
     public Action<string>? OnRun { get; set; }
 
-    public int Run(string msiPath, bool silent, TimeSpan maxWait)
+    public int Run(string msiPath, Microsoft.Win32.SafeHandles.SafeFileHandle package, bool silent, TimeSpan maxWait)
     {
         Runs.Add((msiPath, silent, maxWait));
         OnRun?.Invoke(msiPath);

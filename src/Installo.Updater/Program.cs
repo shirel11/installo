@@ -1,3 +1,5 @@
+using Installo.Updates;
+
 namespace Installo.Updater;
 
 /// <summary>Entry point of <c>Installo.Updater.exe</c>. See docs/updates.md.</summary>
@@ -13,6 +15,6 @@ internal static class Program
             e.Cancel = true;
             cancel.Cancel();
         };
-        return await UpdaterApp.RunAsync(args, Console.Out, Console.Error, http, new WinTrustVerifier(), new MsiExecLauncher(), cancellationToken: cancel.Token).ConfigureAwait(false);
+        return await UpdaterApp.RunAsync(args, Console.Out, Console.Error, http, new WinTrustVerifier(), new MsiExecLauncher(), history: FeedHistory.ForCurrentUser(), cancellationToken: cancel.Token).ConfigureAwait(false);
     }
 }

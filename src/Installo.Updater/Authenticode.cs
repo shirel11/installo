@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Installo.Updater;
 
@@ -9,6 +11,11 @@ internal interface IAuthenticodeVerifier
     /// <param name="path">File to check.</param>
     /// <param name="detail">Explanation when the check fails.</param>
     bool IsSigned(string path, out string detail);
+
+    /// <summary>Publisher in the signing certificate of a file: common name and organization. Null when the file has no readable signature.</summary>
+    /// <remarks>Not the certificate itself: publishers renew it, some signing services every few days, while these names stay.</remarks>
+    /// <param name="path">File whose signature <see cref="IsSigned"/> accepted.</param>
+    string? Publisher(string path);
 }
 
 /// <summary>Authenticode check through <c>WinVerifyTrust</c> (generic verify, no UI, no revocation download so it also works offline).</summary>
@@ -85,5 +92,42 @@ internal sealed class WinTrustVerifier : IAuthenticodeVerifier
         var result = WinTrust.Verify(path);
         detail = result == 0 ? "" : $"WinVerifyTrust returned 0x{result:X8}" + (result == unchecked((int)0x800B0100) ? " (the file is not signed)." : ".");
         return result == 0;
+    }
+
+    /// <inheritdoc />
+    public string? Publisher(string path)
+    {
+        try
+        {
+#pragma warning disable SYSLIB0057 // the replacement (X509CertificateLoader) does not read the signer of a signed file
+            using var certificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
+#pragma warning restore SYSLIB0057
+            return PublisherOf(certificate.SubjectName);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>"common name | organization" of a certificate subject; null without a common name.</summary>
+    internal static string? PublisherOf(X500DistinguishedName subject)
+    {
+        string? name = null, organization = null;
+        foreach (var part in subject.EnumerateRelativeDistinguishedNames())
+        {
+            if (part.HasMultipleElements)
+            {
+                continue;
+            }
+
+            switch (part.GetSingleElementType().Value)
+            {
+                case "2.5.4.3": name ??= part.GetSingleElementValue(); break;
+                case "2.5.4.10": organization ??= part.GetSingleElementValue(); break;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(name) ? null : $"{name} | {organization}";
     }
 }

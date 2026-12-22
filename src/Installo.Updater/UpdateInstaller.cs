@@ -10,8 +10,8 @@ internal sealed record InstallOutcome(int ExitCode, string Version);
 
 /// <summary>
 /// Downloads the MSI of a verified feed and installs it, but only after every check passed: https, size, SHA-256, and (when the product has a
-/// signing section) the Authenticode signature. The checks run on a file that this process holds open so that nobody can replace or change it
-/// between the checks and the start of the installer (others may read it, none may write, rename or delete it).
+/// signing section) the Authenticode signature and its publisher. The checks run on a file that is held open from before the checks until the
+/// installer ended, so that nobody can replace or change it (others may read it, none may write, rename or delete it).
 /// </summary>
 internal sealed class UpdateInstaller
 {
@@ -21,9 +21,11 @@ internal sealed class UpdateInstaller
     private readonly IAuthenticodeVerifier _verifier;
     private readonly IMsiLauncher _launcher;
     private readonly string _tempRoot;
+    private readonly Func<Guid, IEnumerable<string>> _installedPackages;
 
-    public UpdateInstaller(HttpClient http, IAuthenticodeVerifier verifier, IMsiLauncher launcher, string? tempRoot = null)
+    public UpdateInstaller(HttpClient http, IAuthenticodeVerifier verifier, IMsiLauncher launcher, string? tempRoot = null, Func<Guid, IEnumerable<string>>? installedPackages = null)
     {
+        _installedPackages = installedPackages ?? InstalledPackages.Find;
         _http = http;
         _verifier = verifier;
         _launcher = launcher;
@@ -84,7 +86,12 @@ internal sealed class UpdateInstaller
                     $"The downloaded package has no valid Authenticode signature, and this product requires one. {detail} Nothing was installed.");
             }
 
-            var exit = _launcher.Run(path, silent, wait ? Timeout.InfiniteTimeSpan : HoldTime);
+            if (config.RequireSignedMsi)
+            {
+                RequireInstalledPublisher(config.UpgradeCode, path);
+            }
+
+            var exit = _launcher.Run(path, locked.SafeFileHandle, silent, wait ? Timeout.InfiniteTimeSpan : HoldTime);
             keep = exit == MsiLaunchResult.StillRunning;
             return new InstallOutcome(exit, feed.Version);
         }
@@ -97,7 +104,22 @@ internal sealed class UpdateInstaller
         }
     }
 
-    /// <summary>How long the package stays locked after msiexec started when the caller does not wait for the end of the installation.</summary>
+    /// <summary>
+    /// A valid signature only says that somebody signed the package. It must be the publisher of the installed product, so that a stolen feed key alone is
+    /// not enough. Skipped when the installed product has no valid signature to compare with (for example the first signed release).
+    /// </summary>
+    private void RequireInstalledPublisher(Guid upgradeCode, string path)
+    {
+        var installed = _installedPackages(upgradeCode).Where(p => _verifier.IsSigned(p, out _)).Select(_verifier.Publisher).OfType<string>().ToList();
+        var offered = _verifier.Publisher(path);
+        if (installed.Count > 0 && !installed.Contains(offered, StringComparer.OrdinalIgnoreCase))
+        {
+            throw new UpdateException(UpdateError.PublisherMismatch,
+                $"The downloaded package is signed by '{offered ?? "unknown"}', but the installed product is signed by '{installed[0]}'. Nothing was installed.");
+        }
+    }
+
+    /// <summary>How long the updater waits for a result after msiexec started when the caller does not wait for the end of the installation.</summary>
     public static TimeSpan HoldTime { get; set; } = TimeSpan.FromSeconds(15);
 
     private static UpdateException HashMismatch(string expected, string actual) =>

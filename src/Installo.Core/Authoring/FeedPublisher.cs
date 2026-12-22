@@ -38,6 +38,12 @@ public sealed record FeedRequest(string MsiPath, string? Url)
     /// <summary>Allow the updater to go back to this version.</summary>
     public bool Rollback { get; init; }
 
+    /// <summary>Sequence number; must grow with every feed of the channel. Default: the current time in Unix seconds.</summary>
+    public long? Sequence { get; init; }
+
+    /// <summary>Time after which updaters refuse the feed. Default: <see cref="FeedPublisher.DefaultLifetime"/> from now.</summary>
+    public DateTimeOffset? Expires { get; init; }
+
     /// <summary>Feed path; default <c>feed.json</c> next to the MSI.</summary>
     public string? Output { get; init; }
 }
@@ -54,6 +60,9 @@ public sealed record FeedResult(UpdateFeed Feed, string FeedPath, string Signatu
 /// </summary>
 public static class FeedPublisher
 {
+    /// <summary>How long a feed is valid when the request does not say. Publish the feed again (same MSI) before it ends.</summary>
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromDays(365);
+
     /// <summary>Creates the feed and its signature.</summary>
     /// <exception cref="FeedRequestException">The url, the key source or a file is not usable.</exception>
     /// <exception cref="UpdateException">The feed or the key is not valid.</exception>
@@ -100,6 +109,7 @@ public static class FeedPublisher
             notes = ReadFile(request.NotesFile, "release notes file");
         }
 
+        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // whole seconds, as they are written
         var info = MsiInfo.Read(msi);
         var feed = new UpdateFeed
         {
@@ -112,6 +122,8 @@ public static class FeedPublisher
             ReleaseNotes = notes.Length == 0 ? null : notes.Replace("\r\n", "\n", StringComparison.Ordinal),
             MinimumVersion = request.MinimumVersion,
             Rollback = request.Rollback,
+            Sequence = request.Sequence ?? now.ToUnixTimeSeconds(),
+            Expires = request.Expires ?? now + DefaultLifetime,
         };
 
         var json = feed.ToJsonBytes();
