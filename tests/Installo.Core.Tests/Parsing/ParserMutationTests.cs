@@ -8,7 +8,7 @@ namespace Installo.Core.Tests.Parsing;
 /// <summary>
 /// Seeded mutation tests (PLAN.md section 11: fuzzing of the parser). Every sample YAML is damaged in random but reproducible
 /// ways; the parser must never throw and every problem it reports must point at a place in the file.
-/// Aliases are only injected for scalar anchors: recursive anchors are covered separately in ParserHostileInputTests.
+/// Aliases are injected for scalar anchors; nesting, cycles and alias bombs are covered by YamlLimitsTests.
 /// </summary>
 public sealed class ParserMutationTests
 {

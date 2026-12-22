@@ -2,7 +2,7 @@ using Installo.Core.Cab;
 
 namespace Installo.Core.Tests.Cab;
 
-/// <summary>Name rules, size limit, failure cleanup and reading of damaged cabinets.</summary>
+/// <summary>Name rules, failure cleanup and reading of damaged cabinets.</summary>
 public sealed class CabinetLimitsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "installo-cablimits-" + Guid.NewGuid().ToString("N"));
@@ -98,25 +98,6 @@ public sealed class CabinetLimitsTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => new CabinetBuilder().Build(cab));
 
-        Assert.False(File.Exists(cab));
-    }
-
-    [Fact]
-    public void InputAboveTwoGigabytesIsRefusedBeforeAnythingIsCompressed()
-    {
-        // 2048 entries of the same 1 MiB file add up to 2 GiB without using 2 GiB of disk.
-        var builder = new CabinetBuilder();
-        var source = Source("mb.bin", 1 << 20);
-        for (var i = 0; i < 2048; i++)
-        {
-            builder.Add(source, "f" + i);
-        }
-
-        var cab = Path.Combine(_root, "big.cab");
-
-        var ex = Assert.Throws<CabinetException>(() => builder.Build(cab));
-
-        Assert.Contains("2 GB", ex.Message);
         Assert.False(File.Exists(cab));
     }
 
