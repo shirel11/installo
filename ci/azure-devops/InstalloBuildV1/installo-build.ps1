@@ -70,6 +70,7 @@ try {
     }
     $env:INSTALLO_NATIVE_CA_DIR = $native
     $env:INSTALLO_EMBEDDED_UI_DIR = $native
+    $env:INSTALLO_BOOTSTRAPPER_DIR = $native
 
     # Signing variables, set only for this process and masked in the log.
     foreach ($line in ((Get-TaskInput 'signingEnv') -split "`r?`n")) {
