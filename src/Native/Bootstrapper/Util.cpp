@@ -171,6 +171,20 @@ bool IsElevated()
     return ok;
 }
 
+TOKEN_ELEVATION_TYPE TokenElevationKind()
+{
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeFull; // the cautious answer when it cannot be read
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        DWORD size = 0;
+        if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size)) type = TokenElevationTypeFull;
+        CloseHandle(token);
+    }
+
+    return type;
+}
+
 std::wstring FormatBytes(uint64_t bytes)
 {
     if (bytes >= 1024ull * 1024 * 1024)

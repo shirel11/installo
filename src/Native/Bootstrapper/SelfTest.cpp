@@ -673,6 +673,9 @@ void ChainManifest()
 
 void ChainHelpers()
 {
+    CHECK(!MayRunCachedSetup(true, TokenElevationTypeFull));    // per user cache, elevated through UAC: the user could have replaced it
+    CHECK(MayRunCachedSetup(true, TokenElevationTypeLimited) && MayRunCachedSetup(true, TokenElevationTypeDefault));
+    CHECK(MayRunCachedSetup(false, TokenElevationTypeFull));    // per machine cache: administrators only
     CHECK(CompareVersions(L"1.2.3", L"1.2.3.0") == 0);
     CHECK(CompareVersions(L"1.10", L"1.9") == 1);
     CHECK(CompareVersions(L"2.0", L"10.0") == -1);

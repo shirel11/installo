@@ -561,9 +561,9 @@ uint32_t Engine::RunProcess(const std::wstring& exe, const std::wstring& command
     Log(L"run: %s", MaskCommandLine(cmd).c_str()); // PROPERTY=value arguments may carry secrets
     const BOOL created = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &si, &pi);
     const DWORD createError = GetLastError();
-    ReleaseGroup(lockGroup); // the image is mapped by the new process now; the handle was only needed until here
     if (!created)
     {
+        ReleaseGroup(lockGroup);
         Log(L"CreateProcess failed (%lu)", createError);
         return createError ? createError : kExitFailure;
     }
@@ -577,6 +577,8 @@ uint32_t Engine::RunProcess(const std::wstring& exe, const std::wstring& command
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
+    // Released only now: msiexec, wusa and pnputil open the payload by path after they started (msiexec even after the UAC prompt).
+    ReleaseGroup(lockGroup);
     Log(L"exit code %lu (0x%08lX)", code, code);
     return code;
 }
@@ -664,11 +666,11 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath, const std::wstring& extra)
     Log(L"run msiexec for %s", msiPath.c_str());
     const BOOL created = CreateProcessW(exe.c_str(), shown.data(), nullptr, nullptr, FALSE, 0, nullptr, workDir.c_str(), &si, &pi);
     const DWORD createError = GetLastError();
-    ReleaseGroup(L"msi");
     SecureZeroMemory(shown.data(), shown.size() * sizeof(wchar_t));
     SecureZeroMemory(cmd.data(), cmd.size() * sizeof(wchar_t));
     if (!created)
     {
+        ReleaseGroup(L"msi");
         Log(L"CreateProcess failed (%lu)", createError);
         if (showUi) showUi(true);
         return createError ? createError : kExitFailure;
@@ -679,6 +681,9 @@ uint32_t Engine::RunMsi(const std::wstring& msiPath, const std::wstring& extra)
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess);
+    // Held for the whole run: the Windows Installer service opens the package by path only after the user answered its UAC prompt, and an
+    // unelevated setup keeps the package in the user's own %TEMP%.
+    ReleaseGroup(L"msi");
     Log(L"msiexec exit code %lu", code);
     if (copyBack)
     {
@@ -805,7 +810,7 @@ uint32_t Engine::Run()
     std::wstring error;
     const std::wstring msiPath = workDir + L"\\" + manifest.msiFileName;
     const Entry* msiEntry = container ? container->Find(manifest.msiPayload) : nullptr;
-    // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
+    // Extracted (hash checked against the container), then held open with read sharing only until msiexec has ended.
     if (!msiEntry || !container->ExtractTo(*msiEntry, msiPath, error, &progress.cancel) || !LockFile(L"msi", msiPath, error))
     {
         Fail(progress.cancel.load() ? kExitUserCancel : kExitFailure, error.empty() ? Err(Str::MsiMissing) : error);
@@ -1160,6 +1165,56 @@ void Engine::Unregister()
     Log(L"the cache %s is removed later (setup.exe is running from it)", dir.c_str());
 }
 
+void Engine::RemoveOlderBundles(const std::vector<Related>& related)
+{
+    // An upgrade: the older versions remove what the new chain no longer has, and their own Apps & Features entry.
+    const bool allowed = MayRunCachedSetup(manifest.perUser, TokenElevationKind());
+    std::wstring keep;
+    for (const auto& p : manifest.chain) keep += (keep.empty() ? L"" : L",") + p.id;
+    for (const auto& r : related)
+    {
+        if (EqualsNoCase(r.key, manifest.bundleId)) continue;
+        const std::wstring exe = r.cache + L"\\setup.exe";
+        if (r.cache.empty() || !FileExists(exe))
+        {
+            Log(L"older bundle %s has no cached setup.exe; its entry stays", r.key.c_str());
+            continue;
+        }
+
+        if (!allowed)
+        {
+            Log(L"older bundle %s is not removed by this elevated process: its setup.exe is in a folder the user can write to. The unelevated setup that "
+                L"started this one removes it, or the next run of setup without administrator rights", r.key.c_str());
+            continue;
+        }
+
+        const uint32_t code = RunProcess(exe, L"\"" + exe + L"\" /uninstall /quiet /norestart /keep=" + keep, workDir, false);
+        Log(L"older bundle %s (%s) removed with exit code %lu", r.key.c_str(), r.version.c_str(), code);
+        if (code == kExitRebootRequired || code == ERROR_SUCCESS_RESTART_REQUIRED) pendingReboot_ = true;
+    }
+}
+
+uint32_t Engine::FinishElevatedRun(uint32_t code)
+{
+    if (manifest.chain.empty() || !manifest.perUser || options.uninstall || (code != 0 && code != kExitRebootRequired))
+    {
+        return code;
+    }
+
+    // Registered for this user? When another account approved the elevation, the new version was installed for that account: leave this user's alone.
+    const std::vector<Related> related = FindRelatedBundles();
+    for (const auto& r : related)
+    {
+        if (EqualsNoCase(r.key, manifest.bundleId))
+        {
+            RemoveOlderBundles(related);
+            return pendingReboot_ ? kExitRebootRequired : code;
+        }
+    }
+
+    return code;
+}
+
 uint32_t Engine::RunChain()
 {
     const bool uninstall = options.uninstall;
@@ -1308,7 +1363,7 @@ uint32_t Engine::RunChain()
         {
             if (p.kind == L"product")
             {
-                // Extracted (hash checked against the container), then held open with read sharing only until msiexec has been started.
+                // Extracted (hash checked against the container), then held open with read sharing only until msiexec has ended.
                 path = workDir + L"\\" + manifest.msiFileName;
                 const Entry* e = container ? container->Find(manifest.msiPayload) : nullptr;
                 ok = e && container->ExtractTo(*e, path, error, &progress.cancel) && LockFile(L"msi", path, error);
@@ -1383,23 +1438,7 @@ uint32_t Engine::RunChain()
             return kExitFailure;
         }
 
-        // An upgrade: the older versions remove what the new chain no longer has, and their own Apps & Features entry.
-        std::wstring keep;
-        for (const auto& p : manifest.chain) keep += (keep.empty() ? L"" : L",") + p.id;
-        for (const auto& r : related)
-        {
-            if (EqualsNoCase(r.key, manifest.bundleId)) continue;
-            const std::wstring exe = r.cache + L"\\setup.exe";
-            if (r.cache.empty() || !FileExists(exe))
-            {
-                Log(L"older bundle %s has no cached setup.exe; its entry stays", r.key.c_str());
-                continue;
-            }
-
-            const uint32_t code = RunProcess(exe, L"\"" + exe + L"\" /uninstall /quiet /norestart /keep=" + keep, workDir, false);
-            Log(L"older bundle %s (%s) removed with exit code %lu", r.key.c_str(), r.version.c_str(), code);
-            if (code == kExitRebootRequired || code == ERROR_SUCCESS_RESTART_REQUIRED) pendingReboot_ = true;
-        }
+        RemoveOlderBundles(related);
     }
 
     Cleanup();

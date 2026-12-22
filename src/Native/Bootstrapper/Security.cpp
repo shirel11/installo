@@ -122,6 +122,11 @@ std::wstring LogDirSddl()
     return L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1300E9;;;IU)S:(ML;OICI;NW;;;HI)";
 }
 
+bool MayRunCachedSetup(bool perUser, TOKEN_ELEVATION_TYPE elevation)
+{
+    return !perUser || elevation != TokenElevationTypeFull;
+}
+
 bool IsHexToken(const std::wstring& s, size_t minLength, size_t maxLength)
 {
     if (s.size() < minLength || s.size() > maxLength)
