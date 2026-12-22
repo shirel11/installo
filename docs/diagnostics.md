@@ -416,6 +416,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3184"></a>`INS3184` | Warning | A junction or symbolic link inside a file set source was not followed, so what it points to is not packaged. To package it, name it as its own source. |
 | <a id="ins3185"></a>`INS3185` | Warning | A file set source resolves outside the project folder (an absolute path or `..`). The message names the resolved path. |
 | <a id="ins3186"></a>`INS3186` | Error | The payload does not fit in one cabinet: more than 65535 files, or about 2 GB (2147483647 bytes) before compression. Splitting into several cabinets is not supported yet. |
+| <a id="ins3187"></a>`INS3187` | Warning | ICE validation was skipped because `darice.cub` (`mergemod.cub` for a merge module) was not found. Install the Windows SDK component "MSI Tools", or set `INSTALLO_DARICE_CUB` (`INSTALLO_MERGEMOD_CUB`). |
 | <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
 | <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
 | <a id="ins3202"></a>`INS3202` | Error | A `ModuleSubstitution` row of a configurable module targets a row or column that Installo does not merge. |
