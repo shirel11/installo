@@ -48,17 +48,26 @@ try {
     $env:PATH = "$toolsDir;$env:PATH"
     Write-Host "##vso[task.prependpath]$toolsDir"
 
-    # Native DLLs.
+    # Native binaries. The ones inside the tool match its version, so they win unless nativeDir is set.
+    $store = Join-Path $HOME '.dotnet/tools/.store/installo.cli'
+    $bundled = Get-ChildItem $store -Recurse -File -Filter Installo.CustomActions.dll -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '[\\/]native[\\/]' }
+    $native = $null
     if ($nativeDir) {
         $native = (Resolve-Path -LiteralPath $nativeDir).Path
+    } elseif ($bundled) {
+        if ($nativeTag) { Write-Host "##vso[task.logissue type=warning]nativeTag is ignored: the installed tool carries its own native binaries." }
+        Write-Host 'Using the native binaries packed into the tool.'
     } else {
+        $version = (Get-ChildItem $store -Directory | Select-Object -First 1).Name
+        $tag = if ($nativeTag) { $nativeTag } else { "v$version" }
+        if ($tag -ne "v$version") { Write-Host "##vso[task.logissue type=warning]Native binaries of $tag are used with tool version $version." }
         $native = Join-Path $tempDir 'installo-native'
         New-Item -ItemType Directory -Force -Path $native | Out-Null
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $headers = @{ 'User-Agent' = 'installo-azure-devops-task'; 'Accept' = 'application/vnd.github+json' }
         if ($githubToken) { $headers['Authorization'] = "Bearer $githubToken" }
-        $releaseUrl = if ($nativeTag) { "https://api.github.com/repos/$nativeRepo/releases/tags/$nativeTag" }
-                      else { "https://api.github.com/repos/$nativeRepo/releases/latest" }
+        $releaseUrl = "https://api.github.com/repos/$nativeRepo/releases/tags/$tag"
         $release = Invoke-RestMethod -Uri $releaseUrl -Headers $headers
         $assets = @($release.assets | Where-Object { $_.name -like 'installo-native-*.zip' })
         if ($assets.Count -eq 0) { throw "Could not find an installo-native zip in the release of $nativeRepo." }
@@ -68,9 +77,11 @@ try {
             Expand-Archive -LiteralPath $zip -DestinationPath $native -Force
         }
     }
-    $env:INSTALLO_NATIVE_CA_DIR = $native
-    $env:INSTALLO_EMBEDDED_UI_DIR = $native
-    $env:INSTALLO_BOOTSTRAPPER_DIR = $native
+    if ($native) {
+        $env:INSTALLO_NATIVE_CA_DIR = $native
+        $env:INSTALLO_EMBEDDED_UI_DIR = $native
+        $env:INSTALLO_BOOTSTRAPPER_DIR = $native
+    }
 
     # Signing variables, set only for this process and masked in the log.
     foreach ($line in ((Get-TaskInput 'signingEnv') -split "`r?`n")) {

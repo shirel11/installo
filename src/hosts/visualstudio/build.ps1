@@ -18,6 +18,9 @@
 .PARAMETER Test
   Also run the unit tests (tests\Installo.VisualStudio.Tests, net472, xUnit) with `dotnet test`.
 
+.PARAMETER Version
+  Numeric version (for example 1.2.3) written into the VSIX manifest for this build. The checked-in manifest is restored.
+
 .PARAMETER MSBuild
   Explicit path to MSBuild.exe. By default the VS 18 Community path is tried, then vswhere.
 #>
@@ -26,6 +29,8 @@ param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
     [switch]$Test,
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$Version,
     [string]$MSBuild
 )
 
@@ -56,8 +61,20 @@ if (Test-Path $dist) {
     Write-Warning 'src\studio-web\dist was not found: the visual editor will show a placeholder page.'
 }
 
-& $MSBuild $project -restore -nologo -v:m "-p:Configuration=$Configuration" -p:DeployExtension=false
-if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
+$manifest = Join-Path $root 'Installo.VisualStudio\source.extension.vsixmanifest'
+$original = [IO.File]::ReadAllBytes($manifest)
+try {
+    if ($Version) {
+        [xml]$xml = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8
+        $xml.PackageManifest.Metadata.Identity.Version = $Version
+        $xml.Save($manifest)
+    }
+    & $MSBuild $project -restore -nologo -v:m "-p:Configuration=$Configuration" -p:DeployExtension=false
+    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE" }
+}
+finally {
+    [IO.File]::WriteAllBytes($manifest, $original)
+}
 
 $vsix = Join-Path $root "Installo.VisualStudio\bin\$Configuration\net472\Installo.VisualStudio.vsix"
 if (-not (Test-Path $vsix)) { throw "The VSIX was not produced: $vsix" }

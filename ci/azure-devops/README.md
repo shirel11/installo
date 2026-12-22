@@ -1,6 +1,6 @@
 # Installo build task for Azure Pipelines
 
-Builds an MSI from an `installo.yaml` file on a Windows agent. It mirrors the GitHub Action in `.github/actions/installo-build`: it installs the `Installo.Cli` dotnet tool, gets the native DLLs, runs `installo build` (optionally `lint` and `validate` too) and fails the job on any error.
+Builds an MSI from an `installo.yaml` file on a Windows agent. It mirrors the GitHub Action in `.github/actions/installo-build`: it installs the `Installo.Cli` dotnet tool, uses the native DLLs inside it, runs `installo build` (optionally `lint` and `validate` too) and fails the job on any error.
 
 ## Pipeline example
 
@@ -46,9 +46,9 @@ steps:
 | `signingEnv` | | `NAME=VALUE` lines set for the build only and masked in the log. |
 | `toolVersion` | latest | Version of the `Installo.Cli` tool. |
 | `toolSource` | | NuGet source to install the tool from. |
-| `nativeDir` | | Folder with the native DLLs (x86, x64, arm64). Otherwise the installo-native zip of a GitHub release is downloaded. |
+| `nativeDir` | | Folder with the native DLLs (x86, x64, arm64). Otherwise the ones packed into the tool are used (a tool without them gets the installo-native zip of a release). |
 | `nativeRepo` | `shirel11/installo` | Repository whose release has the native zip. |
-| `nativeTag` | latest | Release tag of the native zip. |
+| `nativeTag` | tool version | Release tag of the native zip, only for a tool without its own native DLLs. |
 | `githubToken` | | Optional token for the download (secret variable). |
 
 Output variables (use a step `name`): `msiPath` and `outputsDir`.
@@ -72,4 +72,4 @@ cd ci/azure-devops
 tfx extension create --manifest-globs vss-extension.json
 ```
 
-Set your own `publisher` in `vss-extension.json` first. The agent needs the .NET 10 SDK (use `UseDotNet@2`) and internet access to NuGet.org and, for the native zip, GitHub, unless you set `nativeDir`.
+Set your own `publisher` in `vss-extension.json` first. The agent needs the .NET 10 SDK (use `UseDotNet@2`) and internet access to NuGet.org and, for a tool version without native DLLs, GitHub, unless you set `nativeDir`.

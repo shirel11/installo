@@ -66,5 +66,16 @@
     <Copy Condition="'$(UpdaterSelfContained)' == 'false'" SourceFiles="@(UpdaterFiles)" DestinationFiles="@(UpdaterFiles->'$(OutDir)updater\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
+  <!--
+    The updater folder is written to the output folder by PublishUpdater below, which publish and pack do not look at.
+    Add it to the published files, so that the packed tool can build products with updates.
+  -->
+  <Target Name="IncludeUpdater" BeforeTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <UpdaterPackageFile Include="$(OutDir)updater\**\*" />
+      <ResolvedFileToPublish Include="@(UpdaterPackageFile->'%(FullPath)')" RelativePath="updater\%(UpdaterPackageFile.RecursiveDir)%(UpdaterPackageFile.Filename)%(UpdaterPackageFile.Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>
 

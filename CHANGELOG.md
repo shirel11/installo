@@ -33,6 +33,8 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - **Deterministic output.** Identifiers and table contents are the same for the same input.
 - **Documentation.** A documentation index, a user guide and getting started guide (also in Hebrew), a concepts page, an updated architecture page and contributing guide.
 - **Repository setup.** Dependabot, CodeQL, issue and pull request templates, CODEOWNERS and an `.editorconfig`.
+- **Release files.** A release carries the `Installo.Cli`, `Installo.Build`, `Installo.Sdk`, `Installo.Updates` and `Installo.ManagedActions` packages, Installo Studio (zip, and an MSI and `setup.exe` built by Installo), the VS Code and Visual Studio extensions, an SBOM and build provenance attestations.
+- **Packaging fixes.** The packed tool carries the `updater` folder, so it can build products with updates. The `installo-build` action and the Azure DevOps task use the native binaries inside the tool instead of overriding them with a download.
 - **CI fixes.** The Release build, the updater built as AnyCPU so ARM64 test hosts can load it, and the `expect` test using `cmd.exe`.
 - **Authoring.** MSI packages from `installo.yaml` with a JSON Schema (`schema/installo.schema.json`): product identity, files and globs, features, shortcuts, registry values, environment variables, services, properties, upgrade settings.
 - **Direct MSI writing.** Tables through `msi.dll` and cabinets through `cabinet.dll`, without WiX. Deterministic GUIDs (UUIDv5) and identifiers, correct components and key paths, always-on major upgrade.
