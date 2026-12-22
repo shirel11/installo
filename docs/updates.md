@@ -54,7 +54,9 @@ A feed is a UTF-8 JSON file, one per channel:
   "sha256": "9f2b0c5e7a1d4c3b8e6f0a2d4c6e8b0a1c3e5f7a9b1d3f5a7c9e1b3d5f7a9c1e",
   "size": 18273645,
   "releaseNotes": "Faster start. Fixes a crash when the network is down.",
-  "minimumVersion": "1.0.0"
+  "minimumVersion": "1.0.0",
+  "sequence": 1800000000,
+  "expires": "2028-01-15T08:00:00Z"
 }
 ```
 
@@ -70,7 +72,19 @@ A feed is a UTF-8 JSON file, one per channel:
 | `minimumVersion` | no | Lowest installed version that may update straight to this release. A lower installed version is told to install that version first. |
 | `rollback` | no | `true` allows this release to replace a **newer** installed version. Without it a lower version is never installed. |
 
-Unknown fields are ignored, so the format can grow.
+| `sequence` | no | Whole number that grows with every feed you publish on the channel. `installo feed` writes the current time (Unix seconds). |
+| `expires` | no | UTC time after which the feed is refused. `installo feed` writes one year from now. |
+
+Unknown fields are ignored, so the format can grow. Updaters from before `sequence` and `expires` existed ignore both.
+
+### Old feeds: `sequence` and `expires`
+
+The signature of an old feed stays valid forever, so somebody who controls the server or the network could serve it again: to hide a new version, or to bring back an old rollback. These rules stop that:
+
+- A feed past its `expires` time is refused. **Publish the feed again before it expires**, also when there is no new version: run `installo feed` with the same MSI. A computer with a wrong clock sees the same error.
+- The updater remembers the highest `sequence` it has seen, per product, channel and public key, in `%LocalAppData%\Installo\UpdateFeeds` of the user who runs it. A lower number is refused; the same number is fine.
+- A feed without `expires` does not expire. A feed without `sequence` is accepted until that user's updater has seen a feed with one; from then on it is refused. So feeds made by older tools keep working, but do not go back to an older tool once you published a feed with a number.
+- The first check of a user has nothing to compare with, so until then only `expires` protects.
 
 ### The signature (detached file)
 
@@ -108,9 +122,11 @@ Every step must pass. If one fails, nothing is installed and the message says wh
 2. The feed signature matches the public key of the product.
 3. The feed is for this product and this channel.
 4. The version is newer. An older version is refused unless the feed says `rollback: true`. The same version means nothing to do. A `minimumVersion` above the installed version is refused with a message.
-5. The MSI is downloaded to a new folder in `%TEMP%` and its size and SHA-256 must match the feed.
-6. The file is then **held open** by the updater (others may read it, nobody may change, rename or delete it). The SHA-256 is checked again on that open file, and with a `signing` section the Authenticode signature is checked on it (`WinVerifyTrust`, no revocation download, so it works offline). The installer starts from that same file while the lock is held.
-7. `msiexec /i <msi> /qb` runs (`/qn` with `--silent`). The MSI of an Installo product is a major upgrade, so it replaces the old version.
+5. The feed is not expired and not older than one seen before ([rules](#old-feeds-sequence-and-expires)).
+6. The MSI is downloaded to a new folder in `%TEMP%` and its size and SHA-256 must match the feed.
+7. The file is then **held open** (others may read it, nobody may change, rename or delete it). The SHA-256 is checked again on that open file, and with a `signing` section the Authenticode signature is checked on it (`WinVerifyTrust`, no revocation download, so it works offline). The installer starts from that same file and gets a copy of the open handle, so the lock lasts until `msiexec` ends, also when the updater ends first.
+8. With a `signing` section the **publisher** (common name and organization of the signing certificate) must also be the one that signed the installed product, read from the package Windows Installer keeps of it. A renewed certificate with the same names is fine. When the installed product has no valid signature (your first signed release) this check is skipped. If your company name in the certificate changes, the updater refuses the new packages: customers install that one release by hand.
+9. `msiexec /i <msi> /qb` runs (`/qn` with `--silent`). The MSI of an Installo product is a major upgrade, so it replaces the old version.
 
 Everything is verified before anything runs. The updater never runs a file it has not verified.
 
@@ -126,7 +142,7 @@ Installo.Updater --update [--silent] [--wait] [--config <installo-updater.json>]
 | `--check` | Prints JSON and sets the exit code. Installs nothing. |
 | `--update` | Checks, downloads, verifies and starts the installer. Shows the basic installer progress. |
 | `--silent` | With `--update`: no installer window (`/qn`). |
-| `--wait` | With `--update`: wait until the installer finished and report its result. Without it the updater holds the package for up to 15 seconds after the installer started, then returns, so the product files can be replaced. |
+| `--wait` | With `--update`: wait until the installer finished and report its result. Without it the updater waits up to 15 seconds after the installer started, then returns, so the product files can be replaced. The package stays locked until the installer ends. |
 
 `--check` output (stdout):
 
@@ -179,7 +195,7 @@ The same library has `UpdateChecker` (download and verify a feed), `UpdateFeed`,
 ## Security notes
 
 - Trust comes from the **public key in the product** and, when you sign, the Authenticode signature. A feed or MSI that is changed on the server (or by a proxy) fails a check. An attacker who steals your feed private key can publish updates, so keep it in a secret store and rotate it by shipping a new public key in a release.
-- Replay: an old but correctly signed feed is not enough to force a downgrade, because lower versions are refused unless that feed says `rollback: true`. A rollback feed is something only you can sign.
+- Replay: an old but correctly signed feed cannot force a downgrade, because lower versions are refused unless that feed says `rollback: true`, and an old rollback feed is refused by its `sequence` or `expires` (see [the rules](#old-feeds-sequence-and-expires)).
 - The updater and `installo-updater.json` are in the install directory. For a **per-machine** install only administrators can change them. For a **per-user** install the user can, so the build warns (`INS4252`).
 - Without a `signing` section only the feed signature and the SHA-256 protect the download (`INS4250`). Sign your MSIs.
 - Delta updates (MSP) and scheduled checks are not part of this version.

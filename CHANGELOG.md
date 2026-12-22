@@ -66,6 +66,8 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 
 ### Fixed
 
+- **Security hardening of elevated runs and updates.** A per user bundle that needs administrator rights no longer runs the older version's cached `setup.exe` elevated; the unelevated copy runs it. `setup.exe` and the updater keep the verified package locked until `msiexec` ends, not only until it starts. Check scripts and .NET custom actions of an elevated installer run from a folder only administrators can write. A hung .NET custom action is stopped after 60 minutes without a session call, and no C++ exception leaves the native custom action DLL. See [security](docs/security.md).
+- **Old update feeds cannot be replayed, and updates keep their publisher.** `installo feed` writes a `sequence` and an `expires` time (one year); the updater refuses expired feeds and feeds older than one it has seen. Feeds without the fields are still accepted. With a `signing` section the new MSI must have the publisher of the installed one. **Publish your feed again at least once a year.** See [updates](docs/updates.md#old-feeds-sequence-and-expires).
 - Folder checks and steps refuse drive-relative paths such as `C:` and `C:folder`, which pointed at the current folder of the drive.
 - Merging a merge module that carries its own `_Validation` table no longer fails with error 2204.
 
