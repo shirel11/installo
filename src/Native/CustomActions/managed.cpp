@@ -777,12 +777,13 @@ UINT Schedule(MSIHANDLE h) {
         if (rc != ERROR_SUCCESS || (rc = MsiViewExecute(view, 0)) != ERROR_SUCCESS) {
             FailWin32(L"Could not read the InstalloManagedAction table", rc);
         }
+        pinned::Scheduler scheduler(h, database);
         PMSIHANDLE row;
         while ((rc = MsiViewFetch(view, &row)) == ERROR_SUCCESS) {
             const std::wstring action = internal::FetchString(row, 1);
-            Record record;
+            Record record = scheduler.NewRecord(scheduler.Removing() ? L"remove" : L"install");
             record.Set(L"Entry", internal::FetchString(row, 3));
-            record.Set(L"Data", FormatText(h, internal::FetchString(row, 4)));
+            scheduler.Add(record, L"Data", internal::FetchString(row, 4));
             record.Set(L"Payload", ToBase64(ReadBinaryStream(h, internal::FetchString(row, 2))));
             rc = MsiSetPropertyW(h, action.c_str(), EncodeData({record}).c_str());
             if (rc != ERROR_SUCCESS) {
@@ -792,6 +793,7 @@ UINT Schedule(MSIHANDLE h) {
         if (rc != ERROR_NO_MORE_ITEMS) {
             FailWin32(L"Could not read the InstalloManagedAction table", rc);
         }
+        scheduler.Finish();
         return ERROR_SUCCESS;
     } catch (const Error& e) {
         ReportError(h, e.message);
@@ -805,11 +807,13 @@ UINT RunDeferred(MSIHANDLE h) {
         if (records.size() != 1) {
             Fail(L"The .NET custom action has no data. Is the InstalloManagedSchedule action in the sequence?");
         }
-        const Record& record = records[0];
+        // As LocalSystem, a repair or removal uses the property values saved at first install, never those of the current command line.
+        const Record record = pinned::Resolve(records[0], pinned::RunsAsSystem());
         int flags = 1;
         flags |= MsiGetMode(h, MSIRUNMODE_ROLLBACK) ? 2 : 0;
         flags |= MsiGetMode(h, MSIRUNMODE_COMMIT) ? 4 : 0;
-        return Run(h, L"deferred", FromBase64(record.Require(L"Payload")), record.Require(L"Entry"), record.Get(L"Data"), flags);
+        return Run(h, L"deferred", FromBase64(record.Require(L"Payload")), record.Require(L"Entry"),
+                   pinned::EncodePairs(pinned::GetPieces(record, L"Data")), flags);
     } catch (const Error& e) {
         ReportError(h, e.message);
         return ERROR_INSTALL_FAILURE;

@@ -20,11 +20,14 @@ public sealed class Session
 {
     private readonly Stream _pipe;
     private readonly object _lock = new();
+    private readonly string _encodedData;
 
     internal Session(Stream pipe, string customActionData, int flags)
     {
         _pipe = pipe;
-        CustomActionData = customActionData;
+        // The native side encodes '%' everywhere, and ';' and '=' inside a property value (EncodePairs in pinned.cpp).
+        _encodedData = customActionData;
+        CustomActionData = Uri.UnescapeDataString(customActionData);
         IsDeferred = (flags & 1) != 0;
         IsRollback = (flags & 2) != 0;
         IsCommit = (flags & 4) != 0;
@@ -50,17 +53,18 @@ public sealed class Session
     }
 
     /// <summary>
-    /// Reads one value of <see cref="CustomActionData"/> written as <c>KEY=value</c> pairs separated by ';' (a value may not contain ';').
+    /// Reads one value of <see cref="CustomActionData"/> written as <c>KEY=value</c> pairs separated by ';'. Only the ';' and '=' written in the YAML
+    /// separate: the value of a property may contain both and stays one value. Splitting <see cref="CustomActionData"/> yourself does not have that protection.
     /// Returns null when the key is not present.
     /// </summary>
     public string? GetData(string key)
     {
-        foreach (var pair in CustomActionData.Split(';'))
+        foreach (var pair in _encodedData.Split(';'))
         {
             var at = pair.IndexOf('=');
-            if (at > 0 && string.Equals(pair[..at].Trim(), key, StringComparison.OrdinalIgnoreCase))
+            if (at > 0 && string.Equals(Uri.UnescapeDataString(pair[..at]).Trim(), key, StringComparison.OrdinalIgnoreCase))
             {
-                return pair[(at + 1)..];
+                return Uri.UnescapeDataString(pair[(at + 1)..]);
             }
         }
 

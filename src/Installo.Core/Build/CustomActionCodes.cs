@@ -72,6 +72,9 @@ public static class CustomActionCodes
     /// <summary>A deferred action changes the system without a rollback action (information).</summary>
     public const string NoRollback = "INS4363";
 
+    /// <summary>A native action that runs as LocalSystem in a repair or uninstall gets a property a user can set on the command line.</summary>
+    public const string UserValueInMaintenance = "INS4172";
+
     /// <summary>A .NET action needs the runtime, but no bundle is built, so nothing installs it.</summary>
     public const string RuntimeNotBundled = "INS4364";
 }
