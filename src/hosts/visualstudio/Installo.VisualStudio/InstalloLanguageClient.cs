@@ -128,6 +128,12 @@ namespace Installo.VisualStudio
         /// <summary>Called after the server answered <c>initialize</c>.</summary>
         public Task OnServerInitializedAsync()
         {
+            // Requests sent before 'initialize' finished are refused by the server, so the connection is shared only now.
+            if (_rpc != null)
+            {
+                InstalloServer.AttachLsp(_rpc);
+            }
+
             return Task.CompletedTask;
         }
 
@@ -143,7 +149,6 @@ namespace Installo.VisualStudio
         public Task AttachForCustomMessageAsync(JsonRpc rpc)
         {
             _rpc = rpc;
-            InstalloServer.AttachLsp(rpc);
             return Task.CompletedTask;
         }
 

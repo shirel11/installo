@@ -47,6 +47,13 @@
       <Group guid="guidInstalloCmdSet" id="ItemContextGroup" priority="0x0600">
         <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_ITEMNODE" />
       </Group>
+      <!-- Right click on the solution node and on a project node -->
+      <Group guid="guidInstalloCmdSet" id="SolutionContextGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_SOLNNODE" />
+      </Group>
+      <Group guid="guidInstalloCmdSet" id="ProjectContextGroup" priority="0x0600">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_PROJNODE" />
+      </Group>
     </Groups>
 
     <Buttons>
@@ -138,6 +145,22 @@
           <CommandName>Installo.OpenWithStudioContext</CommandName>
         </Strings>
       </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdCreateInstaller" priority="0x0100" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="SolutionContextGroup" />
+        <Strings>
+          <ButtonText>Installo: Create installer (YAML)...</ButtonText>
+          <CommandName>Installo.CreateInstaller</CommandName>
+          <LocCanonicalName>Installo.CreateInstaller</LocCanonicalName>
+        </Strings>
+      </Button>
+      <Button guid="guidInstalloCmdSet" id="cmdOpenStudioSolution" priority="0x0110" type="Button">
+        <Parent guid="guidInstalloCmdSet" id="SolutionContextGroup" />
+        <Strings>
+          <ButtonText>Installo: Open in Studio</ButtonText>
+          <CommandName>Installo.OpenStudioFromSolution</CommandName>
+          <LocCanonicalName>Installo.OpenStudioFromSolution</LocCanonicalName>
+        </Strings>
+      </Button>
     </Buttons>
 
   </Commands>
@@ -156,7 +179,15 @@
     </CommandPlacement>
     <CommandPlacement guid="guidInstalloCmdSet" id="cmdBuildCtx" priority="0x0110">
       <Parent guid="guidInstalloCmdSet" id="ItemContextGroup" />
-    </CommandPlacement>  </CommandPlacements>
+    </CommandPlacement>
+    <!-- Project node context menu: the same two commands, starting from the project file -->
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdCreateInstaller" priority="0x0100">
+      <Parent guid="guidInstalloCmdSet" id="ProjectContextGroup" />
+    </CommandPlacement>
+    <CommandPlacement guid="guidInstalloCmdSet" id="cmdOpenStudioSolution" priority="0x0110">
+      <Parent guid="guidInstalloCmdSet" id="ProjectContextGroup" />
+    </CommandPlacement>
+  </CommandPlacements>
 
   <Symbols>
     <!-- The Extensions top-level menu of Visual Studio 2022 and later (IDM_VS_MENU_EXTENSIONS in newer headers). -->
@@ -176,6 +207,8 @@
       <IDSymbol name="ToolbarGroup" value="0x1014" />
       <IDSymbol name="EditorContextGroup" value="0x1015" />
       <IDSymbol name="ItemContextGroup" value="0x1016" />
+      <IDSymbol name="SolutionContextGroup" value="0x1017" />
+      <IDSymbol name="ProjectContextGroup" value="0x1018" />
 
       <IDSymbol name="cmdBuild" value="0x0100" />
       <IDSymbol name="cmdValidate" value="0x0101" />
@@ -188,6 +221,8 @@
       <IDSymbol name="cmdRestartServer" value="0x0108" />
       <IDSymbol name="cmdBuildCtx" value="0x0109" />
       <IDSymbol name="cmdOpenStudioCtx" value="0x010A" />
+      <IDSymbol name="cmdCreateInstaller" value="0x010B" />
+      <IDSymbol name="cmdOpenStudioSolution" value="0x010C" />
     </GuidSymbol>
   </Symbols>
 

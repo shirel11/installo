@@ -167,7 +167,7 @@ function TransformsSection() {
   );
 }
 
-/** A module this one depends on or excludes: an id with its GUID suffix, and optional language and version range. */
+/** A module this one depends on or excludes: an id with its GUID suffix, an optional language, and the lowest version (a dependency) or a version range (an exclusion). */
 function ModuleRefs({ kind }: { kind: "dependencies" | "exclusions" }) {
   const t = useT();
   const path: PathSegment[] = ["module", kind];
@@ -187,8 +187,8 @@ function ModuleRefs({ kind }: { kind: "dependencies" | "exclusions" }) {
         <Grid>
           <TextField path={[...path, n, "id"]} label={t("mod.refId")} helpKey="help.module.refs.id" ltr required placeholder="Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6" />
           <NumberField path={[...path, n, "language"]} label={t("mod.language")} helpKey="help.module.refs.language" min={0} max={65535} invalidText={t("mod.languageInvalid")} />
-          <TextField path={[...path, n, "minVersion"]} label={t("mod.minVersion")} helpKey="help.module.refs.minVersion" ltr placeholder="1.0.0" />
-          <TextField path={[...path, n, "maxVersion"]} label={t("mod.maxVersion")} helpKey="help.module.refs.maxVersion" ltr />
+          <TextField path={[...path, n, kind === "dependencies" ? "version" : "minVersion"]} label={t("mod.minVersion")} helpKey="help.module.refs.minVersion" ltr placeholder="1.0.0" />
+          {kind === "exclusions" && <TextField path={[...path, n, "maxVersion"]} label={t("mod.maxVersion")} helpKey="help.module.refs.maxVersion" ltr />}
         </Grid>
       )}
     </ListSection>

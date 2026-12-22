@@ -1,5 +1,6 @@
 import { Button, makeStyles, tokens } from "@fluentui/react-components";
 import { Dismiss16Regular } from "@fluentui/react-icons";
+import { cancelBuild } from "../state/buildRunner";
 import { useStore, useStudio, useT } from "../state/context";
 import { space, typeScale } from "../theme/tokens";
 
@@ -33,6 +34,11 @@ export function BuildStatus() {
         {t("build.viewResults")}
       </Button>
       <span className={styles.spacer} />
+      {build.status === "running" && (
+        <Button size="small" disabledFocusable={build.cancelling} onClick={() => cancelBuild(store)}>
+          {build.cancelling ? t("build.cancelling") : t("build.cancel")}
+        </Button>
+      )}
       {build.status !== "running" && <Button appearance="subtle" size="small" icon={<Dismiss16Regular />} aria-label={t("shell.dismiss")} onClick={() => store.setBuild({ status: "idle" })} />}
     </div>
   );

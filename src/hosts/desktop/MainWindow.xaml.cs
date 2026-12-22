@@ -149,8 +149,8 @@ public partial class MainWindow : Window
         bool Idle() => _doc is not null && _operation is null;
         Bind(ApplicationCommands.New, () => _ = NewProjectAsync());
         Bind(ApplicationCommands.Open, () => _ = OpenDialogAsync());
-        Bind(ApplicationCommands.Save, () => SaveCurrent(), HasDoc);
-        Bind(ApplicationCommands.SaveAs, () => SaveAsCurrent(), HasDoc);
+        Bind(ApplicationCommands.Save, () => _ = SaveAsync(), HasDoc);
+        Bind(ApplicationCommands.SaveAs, () => _ = SaveAsAsync(), HasDoc);
         Bind(ApplicationCommands.Close, () => CloseDocument(), HasDoc);
         Bind(ApplicationCommands.Undo, UndoRedo(undo: true), () => _doc?.CanUndo == true);
         Bind(ApplicationCommands.Redo, UndoRedo(undo: false), () => _doc?.CanRedo == true);
@@ -389,6 +389,29 @@ public partial class MainWindow : Window
         _ = _server.DidChangeAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         UpdateTitle();
         _autoSaver.Changed();
+    }
+
+    /// <summary>The Save command: takes the last keystrokes from the page first.</summary>
+    private async Task SaveAsync()
+    {
+        StudioDocument? d = _doc;
+        await FlushWebAsync();
+        if (ReferenceEquals(d, _doc))
+        {
+            SaveCurrent();
+        }
+    }
+
+    /// <summary>The Save As command: takes the last keystrokes from the page first.</summary>
+    private async Task SaveAsAsync()
+    {
+        StudioDocument? d = _doc;
+        await FlushWebAsync();
+        if (ReferenceEquals(d, _doc))
+        {
+            SaveAsCurrent();
+            PostHostState();
+        }
     }
 
     private bool SaveCurrent()

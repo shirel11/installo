@@ -29,6 +29,8 @@ namespace Installo.VisualStudio
         private bool _started;
         private bool _disposed;
         private bool _webReady;
+        private bool _saving;
+        private DateTime _lastFailure;
 
         public StudioControl(VsDocumentBuffer buffer)
         {
@@ -36,7 +38,14 @@ namespace Installo.VisualStudio
             _services = new StudioHostServices(buffer, PostToWeb);
             _session = new StudioSession(buffer, _services);
             Loaded += (s, e) => Start();
-            GotKeyboardFocus += (s, e) => _web?.Focus();
+            // Only when the control itself gets focus: the event bubbles up from the WebView too, and focusing it again from there recurses.
+            GotKeyboardFocus += (s, e) =>
+            {
+                if (ReferenceEquals(e.NewFocus, this))
+                {
+                    _web?.Focus();
+                }
+            };
             VSColorTheme.ThemeChanged += OnThemeChanged;
             InstalloServer.Notification += OnServerNotification;
         }
@@ -110,7 +119,7 @@ namespace Installo.VisualStudio
                 core.WebMessageReceived += OnWebMessage;
                 core.NavigationStarting += OnNavigationStarting;
                 core.NewWindowRequested += OnNewWindow;
-                core.ProcessFailed += (s, e) => InstalloLog.Write("Studio: the WebView2 process failed: " + e.ProcessFailedKind);
+                core.ProcessFailed += OnProcessFailed;
                 core.WebResourceRequested += OnWebResourceRequested;
 
                 var index = Path.Combine(StudioFolder, "index.html");
@@ -136,6 +145,93 @@ namespace Installo.VisualStudio
                 InstalloLog.Write("Studio: the visual editor failed to start: " + ex);
                 ShowMessage("The Installo Studio failed to start: " + ex.Message);
             }
+        }
+
+        /// <summary>A crashed page is loaded again; it asks for <c>init</c> and shows the document, which lives in Visual Studio.</summary>
+        private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            InstalloLog.Write("Studio: the WebView2 process failed: " + e.ProcessFailedKind);
+            var browserGone = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+            if (!browserGone && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+            {
+                return; // helper processes restart on their own
+            }
+
+            _webReady = false;
+            var again = DateTime.UtcNow - _lastFailure < TimeSpan.FromSeconds(10);
+            _lastFailure = DateTime.UtcNow;
+
+            // Not inside the event: the control must not be reloaded or disposed while it raises it.
+            _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await Task.Yield();
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (_disposed)
+                {
+                    return;
+                }
+
+                if (again)
+                {
+                    ReleaseWeb();
+                    ShowMessage("The Installo Studio view keeps failing. Close this editor and open it again, or use Open With > Source Code (Text) Editor. Your document is safe.");
+                }
+                else if (browserGone)
+                {
+                    // The whole browser is gone, and this control with it: start a new one.
+                    ReleaseWeb();
+                    await InitializeAsync();
+                }
+                else
+                {
+                    _web?.CoreWebView2?.Reload();
+                }
+            });
+        }
+
+        private void ReleaseWeb()
+        {
+            Children.Clear();
+            _web?.Dispose();
+            _web = null;
+        }
+
+        /// <summary>
+        /// Runs a save command of Visual Studio after the page wrote what the user typed in the last moment. Returns false when the command must
+        /// simply run now: the page is not there, or this is the command that runs after the wait.
+        /// </summary>
+        public bool SaveAfterFlush(string dteCommand)
+        {
+            if (_saving || !_webReady || _disposed)
+            {
+                return false;
+            }
+
+            _saving = true;
+            _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                try
+                {
+                    await _session.FlushAsync(TimeSpan.FromSeconds(1));
+                    await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                    ExecuteDte(dteCommand);
+                }
+                catch (System.Runtime.InteropServices.COMException ex)
+                {
+                    InstalloLog.Write("Studio: " + dteCommand + " failed: " + ex.Message);
+                }
+                finally
+                {
+                    _saving = false;
+                }
+            });
+            return true;
+        }
+
+        private static void ExecuteDte(string command)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            (Package.GetGlobalService(typeof(EnvDTE.DTE)) as EnvDTE.DTE)?.ExecuteCommand(command);
         }
 
         private void ShowMessage(string text)
@@ -243,8 +339,11 @@ namespace Installo.VisualStudio
                     _buffer.Redo();
                     break;
                 case "save":
-                    ThreadHelper.ThrowIfNotOnUIThread();
-                    (Package.GetGlobalService(typeof(EnvDTE.DTE)) as EnvDTE.DTE)?.ExecuteCommand("File.SaveSelectedItems");
+                    if (!SaveAfterFlush("File.SaveSelectedItems") && !_saving)
+                    {
+                        ExecuteDte("File.SaveSelectedItems");
+                    }
+
                     break;
             }
         }

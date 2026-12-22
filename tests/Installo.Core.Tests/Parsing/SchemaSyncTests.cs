@@ -17,8 +17,15 @@ public sealed partial class SchemaSyncTests
 
     private static Probe P(string schema, params string[] yaml) => new(schema.Split(';'), yaml);
 
-    /// <summary>Keys the parser knows only to reject them with a better message (secrets never go into the YAML).</summary>
-    private static readonly string[] RejectedByDesign = ["$defs/certificate:password", "$defs/certificate:pfxPassword", "$defs/signing:pfxPassword"];
+    /// <summary>
+    /// Keys the parser knows only to reject them with a better message: secrets never go into the YAML, the appearance of a field
+    /// block goes inside the field map, and an action block has none (docs/ui-blocks.md).
+    /// </summary>
+    private static readonly string[] RejectedByDesign =
+    [
+        "$defs/certificate:password", "$defs/certificate:pfxPassword", "$defs/signing:pfxPassword",
+        "$defs/block/oneOf/1:appearance", "$defs/block/oneOf/4:appearance",
+    ];
 
     private static readonly Probe[] Probes =
     [
@@ -157,18 +164,6 @@ public sealed partial class SchemaSyncTests
         P("$defs/updates", "updates: { zzz: 1 }"),
     ];
 
-    /// <summary>
-    /// Real differences between parser and schema that this test found. They are excluded here and asserted by the skipped
-    /// tests below, so a new difference still fails.
-    /// </summary>
-    private static readonly Dictionary<string, string[]> KnownDifferences = new(StringComparer.Ordinal)
-    {
-        ["properties/module/properties/dependencies/items"] = ["version", "minVersion", "maxVersion"],
-        ["properties/transforms/items/properties/registry/properties/remove/items"] = ["value"],
-        ["$defs/block/oneOf/1"] = ["appearance"],
-        ["$defs/block/oneOf/4"] = ["appearance"],
-    };
-
     /// <summary>Top level sections that the parser expands and removes before it reads the root mapping.</summary>
     private static readonly string[] ReadBeforeTheRoot = ["variables", "profiles"];
 
@@ -193,11 +188,7 @@ public sealed partial class SchemaSyncTests
             var name = string.Join(';', probe.Schema);
             var (parser, _) = ParserKeys(probe, problems);
             var schema = SchemaKeys(probe);
-            var known = KnownDifferences.GetValueOrDefault(name, []);
-            if (name.Length == 0)
-            {
-                known = [.. known, .. ReadBeforeTheRoot];
-            }
+            var known = name.Length == 0 ? ReadBeforeTheRoot : [];
             var missingInSchema = parser.Except(schema).Where(k => !RejectedByDesign.Contains($"{name}:{k}") && !known.Contains(k)).Order().ToList();
             var missingInParser = schema.Except(parser).Where(k => k != "$schema" && !known.Contains(k)).Order().ToList();
             if (parser.Count > 0 && (missingInSchema.Count > 0 || missingInParser.Count > 0))
@@ -266,17 +257,19 @@ public sealed partial class SchemaSyncTests
         Assert.Equal(SchemaKeys(P("$defs/pageButton/oneOf/1/properties/action")).Order(), keys.Order());
     }
 
-    [Fact(Skip = "schema/installo.schema.json:207 module.dependencies has minVersion/maxVersion, the parser accepts only 'version' (ProjectParser.Module.cs:94)")]
+    [Fact]
     public void ModuleDependencyKeysMatch() => AssertSame("properties/module/properties/dependencies/items");
 
-    [Fact(Skip = "schema/installo.schema.json:242 allows 'value' in transforms[].registry.remove, the parser rejects it (ProjectParser.PatchTransforms.cs:175)")]
+    [Fact]
     public void TransformRegistryRemoveKeysMatch() => AssertSame("properties/transforms/items/properties/registry/properties/remove/items");
 
-    [Fact(Skip = "schema/installo.schema.json:460 rejects 'appearance' on a field block, the parser accepts it (ProjectParser.Blocks.cs:224)")]
-    public void FieldBlockKeysMatch() => AssertSame("$defs/block/oneOf/1");
-
-    [Fact(Skip = "schema/installo.schema.json:485 rejects 'appearance' on an action block, the parser accepts it (ProjectParser.Blocks.cs:247)")]
-    public void ActionBlockKeysMatch() => AssertSame("$defs/block/oneOf/4");
+    [Theory]
+    [InlineData("{ field: { id: F, label: l }, appearance: { color: accent } }")]
+    [InlineData("{ action: { label: a, run: test-http }, appearance: { color: accent } }")]
+    public void AppearanceNextToAFieldOrActionIsRejectedLikeInTheSchema(string block)
+    {
+        Assert.Contains(Parse(Block(block)).Diagnostics, d => d.Code == AppearanceParseCodes.InapplicableKey);
+    }
 
     private static void AssertSame(string schema)
     {

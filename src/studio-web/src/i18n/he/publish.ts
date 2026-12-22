@@ -42,6 +42,8 @@ export const hePublish: Partial<Record<StringKey, string>> = {
   "res.validate": "אימות",
   "res.testButton": "בדיקה ב-Windows Sandbox",
   "res.testRunning": "בודק...",
+  "res.testCancel": "ביטול הבדיקה",
+  "res.testCancelled": "הבדיקה ב-Sandbox בוטלה. אם החלון של Windows Sandbox עדיין פתוח, סגרו אותו.",
   "res.testStarting": "מפעיל את Windows Sandbox...",
   "res.testNote": "מתקין, מתקן ומסיר את ה-MSI האחרון שנבנה בתוך Windows Sandbox, עותק חד פעמי של Windows, ואז מציג מה נשאר אחרי ההסרה. שום דבר לא משתנה במחשב הזה. דורש ש-Windows Sandbox יהיה מופעל ו-MSI שנבנה קודם.",
   "res.needServer": "הפעולה דורשת את שרת Installo, והמארח הזה אינו מספק אותו.",

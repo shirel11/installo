@@ -153,8 +153,7 @@ No other keys are allowed.
 |---|---|---|---|---|---|
 | `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
 | `language` | integer | no | - | - |  |
-| `minVersion` | string | no | - | - |  |
-| `maxVersion` | string | no | - | - |  |
+| `version` | string | no | - | - | Lowest version of the module that is accepted, for example 1.0. Any version when omitted. |
 
 No other keys are allowed.
 
@@ -230,7 +229,6 @@ No other keys are allowed.
 | `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
 | `key` | string | yes | - | - |  |
 | `name` | string | no | - | - |  |
-| `value` | string or integer | no | - | - |  |
 
 No other keys are allowed.
 

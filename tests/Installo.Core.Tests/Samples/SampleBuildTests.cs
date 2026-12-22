@@ -29,13 +29,9 @@ public sealed class SampleBuildTests(ITestOutputHelper output)
         ["instrumentation/app/Provider.dll"] = "resource DLL made by build-resources.ps1 (needs mc.exe, rc.exe, link.exe)",
     };
 
-    /// <summary>Samples that are broken in the repository. They are built by the skipped test below, not here.</summary>
-    private static readonly Dictionary<string, string> Broken = new(StringComparer.Ordinal)
-    {
-        ["transforms/installo.yaml"] = "files.disable names bin\\helper.txt, which the sample does not install (INS6152)",
-    };
-
+    /// <summary>Takes minutes with ICE. Leave it out with <c>--filter Category!=Slow</c>.</summary>
     [Fact]
+    [Trait("Category", "Slow")]
     public void EverySampleBuildsAndPassesIce()
     {
         using var samples = new SampleSet();
@@ -52,10 +48,10 @@ public sealed class SampleBuildTests(ITestOutputHelper output)
         // Companion projects (deeper folders) first, their parent refers to the MSI.
         var all = SampleSet.Discover().OrderByDescending(r => r.Count(c => c == '/')).ThenBy(r => r, StringComparer.Ordinal).ToList();
         Assert.NotEmpty(all);
-        Assert.Empty(Broken.Keys.Union(OutputNames.Keys).Except(all));
+        Assert.Empty(OutputNames.Keys.Except(all));
 
         var failures = new List<string>();
-        foreach (var relative in all.Where(r => !Broken.ContainsKey(r)))
+        foreach (var relative in all)
         {
             var time = Stopwatch.StartNew();
             var result = Build(samples, relative, ice);
@@ -69,7 +65,7 @@ public sealed class SampleBuildTests(ITestOutputHelper output)
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }
 
-    [Fact(Skip = "samples/transforms/installo.yaml:31 disables 'bin\\helper.txt', which is not in the MSI (INS6152)")]
+    [Fact]
     public void TransformsSampleBuilds()
     {
         using var samples = new SampleSet();

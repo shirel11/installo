@@ -15,6 +15,12 @@ internal sealed record ApplyEditsMessage(int Version, IReadOnlyList<TextEdit> Ed
 /// <summary>Forward a request to <c>installo serve</c>. <see cref="Id"/> is a cloned JSON number or string.</summary>
 internal sealed record RpcMessage(JsonElement Id, string Method, JsonElement? Params) : WebMessage;
 
+/// <summary>Cancel a running <see cref="RpcMessage"/> with this id.</summary>
+internal sealed record CancelRpcMessage(JsonElement Id) : WebMessage;
+
+/// <summary>The answer to a <c>flush</c>: everything the user typed is in the document.</summary>
+internal sealed record FlushedMessage(JsonElement Id) : WebMessage;
+
 /// <summary>Open a file relative to the YAML folder.</summary>
 internal sealed record OpenFileMessage(string Path) : WebMessage;
 

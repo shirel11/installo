@@ -31,6 +31,8 @@ namespace Installo.VisualStudio
         public const int RestartServer = 0x0108;
         public const int BuildContext = 0x0109;
         public const int OpenStudioContext = 0x010A;
+        public const int CreateInstaller = 0x010B;
+        public const int OpenStudioFromSolution = 0x010C;
     }
 
     /// <summary>The content type of installo YAML files (a child of the LSP "code remote" type, so the language client attaches).</summary>

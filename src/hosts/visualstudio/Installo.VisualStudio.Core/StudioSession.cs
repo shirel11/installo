@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
@@ -11,14 +12,18 @@ namespace Installo.VisualStudio.Core
     public sealed class RpcException : Exception
     {
         /// <summary>Creates the exception.</summary>
-        public RpcException(int code, string message)
+        public RpcException(int code, string message, JToken? errorData = null)
             : base(message)
         {
             Code = code;
+            ErrorData = errorData;
         }
 
         /// <summary>The JSON-RPC error code.</summary>
         public int Code { get; }
+
+        /// <summary>The <c>error.data</c> of the answer, or null when the server sent none.</summary>
+        public JToken? ErrorData { get; }
     }
 
     /// <summary>What the Studio session needs from Visual Studio. Everything here is faked in the unit tests.</summary>
@@ -27,8 +32,11 @@ namespace Installo.VisualStudio.Core
         /// <summary>Posts a message to the web UI. May be called from any thread.</summary>
         void Post(JObject message);
 
-        /// <summary>Sends a request to <c>installo serve</c>. Throws <see cref="RpcException"/> on a JSON-RPC error (-32601 when there is no server).</summary>
-        Task<JToken?> RequestAsync(string method, JToken parameters);
+        /// <summary>
+        /// Sends a request to <c>installo serve</c>. Throws <see cref="RpcException"/> on a JSON-RPC error (-32601 when there is no server) and
+        /// <see cref="OperationCanceledException"/> when <paramref name="cancellationToken"/> cancelled it.
+        /// </summary>
+        Task<JToken?> RequestAsync(string method, JToken parameters, CancellationToken cancellationToken);
 
         /// <summary>Writes a line to the Installo output pane.</summary>
         void Log(string line);
@@ -36,8 +44,8 @@ namespace Installo.VisualStudio.Core
         /// <summary>Opens a file or reveals a folder in the IDE. Returns false when it does not exist.</summary>
         Task<bool> OpenPathAsync(string fullPath);
 
-        /// <summary>Shows a native picker. Returns the full paths chosen (empty when cancelled).</summary>
-        Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder);
+        /// <summary>Shows a native picker, for files limited to the extensions in <paramref name="accept"/> (empty: all files). Returns the full paths chosen (empty when cancelled).</summary>
+        Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder, IReadOnlyList<string> accept);
 
         /// <summary>Shows the text editor of the document at an offset.</summary>
         void RevealText(int offset);
@@ -58,8 +66,24 @@ namespace Installo.VisualStudio.Core
     /// </summary>
     public sealed class StudioSession : IDisposable
     {
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> StartRequests =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Asks the next Studio editor opened on <paramref name="documentUri"/> to start the onboarding wizard on
+        /// <paramref name="project"/> (a solution or project file, relative to the YAML folder). Used once, then forgotten.
+        /// </summary>
+        public static void RequestStart(string documentUri, string project)
+        {
+            StartRequests[documentUri] = project;
+        }
+
         private readonly IDocumentBuffer _buffer;
         private readonly IStudioHostServices _host;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _requests =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>();
+        private TaskCompletionSource<bool>? _flushed;
+        private int _flushId;
         private bool _disposed;
 
         /// <summary>Creates a session and starts listening to buffer changes.</summary>
@@ -68,6 +92,18 @@ namespace Installo.VisualStudio.Core
             _buffer = buffer;
             _host = host;
             _buffer.Changed += OnBufferChanged;
+        }
+
+        /// <summary>
+        /// Asks the web UI to write what the user typed in the last moment (its fields write after a short pause) and waits for it, at most
+        /// <paramref name="timeout"/>: a page that does not answer must not block a save.
+        /// </summary>
+        public async Task FlushAsync(TimeSpan timeout)
+        {
+            var flushed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _flushed = flushed;
+            _host.Post(new JObject { ["type"] = "flush", ["id"] = ++_flushId });
+            await Task.WhenAny(flushed.Task, Task.Delay(timeout)).ConfigureAwait(false);
         }
 
         /// <summary>Handles one raw message from the web UI. Never throws.</summary>
@@ -98,6 +134,20 @@ namespace Installo.VisualStudio.Core
                         break;
                     case WebMessageType.Rpc:
                         await OnRpcAsync(msg).ConfigureAwait(false);
+                        break;
+                    case WebMessageType.CancelRpc:
+                        if (_requests.TryGetValue(KeyOf(msg.Id), out var running))
+                        {
+                            running.Cancel();
+                        }
+
+                        break;
+                    case WebMessageType.Flushed:
+                        if (KeyOf(msg.Id) == KeyOf(_flushId))
+                        {
+                            _flushed?.TrySetResult(true);
+                        }
+
                         break;
                     case WebMessageType.OpenFile:
                         await OnOpenFileAsync(msg.Path).ConfigureAwait(false);
@@ -182,7 +232,7 @@ namespace Installo.VisualStudio.Core
 
         private void OnReady()
         {
-            _host.Post(new JObject
+            var init = new JObject
             {
                 ["type"] = "init",
                 ["text"] = _buffer.Text,
@@ -191,7 +241,13 @@ namespace Installo.VisualStudio.Core
                 ["theme"] = _host.CurrentTheme().ToJson(),
                 ["locale"] = _host.Locale,
                 ["readOnly"] = _buffer.IsReadOnly,
-            });
+            };
+            if (StartRequests.TryRemove(_buffer.Uri, out var startProject))
+            {
+                init["startProject"] = startProject;
+            }
+
+            _host.Post(init);
 
             var known = _host.KnownDiagnostics(_buffer.Uri);
             if (known != null && known.Count > 0)
@@ -219,8 +275,11 @@ namespace Installo.VisualStudio.Core
                 SendText();
             }
 
-            // On success the buffer's Changed event answers with textChanged.
+            // On success the buffer's Changed event already sent textChanged.
+            _host.Post(new JObject { ["type"] = "editsResult", ["version"] = msg.Version, ["applied"] = result == EditResult.Applied });
         }
+
+        private static string KeyOf(JToken? id) => (id ?? JValue.CreateNull()).ToString(Newtonsoft.Json.Formatting.None);
 
         private async Task OnRpcAsync(WebMessage msg)
         {
@@ -233,31 +292,44 @@ namespace Installo.VisualStudio.Core
             }
 
             JObject reply;
+            var key = KeyOf(msg.Id);
+            var cancel = new CancellationTokenSource();
+            _requests[key] = cancel;
             try
             {
-                var result = await _host.RequestAsync(msg.Method, parameters).ConfigureAwait(false);
+                var result = await _host.RequestAsync(msg.Method, parameters, cancel.Token).ConfigureAwait(false);
                 reply = new JObject { ["type"] = "rpcResult", ["id"] = msg.Id, ["result"] = result ?? JValue.CreateNull() };
             }
             catch (RpcException ex)
             {
-                reply = ErrorReply(msg.Id, ex.Code, ex.Message);
+                reply = ErrorReply(msg.Id, ex.Code, ex.Message, ex.ErrorData);
+            }
+            catch (OperationCanceledException)
+            {
+                reply = ErrorReply(msg.Id, Protocol.RequestCancelled, "The request was cancelled.");
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException))
             {
                 reply = ErrorReply(msg.Id, Protocol.MethodNotFound, ex.Message);
             }
+            finally
+            {
+                // A reloaded page counts its ids from 1 again: remove only our own entry. Not disposed: a late cancel must not throw.
+                ((ICollection<KeyValuePair<string, CancellationTokenSource>>)_requests).Remove(new KeyValuePair<string, CancellationTokenSource>(key, cancel));
+            }
 
             _host.Post(reply);
         }
 
-        private static JObject ErrorReply(JToken? id, int code, string message)
+        private static JObject ErrorReply(JToken? id, int code, string message, JToken? data = null)
         {
-            return new JObject
+            var error = new JObject { ["code"] = code, ["message"] = message };
+            if (data != null)
             {
-                ["type"] = "rpcResult",
-                ["id"] = id,
-                ["error"] = new JObject { ["code"] = code, ["message"] = message },
-            };
+                error["data"] = data;
+            }
+
+            return new JObject { ["type"] = "rpcResult", ["id"] = id, ["error"] = error };
         }
 
         private string FolderOfDocument()
@@ -287,7 +359,7 @@ namespace Installo.VisualStudio.Core
         private async Task OnPickFilesAsync(WebMessage msg)
         {
             var baseFolder = FolderOfDocument();
-            var picked = await _host.PickAsync(msg.Kind, msg.Multiple, baseFolder).ConfigureAwait(false);
+            var picked = await _host.PickAsync(msg.Kind, msg.Multiple, baseFolder, msg.Accept).ConfigureAwait(false);
             var result = new JArray(picked.Select(p => (object)PathUtil.RelativeTo(baseFolder, p)));
             _host.Post(new JObject { ["type"] = "rpcResult", ["id"] = msg.Id, ["result"] = result });
         }

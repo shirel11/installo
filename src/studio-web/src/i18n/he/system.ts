@@ -132,7 +132,7 @@ export const heSystem: Partial<Record<StringKey, string>> = {
   "scripts.condition": "תנאי נוסף",
   "scripts.feature": "רכיב",
   "help.scripts.run": "קובץ מותקן, יחסית לתיקיית ההתקנה: קובץ ‎.ps1‎ (PowerShell), ‎.exe‎ או ‎.cmd‎ / ‎.bat‎. הוא חייב להיות אחד מהקבצים שההתקנה מעתיקה.",
-  "help.scripts.arguments": "ארגומנטים לשורת הפקודה. אפשר להשתמש ב-[PROPERTY]. כל שורת הפקודה עד 255 תווים.",
+  "help.scripts.arguments": "ארגומנטים לשורת הפקודה. אפשר להשתמש ב-[PROPERTY]. המגבלה של 255 תווים לכל שורת הפקודה חלה רק כשהסקריפט רץ בשם המשתמש המתקין.",
   "help.scripts.when": "התקנה כברירת מחדל. שדרוג רץ רק כשההתקנה מחליפה גרסה ישנה. סקריפטי הסרה לא רצים כששדרוג מסיר את הגרסה הישנה, אלא אם האפשרות לכך פעילה.",
   "help.scripts.ignoreExitCode": "הפעילו כשקוד יציאה שונה מאפס אינו סיבה לבטל את ההתקנה.",
   "help.scripts.impersonate": "כברירת מחדל הסקריפט רץ כ-LocalSystem. הפעילו כדי להריץ אותו כמי שמריץ את ההתקנה.",

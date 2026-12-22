@@ -10,7 +10,7 @@ internal static class HostMessages
     /// <summary>JSON-RPC error code answered when no language server is available.</summary>
     public const int MethodNotFound = -32601;
 
-    /// <summary>The <c>init</c> message, sent once after <c>ready</c>.</summary>
+    /// <summary>The <c>init</c> message, sent after <c>ready</c>, and again when Save As gave the document another uri.</summary>
     public static string Init(string text, int version, string uri, ThemeMessage theme, string locale, bool readOnly) =>
         new JsonObject
         {
@@ -27,6 +27,9 @@ internal static class HostMessages
     public static string TextChanged(string text, int version) =>
         new JsonObject { ["type"] = "textChanged", ["text"] = text, ["version"] = version }.ToJsonString();
 
+    /// <summary>Asks the web UI to write what the user typed in the last moment; it answers with <c>flushed</c> and the same id.</summary>
+    public static string Flush(int id) => new JsonObject { ["type"] = "flush", ["id"] = id }.ToJsonString();
+
     /// <summary>The system theme changed.</summary>
     public static string Theme(ThemeMessage theme) =>
         new JsonObject { ["type"] = "theme", ["theme"] = ThemeNode(theme) }.ToJsonString();
@@ -35,14 +38,17 @@ internal static class HostMessages
     public static string RpcResult(JsonElement id, JsonNode? result) =>
         new JsonObject { ["type"] = "rpcResult", ["id"] = JsonNode.Parse(id.GetRawText()), ["result"] = result }.ToJsonString();
 
-    /// <summary>A failed answer to an <c>rpc</c> message.</summary>
-    public static string RpcError(JsonElement id, int code, string message) =>
-        new JsonObject
+    /// <summary>A failed answer to an <c>rpc</c> message. <paramref name="data"/> is the server's <c>error.data</c>, left out when there is none.</summary>
+    public static string RpcError(JsonElement id, int code, string message, JsonElement? data = null)
+    {
+        var error = new JsonObject { ["code"] = code, ["message"] = message };
+        if (data is { } d)
         {
-            ["type"] = "rpcResult",
-            ["id"] = JsonNode.Parse(id.GetRawText()),
-            ["error"] = new JsonObject { ["code"] = code, ["message"] = message },
-        }.ToJsonString();
+            error["data"] = JsonNode.Parse(d.GetRawText());
+        }
+
+        return new JsonObject { ["type"] = "rpcResult", ["id"] = JsonNode.Parse(id.GetRawText()), ["error"] = error }.ToJsonString();
+    }
 
     /// <summary>A server notification, for example <c>textDocument/publishDiagnostics</c> or <c>installo/progress</c>.</summary>
     public static string Notification(string method, JsonElement? parameters) =>

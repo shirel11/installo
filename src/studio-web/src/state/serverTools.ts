@@ -51,6 +51,8 @@ export interface QuickFix {
   code?: string;
   title: string;
   diagnostic?: ServerDiagnostic;
+  /** The text the fix was computed for. Its positions mean nothing in any other text. */
+  forText?: string;
   edits: Array<{ range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }>;
 }
 
@@ -61,8 +63,8 @@ export function loadQuickFixes(store: StudioStore): Promise<QuickFix[]> {
   const s = store.getState();
   const hit = fixCache.get(store);
   if (hit && hit.key === s.hostDiagnostics && hit.version === s.version) return hit.promise;
-  const promise = store.client.rpc<{ fixes?: QuickFix[] }>("installo/quickFixes", s.uri ? { uri: s.uri } : { text: s.text }).then(
-    (r) => (Array.isArray(r?.fixes) ? r.fixes : []),
+  const promise = store.client.rpc<{ fixes?: QuickFix[] }>("installo/quickFixes", { ...(s.uri ? { uri: s.uri } : {}), text: s.text }).then(
+    (r) => (Array.isArray(r?.fixes) ? r.fixes.map((f) => ({ ...f, forText: s.text })) : []),
     () => [] as QuickFix[],
   );
   fixCache.set(store, { key: s.hostDiagnostics, version: s.version, promise });
@@ -98,11 +100,11 @@ const lineOfOffset = (text: string, offset: number): number => {
   return line;
 };
 
-/** The fixes that belong to a problem: same code, and the same line when both know it. */
+/** The fixes that belong to a problem: computed for this text, same code, and the same line when both know it. */
 export function fixesFor(fixes: readonly QuickFix[], p: Problem, text: string): QuickFix[] {
   if (!p.code) return [];
   return fixes.filter((f) => {
-    if (f.code !== p.code) return false;
+    if (f.code !== p.code || (f.forText !== undefined && f.forText !== text)) return false;
     const line = f.diagnostic?.range?.start.line ?? (f.diagnostic?.line !== undefined ? f.diagnostic.line - 1 : undefined);
     if (line === undefined || p.offset === undefined) return true;
     return line === lineOfOffset(text, p.offset);
@@ -111,13 +113,17 @@ export function fixesFor(fixes: readonly QuickFix[], p: Problem, text: string): 
 
 /** Applies the edits of a fix to the document through the edit queue (so it is one undo step in the host). */
 export function applyQuickFix(store: StudioStore, fix: QuickFix): void {
-  store.edit((d) =>
-    fix.edits.map((e): TextEdit => {
+  store.edit((d) => {
+    if (fix.forText !== undefined && fix.forText !== d.text) {
+      store.notify("info", store.translate("fix.outdated"));
+      return [];
+    }
+    return fix.edits.map((e): TextEdit => {
       const start = offsetAt(d.text, e.range.start.line, e.range.start.character);
       const end = offsetAt(d.text, e.range.end.line, e.range.end.character);
       return { offset: start, length: Math.max(0, end - start), text: e.newText };
-    }),
-  );
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------------------------- suggestions

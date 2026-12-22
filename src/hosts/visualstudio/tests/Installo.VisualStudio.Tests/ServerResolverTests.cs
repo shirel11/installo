@@ -28,6 +28,22 @@ namespace Installo.VisualStudio.Tests
         }
 
         [Fact]
+        public void KnownInstallUsedAfterPathBeforeRepo()
+        {
+            var known = ServerResolver.KnownInstallPaths(@"C:\Users\me", @"C:\Program Files");
+            var studioCli = @"C:\Program Files\Installo\Installo Studio\cli\installo.exe";
+            Assert.Contains(@"C:\Users\me\.dotnet\tools\installo.exe", known);
+            Assert.Contains(studioCli, known);
+
+            var repoDll = Path.Combine(@"D:\repo", ServerResolver.RepoDllRelative);
+            var cmd = With(studioCli, repoDll).Resolve(null, @"C:\bin", new[] { @"D:\repo" }, known);
+            Assert.Equal(ServerSource.Installed, cmd!.Source);
+            Assert.Equal(studioCli, cmd.Command);
+
+            Assert.Equal(ServerSource.Path, With(studioCli, @"C:\bin\installo.exe").Resolve(null, @"C:\bin", NoRoots, known)!.Source);
+        }
+
+        [Fact]
         public void SettingToMissingFileDoesNotFallBack()
         {
             var r = With(@"C:\bin\installo.exe");

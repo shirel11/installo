@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient, ResponseError, State, type Diagnostic as LspDiagnostic, type ServerOptions } from "vscode-languageclient/node";
 import { methodNotFound, serverProtocolVersion } from "./protocol";
-import { resolveServer, type ServerCommand } from "./serverPath";
+import { developerVariable, repoSearchRoots, resolveServer, type ServerCommand } from "./serverPath";
 
 /** Payload of the `installo/progress` notification. */
 export interface ProgressParams {
@@ -49,10 +49,10 @@ export class ServerHub implements vscode.Disposable {
     return this.lastDiagnostics.get(uri) ?? [];
   }
 
-  /** Resolves the server command from the setting, PATH or the repository build. */
+  /** Resolves the server command from the setting, PATH or a repository build (above the workspace only with INSTALLO_DEV_SERVER=1). */
   resolve(): ServerCommand | undefined {
     const setting = vscode.workspace.getConfiguration("installo").get<string>("serverPath", "");
-    const roots = [...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath), this.extensionPath];
+    const roots = repoSearchRoots(this.extensionPath, (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath), process.env[developerVariable]);
     return resolveServer({
       setting,
       pathVar: process.env.PATH ?? process.env.Path ?? "",

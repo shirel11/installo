@@ -36,8 +36,10 @@ export interface HostState {
 }
 
 export type HostToWeb =
-  | { type: "init"; text: string; version: number; uri: string; theme: HostTheme; locale: Locale; readOnly: boolean }
+  | { type: "init"; text: string; version: number; uri: string; theme: HostTheme; locale: Locale; readOnly: boolean; startProject?: string }
   | { type: "textChanged"; text: string; version: number }
+  | { type: "editsResult"; version: number; applied: boolean }
+  | { type: "flush"; id: number | string }
   | { type: "theme"; theme: HostTheme }
   | { type: "rpcResult"; id: number | string; result?: unknown; error?: RpcError }
   | { type: "notification"; method: string; params: unknown };
@@ -46,6 +48,8 @@ export type WebToHost =
   | { type: "ready" }
   | { type: "applyEdits"; version: number; edits: TextEdit[] }
   | { type: "rpc"; id: number | string; method: string; params?: unknown }
+  | { type: "cancelRpc"; id: number | string }
+  | { type: "flushed"; id: number | string }
   | { type: "openFile"; path: string }
   | { type: "pickFiles"; id: number | string; kind: "file" | "folder"; multiple: boolean; accept?: string[] }
   | { type: "revealText"; offset: number }
@@ -54,6 +58,9 @@ export type WebToHost =
 
 /** JSON-RPC "method not found": the host has no language server. */
 export const METHOD_NOT_FOUND = -32601;
+
+/** JSON-RPC "request cancelled": the answer to a request the user cancelled. */
+export const REQUEST_CANCELLED = -32800;
 
 /** A low-level channel to the host (a webview, WebView2 or the in-browser dev host). */
 export interface HostTransport {

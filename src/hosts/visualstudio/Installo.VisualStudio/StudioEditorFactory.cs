@@ -75,6 +75,30 @@ namespace Installo.VisualStudio
             pguidCmdUI = PackageGuids.EditorFactoryGuid;
             pgrfCDW = 0;
 
+            try
+            {
+                var hr = Create(grfCreateDoc, pszMkDocument, punkDocDataExisting, out ppunkDocView, out ppunkDocData, out pbstrEditorCaption);
+                if (ErrorHandler.Failed(hr))
+                {
+                    InstalloLog.Write("Studio editor refused " + pszMkDocument + ": 0x" + hr.ToString("X8") + " (flags 0x" + grfCreateDoc.ToString("X") + ", existing doc data " + (punkDocDataExisting != IntPtr.Zero) + ")");
+                }
+
+                return hr;
+            }
+            catch (Exception ex)
+            {
+                InstalloLog.Write("Studio editor failed for " + pszMkDocument + ": " + ex);
+                return VSConstants.E_FAIL;
+            }
+        }
+
+        private int Create(uint grfCreateDoc, string pszMkDocument, IntPtr punkDocDataExisting, out IntPtr ppunkDocView, out IntPtr ppunkDocData, out string pbstrEditorCaption)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            ppunkDocView = IntPtr.Zero;
+            ppunkDocData = IntPtr.Zero;
+            pbstrEditorCaption = string.Empty;
+
             if ((grfCreateDoc & (VSConstants.CEF_OPENFILE | VSConstants.CEF_SILENT)) == 0)
             {
                 return VSConstants.E_INVALIDARG;
@@ -89,6 +113,7 @@ namespace Installo.VisualStudio
             var model = ServiceProvider.GlobalProvider.GetService(typeof(SComponentModel)) as IComponentModel;
             if (model == null || _site == null)
             {
+                InstalloLog.Write("Studio editor: " + (model == null ? "no component model" : "the editor factory has no site"));
                 return VSConstants.E_UNEXPECTED;
             }
 
@@ -111,17 +136,24 @@ namespace Installo.VisualStudio
             {
                 // The visual editor is opened first: create the standard text buffer (the shell loads the file into it).
                 // It gets the installo content type, so the language client attaches to it as well.
-                textBuffer = adapters.CreateVsTextBufferAdapter(_site, registry.GetContentType(InstalloContentType.Name));
+                var contentType = registry.GetContentType(InstalloContentType.Name);
+                if (contentType == null)
+                {
+                    InstalloLog.Write("Studio editor: the " + InstalloContentType.Name + " content type is not registered (stale MEF cache? run devenv /updateconfiguration).");
+                    return VSConstants.E_UNEXPECTED;
+                }
+
+                textBuffer = adapters.CreateVsTextBufferAdapter(_site, contentType);
+
             }
 
-            var itextBuffer = adapters.GetDocumentBuffer(textBuffer);
-            if (itextBuffer == null)
+            // A new buffer has no ITextBuffer until the shell has loaded the file into it, so the pane wraps it once it is there.
+            var docData = textBuffer;
+            var pane = new StudioEditorPane(docData, () =>
             {
-                return VSConstants.VS_E_INCOMPATIBLEDOCDATA;
-            }
-
-            var shared = new VsDocumentBuffer(itextBuffer, documents, undo);
-            var pane = new StudioEditorPane(shared);
+                var itextBuffer = adapters.GetDocumentBuffer(docData);
+                return itextBuffer == null ? null : new VsDocumentBuffer(itextBuffer, documents, undo);
+            });
             ppunkDocView = Marshal.GetIUnknownForObject(pane);
             ppunkDocData = Marshal.GetIUnknownForObject(textBuffer);
             pbstrEditorCaption = " [Studio]";
