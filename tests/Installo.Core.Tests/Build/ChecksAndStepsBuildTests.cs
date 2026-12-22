@@ -6,6 +6,8 @@ using Installo.Core.Model;
 namespace Installo.Core.Tests.Build;
 
 /// <summary>The <c>checks</c> and <c>steps</c> sections in the built package: tables, actions, sequence, safety diagnostics and untouched old projects.</summary>
+// Alone: some tests open an installer session, and a process can have only one at a time.
+[Collection(ProcessEnvironmentCollection.Name)]
 public sealed class ChecksAndStepsBuildTests : BuildTestBase
 {
     private static StepSpec Copy() => new("toolkit", StepKind.Copy, "[TOOLKIT_PATH]") { To = "[INSTALLDIR]", On = [StepPhase.Install, StepPhase.Upgrade], Status = "Copying the Toolkit" };
@@ -56,6 +58,109 @@ public sealed class ChecksAndStepsBuildTests : BuildTestBase
         Assert.Equal("6591", sequence["InstalloStepEndSchedule"]);
         // the stage without a step still has its actions: the uninstall of a stage-0 record needs them
         Assert.True(sequence.ContainsKey("InstalloStepBeforeSchedule"));
+    }
+
+    /// <summary>Opens the package in a real session (MsiOpenPackage, nothing is installed) with an install folder ordinary users can write to.</summary>
+    private MsiSession OpenSession(params StepSpec[] steps)
+    {
+        var session = MsiSession.Open(BuildOk(NewProject(p => p with { Steps = steps })).OutputPath!);
+        session.SetProperty("ALLUSERS", "1");
+        session.SetProperty("INSTALLDIR", Path.Combine(Root, "new") + "\\");
+        return session;
+    }
+
+    [NativeCaFact]
+    public void A_run_step_in_a_user_writable_folder_stops_before_the_old_version_is_removed()
+    {
+        var run = new StepSpec("go", StepKind.Run, "Tool.exe") { On = [StepPhase.Install, StepPhase.Upgrade] };
+        var msi = BuildOk(NewProject(p => p with { Steps = [run] })).OutputPath!;
+        var sequence = Query(msi, "SELECT `Action`, `Sequence` FROM `InstallExecuteSequence`", 2).ToDictionary(r => r[0]!, r => int.Parse(r[1]!));
+        Assert.InRange(sequence["InstalloStepCheck"], sequence["InstallValidate"] + 1, sequence["RemoveExistingProducts"] - 1);
+
+        using (var session = OpenSession(run))
+        {
+            session.Expect(1603, "InstalloStepCheck");
+        }
+
+        using (var session = OpenSession(run))
+        {
+            session.SetProperty("INSTALLDIR", @"C:\Program Files\Installo no such folder\");
+            session.Expect(0, "InstalloStepCheck");
+            Assert.Equal("", session.GetProperty("InstalloStepAfterExec"));
+            session.Expect(0, "InstalloStepBeforeSchedule"); // its own turn: the check is over
+            session.Expect(0, "InstalloStepAfterSchedule");
+            Assert.Contains("Name=go", session.GetProperty("InstalloStepAfterExec").Split('\u001F'));
+        }
+
+        // Not judged: a step that does not run now, one that may fail, one that runs as the user, and a per-user install.
+        foreach (var other in new[] { run with { On = [StepPhase.Repair] }, run with { When = "EXTRA = 1" }, run with { FailOnError = false } })
+        {
+            using var session = OpenSession(other);
+            session.Expect(0, "InstalloStepCheck");
+        }
+
+        using (var session = OpenSession(run))
+        {
+            session.SetProperty("ALLUSERS", "");
+            session.Expect(0, "InstalloStepCheck");
+        }
+
+        var asUser = BuildOk(NewProject(p => p with { Steps = [run with { AsUser = true }] })).OutputPath!;
+        Assert.DoesNotContain(Query(asUser, "SELECT `Action` FROM `CustomAction`", 1), r => r[0] == "InstalloStepCheck");
+        Assert.False(Properties(asUser).ContainsKey("InstalloStepCheckFirst"));
+    }
+
+    [NativeCaFact]
+    public void Run_state_is_the_one_of_this_run_and_only_in_its_own_form()
+    {
+        var step = new StepSpec("note", StepKind.WriteFile, "note.txt") { Content = "[REINSTALL] [NAME] [ProductVersion]", On = [StepPhase.Install, StepPhase.Repair] };
+        using var session = OpenSession(step);
+        session.SetProperty("Installed", "1");
+        session.SetProperty("REINSTALL", "ALL");
+        session.SetProperty("NAME", "EVIL");
+        session.Expect(0, "InstalloStepAfterSchedule");
+        var fields = session.GetProperty("InstalloStepAfterExec").Split('\u001F', '\u001E');
+        Assert.Contains($"Content=ALL \uE000NAME\uE001 {NewProject().Product.Version}", fields);
+        Assert.DoesNotContain(fields, f => f.Contains("EVIL", StringComparison.Ordinal) || f.StartsWith("D.REINSTALL", StringComparison.Ordinal));
+
+        session.SetProperty("REINSTALL", "ALL\r\nadmin=1");
+        session.Expect(1603, "InstalloStepAfterSchedule");
+    }
+
+    [NativeCaFact]
+    public void A_secret_reaches_the_first_install_but_is_never_saved()
+    {
+        var project = WithPage() with { Steps = [new StepSpec("conf", StepKind.WriteFile, "conf.txt") { Content = "[NAME]:[DB_PASSWORD]" }] };
+        project = project with { Pages = [new PageSpec("db", "Database", null, null, [new FieldSpec("DB_PASSWORD", "Password", FieldType.Password)], [])] };
+        var result = BuildOk(project);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Code == StepCodes.SecretNotSaved);
+        using var session = MsiSession.Open(result.OutputPath!);
+        session.SetProperty("NAME", "n");
+        session.SetProperty("DB_PASSWORD", "s3cret");
+        session.Expect(0, "InstalloStepAfterSchedule");
+        var records = session.GetProperty("InstalloStepAfterExec").Split('\u001E');
+        Assert.Contains("P.DB_PASSWORD=s3cret", Assert.Single(records, r => r.Contains("Op=install", StringComparison.Ordinal)).Split('\u001F'));
+        var saved = Assert.Single(records, r => r.Contains("Op=save", StringComparison.Ordinal));
+        Assert.Contains("P.NAME=n", saved.Split('\u001F'));
+        Assert.DoesNotContain("s3cret", saved, StringComparison.Ordinal);
+    }
+
+    [NativeCaFact]
+    public void Properties_a_repair_or_removal_does_not_get_warn()
+    {
+        List<string> Codes(StepSpec step) => BuildOk(WithPage() with
+        {
+            Pages = [new PageSpec("db", "Database", null, null, [new FieldSpec("DB_PASSWORD", "Password", FieldType.Password)], [])],
+            Steps = [step],
+        }).Diagnostics.Where(d => d.Severity == Severity.Warning).Select(d => d.Code).ToList();
+        var write = new StepSpec("conf", StepKind.WriteFile, "conf.txt") { Content = "[DB_PASSWORD] [PATCH]", On = [StepPhase.Repair] };
+        Assert.Contains(StepCodes.SecretNotSaved, Codes(write));
+        Assert.Contains(ScriptCodes.RunPropertyIsFrozen, Codes(write));
+        var install = Codes(write with { On = [StepPhase.Install, StepPhase.Upgrade] });
+        Assert.DoesNotContain(StepCodes.SecretNotSaved, install);
+        Assert.DoesNotContain(ScriptCodes.RunPropertyIsFrozen, install);
+        // the rollback file runs again when the product is removed
+        Assert.Contains(StepCodes.SecretNotSaved, Codes(new StepSpec("go", StepKind.Run, "Tool.exe") { Rollback = "Tool.exe", RollbackArguments = "[DB_PASSWORD]" }));
     }
 
     [NativeCaFact]

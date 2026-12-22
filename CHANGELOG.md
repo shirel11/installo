@@ -6,6 +6,15 @@ All notable changes to Installo are documented here. The format follows [Keep a 
 
 First public development state of Installo. Pre-1.0: the YAML format (`schemaVersion: 1`), the CLI and the diagnostic codes are in place but can still change.
 
+### Security
+
+- **Steps cannot be redirected.** Files and folders are opened relative to their verified parent folder and written or deleted through that handle, also in a rollback and an uninstall, so a junction that appears between the check and the change is not followed. A file with more than one hard link is not overwritten.
+- **Steps run as the right user.** `asUser` and the source of `copy` use the session the setup was started in (before: the console session, the wrong user over Remote Desktop) and never fall back to LocalSystem when Windows refuses. `asUser` now fails when nobody is signed in to that session, for example in a deployment by the system account.
+- **Secrets of steps are not saved.** A hidden property used in a step is no longer written to the registry; `INS4175` warns when a repair or uninstall would need it.
+- **Steps that run an installed file as LocalSystem** check the install folder before the old version is removed and before anything is copied. Properties such as `REMOVE` and `REINSTALL` have the value of the current run.
+- **Drivers that were there before the product stay** when it is removed or rolled back.
+- **Config edits and installed SQL scripts** are refused when the folder is owned by an account other than SYSTEM, Administrators and TrustedInstaller.
+
 ### Added
 
 - **Custom actions.** A `customActions:` section for your own code: a function of a native DLL, a program stored in the package, a C# method, or a property or directory setter. Immediate, deferred, rollback and commit execution, placement before or after any action, `when` phases, conditions and `data` (CustomActionData). C# actions (.NET 8 or later, the `Installo.ManagedActions` API) run in a separate `dotnet` process that talks to the installer over a private named pipe, and a bundle adds the matching .NET runtime. New diagnostics `INS1360` to `INS1371`, `INS3360` to `INS3367`, `INS4360`, `INS4361`, `INS4363` and `INS4364`. See [custom actions](docs/custom-actions.md) and `samples/custom-actions`.

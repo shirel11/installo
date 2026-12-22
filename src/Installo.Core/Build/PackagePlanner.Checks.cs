@@ -5,6 +5,7 @@ using Installo.Core.Build.CustomActions;
 using Installo.Core.Build.Ui;
 using Installo.Core.Diagnostics;
 using Installo.Core.Model;
+using Installo.Core.Msi.Schema;
 
 namespace Installo.Core.Build;
 
@@ -22,6 +23,11 @@ internal sealed partial class PackagePlanner
     private const int MaxCheckScriptBytes = 64 * 1024;
     private const int MaxChecks = 200;
     private const int MaxSteps = 200;
+
+    // The folder check of the steps that run an installed file as LocalSystem: before the old version is removed (1410) and before anything is copied.
+    private const int StepCheckSequence = 1408;
+    private const string StepCheckAction = "InstalloStepCheck";
+    private const string StepCheckProperty = "InstalloStepCheckFirst"; // kCheckFirst in steps.cpp
 
     private static readonly string[] RefusedRootProperties =
     [
@@ -324,6 +330,7 @@ internal sealed partial class PackagePlanner
                 continue;
             }
 
+            WarnAboutStepProperties(step, what);
             rows.Add(new StepRowSpec("Step" + position.ToString(CultureInfo.InvariantCulture), position, (int)step.At, StepSpec.KeyOf(step.Kind))
             {
                 Name = step.Id,
@@ -351,6 +358,14 @@ internal sealed partial class PackagePlanner
         }
 
         _at = null;
+        if (rows.Any(r => r.Kind == StepSpec.KeyOf(StepKind.Run) && !r.AsUser && r.Binary is null))
+        {
+            // The scheduler of the first stage does the check when it finds the property, and clears it for its own turn.
+            _rows.Add(MsiTables.CustomAction, NativeCustomActions.ActionRow(StepCheckAction, NativeCustomActions.TypeImmediate, NativeCustomActions.StepScheduleExports[0]));
+            _rows.Add(MsiTables.InstallExecuteSequence, StepCheckAction, null, StepCheckSequence);
+            _generatedProperties[StepCheckProperty] = "1";
+        }
+
         if (stays.Count > 0)
         {
             Report(Severity.Info, StepCodes.InstallStepStays,
@@ -369,6 +384,25 @@ internal sealed partial class PackagePlanner
         }
 
         return rows;
+    }
+
+    /// <summary>Warns about properties a step does not get in a repair or removal: those of one installer run, and secrets, which are never saved.</summary>
+    private void WarnAboutStepProperties(StepSpec step, string what)
+    {
+        // The rollback file also runs when the product is removed.
+        string?[] texts = step.On.Any(p => p is StepPhase.Repair or StepPhase.Uninstall)
+            ? [step.Target, step.To, step.Content, step.Arguments, step.Status, step.Rollback, step.RollbackArguments]
+            : [step.Rollback, step.RollbackArguments];
+        var text = string.Join('\n', texts.Where(t => t is not null));
+        WarnAboutRunProperties(text, $"The texts of the step '{step.Id}'", step);
+
+        var secrets = _project.Pages.SelectMany(p => p.Fields).Concat(UiBlocks.ScreenFields(_project.Ui ?? UiSpec.Default))
+            .Where(f => f.Type == FieldType.Password).Select(f => f.Id).Concat(_hiddenProperties).ToHashSet(StringComparer.Ordinal);
+        if (AnyPropertyReference().Matches(text).Select(m => m.Groups[1].Value).FirstOrDefault(secrets.Contains) is { } name)
+        {
+            Report(Severity.Warning, StepCodes.SecretNotSaved,
+                $"{what} uses the secret [{name}] in a repair or removal. A secret is used in the install it is given to and is never saved, so it is empty then. Use it in 'on: install' and 'on: upgrade' only.", step);
+        }
     }
 
     /// <summary>The value of the <c>Source</c> (or <c>Rollback</c>) column for a file of <c>run</c>, or null after a reported problem.</summary>
