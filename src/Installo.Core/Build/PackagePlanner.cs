@@ -37,6 +37,7 @@ internal sealed partial class PackagePlanner
     private readonly SortedDictionary<string, string> _generatedProperties = new(StringComparer.Ordinal);
     private readonly List<CabEntry> _cabinetFiles = [];
     private readonly List<string> _hashedFiles = [];
+    private readonly Dictionary<string, FileDigest> _digests = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _scratchDirectory;
 
     private IReadOnlyList<FeatureSpec> _features = [];
@@ -313,6 +314,37 @@ internal sealed partial class PackagePlanner
         || name is "ALLUSERS" or "MSIINSTALLPERUSER" or "INSTALLLEVEL" or "INSTALLDIR" or "TARGETDIR" or "REINSTALL" or "REINSTALLMODE"
             or "ARPNOMODIFY" or "ARPPRODUCTICON" or "ARPHELPLINK" or "ARPURLINFOABOUT" or "ARPCOMMENTS";
 
+    /// <param name="Sha256">Used by the content and package hashes.</param>
+    /// <param name="Md5">The MsiFileHash table holds the MD5 of the file (what MsiGetFileHash returns).</param>
+    private sealed record FileDigest(byte[] Sha256, byte[] Md5);
+
+    /// <summary>Reads a file once per build and remembers its hashes, so payload files are not read again for every use.</summary>
+    private FileDigest Digest(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (_digests.TryGetValue(full, out var known))
+        {
+            return known;
+        }
+
+        using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        using var stream = File.OpenRead(full);
+        var buffer = new byte[1 << 16];
+        var empty = true;
+        int read;
+        while ((read = stream.Read(buffer)) > 0)
+        {
+            empty = false;
+            sha256.AppendData(buffer, 0, read);
+            md5.AppendData(buffer, 0, read);
+        }
+
+        // MsiGetFileHash reports zeros, not the MD5 of nothing, for an empty file.
+        var md5Value = md5.GetHashAndReset();
+        return _digests[full] = new FileDigest(sha256.GetHashAndReset(), empty ? new byte[md5Value.Length] : md5Value);
+    }
+
     /// <summary>Hash of every input that ends up in the package: the project, the harvested files and the icons.</summary>
     private string ComputeContentHash(IReadOnlyList<HarvestedFile> files)
     {
@@ -331,8 +363,7 @@ internal sealed partial class PackagePlanner
         foreach (var file in files)
         {
             hash.AppendData(Encoding.UTF8.GetBytes($"{file.RelPath}\0{file.Size}\0{file.Feature}\0"));
-            using var stream = File.OpenRead(file.SourcePath);
-            hash.AppendData(SHA256.HashData(stream));
+            hash.AppendData(Digest(file.SourcePath).Sha256);
         }
 
         // Only the content counts: scratch files (generated pages, license, language texts) have random names, and the
@@ -340,8 +371,7 @@ internal sealed partial class PackagePlanner
         var resources = new List<string>();
         foreach (var path in _hashedFiles.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            using var stream = File.OpenRead(path);
-            resources.Add(Convert.ToHexString(SHA256.HashData(stream)));
+            resources.Add(Convert.ToHexString(Digest(path).Sha256));
         }
 
         foreach (var resource in resources.Order(StringComparer.Ordinal))
@@ -380,11 +410,7 @@ internal sealed partial class PackagePlanner
                             Add("\u0002");
                             break;
                         case FileInfo file:
-                            using (var stream = file.OpenRead())
-                            {
-                                Add("file:" + Convert.ToHexString(SHA256.HashData(stream)));
-                            }
-
+                            Add("file:" + Convert.ToHexString(Digest(file.FullName).Sha256));
                             break;
                         default:
                             Add(Convert.ToString(cell, CultureInfo.InvariantCulture)!);
@@ -398,8 +424,7 @@ internal sealed partial class PackagePlanner
 
         foreach (var entry in cabinetFiles)
         {
-            using var stream = File.OpenRead(entry.SourcePath);
-            Add("cab:" + entry.Key + ":" + Convert.ToHexString(SHA256.HashData(stream)));
+            Add("cab:" + entry.Key + ":" + Convert.ToHexString(Digest(entry.SourcePath).Sha256));
         }
 
         return Convert.ToHexString(hash.GetHashAndReset());

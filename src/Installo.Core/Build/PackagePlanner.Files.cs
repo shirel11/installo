@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
 using Installo.Core.Model;
@@ -158,17 +159,12 @@ internal sealed partial class PackagePlanner
         if (version is null)
         {
             // Unversioned files are compared by hash, so a file the user modified is not silently replaced.
-            try
-            {
-                var (h1, h2, h3, h4) = FileInfoReader.GetFileHash(source.SourcePath);
-                _rows.Add(MsiTables.MsiFileHash, entry.Key, 0, h1, h2, h3, h4);
-            }
-            catch (MsiException ex)
-            {
-                Report(Severity.Error, BuildCodes.FileUnreadable, $"The hash of '{source.SourcePath}' could not be computed: {ex.Message}");
-            }
+            var md5 = Digest(source.SourcePath).Md5;
+            _rows.Add(MsiTables.MsiFileHash, entry.Key, 0, HashPart(md5, 0), HashPart(md5, 1), HashPart(md5, 2), HashPart(md5, 3));
         }
     }
+
+    private static int HashPart(byte[] md5, int index) => BinaryPrimitives.ReadInt32LittleEndian(md5.AsSpan(index * 4));
 
     /// <summary>Adds an HKCU value that serves as the key path of a component in the user profile.</summary>
     private string AddUserKeyPath(string componentId)
