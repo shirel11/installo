@@ -11,7 +11,7 @@
     "directory": "src/hosts/vscode"
   },
   "engines": {
-    "vscode": "^1.90.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages",
@@ -149,7 +149,7 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Trace the JSON-RPC traffic between VS Code and `installo serve`."
+          "description": "Detail of the JSON-RPC trace between VS Code and `installo serve`. Traffic is traced only while the log level of the Installo output channel is Trace; `off` is then treated as `messages`."
         }
       }
     },
