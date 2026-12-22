@@ -24,7 +24,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # The ARM64 runner is optional: it must not block a pull request.
     continue-on-error: ${{ matrix.optional }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +89,31 @@ jobs:
         shell: pwsh
         run: ./ci/check-skipped-tests.ps1 -ResultsDirectory TestResults
 
+      # Smoke checks of what the release ships: the packed tool, and Installo's own installer.
+      - name: Pack the dotnet tool and check it
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: |
+          dotnet pack src/Installo.Cli/Installo.Cli.csproj --configuration Release --no-build -p:Version=0.0.1-ci --output artifacts/nupkg
+          if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
+          ./ci/test-tool-package.ps1 -PackageDirectory artifacts/nupkg -Version 0.0.1-ci
+
+      - name: Set up Node.js
+        if: matrix.name == 'x64'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: src/studio-web/package-lock.json
+
+      - name: Build Installo's own installer
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: |
+          npm ci --prefix src/studio-web
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          ./ci/build-studio-installer.ps1 -Version 0.0.1 -OutputDirectory artifacts/installer
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -116,10 +141,16 @@ jobs:
           Write-Host "::warning title=Optional leg failed::$message"
           ":warning: $message" >> $env:GITHUB_STEP_SUMMARY
 
+  # The tests take about 20 minutes on one machine, so they are split over three. Every test file still runs
+  # once, isolated as before.
   studio-web:
-    name: Studio web UI
+    name: Studio web UI (${{ matrix.shard }}/3)
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: src/studio-web
@@ -138,12 +169,14 @@ jobs:
         run: npm ci
 
       - name: Type check
+        if: matrix.shard == 1
         run: npm run typecheck
 
       - name: Unit and UI tests
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/3
 
       - name: Build
+        if: matrix.shard == 1
         run: npm run build
 
   vscode:
@@ -196,6 +229,11 @@ jobs:
         working-directory: src/hosts/vscode
         run: npm run test:integration
 
+      # The same packaging as the release, so that it cannot break unnoticed.
+      - name: Package the extension
+        shell: pwsh
+        run: ./ci/package-vscode.ps1 -Version 0.0.1 -Output artifacts/installo-vscode.vsix
+
   visualstudio:
     name: Visual Studio host
     runs-on: windows-latest
@@ -245,6 +283,9 @@ jobs:
       - name: Markdown links resolve
         shell: pwsh
         run: ./tools/check-links.ps1
+
+      - name: NOTICE lists the npm dependencies
+        run: node tools/generate-notice.mjs --check
 
       - name: No em dash characters
         shell: pwsh
