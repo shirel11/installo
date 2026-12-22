@@ -244,6 +244,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1383"></a>`INS1383` | Error | `mergeModules[].configuration` is not a map of item names to values. |
 | <a id="ins1385"></a>`INS1385` | Error | `patch:` has no `baselines`, or an invalid `family`, `sequence` (a version) or `classification`. |
 | <a id="ins1386"></a>`INS1386` | Error | A `transforms` entry has a missing, invalid or repeated `name`, an unknown `appliesTo`, a private property, an invalid feature state or registry root, or changes nothing. |
+| <a id="ins1387"></a>`INS1387` | Error | The project file is larger than 5 MB. |
+| <a id="ins1388"></a>`INS1388` | Error | The YAML is too complex to read: lists and maps nested more than 100 levels deep, an alias that refers to the list or map that contains it, or aliases that expand to more than 1,000,000 values. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
