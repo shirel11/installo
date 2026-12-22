@@ -74,8 +74,10 @@
     <ClCompile Include="..\installdir.cpp" />
     <ClCompile Include="..\jsonedit.cpp" />
     <ClCompile Include="..\managed.cpp" />
+    <ClCompile Include="..\pinned.cpp" />
     <ClCompile Include="..\propstore.cpp" />
     <ClCompile Include="..\safefile.cpp" />
+    <ClCompile Include="..\scripts.cpp" />
     <ClCompile Include="..\sql.cpp" />
     <ClCompile Include="..\xmledit.cpp" />
   </ItemGroup>

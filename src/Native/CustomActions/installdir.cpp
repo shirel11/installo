@@ -47,18 +47,18 @@ std::wstring NormalizeLocation(const std::wstring& location) {
 
 namespace {
 
-// "InstallLocation" of one installed product in one install context (empty when it is not installed there or has no location).
-std::wstring LocationIn(const std::wstring& productCode, MSIINSTALLCONTEXT context) {
+// A property of one installed product in one install context (empty when it is not installed there or has no value).
+std::wstring ProductInfo(const std::wstring& productCode, MSIINSTALLCONTEXT context, const wchar_t* property) {
     DWORD length = 0;
     wchar_t empty[1] = {};
-    const UINT rc = MsiGetProductInfoExW(productCode.c_str(), nullptr, context, INSTALLPROPERTY_INSTALLLOCATION, empty, &length);
+    const UINT rc = MsiGetProductInfoExW(productCode.c_str(), nullptr, context, property, empty, &length);
     if (rc != ERROR_MORE_DATA) {
         return L"";
     }
 
     std::wstring buffer(static_cast<size_t>(length) + 1, L'\0');
     DWORD size = length + 1;
-    if (MsiGetProductInfoExW(productCode.c_str(), nullptr, context, INSTALLPROPERTY_INSTALLLOCATION, buffer.data(), &size) != ERROR_SUCCESS) {
+    if (MsiGetProductInfoExW(productCode.c_str(), nullptr, context, property, buffer.data(), &size) != ERROR_SUCCESS) {
         return L"";
     }
 
@@ -66,12 +66,22 @@ std::wstring LocationIn(const std::wstring& productCode, MSIINSTALLCONTEXT conte
     return buffer;
 }
 
+std::wstring LocationIn(const std::wstring& productCode, MSIINSTALLCONTEXT context) {
+    return ProductInfo(productCode, context, INSTALLPROPERTY_INSTALLLOCATION);
+}
+
+}  // namespace
+
 bool InstallsPerMachine(MSIHANDLE h) {
     const std::wstring allUsers = GetProperty(h, L"ALLUSERS");
     return allUsers == L"1" || (allUsers == L"2" && GetProperty(h, L"MSIINSTALLPERUSER") != L"1");
 }
 
-}  // namespace
+bool IsInstalledForMachine(const std::wstring& productCode) {
+    return ProductInfo(productCode, MSIINSTALLCONTEXT_MACHINE, INSTALLPROPERTY_PRODUCTSTATE) == L"5";  // INSTALLSTATE_DEFAULT
+}
+
+std::wstring MachineLocation(const std::wstring& productCode) { return NormalizeLocation(LocationIn(productCode, MSIINSTALLCONTEXT_MACHINE)); }
 
 UINT Inherit(MSIHANDLE h) {
     try {

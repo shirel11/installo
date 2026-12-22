@@ -42,7 +42,7 @@ internal sealed partial class PackagePlanner
             }
 
             var options = string.Join(',', new[] { spec.Force ? "force" : null, spec.StageOnly ? "stageOnly" : null }.OfType<string>());
-            _nativeTargets.Add((what, file.Source.RelPath, true));
+            _nativeTargets.Add((what, file.Source.RelPath, true, false));
             result.Add(new DriverRowSpec(Claim(_otherIds, "driver_" + spec.Inf), component, $"[#{file.Key}]", spec.Inf.Replace('\\', '/'), options, upgradeCode));
         }
 

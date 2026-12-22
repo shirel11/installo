@@ -83,7 +83,7 @@ internal sealed partial class PackagePlanner
                     continue;
                 }
 
-                _nativeTargets.Add(($"The SQL script '{script.InstalledFile}'", installed.Source.RelPath, true));
+                _nativeTargets.Add(($"The SQL script '{script.InstalledFile}'", installed.Source.RelPath, true, false));
                 spec = spec with { InstalledFile = $"[#{installed.Key}]", Name = Fit(Path.GetFileName(script.InstalledFile!), 255, what) };
             }
 

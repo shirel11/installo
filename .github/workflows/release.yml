@@ -16,7 +16,7 @@ env:
 
 jobs:
   native:
-    name: Native DLLs (x86, x64, arm64)
+    name: Native binaries (x86, x64, arm64)
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -26,16 +26,7 @@ jobs:
       # The release must contain all three platforms. Install the ARM64 C++ tools when the runner image lacks them.
       - name: Ensure ARM64 C++ build tools
         shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $component = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
-          $found = & $vswhere -latest -products * -requires $component -property installationPath
-          if ($found) { Write-Host "ARM64 C++ tools present: $found"; exit 0 }
-          $vs = & $vswhere -latest -products * -property installationPath
-          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
-          Write-Host "Installing $component into $vs"
-          $p = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', "`"$vs`"", '--add', $component, '--quiet', '--norestart', '--noUpdateInstaller') -Wait -PassThru
-          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio installer failed with exit code $($p.ExitCode)" }
+        run: ./ci/ensure-arm64-tools.ps1
 
       - name: Build native custom actions
         shell: pwsh
@@ -45,15 +36,22 @@ jobs:
         shell: pwsh
         run: ./src/Native/EmbeddedUi/build-native.ps1
 
-      # Layout expected by INSTALLO_NATIVE_CA_DIR and INSTALLO_EMBEDDED_UI_DIR: <dir>/<x86|x64|arm64>/<dll>.
+      - name: Build native bootstrapper
+        shell: pwsh
+        run: ./src/Native/Bootstrapper/build-native.ps1
+
+      # Layout expected by INSTALLO_NATIVE_CA_DIR, INSTALLO_EMBEDDED_UI_DIR
+      # and INSTALLO_BOOTSTRAPPER_DIR: <dir>/<x86|x64|arm64>/<file>, with the Studio preview DLL in Preview/.
       - name: Stage native folder
         shell: pwsh
         run: |
           foreach ($arch in 'x86', 'x64', 'arm64') {
             $target = "native/$arch"
-            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            New-Item -ItemType Directory -Force -Path "$target/Preview" | Out-Null
             Copy-Item "src/Native/CustomActions/bin/$arch/Installo.CustomActions.dll" $target
             Copy-Item "src/Native/EmbeddedUi/bin/$arch/Release/InstalloEmbeddedUi.dll" $target
+            Copy-Item "src/Native/EmbeddedUi/bin/$arch/Preview/InstalloEmbeddedUi.dll" "$target/Preview"
+            Copy-Item "src/Native/Bootstrapper/bin/$arch/Release/InstalloSetup.exe" $target
           }
           Get-ChildItem native -Recurse -File | ForEach-Object { Write-Host $_.FullName }
 
@@ -102,14 +100,16 @@ jobs:
           name: native
           path: native
 
-      # The tests look for the native DLLs in src/Native/*/bin, so put them back where build-native.ps1 writes them.
-      - name: Restore native DLLs for tests
+      # The tests and dotnet pack look for the native binaries in src/Native/*/bin, so put them back where build-native.ps1 writes them.
+      - name: Restore native binaries for tests
         shell: pwsh
         run: |
           foreach ($arch in 'x86', 'x64', 'arm64') {
-            New-Item -ItemType Directory -Force -Path "src/Native/CustomActions/bin/$arch", "src/Native/EmbeddedUi/bin/$arch/Release" | Out-Null
+            New-Item -ItemType Directory -Force -Path "src/Native/CustomActions/bin/$arch", "src/Native/EmbeddedUi/bin/$arch/Release", "src/Native/EmbeddedUi/bin/$arch/Preview", "src/Native/Bootstrapper/bin/$arch/Release" | Out-Null
             Copy-Item "native/$arch/Installo.CustomActions.dll" "src/Native/CustomActions/bin/$arch/"
             Copy-Item "native/$arch/InstalloEmbeddedUi.dll" "src/Native/EmbeddedUi/bin/$arch/Release/"
+            Copy-Item "native/$arch/Preview/InstalloEmbeddedUi.dll" "src/Native/EmbeddedUi/bin/$arch/Preview/"
+            Copy-Item "native/$arch/InstalloSetup.exe" "src/Native/Bootstrapper/bin/$arch/Release/"
           }
 
       - name: Build

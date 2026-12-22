@@ -11,4 +11,7 @@ public static class PipelineCodes
 
     /// <summary>MSBuild task: the packaged build host was not found or could not start. The task assembly repeats this literal.</summary>
     public const string MsBuildHostMissing = "INS3102";
+
+    /// <summary>Warning: ICE validation was skipped because the cube file (darice.cub or mergemod.cub) was not found.</summary>
+    public const string IceSkipped = "INS3187";
 }

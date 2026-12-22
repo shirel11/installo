@@ -149,6 +149,7 @@ The steps run elevated, so they are strict:
 - A copy whose source is or contains the destination fails.
 - The source is read as the user who is signed in at the computer (when there is one), and written as the system, so a folder that user cannot read is not copied. Without a signed in user the source is read as the system.
 - A `.ps1` file runs with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`; every argument is quoted. A `.cmd` or `.bat` file does not accept an argument with a character `cmd.exe` would interpret. A bundled script is limited to 64 KB, is written to a folder only administrators can read and is deleted after the run. `asUser` cannot be combined with a bundled script.
+- An installed file is not run as LocalSystem when ordinary users can change it, its folder or a folder above it (for example below ProgramData): the step fails, and during an uninstall it is skipped with a line in the log. The build warns about the known cases (`INS3038`). Use `asUser`, a bundled script, or a folder below Program Files.
 - `closeApp` matches the program by its file name, not its path.
 
 See [security](security.md#checks-and-steps).

@@ -19,11 +19,9 @@ namespace Installo.Server;
 /// <summary>The server methods that expose the other commands of the command line tool (import, init, sign, outputs, patch, transform, feed, log, doctor, explain) and the smart helpers (quick fixes, suggestions).</summary>
 public sealed partial class InstalloServer
 {
-    private static string RequireExisting(JsonElement p, string name, string folder)
-    {
-        var full = Resolve(folder, RequireText(p, name));
-        return File.Exists(full) ? full : throw new RpcException(RpcErrors.InvalidParams, $"File not found: '{full}'.");
-    }
+    /// <summary>An optional path parameter, resolved like the required ones; null when not given.</summary>
+    private static string? OptionalPath(JsonElement p, string name) =>
+        p.GetString(name) is { Length: > 0 } value ? Resolve(BaseFolder(p), value) : null;
 
     private static List<string> StringList(JsonElement p, string name)
     {
@@ -57,7 +55,7 @@ public sealed partial class InstalloServer
             throw new RpcException(RpcErrors.InvalidParams, $"'kind' must be one of: {string.Join(", ", ImportRunner.Kinds)}.");
         }
 
-        var input = Path.GetFullPath(RequireText(p, "path"));
+        var input = Resolve(BaseFolder(p), RequireText(p, "path"));
         if (!File.Exists(input) && !Directory.Exists(input))
         {
             throw new RpcException(RpcErrors.InvalidParams, $"Not found: '{input}'.");
@@ -65,7 +63,7 @@ public sealed partial class InstalloServer
 
         // The YAML is returned, not written. Relative paths inside it are computed against the folder where it will live.
         var inputFolder = Directory.Exists(input) ? input : Path.GetDirectoryName(input)!;
-        var target = p.GetString("output") is { Length: > 0 } output ? Path.GetFullPath(output) : Path.Combine(inputFolder, "installo.yaml");
+        var target = OptionalPath(p, "output") ?? Path.Combine(inputFolder, "installo.yaml");
         try
         {
             var result = await Task.Run(() => ImportRunner.Run(kind, input, Path.GetDirectoryName(target)!, Path.GetFileName(target)), ct).ConfigureAwait(false);
@@ -229,7 +227,7 @@ public sealed partial class InstalloServer
     {
         var baseline = RequireFile(p, "baseline");
         var target = RequireFile(p, "target");
-        var output = Path.GetFullPath(RequireText(p, "output"));
+        var output = Resolve(BaseFolder(p), RequireText(p, "output"));
         var step = 0;
         await SendProgressAsync(id, "patch", ++step, 2, "Creating the patch").ConfigureAwait(false);
         var request = new PatchRequest(baseline, target, output)
@@ -239,7 +237,7 @@ public sealed partial class InstalloServer
             Description = p.GetString("description"),
             MoreInfoUrl = p.GetString("moreInfoUrl"),
             Classification = p.GetString("classification") ?? "Update",
-            PatchWizPath = p.GetString("patchwiz"),
+            PatchWizPath = OptionalPath(p, "patchwiz"),
         };
         var (result, diagnostics) = await Task.Run(
             () => AdminOperations.CreatePatch(request, !p.GetBool("noValidate"), line => SendProgressAsync(id, "patch", 2, 2, line).GetAwaiter().GetResult()),
@@ -270,7 +268,7 @@ public sealed partial class InstalloServer
     private async Task<object> TransformAsync(JsonElement p, JsonElement id, CancellationToken ct)
     {
         var msi = RequireFile(p, "msi");
-        var output = Path.GetFullPath(RequireText(p, "output"));
+        var output = Resolve(BaseFolder(p), RequireText(p, "output"));
         var properties = new List<KeyValuePair<string, string>>();
         if (p.TryGetProperty("set", out var set) && set.ValueKind != JsonValueKind.Null)
         {
@@ -301,7 +299,7 @@ public sealed partial class InstalloServer
             Scope = scope,
         };
         await SendProgressAsync(id, "transform", 1, 1, "Creating the transform").ConfigureAwait(false);
-        var (diagnostics, created) = await Task.Run(() => AdminOperations.CreateTransform(request, !p.GetBool("noIce"), p.GetString("cub")), ct).ConfigureAwait(false);
+        var (diagnostics, created) = await Task.Run(() => AdminOperations.CreateTransform(request, !p.GetBool("noIce"), OptionalPath(p, "cub")), ct).ConfigureAwait(false);
         return new
         {
             success = created && diagnostics.All(d => d.Severity != Severity.Error),
@@ -334,15 +332,15 @@ public sealed partial class InstalloServer
         var request = new FeedRequest(msi, p.GetString("url"))
         {
             KeyEnv = p.GetString("keyEnv"),
-            KeyFile = p.GetString("keyFile"),
+            KeyFile = OptionalPath(p, "keyFile"),
             Product = p.GetString("product"),
             Channel = p.GetString("channel"),
             Version = p.GetString("version"),
             Notes = p.GetString("notes"),
-            NotesFile = p.GetString("notesFile"),
+            NotesFile = OptionalPath(p, "notesFile"),
             MinimumVersion = p.GetString("minimumVersion"),
             Rollback = p.GetBool("rollback"),
-            Output = p.GetString("output"),
+            Output = OptionalPath(p, "output"),
         };
         try
         {

@@ -297,7 +297,7 @@ bool IsValidIdx(const std::wstring& idx) {
 }
 
 bool IsPropertyName(const std::wstring& name) {
-    if (name.empty() || name.size() > 72) {
+    if (name.empty() || name.size() > 100) {  // 72 for a property, plus the prefix pinned.cpp gives a saved file reference
         return false;
     }
 
@@ -388,20 +388,25 @@ bool ExpandRecord(const Record& record, const std::map<std::wstring, std::wstrin
                     found = it == saved->end() ? nullptr : &it->second;
                 }
 
-                if (found == nullptr) {
+                // INSTALLDIR has no usable default: without the real folder the item must not run (LoadSaved recovers it when it can).
+                if (found == nullptr && name != L"INSTALLDIR") {
                     // Not in the saved values (a minor upgrade or patch added the reference): use the default the package was authored with
                     // ("D." keys, read from the Property table by the scheduler), never the live value of the property.
                     const auto it = record.Values().find(L"D." + name);
                     if (it != record.Values().end()) {
                         found = &it->second;
-                        if (filled != nullptr && IsSafeText(it->second)) {
+                        if (filled != nullptr && !it->second.empty() && IsSafeText(it->second)) {
                             (*filled)[name] = it->second;
                         }
                     }
                 }
             } else {
+                // saved is given for a record that says "install" while the product is already registered (see LoadSaved): it wins.
                 const auto it = record.Values().find(L"P." + name);
                 found = it == record.Values().end() ? nullptr : &it->second;
+                if (saved != nullptr && saved->find(name) != saved->end()) {
+                    found = &saved->at(name);
+                }
             }
 
             if (found == nullptr) {
@@ -1094,34 +1099,52 @@ void SaveValues(const Record& record) {
         }
     }
 
-    propstore::Write(record.Get(L"ProductCode"), values);
-}
-
-// Loads the saved values once for the records of one action. Returns null when nothing was saved.
-const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded) {
-    if (record.Get(L"Mode") != L"maintenance") {
-        return nullptr;
+    // The record comes from the user's side: for a product that is already installed it can add a name, never replace a saved value.
+    const std::wstring productCode = record.Get(L"ProductCode");
+    if (installdir::IsInstalledForMachine(productCode)) {
+        std::map<std::wstring, std::wstring> saved;
+        propstore::Read(productCode, saved);
+        for (const auto& pair : saved) {
+            values.erase(pair.first);
+        }
     }
 
+    propstore::Write(productCode, values);
+}
+
+// Loads the saved values once for the records of one action. Returns null when nothing was saved, or for a real first install.
+// The mode in the record is not trusted when the action runs as SYSTEM: the scheduler that wrote it ran in a process of the user. When the product is
+// registered, saved values win whatever the mode says. (Late in a first install it is registered too; the saved values are then those of this install.)
+const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded) {
+    const bool maintenance = record.Get(L"Mode") == L"maintenance";
+    const std::wstring productCode = record.Get(L"ProductCode");
     if (!loaded) {
+        const bool system = pinned::RunsAsSystem();
+        if (!maintenance && !(system && installdir::IsInstalledForMachine(productCode))) {
+            return nullptr;
+        }
+
         loaded = true;
         try {
-            if (!propstore::Read(record.Get(L"ProductCode"), storage)) {
-                storage.clear();
-                return nullptr;
+            propstore::Read(productCode, storage);
+            if (maintenance && system && storage[L"INSTALLDIR"].empty()) {
+                // Installed by a build that did not save it: InstallLocation in HKLM is what every Installo package wrote from [INSTALLDIR].
+                storage.erase(L"INSTALLDIR");
+                const std::wstring folder = installdir::MachineLocation(productCode);
+                if (!folder.empty()) {
+                    storage[L"INSTALLDIR"] = folder;
+                    propstore::Write(productCode, {{L"INSTALLDIR", folder}});
+                }
             }
         } catch (const Error&) {
             // A removal must not depend on the store: without it the authored defaults are used.
             if (record.Get(L"Op") != L"remove") {
                 throw;
             }
-
-            storage.clear();
-            return nullptr;
         }
     }
 
-    return &storage;
+    return storage.empty() ? nullptr : &storage;
 }
 
 }  // namespace
@@ -1271,6 +1294,7 @@ UINT Commit(MSIHANDLE h) {
 namespace internal {
 std::wstring NewToken() { return installo::NewToken(); }
 std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs) { return installo::BuildTemplate(h, raw, refs); }
+std::wstring FormatField(MSIHANDLE h, const std::wstring& text) { return installo::FormatField(h, text); }
 std::wstring FetchString(MSIHANDLE record, unsigned field) { return installo::FetchString(record, field); }
 std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) { return installo::AuthoredDefault(database, name); }
 void AppendCommitRecord(MSIHANDLE h, const Record& record) { installo::AppendCommitRecord(h, record); }
@@ -1448,6 +1472,10 @@ RunFolder::~RunFolder() {
         RemoveDirectoryW(parent.c_str());
     }
 }
+const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded) {
+    return installo::LoadSaved(record, storage, loaded);
+}
+void SaveValues(const Record& record) { installo::SaveValues(record); }
 }  // namespace internal
 
 }  // namespace installo

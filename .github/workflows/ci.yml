@@ -52,6 +52,12 @@ jobs:
           restore-keys: |
             nuget-${{ runner.os }}-${{ runner.arch }}-
 
+      # The x64 job must have all three C++ platforms, otherwise the ARM64 binary tests skip.
+      - name: Ensure ARM64 C++ build tools
+        if: matrix.name == 'x64'
+        shell: pwsh
+        run: ./ci/ensure-arm64-tools.ps1
+
       # build-native.ps1 finds MSBuild through vswhere, so the Visual Studio on the runner is used.
       - name: Build native custom actions
         shell: pwsh
@@ -60,6 +66,10 @@ jobs:
       - name: Build native Embedded UI
         shell: pwsh
         run: ./src/Native/EmbeddedUi/build-native.ps1
+
+      - name: Build native bootstrapper
+        shell: pwsh
+        run: ./src/Native/Bootstrapper/build-native.ps1
 
       - name: Restore
         run: dotnet restore Installo.slnx
@@ -70,8 +80,14 @@ jobs:
       - name: Test
         run: >
           dotnet test Installo.slnx --configuration Release --no-build
-          --logger "trx;LogFileName=test-results.trx"
+          --logger trx
           --results-directory TestResults
+
+      # Runs also after a test failure, so that unexpected skips are reported in the same run.
+      - name: Fail on unexpected skipped tests
+        if: ${{ !cancelled() && matrix.name == 'x64' }}
+        shell: pwsh
+        run: ./ci/check-skipped-tests.ps1 -ResultsDirectory TestResults
 
       - name: Upload test results
         if: always()
@@ -88,7 +104,130 @@ jobs:
           path: |
             src/Native/CustomActions/bin/**/*.dll
             src/Native/EmbeddedUi/bin/**/*.dll
+            src/Native/Bootstrapper/bin/*/Release/InstalloSetup.exe
           if-no-files-found: warn
+
+      # continue-on-error hides a failed optional leg behind a green check, so say it out loud. Keep this step last.
+      - name: Report failure of the optional leg
+        if: failure() && matrix.optional
+        shell: pwsh
+        run: |
+          $message = "Optional job 'Build and test (${{ matrix.name }})' failed. It does not block the run."
+          Write-Host "::warning title=Optional leg failed::$message"
+          ":warning: $message" >> $env:GITHUB_STEP_SUMMARY
+
+  studio-web:
+    name: Studio web UI
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src/studio-web
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: src/studio-web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit and UI tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  vscode:
+    name: VS Code host
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            src/studio-web/package-lock.json
+            src/hosts/vscode/package-lock.json
+
+      # The extension ships the web UI, and the integration tests talk to it.
+      - name: Build the Studio web UI
+        working-directory: src/studio-web
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      # The integration tests start `installo serve` from the Debug build.
+      - name: Build the CLI
+        run: dotnet build src/Installo.Cli
+
+      - name: Install, type check and bundle
+        working-directory: src/hosts/vscode
+        shell: bash
+        run: |
+          npm ci
+          npm run compile
+
+      - name: Unit tests
+        working-directory: src/hosts/vscode
+        run: npm run test:unit
+
+      # Downloads VS Code and runs inside it. Windows runners have a desktop session, so no virtual display is needed.
+      - name: Integration tests
+        working-directory: src/hosts/vscode
+        run: npm run test:integration
+
+  visualstudio:
+    name: Visual Studio host
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: src/studio-web/package-lock.json
+
+      # Packed into the VSIX when it exists.
+      - name: Build the Studio web UI
+        working-directory: src/studio-web
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      # Not part of Installo.slnx: the VSIX needs the Visual Studio MSBuild, which build.ps1 finds.
+      - name: Build the VSIX and run its tests
+        shell: pwsh
+        run: ./src/hosts/visualstudio/build.ps1 -Test
 
   docs:
     name: Docs checks

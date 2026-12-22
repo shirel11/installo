@@ -61,6 +61,10 @@ INSTALLO_EXPORT(Installo_StepAfterSchedule, installo::steps::ScheduleAfter)
 INSTALLO_EXPORT(Installo_StepEndSchedule, installo::steps::ScheduleEnd)
 INSTALLO_EXPORT(Installo_StepExecute, installo::steps::Execute)
 INSTALLO_EXPORT(Installo_StepRollback, installo::steps::Rollback)
+INSTALLO_EXPORT(Installo_ScriptSchedule, installo::scripts::Schedule)
+INSTALLO_EXPORT(Installo_ScriptExecute, installo::scripts::Execute)
+INSTALLO_EXPORT(Installo_SettingsExecute, installo::pinned::Execute)
+INSTALLO_EXPORT(Installo_SettingsRollback, installo::pinned::Rollback)
 
 // .NET custom actions: one numbered entry point per immediate action (it finds its row in InstalloManagedAction by export name), the scheduler
 // that passes deferred actions to the install script, and the deferred runner.

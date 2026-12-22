@@ -31,6 +31,19 @@ internal enum ExternalChange
     Deleted,
 }
 
+/// <summary>The answer to a manual save of a file that another program changed.</summary>
+internal enum SaveConflictChoice
+{
+    /// <summary>Write the document over the file.</summary>
+    Overwrite,
+
+    /// <summary>Take the file and drop the unsaved changes.</summary>
+    Reload,
+
+    /// <summary>Do nothing.</summary>
+    Cancel,
+}
+
 /// <summary>Result of <see cref="StudioDocument.TryAutoSave"/>.</summary>
 internal enum AutoSaveResult
 {
@@ -217,11 +230,35 @@ internal sealed class StudioDocument
         return AutoSaveResult.Saved;
     }
 
+    /// <summary>
+    /// The save the user asked for. When another program changed the file since it was last read or written,
+    /// <paramref name="ask"/> decides. Returns true when the text was written; false after a reload or a cancel.
+    /// </summary>
+    public bool SaveChecked(Func<SaveConflictChoice> ask)
+    {
+        if (DetectExternalChange() == ExternalChange.Modified)
+        {
+            switch (ask())
+            {
+                case SaveConflictChoice.Reload:
+                    Reload();
+                    return false;
+                case SaveConflictChoice.Cancel:
+                    return false;
+            }
+        }
+
+        Save();
+        return true;
+    }
+
     /// <summary>Saves under another name. The document then belongs to the new file.</summary>
     public void SaveAs(string newPath)
     {
-        Path = System.IO.Path.GetFullPath(newPath);
-        SaveTo(Path);
+        // The document moves to the new file only after the write succeeded.
+        string full = System.IO.Path.GetFullPath(newPath);
+        SaveTo(full);
+        Path = full;
     }
 
     /// <summary>
