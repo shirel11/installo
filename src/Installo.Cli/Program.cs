@@ -55,6 +55,8 @@ public static class Program
     {
         ["--verbose"] = "verbose",
         ["--no-color"] = "no-color",
+        ["-h"] = "help",
+        ["--help"] = "help",
     };
 
     private static Task<int> Main(string[] args) =>
@@ -110,8 +112,18 @@ public static class Program
             return UsageError($"Unknown command '{command}'.", stderr);
 
         var parsed = ParsedArgs.Parse(args.Skip(1), values, flags);
+        // Help wins over everything else on the line; there is one usage text for all commands.
+        if (parsed.Has("help"))
+        {
+            stdout.WriteLine(Usage);
+            return 0;
+        }
+
         if (parsed.Error is not null)
             return UsageError(parsed.Error, stderr);
+
+        if (command is "build" or "lint" && parsed.Positionals.Count > 1)
+            return UsageError($"Unexpected argument '{parsed.Positionals[1]}': {command} takes one installo.yaml or folder.", stderr);
 
         var format = parsed.Get("format") ?? "text";
         if (format is not ("text" or "json"))

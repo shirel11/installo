@@ -69,6 +69,11 @@ public static class ReferenceCatalog
     {
         try
         {
+            if (YamlLimits.Check(text) is not null)
+            {
+                return null;
+            }
+
             var stream = new YamlStream();
             stream.Load(new StringReader(text));
             return stream.Documents.Count > 0 ? stream.Documents[0].RootNode as YamlMappingNode : null;

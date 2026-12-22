@@ -244,6 +244,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1383"></a>`INS1383` | Error | `mergeModules[].configuration` is not a map of item names to values. |
 | <a id="ins1385"></a>`INS1385` | Error | `patch:` has no `baselines`, or an invalid `family`, `sequence` (a version) or `classification`. |
 | <a id="ins1386"></a>`INS1386` | Error | A `transforms` entry has a missing, invalid or repeated `name`, an unknown `appliesTo`, a private property, an invalid feature state or registry root, or changes nothing. |
+| <a id="ins1387"></a>`INS1387` | Error | The project file is larger than 5 MB. |
+| <a id="ins1388"></a>`INS1388` | Error | The YAML is too complex to read: lists and maps nested more than 100 levels deep, an alias that refers to the list or map that contains it, or aliases that expand to more than 1,000,000 values. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
@@ -411,6 +413,10 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3181"></a>`INS3181` | Error | The `resourceFile` of an ETW manifest is not among the installed files. |
 | <a id="ins3182"></a>`INS3182` | Error | The command line of an `instrumentation` item is longer than the 255 characters the CustomAction table allows. |
 | <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
+| <a id="ins3184"></a>`INS3184` | Warning | A junction or symbolic link inside a file set source was not followed, so what it points to is not packaged. To package it, name it as its own source. |
+| <a id="ins3185"></a>`INS3185` | Warning | A file set source resolves outside the project folder (an absolute path or `..`). The message names the resolved path. |
+| <a id="ins3186"></a>`INS3186` | Error | The payload does not fit in one cabinet: more than 65535 files, or about 2 GB (2147483647 bytes) before compression. Splitting into several cabinets is not supported yet. |
+| <a id="ins3187"></a>`INS3187` | Warning | ICE validation was skipped because `darice.cub` (`mergemod.cub` for a merge module) was not found. Install the Windows SDK component "MSI Tools", or set `INSTALLO_DARICE_CUB` (`INSTALLO_MERGEMOD_CUB`). |
 | <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
 | <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
 | <a id="ins3202"></a>`INS3202` | Error | A `ModuleSubstitution` row of a configurable module targets a row or column that Installo does not merge. |
