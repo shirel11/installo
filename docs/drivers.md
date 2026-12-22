@@ -28,10 +28,10 @@ The work is done by the native custom action DLL (`driver.cpp`), like firewall r
 
 | Step | Action |
 |---|---|
-| Install and repair | `DiInstallDriver` adds the package and installs it on matching devices (`SetupCopyOEMInf` only stages it with `stageOnly`). The published name Windows gives the package (`oem12.inf`) is stored in `HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}`, one value per inf. A package that was already in the Driver Store before the product is remembered as `kept:oem12.inf`. |
+| Install and repair | `DiInstallDriver` adds the package and installs it on matching devices (`SetupCopyOEMInf` only stages it with `stageOnly`). The published name Windows gives the package (`oem12.inf`) is stored in `HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}`, one value per inf, with the SHA-256 of that file. A package that was already in the Driver Store before the product is remembered as `kept:oem12.inf`. |
 | Restart | When Windows reports that a restart is needed, the install asks for one at the end (`MsiSetMode REBOOTATEND`, exit code 3010). |
 | Failed install | The rollback action removes the package again when this install added it. A package that was there before stays. |
-| Uninstall | `DiUninstallDriver` removes the package from the devices and from the Driver Store, then the registry value is deleted. A package that was there before the product stays. |
+| Uninstall | `DiUninstallDriver` removes the package from the devices and from the Driver Store, then the registry value is deleted. A package that was there before the product stays, and so does one that is not the file the product added any more (somebody deleted ours and Windows gave its name to another package). |
 | Major upgrade | The old version does not remove the driver; the new version adds its package and removes the previous published package when the name changed. |
 
 An x86 package on 64-bit Windows cannot call the driver functions from the 32-bit installer process, so it runs the 64-bit `pnputil` (through `Sysnative`) instead. `force` is ignored there.

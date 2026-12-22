@@ -354,17 +354,24 @@ Options ParseOptions(const std::wstring& text);
 // The first "oem<digits>.inf" in a path or in pnputil output, in lower case, or an empty string. Exposed for tests.
 std::wstring PublishedName(const std::wstring& text);
 // What the registry remembers of a package: its published name, and whether it was in the Driver Store before this product added it. Such a package
-// belongs to somebody else and is never removed. As text: "oem12.inf" or "kept:oem12.inf" (an older Installo finds no name in the second form).
+// belongs to somebody else and is never removed. As text: "oem12.inf|<SHA-256 of that file>" or "kept:oem12.inf"; "oem12.inf" alone was written by an
+// older Installo (which in turn finds no name in the other two forms and leaves the package alone).
 struct State {
     std::wstring published;
     bool kept = false;
+    std::wstring hash;
 };
 State ParseState(const std::wstring& text);
 std::wstring StateText(const State& state);
 // The published names (oem<digits>.inf, lower case) in a folder: the INF folder of Windows, or a test folder. Exposed for tests.
 std::set<std::wstring> PublishedNames(const std::wstring& folder);
 // The state after a package was added: before holds the names that were there, previous is what was remembered. Exposed for tests.
-State NextState(const std::wstring& published, const std::set<std::wstring>& before, const State& previous);
+State NextState(const std::wstring& published, const std::wstring& hash, const std::set<std::wstring>& before, const State& previous);
+// The SHA-256 of a file as lower case hex digits, or empty when it cannot be read. Exposed for tests.
+std::wstring FileHash(const std::wstring& path);
+// Whether the published file is still the one of the state: Windows gives the name to another package once ours is gone. A state without a hash is
+// compared with the .inf file of the product. Exposed for tests.
+bool IsStillOurs(const State& state, const std::wstring& publishedFile, const std::wstring& productInf);
 }  // namespace driver
 namespace installdir {
 // Major upgrade: proposes the install folder of the installed older version (sets INSTALLDIR). Never fails the install.

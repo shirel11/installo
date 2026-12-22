@@ -3,15 +3,19 @@
 // the state value), Options (comma separated: force, stageOnly), UpgradeCode.
 // State: the published name Windows gives the package (oem12.inf) is kept in HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}, one value per Inf,
 // because only that name can be removed again. A package that was in the Driver Store before this product added it is remembered as
-// "kept:oem12.inf" and never removed: Windows gives the same package the same name, so a name that was in the INF folder before is not ours. The key is per upgrade code, so a major upgrade (the old product skips the removal, Phase
+// "kept:oem12.inf" and never removed: Windows gives the same package the same name, so a name that was in the INF folder before is not ours.
+// The SHA-256 of the published .inf is kept too ("oem12.inf|<hash>") and compared before a removal: when somebody else deleted our package, Windows
+// can give its name to another one. The key is per upgrade code, so a major upgrade (the old product skips the removal, Phase
 // "upgrade") finds the name of the previous package and removes it when the new package got another name.
-// Journal: line 1 is the state (added, kept, same), line 2 the new published name, line 3 the previous remembered state (may be empty).
+// Journal: line 1 is the state (added, kept, same), line 2 the new state, line 3 the previous remembered state (may be empty).
 // A 32-bit installer process on 64-bit Windows cannot install drivers through newdev.dll (ERROR_IN_WOW64): it runs the 64-bit pnputil instead.
 #include "common.h"
 
+#include <bcrypt.h>
 #include <newdev.h>
 #include <setupapi.h>
 
+#pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "newdev.lib")
 #pragma comment(lib, "setupapi.lib")
 
@@ -69,13 +73,61 @@ State ParseState(const std::wstring& text) {
     State state;
     state.kept = value.compare(0, 5, kKept) == 0;
     // Only a well formed published name is used, so a planted value can never name another file.
-    const std::wstring name = state.kept ? value.substr(5) : value;
+    std::wstring name = state.kept ? value.substr(5) : value;
+    const size_t bar = name.find(L'|');
+    if (bar != std::wstring::npos) {
+        state.hash = name.substr(bar + 1);
+        name = name.substr(0, bar);
+        if (state.hash.size() != 64 || state.hash.find_first_not_of(L"0123456789abcdef") != std::wstring::npos) {
+            return {};
+        }
+    }
+
     state.published = EqualsIgnoreCase(PublishedName(name), name) ? PublishedName(name) : L"";
     state.kept = state.kept && !state.published.empty();
     return state;
 }
 
-std::wstring StateText(const State& state) { return state.kept ? L"kept:" + state.published : state.published; }
+std::wstring StateText(const State& state) {
+    return (state.kept ? L"kept:" : L"") + state.published + (state.hash.empty() ? L"" : L"|" + state.hash);
+}
+
+std::wstring FileHash(const std::wstring& path) {
+    std::string bytes;
+    try {
+        bytes = ReadAllBytes(path);
+    } catch (const Error&) {
+        return L"";
+    }
+
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    UCHAR digest[32] = {};
+    const bool ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0)) &&
+                    BCRYPT_SUCCESS(BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0)) &&
+                    BCRYPT_SUCCESS(BCryptHashData(hash, reinterpret_cast<PUCHAR>(bytes.data()), static_cast<ULONG>(bytes.size()), 0)) &&
+                    BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0));
+    if (hash != nullptr) {
+        BCryptDestroyHash(hash);
+    }
+
+    if (algorithm != nullptr) {
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+    }
+
+    std::wstring text;
+    for (const UCHAR b : digest) {
+        text += L"0123456789abcdef"[b >> 4];
+        text += L"0123456789abcdef"[b & 15];
+    }
+
+    return ok ? text : L"";
+}
+
+bool IsStillOurs(const State& state, const std::wstring& publishedFile, const std::wstring& productInf) {
+    const std::wstring actual = FileHash(publishedFile);
+    return !actual.empty() && actual == (state.hash.empty() ? FileHash(productInf) : state.hash);
+}
 
 std::set<std::wstring> PublishedNames(const std::wstring& folder) {
     std::set<std::wstring> names;
@@ -106,9 +158,10 @@ std::set<std::wstring> PublishedNames(const std::wstring& folder) {
     return names;
 }
 
-State NextState(const std::wstring& published, const std::set<std::wstring>& before, const State& previous) {
-    const bool ours = previous.published == published && !previous.kept;  // added by an earlier run of this product
-    return {published, !ours && before.find(published) != before.end()};
+State NextState(const std::wstring& published, const std::wstring& hash, const std::set<std::wstring>& before, const State& previous) {
+    // added by an earlier run of this product, and not another package that got the name since
+    const bool ours = previous.published == published && !previous.kept && (previous.hash.empty() || previous.hash == hash);
+    return {published, !ours && before.find(published) != before.end(), hash};
 }
 
 namespace {
@@ -284,8 +337,14 @@ std::wstring AddPackage(MSIHANDLE h, const std::wstring& inf, const Options& opt
     return published;
 }
 
-// Removes a published package (uninstalls it from devices first). A failure is logged, never fatal: the product must still uninstall.
-void RemovePackage(MSIHANDLE h, const std::wstring& published) {
+// Removes the package this product added (uninstalls it from devices first). A failure is logged, never fatal: the product must still uninstall.
+void RemovePackage(MSIHANDLE h, const State& state, const std::wstring& productInf) {
+    const std::wstring& published = state.published;
+    if (!IsStillOurs(state, WindowsDirectory() + L"\\INF\\" + published, productInf)) {
+        LogInfo(h, L"driver: " + published + L" is gone, or is not the package this product added any more, so it is left alone.");
+        return;
+    }
+
     if (InWow64()) {
         std::wstring output;
         const DWORD code = RunPnpUtil(L"/delete-driver " + published + L" /uninstall", output);
@@ -336,7 +395,7 @@ void Apply(MSIHANDLE h, const Record& r) {
             LogInfo(h, L"driver: " + previous.published + L" was on this computer before the product, so it stays.");
         } else {
             // ponytail: a removal is not undone by a rollback (the package is gone from the store); a failed uninstall leaves the driver removed.
-            RemovePackage(h, previous.published);
+            RemovePackage(h, previous, inf);
         }
 
         WriteState(r, {});
@@ -346,14 +405,14 @@ void Apply(MSIHANDLE h, const Record& r) {
     const Options options = ParseOptions(r.Get(L"Options"));
     const std::set<std::wstring> before = PublishedNames(WindowsDirectory() + L"\\INF");
     const std::wstring published = AddPackage(h, inf, options);
-    const State state = NextState(published, before, previous);
+    const State state = NextState(published, FileHash(WindowsDirectory() + L"\\INF\\" + published), before, previous);
     const wchar_t* change = previous.published == published && previous.kept == state.kept ? L"same\n" : state.kept ? L"kept\n" : L"added\n";
-    journal::Write(journal::PathFor(r, L"state"), ToUtf8(change + published + L"\n" + StateText(previous)));
+    journal::Write(journal::PathFor(r, L"state"), ToUtf8(change + StateText(state) + L"\n" + StateText(previous)));
     WriteState(r, state);
     LogInfo(h, L"driver: " + r.Get(L"Inf") + L" published as " + published + (state.kept ? L" (it was already on this computer and stays when the product is removed)" : L""));
     if (!previous.published.empty() && previous.published != published && !previous.kept) {
         // The package of the previous version (major upgrade or a changed driver). Not undone by a rollback.
-        RemovePackage(h, previous.published);
+        RemovePackage(h, previous, inf);
     }
 }
 
@@ -368,10 +427,10 @@ void Undo(MSIHANDLE h, const Record& r) {
         return;
     }
 
-    const std::wstring published = PublishedName(lines[1]);
+    const State current = ParseState(lines[1]);
     const bool added = lines[0] == L"added";
-    if (added && !published.empty()) {
-        RemovePackage(h, published);
+    if (added && !current.published.empty()) {
+        RemovePackage(h, current, r.Get(L"File"));
     }
 
     WriteState(r, lines.size() > 2 ? ParseState(lines[2]) : State{});
