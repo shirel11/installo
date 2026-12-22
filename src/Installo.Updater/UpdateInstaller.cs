@@ -106,16 +106,28 @@ internal sealed class UpdateInstaller
 
     /// <summary>
     /// A valid signature only says that somebody signed the package. It must be the publisher of the installed product, so that a stolen feed key alone is
-    /// not enough. Skipped when the installed product has no valid signature to compare with (for example the first signed release).
+    /// not enough. When that publisher cannot be read nothing is installed: a check that is skipped quietly protects nobody.
     /// </summary>
+    /// <remarks>
+    /// The installed packages are in a folder only administrators can write, so who signed them is read without validating the signature again: an
+    /// expired certificate or a root this computer no longer trusts must not stop updates. Every installed product with the upgrade code counts,
+    /// because a standard user can install one of their own.
+    /// </remarks>
     private void RequireInstalledPublisher(Guid upgradeCode, string path)
     {
-        var installed = _installedPackages(upgradeCode).Where(p => _verifier.IsSigned(p, out _)).Select(_verifier.Publisher).OfType<string>().ToList();
+        var installed = _installedPackages(upgradeCode).Select(_verifier.Publisher).ToList();
+        if (installed.Count == 0 || installed.Contains(null))
+        {
+            throw new UpdateException(UpdateError.PublisherUnknown,
+                (installed.Count == 0 ? "The installed package was not found" : "The installed package has no signature with a readable publisher")
+                + ", so the publisher of the new package cannot be compared with it. Nothing was installed. Install this release by hand.");
+        }
+
         var offered = _verifier.Publisher(path);
-        if (installed.Count > 0 && !installed.Contains(offered, StringComparer.OrdinalIgnoreCase))
+        if (installed.Find(p => !string.Equals(p, offered, StringComparison.OrdinalIgnoreCase)) is { } other)
         {
             throw new UpdateException(UpdateError.PublisherMismatch,
-                $"The downloaded package is signed by '{offered ?? "unknown"}', but the installed product is signed by '{installed[0]}'. Nothing was installed.");
+                $"The downloaded package is signed by '{offered ?? "unknown"}', but the installed product is signed by '{other}'. Nothing was installed.");
         }
     }
 

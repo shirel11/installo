@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -14,7 +15,7 @@ internal interface IAuthenticodeVerifier
 
     /// <summary>Publisher in the signing certificate of a file: common name and organization. Null when the file has no readable signature.</summary>
     /// <remarks>Not the certificate itself: publishers renew it, some signing services every few days, while these names stay.</remarks>
-    /// <param name="path">File whose signature <see cref="IsSigned"/> accepted.</param>
+    /// <param name="path">A file whose signature <see cref="IsSigned"/> accepted, or one from a folder only administrators can write: the signature is not validated here.</param>
     string? Publisher(string path);
 }
 
@@ -114,20 +115,31 @@ internal sealed class WinTrustVerifier : IAuthenticodeVerifier
     internal static string? PublisherOf(X500DistinguishedName subject)
     {
         string? name = null, organization = null;
-        foreach (var part in subject.EnumerateRelativeDistinguishedNames())
+        try
         {
-            if (part.HasMultipleElements)
+            // Name ::= SEQUENCE OF (SET OF (SEQUENCE { type, value })). Read here because .NET gives no access to the parts of a set with several elements.
+            var parts = new AsnReader(subject.RawData, AsnEncodingRules.DER).ReadSequence();
+            while (parts.HasData)
             {
-                continue;
+                var set = parts.ReadSetOf();
+                while (set.HasData)
+                {
+                    var element = set.ReadSequence();
+                    switch (element.ReadObjectIdentifier())
+                    {
+                        case "2.5.4.3": name ??= Text(element); break;
+                        case "2.5.4.10": organization ??= Text(element); break;
+                    }
+                }
             }
-
-            switch (part.GetSingleElementType().Value)
-            {
-                case "2.5.4.3": name ??= part.GetSingleElementValue(); break;
-                case "2.5.4.10": organization ??= part.GetSingleElementValue(); break;
-            }
+        }
+        catch (Exception ex) when (ex is AsnContentException or ArgumentException)
+        {
+            return null; // not a readable name
         }
 
         return string.IsNullOrWhiteSpace(name) ? null : $"{name} | {organization}";
+
+        static string Text(AsnReader reader) => reader.ReadCharacterString((UniversalTagNumber)reader.PeekTag().TagValue);
     }
 }

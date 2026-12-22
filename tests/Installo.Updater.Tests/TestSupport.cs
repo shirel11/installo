@@ -112,6 +112,7 @@ internal sealed class Scenario : IDisposable
             UpgradeCode = Guid.Parse("8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93"),
             PublicKey = Keys.Public,
             RequireSignedMsi = requireSigned,
+            RequireNumberedFeed = false, // most tests use the smallest feed; HardeningTests covers the requirement
         };
         Root = Path.Combine(Path.GetTempPath(), "installo-updater-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);

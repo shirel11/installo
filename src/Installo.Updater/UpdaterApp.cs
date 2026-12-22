@@ -64,6 +64,11 @@ internal static class UpdaterApp
                 return 0;
             }
 
+            if (!config.RequireSignedMsi)
+            {
+                stdout.WriteLine("Note: this product was built without a 'signing' section, so the signature and the publisher of the package are not checked.");
+            }
+
             var outcome = await new UpdateInstaller(http, verifier, launcher, tempRoot).InstallAsync(config, result, silent, wait, cancellationToken).ConfigureAwait(false);
             switch (outcome.ExitCode)
             {

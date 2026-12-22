@@ -75,6 +75,12 @@ public sealed class UpdateChecker
             throw new UpdateException(UpdateError.ChannelMismatch, $"The feed is for the channel '{feed.Channel}', not '{config.Channel}'.");
         }
 
+        if (config.RequireNumberedFeed && (feed.Sequence is null || feed.Expires is null))
+        {
+            throw new UpdateException(UpdateError.FeedNotNumbered,
+                "The update feed has no 'sequence' or no 'expires', and this product requires both. It is an old feed, or it was made by an old tool: publish it with 'installo feed'. Nothing was installed.");
+        }
+
         if (feed.Expires is { } expires && _time.GetUtcNow() >= expires)
         {
             throw new UpdateException(UpdateError.FeedExpired,

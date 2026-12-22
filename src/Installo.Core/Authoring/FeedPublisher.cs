@@ -38,7 +38,7 @@ public sealed record FeedRequest(string MsiPath, string? Url)
     /// <summary>Allow the updater to go back to this version.</summary>
     public bool Rollback { get; init; }
 
-    /// <summary>Sequence number; must grow with every feed of the channel. Default: the current time in Unix seconds.</summary>
+    /// <summary>Sequence number; must grow with every feed of the channel and not be above the current time in Unix seconds, which is the default.</summary>
     public long? Sequence { get; init; }
 
     /// <summary>Time after which updaters refuse the feed. Default: <see cref="FeedPublisher.DefaultLifetime"/> from now.</summary>
@@ -110,6 +110,12 @@ public static class FeedPublisher
         }
 
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // whole seconds, as they are written
+        if (request.Sequence > now.ToUnixTimeSeconds())
+        {
+            // Updaters remember it, so every later feed with the default number would be refused.
+            throw new FeedRequestException($"The sequence {request.Sequence} is above the current time in Unix seconds ({now.ToUnixTimeSeconds()}), so updaters would refuse later feeds with the default number. Use a lower one, or none.");
+        }
+
         var info = MsiInfo.Read(msi);
         var feed = new UpdateFeed
         {

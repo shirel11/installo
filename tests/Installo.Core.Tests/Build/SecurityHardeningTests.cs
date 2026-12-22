@@ -44,5 +44,8 @@ public sealed class SecurityHardeningTests : BuildTestBase
         feed = UpdateFeed.Parse(File.ReadAllBytes(request.Output));
         Assert.Equal(7, feed.Sequence);
         Assert.Equal(expires, feed.Expires);
+
+        // Would block every later feed that uses the default number.
+        Assert.Throws<FeedRequestException>(() => FeedPublisher.Publish(request with { Sequence = after.AddDays(1).ToUnixTimeSeconds() }));
     }
 }

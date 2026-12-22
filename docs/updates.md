@@ -26,7 +26,7 @@ The build adds the **Updater** folder to the install directory:
 | File | Purpose |
 |---|---|
 | `Updater\Installo.Updater.exe` (and the files it needs) | The updater. |
-| `Updater\installo-updater.json` | Settings written by the build: product name, channel, feed address, installed version, upgrade code, the text of the public key, `requireSignedMsi` and `checkOnStart`. |
+| `Updater\installo-updater.json` | Settings written by the build: product name, channel, feed address, installed version, upgrade code, the text of the public key, `requireSignedMsi`, `requireNumberedFeed` (always `true`) and `checkOnStart`. |
 
 `requireSignedMsi` is `true` when the project has a `signing` section: the updater then also requires a valid Authenticode signature on the downloaded MSI.
 
@@ -71,9 +71,8 @@ A feed is a UTF-8 JSON file, one per channel:
 | `releaseNotes` | no | Plain text. |
 | `minimumVersion` | no | Lowest installed version that may update straight to this release. A lower installed version is told to install that version first. |
 | `rollback` | no | `true` allows this release to replace a **newer** installed version. Without it a lower version is never installed. |
-
-| `sequence` | no | Whole number that grows with every feed you publish on the channel. `installo feed` writes the current time (Unix seconds). |
-| `expires` | no | UTC time after which the feed is refused. `installo feed` writes one year from now. |
+| `sequence` | for products built now | Whole number that grows with every feed you publish on the channel. `installo feed` writes the current time (Unix seconds). |
+| `expires` | for products built now | UTC time after which the feed is refused. `installo feed` writes one year from now. |
 
 Unknown fields are ignored, so the format can grow. Updaters from before `sequence` and `expires` existed ignore both.
 
@@ -83,8 +82,20 @@ The signature of an old feed stays valid forever, so somebody who controls the s
 
 - A feed past its `expires` time is refused. **Publish the feed again before it expires**, also when there is no new version: run `installo feed` with the same MSI. A computer with a wrong clock sees the same error.
 - The updater remembers the highest `sequence` it has seen, per product, channel and public key, in `%LocalAppData%\Installo\UpdateFeeds` of the user who runs it. A lower number is refused; the same number is fine.
-- A feed without `expires` does not expire. A feed without `sequence` is accepted until that user's updater has seen a feed with one; from then on it is refused. So feeds made by older tools keep working, but do not go back to an older tool once you published a feed with a number.
-- The first check of a user has nothing to compare with, so until then only `expires` protects.
+- A product built with this version refuses a feed that has no `sequence` or no `expires`, also on the first check of a user (`requireNumberedFeed` in its configuration). So a feed from before these fields existed can never come back. Use `installo feed` of the same version or newer to publish.
+- A product built earlier, without that setting, still accepts such feeds: one without `expires` does not expire, and one without `sequence` is accepted until that user's updater has seen a feed with a number.
+- The first check of a user has no number to compare with, so until then an older feed that **has** both fields is refused only after its `expires` time. Give a feed with `rollback: true` a short life: publish a normal feed as soon as the rollback is over.
+
+**To roll back**, do not upload an old `feed.json` again: its number is lower, so updaters refuse it. Write a new feed for the old MSI, which gets a new number:
+
+```
+installo feed out/Acme-1.3.2-x64.msi --rollback --url https://downloads.example.com/acme/Acme-Agent-1.3.2-x64.msi --key-env UPDATE_SIGNING_KEY -o publish/feed.json
+```
+
+**If a feed with a far too high number was published**, updaters that saw it refuse every later feed with a normal number. `installo feed` never writes one (it uses the clock, and a number above the current time is an error), but a wrong build server clock or another tool can. To recover, either:
+
+- publish feeds with a number above it, written and signed with your own tool, until the clock passes that number; or
+- ship a release with a new key pair or another `channel` by other means (the number is remembered per product, channel and key), and use that from then on.
 
 ### The signature (detached file)
 
@@ -122,10 +133,10 @@ Every step must pass. If one fails, nothing is installed and the message says wh
 2. The feed signature matches the public key of the product.
 3. The feed is for this product and this channel.
 4. The version is newer. An older version is refused unless the feed says `rollback: true`. The same version means nothing to do. A `minimumVersion` above the installed version is refused with a message.
-5. The feed is not expired and not older than one seen before ([rules](#old-feeds-sequence-and-expires)).
+5. The feed has a `sequence` and an `expires` time (products built now), is not expired and not older than one seen before ([rules](#old-feeds-sequence-and-expires)).
 6. The MSI is downloaded to a new folder in `%TEMP%` and its size and SHA-256 must match the feed.
 7. The file is then **held open** (others may read it, nobody may change, rename or delete it). The SHA-256 is checked again on that open file, and with a `signing` section the Authenticode signature is checked on it (`WinVerifyTrust`, no revocation download, so it works offline). The installer starts from that same file and gets a copy of the open handle, so the lock lasts until `msiexec` ends, also when the updater ends first.
-8. With a `signing` section the **publisher** (common name and organization of the signing certificate) must also be the one that signed the installed product, read from the package Windows Installer keeps of it. A renewed certificate with the same names is fine. When the installed product has no valid signature (your first signed release) this check is skipped. If your company name in the certificate changes, the updater refuses the new packages: customers install that one release by hand.
+8. With a `signing` section the **publisher** (common name and organization of the signing certificate) must also be the one that signed the installed product, read from the package Windows Installer keeps of it. A renewed certificate with the same names is fine. An installed certificate that has expired is fine too: only the names are compared, and that package is in a folder only administrators can write. When the names cannot be read (the installed package was built with a `signing` section but not signed, or cannot be found) nothing is installed. If your company name in the certificate changes, the updater refuses the new packages: customers install that one release by hand. Without a `signing` section the check does not exist, and `--update` says so.
 9. `msiexec /i <msi> /qb` runs (`/qn` with `--silent`). The MSI of an Installo product is a major upgrade, so it replaces the old version.
 
 Everything is verified before anything runs. The updater never runs a file it has not verified.

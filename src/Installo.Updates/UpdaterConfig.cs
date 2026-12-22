@@ -31,6 +31,12 @@ public sealed record UpdaterConfig
     /// <summary>True when the downloaded MSI must carry a valid Authenticode signature (the product has a <c>signing</c> section).</summary>
     public bool RequireSignedMsi { get; init; }
 
+    /// <summary>
+    /// True when a feed must have <c>sequence</c> and <c>expires</c>, so that a feed from before they existed cannot be served again, whatever this
+    /// user has seen. True in every configuration written now; false when the file does not have the field (a product built earlier).
+    /// </summary>
+    public bool RequireNumberedFeed { get; init; } = true;
+
     /// <summary>True when the application should ask for updates at start (it calls the updater; nothing starts by itself).</summary>
     public bool CheckOnStart { get; init; } = true;
 
@@ -75,6 +81,7 @@ public sealed record UpdaterConfig
                 PublicKey = Need("publicKey"),
                 UpgradeCode = root.TryGetProperty("upgradeCode", out var code) && Guid.TryParse(code.GetString(), out var guid) ? guid : Guid.Empty,
                 RequireSignedMsi = root.TryGetProperty("requireSignedMsi", out var req) && req.ValueKind == JsonValueKind.True,
+                RequireNumberedFeed = root.TryGetProperty("requireNumberedFeed", out var numbered) && numbered.ValueKind != JsonValueKind.False,
                 CheckOnStart = !root.TryGetProperty("checkOnStart", out var start) || start.ValueKind != JsonValueKind.False,
             };
             SecureUrl.Require(config.FeedUrl, "feedUrl");
@@ -102,6 +109,7 @@ public sealed record UpdaterConfig
             writer.WriteString("upgradeCode", UpgradeCode.ToString("B").ToUpperInvariant());
             writer.WriteString("publicKey", PublicKey.Replace("\r\n", "\n", StringComparison.Ordinal));
             writer.WriteBoolean("requireSignedMsi", RequireSignedMsi);
+            writer.WriteBoolean("requireNumberedFeed", RequireNumberedFeed);
             writer.WriteBoolean("checkOnStart", CheckOnStart);
             writer.WriteEndObject();
         }

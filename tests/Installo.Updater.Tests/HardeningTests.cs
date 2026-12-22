@@ -150,6 +150,70 @@ public sealed class HardeningTests
     }
 
     [Fact]
+    public async Task Nothing_is_installed_when_the_installed_publisher_is_not_known_or_not_the_only_one()
+    {
+        using var s = new Scenario(requireSigned: true);
+        var verifier = new FakeVerifier(true);
+        verifier.Publishers["unreadable.msi"] = null;
+        verifier.Publishers["other.msi"] = "Mallory";
+        var launcher = new FakeLauncher();
+        var check = await Check(s);
+        Task<UpdateError> Install(params string[] installed) =>
+            Fails(() => new UpdateInstaller(s.Client, verifier, launcher, s.Root, _ => installed).InstallAsync(s.Config, check, true, false));
+
+        Assert.Equal(UpdateError.PublisherUnknown, await Install());
+        Assert.Equal(UpdateError.PublisherUnknown, await Install("unreadable.msi"));
+        Assert.Equal(UpdateError.PublisherUnknown, await Install("installed.msi", "unreadable.msi"));
+        Assert.Equal(UpdateError.PublisherMismatch, await Install("installed.msi", "other.msi")); // for example one a standard user installed
+        Assert.Empty(launcher.Runs);
+        Assert.Empty(s.TempFolders());
+    }
+
+    [Fact]
+    public async Task Update_says_when_the_publisher_is_not_checked()
+    {
+        using var s = new Scenario();
+        var output = new StringWriter();
+        Assert.Equal(0, await UpdaterApp.RunAsync(["--update", "--config", s.WriteConfig()], output, new StringWriter(), s.Client, new FakeVerifier(false), new FakeLauncher(), s.Root));
+        Assert.Contains("without a 'signing' section", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Product_built_now_refuses_a_feed_without_sequence_or_expiry_also_the_first_time()
+    {
+        var numbered = new Func<UpdateFeed, UpdateFeed>(f => f with { Sequence = 5, Expires = Now.AddDays(1), Rollback = true });
+        using var good = new Scenario(installed: "2.0.0", change: numbered);
+        using var noSequence = new Scenario(installed: "2.0.0", change: f => numbered(f) with { Sequence = null });
+        using var noExpiry = new Scenario(installed: "2.0.0", change: f => numbered(f) with { Expires = null });
+        static UpdaterConfig Built(Scenario s) => UpdaterConfig.Parse((s.Config with { RequireNumberedFeed = true }).ToJsonBytes());
+
+        Assert.True((await Check(good, History(good), Built(good))).IsRollback);
+        Assert.Equal(UpdateError.FeedNotNumbered, await Fails(() => Check(noSequence, History(noSequence), Built(noSequence))));
+        Assert.Equal(UpdateError.FeedNotNumbered, await Fails(() => Check(noExpiry, null, Built(noExpiry))));
+    }
+
+    [Fact]
+    public void Configuration_requires_numbered_feeds_unless_it_was_written_before_the_field_existed()
+    {
+        using var s = new Scenario();
+        var built = new UpdaterConfig { Product = "P", Channel = "stable", FeedUrl = Scenario.FeedUrl, CurrentVersion = "1.0.0", PublicKey = s.Keys.Public };
+        var json = Encoding.UTF8.GetString(built.ToJsonBytes());
+        Assert.True(UpdaterConfig.Parse(built.ToJsonBytes()).RequireNumberedFeed);
+        var old = json.Replace("  \"requireNumberedFeed\": true,", "", StringComparison.Ordinal);
+        Assert.NotEqual(json, old);
+        Assert.False(UpdaterConfig.Parse(Encoding.UTF8.GetBytes(old)).RequireNumberedFeed);
+    }
+
+    [Fact]
+    public void Publisher_is_read_from_a_name_part_with_several_elements()
+    {
+        Assert.Equal("Acme Inc. | Acme", WinTrustVerifier.PublisherOf(new X500DistinguishedName("CN=Acme Inc. + SERIALNUMBER=42, O=Acme, C=US")));
+        Assert.Equal("Acme Inc. | Acme", WinTrustVerifier.PublisherOf(new X500DistinguishedName("C=US, O=Acme + CN=Acme Inc.")));
+        Assert.Equal("\u05d0\u05d1 | Acme", WinTrustVerifier.PublisherOf(new X500DistinguishedName("CN=\u05d0\u05d1, O=Acme")));
+        Assert.Null(WinTrustVerifier.PublisherOf(new X500DistinguishedName(new byte[] { 0x30, 0x02, 0x31, 0x05 })));
+    }
+
+    [Fact]
     public void Publisher_is_the_common_name_and_organization_only()
     {
         Assert.Equal("Acme Inc. | Acme", WinTrustVerifier.PublisherOf(new X500DistinguishedName("CN=Acme Inc., O=Acme, L=Old Town, C=US")));

@@ -56,6 +56,12 @@ public enum UpdateError
 
     /// <summary>The downloaded MSI is signed by another publisher than the installed product.</summary>
     PublisherMismatch,
+
+    /// <summary>The publisher of the installed product cannot be read, so the downloaded MSI cannot be compared with it.</summary>
+    PublisherUnknown,
+
+    /// <summary>The feed has no <c>sequence</c> or no <c>expires</c>, and the product requires both.</summary>
+    FeedNotNumbered,
 }
 
 /// <summary>An update check or install failed a check. The message says what happened and is safe to show to a user.</summary>
