@@ -51,8 +51,27 @@ bool IsElevated();
 /// a standard user, SYSTEM, the built-in Administrator or UAC off). Full when it cannot be read.
 TOKEN_ELEVATION_TYPE TokenElevationKind();
 std::wstring FormatBytes(uint64_t bytes);
-/// Deletes a folder tree (links are removed, never followed).
+/// Deletes a folder tree (links are removed, never followed, also when `dir` itself is one).
 void DeleteTree(const std::wstring& dir);
+
+/// While it lives, this thread has the rights the user has without elevation: a copy of the process token without the administrators group and
+/// privileges, at medium integrity. An elevated process uses it for files and registry keys the user controls (the profile, HKCU), so a link the
+/// user planted there, even in the middle of the work, leads nowhere the user could not write anyway.
+class AsPlainUser
+{
+public:
+    /// needed = false: does nothing and Ok() is true.
+    explicit AsPlainUser(bool needed);
+    ~AsPlainUser();
+    AsPlainUser(const AsPlainUser&) = delete;
+    AsPlainUser& operator=(const AsPlainUser&) = delete;
+    /// False when the rights could not be dropped: do not touch the files then.
+    bool Ok() const { return ok_; }
+
+private:
+    bool active_ = false;
+    bool ok_ = true;
+};
 
 // ---------------------------------------------------------------- security helpers (Security.cpp, also built into the self test)
 /// The command line for the log: every PROPERTY=value argument keeps its name and its value becomes "***" (values may be passwords).
@@ -67,6 +86,9 @@ std::wstring LogDirSddl();
 /// A per user cache and the registry value that names it belong to the user, so a process elevated through UAC must not run what is there: an
 /// unelevated program of the same user could have replaced it.
 bool MayRunCachedSetup(bool perUser, TOKEN_ELEVATION_TYPE elevation);
+/// Does an Apps & Features entry have the form setup writes: a GUID in braces as the key, a version of 1 to 4 numbers? A per user entry can be
+/// changed by any program of the user, so anything else is ignored.
+bool IsBundleEntry(const std::wstring& key, const std::wstring& version);
 /// True for a hex string of min..max characters (the /logtoken value).
 bool IsHexToken(const std::wstring& s, size_t minLength, size_t maxLength);
 /// %windir%\Temp\Installo-log-<token>: where the elevated instance leaves its logs for the parent.
@@ -366,6 +388,8 @@ private:
     std::vector<Related> FindRelatedBundles() const;
     void RemoveOlderBundles(const std::vector<Related>& related);
     std::wstring CacheDir() const;
+    /// A per user bundle keeps its cache and its registry entry where the user can write: an elevated process does not use its rights there.
+    bool WritesToUserProfile() const { return manifest.perUser && IsElevated(); }
     bool Register(const std::vector<std::wstring>& owns, std::wstring& error);
     void Unregister();
     uint32_t InstallPrereq(const Prereq& p, const std::wstring& payloadPath);
