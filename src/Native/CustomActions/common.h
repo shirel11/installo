@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <msiquery.h>
 
+#include <exception>
 #include <functional>
 #include <map>
 #include <set>
@@ -368,6 +369,47 @@ void AppendCommitRecord(MSIHANDLE h, const Record& record);
 // The rollback journal folder (created with its protected DACL when missing) and any other folder that only administrators and SYSTEM may use.
 std::wstring JournalDirectory();
 void ProtectedDirectory(const std::wstring& path);
+
+// True when this process has an elevated token (an administrator after UAC, or SYSTEM).
+bool IsProcessElevated();
+// True when the folder is a real folder (no link) owned by SYSTEM, Administrators or TrustedInstaller. The owner matters because it may always
+// change the permissions of what it owns. Exposed for tests.
+bool IsAdminOwnedFolder(const std::wstring& path);
+
+// A new, uniquely named folder for files that this process is about to run; deleted by the destructor.
+// Elevated: %CommonProgramFiles%\Installo\<area>\<token>, which only administrators and SYSTEM can change. The user's temp folder would not
+// do: the unelevated programs of the same user can write there and could swap a file between the write and the run.
+// Not elevated: below the temp folder of the user; there is no privilege boundary to protect.
+class RunFolder {
+public:
+    explicit RunFolder(const wchar_t* area);
+    ~RunFolder();
+    RunFolder(const RunFolder&) = delete;
+    RunFolder& operator=(const RunFolder&) = delete;
+    const std::wstring& Path() const { return path_; }
+
+private:
+    std::wstring path_;
+    std::vector<std::wstring> parents_;
+};
+
+// Runs an exported entry point. A C++ exception must never leave it: the caller is Windows Installer, so it would crash the custom action
+// server. Entry points handle Error themselves; this is the net for everything else (for example out of memory).
+template <typename Call>
+UINT GuardEntry(MSIHANDLE h, Call call) noexcept {
+    try {
+        try {
+            return call(h);
+        } catch (const Error& e) {
+            ReportError(h, e.message);
+        } catch (const std::exception& e) {
+            ReportError(h, L"The custom action failed unexpectedly: " + FromUtf8(e.what()));
+        }
+    } catch (...) {
+        // Not even the message could be written.
+    }
+    return ERROR_INSTALL_FAILURE;
+}
 }  // namespace internal
 
 // Steps (steps.cpp): scheduler per stage (before the files, after the files, end), execute and rollback.

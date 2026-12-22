@@ -100,6 +100,8 @@ UINT Inherit(MSIHANDLE h) {
         }
     } catch (const Error& e) {
         LogInfo(h, L"The folder of the installed version could not be read, the default folder is used: " + e.message);
+    } catch (...) {
+        LogInfo(h, L"The folder of the installed version could not be read, the default folder is used.");
     }
 
     return ERROR_SUCCESS;

@@ -3,7 +3,7 @@
 #include "managed.h"
 
 #define INSTALLO_EXPORT(name, call) \
-    extern "C" UINT __stdcall name(MSIHANDLE hInstall) { return call(hInstall); }
+    extern "C" UINT __stdcall name(MSIHANDLE hInstall) { return installo::internal::GuardEntry(hInstall, call); }
 
 INSTALLO_EXPORT(Installo_FirewallSchedule, installo::firewall::Schedule)
 INSTALLO_EXPORT(Installo_FirewallExecute, installo::firewall::Execute)

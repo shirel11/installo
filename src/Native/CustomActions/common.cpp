@@ -1276,6 +1276,178 @@ std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) { ret
 void AppendCommitRecord(MSIHANDLE h, const Record& record) { installo::AppendCommitRecord(h, record); }
 std::wstring JournalDirectory() { return journal::JournalDirectory(); }
 void ProtectedDirectory(const std::wstring& path) { journal::CreateProtectedDirectory(path); }
+
+namespace {
+
+// Owner Administrators, SYSTEM and Administrators only, nothing inherited. The OWNER RIGHTS entry (OW, read permissions only) takes the implicit
+// right to change permissions away from the owner of the files inside: with a non-default policy that owner is the user, not Administrators.
+constexpr const wchar_t* kRunFolderSddl = L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;RC;;;OW)";
+constexpr const wchar_t* kRunParentSddl = L"O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+DWORD CreateFolder(const std::wstring& path, const wchar_t* sddl) {
+    SECURITY_ATTRIBUTES attributes{sizeof(attributes), nullptr, FALSE};
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &attributes.lpSecurityDescriptor, nullptr) == FALSE) {
+        return GetLastError();
+    }
+
+    const DWORD error = CreateDirectoryW(path.c_str(), &attributes) != FALSE ? ERROR_SUCCESS : GetLastError();
+    LocalFree(attributes.lpSecurityDescriptor);
+    return error;
+}
+
+// Creates the shared parent folder. One that already exists must be a real folder that administrators own; its permissions are applied again.
+DWORD CreateRunParent(const std::wstring& path) {
+    const DWORD error = CreateFolder(path, kRunParentSddl);
+    if (error != ERROR_ALREADY_EXISTS) {
+        return error;
+    }
+
+    if (!IsAdminOwnedFolder(path)) {
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            return ERROR_PATH_NOT_FOUND;  // another action that ended just now removed it
+        }
+
+        Fail(L"The folder '" + path + L"' is a link or is not owned by administrators, so it is not safe to run files from it. Delete it and try again.");
+    }
+
+    ProtectedDirectory(path);
+    return ERROR_SUCCESS;
+}
+
+// Links are removed, never followed.
+void DeleteTree(const std::wstring& dir) {
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileW((dir + L"\\*").c_str(), &data);
+    if (find != INVALID_HANDLE_VALUE) {
+        do {
+            const std::wstring name = data.cFileName;
+            if (name == L"." || name == L"..") {
+                continue;
+            }
+
+            const std::wstring path = dir + L"\\" + name;
+            const bool isLink = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && !isLink) {
+                DeleteTree(path);
+            } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                RemoveDirectoryW(path.c_str());
+            } else {
+                SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(path.c_str());
+            }
+        } while (FindNextFileW(find, &data) != FALSE);
+        FindClose(find);
+    }
+
+    RemoveDirectoryW(dir.c_str());
+}
+
+}  // namespace
+
+bool IsProcessElevated() {
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE) {
+        FailWin32(L"Could not open the process token", GetLastError());
+    }
+
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    const BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
+    const DWORD error = GetLastError();
+    CloseHandle(token);
+    if (ok == FALSE) {
+        FailWin32(L"Could not read the elevation of the process", error);
+    }
+
+    return elevation.TokenIsElevated != 0;
+}
+
+bool IsAdminOwnedFolder(const std::wstring& path) {
+    HANDLE folder = CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (folder == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    bool trusted = false;
+    BY_HANDLE_FILE_INFORMATION info{};
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (GetFileInformationByHandle(folder, &info) != FALSE &&
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY &&
+        GetSecurityInfo(folder, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &descriptor) == ERROR_SUCCESS) {
+        LPWSTR text = nullptr;
+        if (ConvertSidToStringSidW(owner, &text) != FALSE) {
+            const std::wstring sid = text;
+            LocalFree(text);
+            trusted = sid == L"S-1-5-18" || sid == L"S-1-5-32-544" ||
+                      sid == L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";  // TrustedInstaller
+        }
+
+        LocalFree(descriptor);
+    }
+
+    CloseHandle(folder);
+    return trusted;
+}
+
+RunFolder::RunFolder(const wchar_t* area) {
+    const std::wstring token = NewToken();
+    if (!IsProcessElevated()) {
+        wchar_t temp[MAX_PATH + 1]{};
+        const DWORD length = GetTempPathW(MAX_PATH + 1, temp);
+        if (length == 0 || length > MAX_PATH) {
+            FailWin32(L"Could not find the temporary folder", GetLastError());
+        }
+
+        const std::wstring path = std::wstring(temp) + L"Installo-" + token;
+        if (CreateDirectoryW(path.c_str(), nullptr) == FALSE) {
+            FailWin32(L"Could not create the folder " + path, GetLastError());
+        }
+
+        path_ = path;
+        return;
+    }
+
+    PWSTR common = nullptr;
+    const HRESULT hr = SHGetKnownFolderPath(FOLDERID_ProgramFilesCommon, 0, nullptr, &common);
+    if (FAILED(hr)) {
+        CoTaskMemFree(common);
+        FailHr(L"Could not find the Common Files folder", hr);
+    }
+
+    const std::wstring base = std::wstring(common) + L"\\Installo";
+    CoTaskMemFree(common);
+    const std::wstring parent = base + L"\\" + area;
+    const std::wstring path = parent + L"\\" + token;
+    DWORD error = ERROR_PATH_NOT_FOUND;
+    // Another action may remove the empty parents between two of these calls: then start again.
+    for (int attempt = 0; attempt < 10 && error == ERROR_PATH_NOT_FOUND; ++attempt) {
+        error = CreateRunParent(base);
+        if (error == ERROR_SUCCESS) {
+            error = CreateRunParent(parent);
+        }
+
+        if (error == ERROR_SUCCESS) {
+            error = CreateFolder(path, kRunFolderSddl);  // an existing folder is an error: it is never used
+        }
+    }
+
+    if (error != ERROR_SUCCESS) {
+        FailWin32(L"Could not create the protected folder " + path, error);
+    }
+
+    path_ = path;
+    parents_ = {parent, base};
+}
+
+RunFolder::~RunFolder() {
+    DeleteTree(path_);
+    // The shared parents go too once empty (RemoveDirectoryW fails while another action or product still uses them).
+    for (const auto& parent : parents_) {
+        RemoveDirectoryW(parent.c_str());
+    }
+}
 }  // namespace internal
 
 }  // namespace installo

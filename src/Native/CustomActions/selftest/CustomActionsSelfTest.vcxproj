@@ -73,6 +73,7 @@
     <ClCompile Include="..\iis.cpp" />
     <ClCompile Include="..\installdir.cpp" />
     <ClCompile Include="..\jsonedit.cpp" />
+    <ClCompile Include="..\managed.cpp" />
     <ClCompile Include="..\propstore.cpp" />
     <ClCompile Include="..\safefile.cpp" />
     <ClCompile Include="..\sql.cpp" />

@@ -6,6 +6,7 @@
 //      /link msi.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib
 #include "../certificate.h"
 #include "../common.h"
+#include "../managed.h"
 #include "../../Shared/CheckEngine.h"
 #include "../steps.cpp"  // the step logic lives in an unnamed namespace: the test is compiled together with it
 
@@ -1127,6 +1128,83 @@ static void StepTests() {
     RemoveTree(root);
 }
 
+// ---------------------------------------------------------------- run folder, exception guard and .NET host timeout
+
+static void RunFolderTests() {
+    wchar_t windows[MAX_PATH]{};
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    Report(internal::IsAdminOwnedFolder(windows), "the Windows folder is owned by administrators");
+    Report(!internal::IsAdminOwnedFolder(std::wstring(windows) + L"\\explorer.exe"), "a file is not an administrator folder");
+    const std::wstring root = TempRoot();
+    Report(!internal::IsAdminOwnedFolder(root + L"\\missing"), "a missing folder is not an administrator folder");
+    Report(MakeJunction(root + L"\\link", windows) && !internal::IsAdminOwnedFolder(root + L"\\link"), "a junction to an administrator folder is refused");
+
+    std::wstring first;
+    {
+        const internal::RunFolder a(L"SelfTest");
+        const internal::RunFolder b(L"SelfTest");
+        first = a.Path();
+        Report(Exists(a.Path()) && Exists(b.Path()) && a.Path() != b.Path(), "every run folder is new");
+        // The branch that this process can take: the other one needs administrator rights (or is the only one, in an elevated test run).
+        const bool inCommonFiles = first.find(L"\\Common Files\\Installo\\SelfTest\\") != std::wstring::npos;
+        Report(inCommonFiles == internal::IsProcessElevated(), "an elevated process uses the protected folder, any other the temp folder");
+        Report(!inCommonFiles || (internal::IsAdminOwnedFolder(first) && !IsFolderWritableByUsers(first)), "the protected folder is not writable by users");
+        CreateDirectoryW((first + L"\\sub").c_str(), nullptr);
+        Put(first + L"\\sub\\file.txt", "x");
+    }
+    Report(!Exists(first), "the run folder is removed with its content");
+    RemoveTree(root);
+}
+
+static void GuardTests() {
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { return 1602; }) == 1602, "the guard passes the result on");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw Error{L"x"}; }) == ERROR_INSTALL_FAILURE, "the guard turns an Error into a failure");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw std::bad_alloc(); }) == ERROR_INSTALL_FAILURE, "the guard stops a standard exception");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw 5; }) == ERROR_INSTALL_FAILURE, "the guard stops any other exception");
+}
+
+// payload: a packed copy of tests/Installo.ManagedActions.TestActions, made by the C# test that runs this program.
+static void ManagedTimeoutTests(const std::wstring& payload) {
+    if (payload.empty()) {
+        std::printf("skipped: .NET action timeout (no --managed payload)\n");
+        return;
+    }
+
+    const managed::Payload packed = managed::ParsePayload(ReadAllBytes(payload));
+    std::wstring message;
+    const auto run = [&](const wchar_t* method, const managed::RequestHandler& handle, DWORD timeout) -> UINT {
+        message.clear();
+        try {
+            return managed::RunHost(packed, std::wstring(L"Installo.ManagedActions.TestActions.TestActions.") + method, L"A=1;B=2", 1, handle,
+                                    [](const std::wstring&) {}, timeout);
+        } catch (const Error& e) {
+            message = e.message;
+            std::printf("note: %ls: %s\n", method, ToUtf8(message).c_str());
+            return ERROR_INSTALL_FAILURE;
+        }
+    };
+    const managed::RequestHandler answer = [](managed::FrameReader&, managed::FrameWriter&) -> UINT { return ERROR_SUCCESS; };
+    const ULONGLONG start = GetTickCount64();
+    run(L"Hang", answer, 15000);
+    Report(message.find(L"did not respond for 15 seconds") != std::wstring::npos, "a hung .NET action is stopped with a clear message");
+    Report(GetTickCount64() - start < 100000, "a hung .NET action is stopped in time");
+
+    // The time the installer itself needs for an answer (a message box, for example) does not count as idle time of the action.
+    bool slept = false;
+    const managed::RequestHandler slow = [&](managed::FrameReader&, managed::FrameWriter&) -> UINT {
+        if (!slept) {
+            slept = true;
+            Sleep(16000);
+        }
+        return ERROR_SUCCESS;
+    };
+    Report(run(L"ReadData", slow, 15000) == ERROR_SUCCESS && slept, "a slow answer of the installer is not a timeout");
+
+    // An exception in the installer side answers the request with an error; the host then reports a failed action.
+    const managed::RequestHandler broken = [](managed::FrameReader&, managed::FrameWriter&) -> UINT { throw std::bad_alloc(); };
+    Report(run(L"ReadData", broken, 60000) == ERROR_INSTALL_FAILURE, "an exception while answering fails the action, not the process");
+}
+
 int main() {
     ComScope com;
     InstallDirTests();
@@ -1143,6 +1221,7 @@ int main() {
     std::wstring cer;
     std::wstring pfx;
     std::wstring password;
+    std::wstring managedPayload;
     int count = 0;
     LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
     for (int i = 1; args != nullptr && i + 1 < count; ++i) {
@@ -1153,6 +1232,8 @@ int main() {
             pfx = args[++i];
         } else if (flag == L"--password") {
             password = args[++i];
+        } else if (flag == L"--managed") {
+            managedPayload = args[++i];
         }
     }
 
@@ -1166,6 +1247,9 @@ int main() {
     SqlTests();
     CheckEngineTests();
     StepTests();
+    RunFolderTests();
+    GuardTests();
+    ManagedTimeoutTests(managedPayload);
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }
