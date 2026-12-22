@@ -7,7 +7,7 @@ public sealed class InstallerTests
     private static async Task<UpdateCheckResult> CheckAsync(Scenario s) => await new UpdateChecker(s.Client).CheckAsync(s.Config);
 
     private static UpdateInstaller Installer(Scenario s, FakeVerifier verifier, FakeLauncher launcher) =>
-        new(s.Client, verifier, launcher, s.Root);
+        new(s.Client, verifier, launcher, s.Root, _ => ["installed.msi"]); // never look at the real machine
 
     [Fact]
     public async Task Verified_package_is_installed_while_it_is_locked_and_the_folder_is_cleaned_up()

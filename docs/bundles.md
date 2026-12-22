@@ -67,7 +67,7 @@ A runnable sample is in [samples/bundle-chain](../samples/bundle-chain/README.md
 3. It walks the chain in order. A package whose `when` does not hold, or that is already detected, is skipped. Every msi and msp runs silently and writes its own log next to the setup log (`<log>-msi-<id>.log`). Your MSI shows its own screens unless setup runs with `/quiet` or `/passive`.
 4. After each install it checks the `detect` rules again; a package that reports success but is not found counts as failed.
 5. It copies itself into a cache (`%ProgramFiles%\Installo\Bundles\{id}` per machine, `%LocalAppData%\Installo\Bundles\{id}` per user) and writes the Apps & Features entry.
-6. On an upgrade it runs the cached setup.exe of the older version with `/uninstall /keep=<ids>`: the old version removes only the packages the new chain does not have, and its own entry.
+6. On an upgrade it runs the cached setup.exe of the older version with `/uninstall /keep=<ids>`: the old version removes only the packages the new chain does not have, and its own entry. For a per user bundle this step always runs without administrator rights, also when a prerequisite needed them (see [security](security.md#setupexe-bootstrapper)).
 
 Restart codes (3010, 1641) are collected and setup.exe asks for one restart at the end.
 

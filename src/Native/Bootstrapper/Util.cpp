@@ -171,6 +171,20 @@ bool IsElevated()
     return ok;
 }
 
+TOKEN_ELEVATION_TYPE TokenElevationKind()
+{
+    TOKEN_ELEVATION_TYPE type = TokenElevationTypeFull; // the cautious answer when it cannot be read
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+    {
+        DWORD size = 0;
+        if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &size)) type = TokenElevationTypeFull;
+        CloseHandle(token);
+    }
+
+    return type;
+}
+
 std::wstring FormatBytes(uint64_t bytes)
 {
     if (bytes >= 1024ull * 1024 * 1024)
@@ -186,8 +200,79 @@ std::wstring FormatBytes(uint64_t bytes)
     return Format(L"%.0f KB", static_cast<double>(bytes) / 1024.0);
 }
 
+namespace
+{
+
+bool DropToPlainUser()
+{
+    HANDLE process = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &process)) return false;
+    HANDLE filtered = nullptr, plain = nullptr;
+    bool ok = CreateRestrictedToken(process, LUA_TOKEN, 0, nullptr, 0, nullptr, 0, nullptr, &filtered) != FALSE;
+    CloseHandle(process);
+    ok = ok && DuplicateTokenEx(filtered, TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_ADJUST_DEFAULT, nullptr, SecurityImpersonation, TokenImpersonation, &plain);
+    if (filtered) CloseHandle(filtered);
+    if (!ok) return false;
+
+    // New files belong to the user, not to the administrators group (which this token may no longer name as an owner).
+    BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    BYTE level[SECURITY_MAX_SID_SIZE];
+    DWORD size = 0, levelSize = sizeof(level);
+    TOKEN_OWNER owner{};
+    TOKEN_MANDATORY_LABEL label{};
+    ok = GetTokenInformation(plain, TokenUser, user, sizeof(user), &size) && CreateWellKnownSid(WinMediumLabelSid, nullptr, level, &levelSize);
+    if (ok)
+    {
+        owner.Owner = reinterpret_cast<TOKEN_USER*>(user)->User.Sid;
+        label.Label.Sid = level;
+        label.Label.Attributes = SE_GROUP_INTEGRITY;
+        ok = SetTokenInformation(plain, TokenOwner, &owner, sizeof(owner)) && SetTokenInformation(plain, TokenIntegrityLevel, &label, sizeof(label) + levelSize)
+            && SetThreadToken(nullptr, plain);
+    }
+
+    CloseHandle(plain);
+    if (!ok) return false;
+
+    // Windows may quietly hand out a weaker token than asked for, so look at what the thread really has.
+    BYTE admins[SECURITY_MAX_SID_SIZE];
+    DWORD adminsSize = sizeof(admins);
+    BOOL isAdmin = TRUE;
+    HANDLE now = nullptr;
+    SECURITY_IMPERSONATION_LEVEL kind = SecurityAnonymous;
+    ok = CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &adminsSize) && CheckTokenMembership(nullptr, admins, &isAdmin) && !isAdmin
+        && OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &now) && GetTokenInformation(now, TokenImpersonationLevel, &kind, sizeof(kind), &size)
+        && kind == SecurityImpersonation;
+    if (now) CloseHandle(now);
+    return ok;
+}
+
+} // namespace
+
+AsPlainUser::AsPlainUser(bool needed)
+{
+    if (!needed) return;
+    active_ = true;
+    ok_ = DropToPlainUser();
+    if (!ok_) Log(L"cannot drop the administrator rights (error %lu)", GetLastError());
+}
+
+AsPlainUser::~AsPlainUser()
+{
+    if (active_ && !SetThreadToken(nullptr, nullptr))
+    {
+        TerminateProcess(GetCurrentProcess(), kExitFailure); // never go on with rights nobody expects
+    }
+}
+
 void DeleteTree(const std::wstring& dir)
 {
+    const DWORD attributes = GetFileAttributesW(dir.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        RemoveDirectoryW(dir.c_str()); // the folder itself is a link: only the link goes
+        return;
+    }
+
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE)

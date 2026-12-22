@@ -24,6 +24,13 @@ public static class TestActions
     /// <summary>Throws, so the action fails.</summary>
     public static ActionResult Throws(Session session) => throw new InvalidOperationException("boom");
 
+    /// <summary>Never returns and never calls the session, so the installer has to stop it.</summary>
+    public static ActionResult Hang(Session session)
+    {
+        Thread.Sleep(Timeout.Infinite);
+        return ActionResult.Success;
+    }
+
     /// <summary>Returns user exit.</summary>
     public static ActionResult Cancel(Session session) => ActionResult.UserExit;
 }

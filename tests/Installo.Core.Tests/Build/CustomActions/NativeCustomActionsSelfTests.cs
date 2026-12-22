@@ -68,10 +68,20 @@ public sealed class NativeCustomActionsSelfTests
                 info.ArgumentList.Add(argument);
             }
 
+            // The .NET actions of the timeout checks; the native program skips those checks without them.
+            if (new DotNetCaFactAttribute().Skip is null)
+            {
+                var assembly = CustomActionBuildTests.TestActionsAssembly()!;
+                var payload = Path.Combine(folder, "managed.bin");
+                ManagedActionPayload.Pack(assembly, ManagedActionPayload.ReadRuntime(assembly, null), payload);
+                info.ArgumentList.Add("--managed");
+                info.ArgumentList.Add(payload);
+            }
+
             using var process = Process.Start(info)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            Assert.True(process.WaitForExit(120_000), "The native self test did not finish in 120 seconds.");
+            Assert.True(process.WaitForExit(300_000), "The native self test did not finish in 300 seconds.");
             Assert.True(process.ExitCode == 0, $"{platform} self test failed with exit code {process.ExitCode}:{Environment.NewLine}{output.Result}{error.Result}");
         }
         finally

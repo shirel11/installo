@@ -222,7 +222,7 @@ Options ParseCommandLine()
     return o;
 }
 
-uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::function<void()>& started)
+uint32_t RelaunchElevated(Engine& engine, bool& denied, const std::function<void()>& started)
 {
     denied = false;
     // Everything after the program name is forwarded unchanged, then the internal contract options are added.
@@ -298,7 +298,7 @@ uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::functio
     CloseHandle(sei.hProcess);
     Log(L"elevated instance exit code %lu", code);
     CollectElevatedLogs(token);
-    return code;
+    return engine.FinishElevatedRun(code);
 }
 
 bool RestartComputer()

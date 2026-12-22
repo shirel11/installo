@@ -130,7 +130,7 @@ The method is `public static ActionResult Name(Session session)` (or `void`). An
 
 The .NET runtime never loads into the Windows Installer process. At build time Installo packs the assembly's folder (its dependencies included, at most 16 MB) with its own small host into the package. At install time the native Installo custom action:
 
-1. unpacks the folder into a new directory. When it runs as LocalSystem, the directory is below `%CommonProgramFiles%\Installo\Managed`, which only administrators and SYSTEM can write;
+1. unpacks the folder into a new directory. When the installer runs elevated (LocalSystem, or started by an elevated administrator), the directory is below `%CommonProgramFiles%\Installo\Managed`, which only administrators and SYSTEM can write;
 2. starts `dotnet Installo.ManagedActions.dll` there;
 3. answers the host's session calls over a private named pipe (random name, local only, only this account, only the process it started);
 4. returns the method's result and deletes the directory.
@@ -145,5 +145,6 @@ The action needs the .NET runtime it was built for (read from the assembly, or s
 
 - At most 32 immediate `dotnet` actions per package (deferred ones are not limited).
 - A deferred `dotnet` action carries its packed folder in `CustomActionData`; keep the action project small.
+- A `dotnet` action that does not call its `Session` for 60 minutes is stopped and fails. A longer action must call it from time to time, for example `session.Log`.
 - Native `dll` actions run in the Windows Installer custom action server of the package platform: build the DLL for that platform (INS3361).
 - WiX DTF assemblies cannot be used as they are: move the method body to a `public static ActionResult M(Session session)` with `Installo.ManagedActions`. The API is close to DTF's (`session["X"]`, `session.Log`, `ActionResult`).

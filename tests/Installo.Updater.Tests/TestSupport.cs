@@ -47,6 +47,11 @@ internal sealed class FakeVerifier(bool signed) : IAuthenticodeVerifier
 {
     public int Calls { get; private set; }
 
+    /// <summary>Publisher per file name; a file that is not listed is signed by "Acme".</summary>
+    public Dictionary<string, string?> Publishers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public string? Publisher(string path) => Publishers.TryGetValue(Path.GetFileName(path), out var name) ? name : "Acme";
+
     public bool IsSigned(string path, out string detail)
     {
         Calls++;
@@ -64,7 +69,7 @@ internal sealed class FakeLauncher : IMsiLauncher
     /// <summary>Checks made while the package is supposed to be locked.</summary>
     public Action<string>? OnRun { get; set; }
 
-    public int Run(string msiPath, bool silent, TimeSpan maxWait)
+    public int Run(string msiPath, Microsoft.Win32.SafeHandles.SafeFileHandle package, bool silent, TimeSpan maxWait)
     {
         Runs.Add((msiPath, silent, maxWait));
         OnRun?.Invoke(msiPath);
@@ -107,6 +112,7 @@ internal sealed class Scenario : IDisposable
             UpgradeCode = Guid.Parse("8F3C2A64-5B1D-4E7A-9C0B-2D6E1A4F7B93"),
             PublicKey = Keys.Public,
             RequireSignedMsi = requireSigned,
+            RequireNumberedFeed = false, // most tests use the smallest feed; HardeningTests covers the requirement
         };
         Root = Path.Combine(Path.GetTempPath(), "installo-updater-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);

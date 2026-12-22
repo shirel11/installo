@@ -29,10 +29,26 @@ public sealed class UpdateChecker
 {
     private const int MaxSignatureBytes = 4096;
     private readonly HttpClient _http;
+    private readonly FeedHistory? _history;
+    private readonly TimeProvider _time;
+
+    /// <summary>Creates a checker that does not remember feeds, so it cannot notice an old feed that is served again before it expires.</summary>
+    /// <param name="http">Client used for the two downloads. Its handler decides about proxies and test doubles.</param>
+    public UpdateChecker(HttpClient http)
+        : this(http, null)
+    {
+    }
 
     /// <summary>Creates a checker.</summary>
     /// <param name="http">Client used for the two downloads. Its handler decides about proxies and test doubles.</param>
-    public UpdateChecker(HttpClient http) => _http = http ?? throw new ArgumentNullException(nameof(http));
+    /// <param name="history">Remembers the highest feed sequence number seen; null accepts any sequence number.</param>
+    /// <param name="time">Clock for the expiry check; null uses the system clock.</param>
+    public UpdateChecker(HttpClient http, FeedHistory? history, TimeProvider? time = null)
+    {
+        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _history = history;
+        _time = time ?? TimeProvider.System;
+    }
 
     /// <summary>Checks the feed of a product.</summary>
     /// <param name="config">Updater settings.</param>
@@ -59,6 +75,19 @@ public sealed class UpdateChecker
             throw new UpdateException(UpdateError.ChannelMismatch, $"The feed is for the channel '{feed.Channel}', not '{config.Channel}'.");
         }
 
+        if (config.RequireNumberedFeed && (feed.Sequence is null || feed.Expires is null))
+        {
+            throw new UpdateException(UpdateError.FeedNotNumbered,
+                "The update feed has no 'sequence' or no 'expires', and this product requires both. It is an old feed, or it was made by an old tool: publish it with 'installo feed'. Nothing was installed.");
+        }
+
+        if (feed.Expires is { } expires && _time.GetUtcNow() >= expires)
+        {
+            throw new UpdateException(UpdateError.FeedExpired,
+                $"The update feed expired on {expires.UtcDateTime:yyyy-MM-dd HH:mm} UTC. The publisher must publish a new one, or the clock of this computer is wrong. Nothing was installed.");
+        }
+
+        _history?.Accept(config, feed);
         var current = UpdateVersion.Parse(config.CurrentVersion, "currentVersion");
         var offered = UpdateVersion.Parse(feed.Version, "version");
         if (feed.MinimumVersion is not null && current < UpdateVersion.Parse(feed.MinimumVersion, "minimumVersion"))

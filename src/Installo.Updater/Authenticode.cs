@@ -1,4 +1,7 @@
+using System.Formats.Asn1;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace Installo.Updater;
 
@@ -9,6 +12,11 @@ internal interface IAuthenticodeVerifier
     /// <param name="path">File to check.</param>
     /// <param name="detail">Explanation when the check fails.</param>
     bool IsSigned(string path, out string detail);
+
+    /// <summary>Publisher in the signing certificate of a file: common name and organization. Null when the file has no readable signature.</summary>
+    /// <remarks>Not the certificate itself: publishers renew it, some signing services every few days, while these names stay.</remarks>
+    /// <param name="path">A file whose signature <see cref="IsSigned"/> accepted, or one from a folder only administrators can write: the signature is not validated here.</param>
+    string? Publisher(string path);
 }
 
 /// <summary>Authenticode check through <c>WinVerifyTrust</c> (generic verify, no UI, no revocation download so it also works offline).</summary>
@@ -85,5 +93,53 @@ internal sealed class WinTrustVerifier : IAuthenticodeVerifier
         var result = WinTrust.Verify(path);
         detail = result == 0 ? "" : $"WinVerifyTrust returned 0x{result:X8}" + (result == unchecked((int)0x800B0100) ? " (the file is not signed)." : ".");
         return result == 0;
+    }
+
+    /// <inheritdoc />
+    public string? Publisher(string path)
+    {
+        try
+        {
+#pragma warning disable SYSLIB0057 // the replacement (X509CertificateLoader) does not read the signer of a signed file
+            using var certificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
+#pragma warning restore SYSLIB0057
+            return PublisherOf(certificate.SubjectName);
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>"common name | organization" of a certificate subject; null without a common name.</summary>
+    internal static string? PublisherOf(X500DistinguishedName subject)
+    {
+        string? name = null, organization = null;
+        try
+        {
+            // Name ::= SEQUENCE OF (SET OF (SEQUENCE { type, value })). Read here because .NET gives no access to the parts of a set with several elements.
+            var parts = new AsnReader(subject.RawData, AsnEncodingRules.DER).ReadSequence();
+            while (parts.HasData)
+            {
+                var set = parts.ReadSetOf();
+                while (set.HasData)
+                {
+                    var element = set.ReadSequence();
+                    switch (element.ReadObjectIdentifier())
+                    {
+                        case "2.5.4.3": name ??= Text(element); break;
+                        case "2.5.4.10": organization ??= Text(element); break;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is AsnContentException or ArgumentException)
+        {
+            return null; // not a readable name
+        }
+
+        return string.IsNullOrWhiteSpace(name) ? null : $"{name} | {organization}";
+
+        static string Text(AsnReader reader) => reader.ReadCharacterString((UniversalTagNumber)reader.PeekTag().TagValue);
     }
 }
