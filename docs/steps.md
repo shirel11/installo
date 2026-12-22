@@ -144,13 +144,21 @@ When the install fails, files and folders that a step created are removed again.
 
 The steps run elevated, so they are strict:
 
-- A junction or symbolic link is never followed: a link inside a copy source is skipped, a destination whose path holds a link stops the step.
+- A junction or symbolic link is never followed: a link inside a copy source is skipped, a destination whose path holds a link stops the step. The same holds for what a rollback or uninstall removes. A file with more than one hard link is not overwritten.
 - `delete`, `copy` (destination), `createFolder` and `writeFile` refuse a drive root, the Windows folder, a Program Files root and a user profile root. A path that is written out is a build error (`INS3232`); a path that is built from a property is refused when the step runs.
 - A copy whose source is or contains the destination fails.
-- The source is read as the user who is signed in at the computer (when there is one), and written as the system, so a folder that user cannot read is not copied. Without a signed in user the source is read as the system.
-- A `.ps1` file runs with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`; every argument is quoted. A `.cmd` or `.bat` file does not accept an argument with a character `cmd.exe` would interpret. A bundled script is limited to 64 KB, is written to a folder only administrators can read and is deleted after the run. `asUser` cannot be combined with a bundled script.
-- An installed file is not run as LocalSystem when ordinary users can change it, its folder or a folder above it (for example below ProgramData): the step fails, and during an uninstall it is skipped with a line in the log. The build warns about the known cases (`INS3038`). Use `asUser`, a bundled script, or a folder below Program Files.
+- The source is read as the user who started the setup (the one signed in to that session, also over Remote Desktop), and written as the system, so a folder that user cannot read is not copied. When nobody is signed in to the session (a remote or unattended deployment), an install or upgrade reads the source as the system; a repair does that only when the system itself started it, and otherwise fails; an uninstall then skips the copy.
+- `asUser` runs the program as that same user, and the step fails when there is none, for example in a deployment by the system account (Intune, Configuration Manager). Use `onError: continue` when the program is optional. An uninstall skips the program instead. In a repair or uninstall the signed in user must be the one who started it.
+- A `.ps1` file runs with `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`; every argument is quoted. `arguments` and `rollbackArguments` are split at the spaces of your text before the values are filled in, so a value is always one argument in its own place, also when it is empty or has a space. A `.cmd` or `.bat` file does not accept an argument with a character `cmd.exe` would interpret. A bundled script is limited to 64 KB, is written to a folder only administrators can read and is deleted after the run. `asUser` cannot be combined with a bundled script.
+- An installed file is not run as LocalSystem when ordinary users can change it, its folder or a folder above it (for example below ProgramData): a first install or upgrade stops before the old version is removed and before anything is copied, a repair fails, and an uninstall skips the program with a line in the log. The build warns about the known cases (`INS3038`). Use `asUser`, a bundled script, or a folder below Program Files.
 - `closeApp` matches the program by its file name, not its path.
+
+### Values in a repair or uninstall
+
+A repair or uninstall uses the property values of the first install, not those of its own command line. Two kinds are different:
+
+- Properties that describe the current run (`UPGRADINGPRODUCTCODE`, `REMOVE`, `REINSTALL`, `Installed`, `UILevel` and similar) have the value of that run, and only in the form Windows Installer gives them. Others (`PATCH`, `LogonUser`, ...) stay at the first install (`INS4174`). `ProductVersion` and the other product properties come from the package.
+- A secret (a `password` field, or another hidden property) is used in the install it is given to and is never saved. A step (or its `rollback` program) that needs one never runs with a blank instead: it fails in a repair, and is skipped with a line in the log in an uninstall or rollback. The build warns about it (`INS4175`), and refuses a `writeFile` that would replace the file in a repair (`INS4176`); use `overwrite: never` to keep the file there.
 
 See [security](security.md#checks-and-steps).
 

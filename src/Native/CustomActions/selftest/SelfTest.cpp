@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <winioctl.h>
 
 #include <cstdio>
 #include <string>
@@ -527,6 +528,32 @@ static void FileTests() {
         Report(!IsFolderWritableByUsers(adminFolder), "SYSTEM and Administrators full control with Users read only is not writable");
     }
 
+    // The owner of a folder can open it at any time, whatever its permissions say now.
+    {
+        HANDLE token = nullptr;
+        BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        DWORD size = 0;
+        LPWSTR sid = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) != FALSE && GetTokenInformation(token, TokenUser, user, sizeof(user), &size) != FALSE &&
+            ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &sid) != FALSE && !pinned::RunsAsSystem()) {
+            const std::wstring sddl = L"O:" + std::wstring(sid) + L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid + L")";
+            const std::wstring owned = root + L"\\owned";
+            if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+                SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+                CreateDirectoryW(owned.c_str(), &attributes);
+                LocalFree(descriptor);
+                WriteText(owned + L"\\app.json", "{}");
+                Report(ThrowsText([&] { VerifiedFile::Open(owned + L"\\app.json"); }, L"is owned by"), "a file in a folder owned by a user is refused");
+                DeleteFileW((owned + L"\\app.json").c_str());
+                RemoveDirectoryW(owned.c_str());
+            }
+
+            LocalFree(sid);
+        }
+
+        CloseHandle(token);
+    }
+
     // Clean up (remove the link first so the junction target is not followed).
     RemoveDirectoryW(junction.c_str());
     for (const std::wstring& dir : {openFolder, readFolder, modifyFolder, userFolder, adminFolder}) {
@@ -1012,6 +1039,10 @@ static void SqlTests() {
 
 // ---------------------------------------------------------------- Folder of the installed older version
 
+static std::wstring TempRoot();
+static void Put(const std::wstring& path, const std::string& text);
+static void RemoveTree(const std::wstring& dir);
+
 static void DriverTests() {
     Report(driver::PublishedName(L"C:\\Windows\\INF\\OEM12.INF") == L"oem12.inf", "the published name is found in a path, in lower case");
     Report(driver::PublishedName(L"Driver package added successfully.\r\nPublished Name: oem7.inf\r\n") == L"oem7.inf", "the published name is found in pnputil output");
@@ -1023,6 +1054,36 @@ static void DriverTests() {
     const auto none = driver::ParseOptions(L"");
     Report(!none.force && !none.stageOnly, "no driver options by default");
     Report(ThrowsText([] { driver::ParseOptions(L"force,reboot"); }, L"reboot"), "an unknown driver option is refused");
+
+    // A package that was there before the product is remembered as such, in a form an older Installo does not take for a name.
+    const auto ours = driver::ParseState(L"oem12.inf");
+    const auto kept = driver::ParseState(L"kept:oem12.inf");
+    Report(ours.published == L"oem12.inf" && !ours.kept && driver::StateText(ours) == L"oem12.inf", "driver state: added by the product");
+    Report(kept.published == L"oem12.inf" && kept.kept && driver::StateText(kept) == L"kept:oem12.inf", "driver state: there before the product");
+    Report(driver::ParseState(L"").published.empty() && driver::ParseState(L"kept:").published.empty() && driver::ParseState(L"kept:..\\oem1.inf").published.empty() &&
+               driver::ParseState(L"x oem1.inf").published.empty(), "driver state: other text is refused");
+    const std::set<std::wstring> before{L"oem3.inf", L"oem12.inf"};
+    Report(!driver::NextState(L"oem13.inf", L"", before, {}).kept, "a new driver belongs to the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, {}).kept, "a driver that was there before does not");
+    Report(!driver::NextState(L"oem12.inf", std::wstring(64, L'a'), before, ours).kept, "a repair keeps the ownership of the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, kept).kept, "a repair does not take over a driver of somebody else");
+    Report(!driver::NextState(L"oem12.inf", L"", {L"oem3.inf"}, kept).kept, "a driver that was removed in between and added again belongs to the product");
+
+    // The name alone is no proof: Windows gives it to another package once ours is gone.
+    const auto known = driver::ParseState(L"oem12.inf|" + std::wstring(64, L'a'));
+    Report(known.published == L"oem12.inf" && known.hash == std::wstring(64, L'a') && driver::StateText(known) == L"oem12.inf|" + std::wstring(64, L'a'), "driver state: with the hash");
+    Report(driver::ParseState(L"oem12.inf|abc").published.empty() && driver::ParseState(L"oem12.inf|" + std::wstring(64, L'G')).published.empty(), "driver state: a damaged hash is refused");
+    Report(driver::NextState(L"oem12.inf", std::wstring(64, L'b'), before, known).kept, "a package that took over our name is not ours");
+    const std::wstring infs = TempRoot();
+    Put(infs + L"\\oem12.inf", "abc");
+    Put(infs + L"\\product.inf", "abc");
+    Put(infs + L"\\other.inf", "other vendor");
+    driver::State mine{L"oem12.inf", false, driver::FileHash(infs + L"\\oem12.inf")};
+    Report(mine.hash == L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of a file");
+    Report(driver::IsStillOurs(mine, infs + L"\\oem12.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\other.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\gone.inf", L""), "a driver is removed only while it is the same file");
+    Report(driver::IsStillOurs(ours, infs + L"\\oem12.inf", infs + L"\\product.inf") && !driver::IsStillOurs(ours, infs + L"\\other.inf", infs + L"\\product.inf") &&
+               !driver::IsStillOurs(ours, infs + L"\\gone.inf", infs + L"\\gone.inf"), "without a hash the file of the product is compared");
+    RemoveTree(infs);
 }
 
 static void InstallDirTests() {
@@ -1042,6 +1103,30 @@ static void InstallDirTests() {
 
 
 // ---------------------------------------------------------------- checks and steps
+
+// Turns an existing empty folder into a junction, as an attacker does while the folder is open.
+static bool TurnIntoJunction(const std::wstring& folder, const std::wstring& target) {
+    const std::wstring name = L"\\??\\" + target;
+    const WORD bytes = static_cast<WORD>(name.size() * sizeof(wchar_t));
+    std::vector<BYTE> buffer(16 + bytes + 2 * sizeof(wchar_t));
+    const auto word = [&](size_t at, WORD value) { memcpy(&buffer[at], &value, sizeof(value)); };
+    const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    memcpy(&buffer[0], &tag, sizeof(tag));
+    word(4, static_cast<WORD>(buffer.size() - 8));
+    word(10, bytes);                                        // length of the target; its offset (8) is 0
+    word(12, static_cast<WORD>(bytes + sizeof(wchar_t)));  // offset of the (empty) display name
+    memcpy(&buffer[16], name.data(), bytes);
+    HANDLE handle = CreateFileW(folder.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    DWORD returned = 0;
+    const BOOL ok = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr);
+    CloseHandle(handle);
+    return ok != FALSE;
+}
 
 static std::wstring TempRoot() {
     wchar_t temp[MAX_PATH + 2] = {};
@@ -1132,6 +1217,19 @@ static void CheckEngineTests() {
     Report(IsRefusedRoot(L"C:\\Users\\someone"), "refused: a profile root");
     Report(IsRefusedRoot(L"C:\\Program Files\\Contoso\\..\\.."), "refused: dot dot to the drive root");
     Report(IsRefusedRoot(L""), "refused: empty");
+    // other spellings of the same folders
+    for (const wchar_t* folder : {L"C:\\Program Files", L"C:\\Program Files (x86)", L"C:\\Windows"}) {
+        wchar_t shortName[MAX_PATH]{};
+        const DWORD n = GetShortPathNameW(folder, shortName, MAX_PATH);
+        Report(n == 0 || n >= MAX_PATH || IsRefusedRoot(shortName), "refused: the short name of a system folder");
+    }
+
+    Report(IsRefusedRoot(L"C:\\Windows::$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Program Files:$I30:$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Contoso\\a.txt:stream"), "refused: stream syntax");
+    Report(IsRefusedRoot(L"\\\\?\\C:\\Windows") && IsRefusedRoot(L"\\\\.\\C:\\Windows") && IsRefusedRoot(L"\\\\?\\GLOBALROOT\\Device\\X\\y"), "refused: device paths");
+    const std::wstring alias = TempRoot();
+    Report(MakeJunction(alias + L"\\pf", L"C:\\Program Files") && IsRefusedRoot(alias + L"\\pf") && !IsRefusedRoot(alias + L"\\not there\\yet"), "refused: a link to a system folder");
+    RemoveDirectoryW((alias + L"\\pf").c_str());
+    RemoveTree(alias);
     Report(!IsRefusedRoot(L"C:\\Program Files\\Contoso\\MillPM"), "allowed: a product folder below Program Files");
     Report(!IsRefusedRoot(L"D:\\Contoso\\Toolkit"), "allowed: a folder on another drive");
     Report(IsAbsolutePath(L"C:\\a\\b") && IsAbsolutePath(L"\\\\srv\\share\\a") && !IsAbsolutePath(L"a\\b") && !IsAbsolutePath(L"C:\\a\\*") && !IsAbsolutePath(L"..\\a"), "absolute path rules");
@@ -1272,6 +1370,121 @@ static void StepTests() {
     w.Set(L"Content", L"other");
     DoWriteFile(0, w, wc);
     Report(ReadAllBytes(root + L"\\out\\a.txt").size() == 9, "writeFile: overwrite never keeps the file");
+
+    // a shorter text replaces a read only file completely
+    SetFileAttributesW((root + L"\\out\\a.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+    w.Set(L"Overwrite", L"Always");
+    w.Set(L"Encoding", L"Utf8");
+    w.Set(L"Content", L"new");
+    DoWriteFile(0, w, wc);
+    Report(ReadAllBytes(root + L"\\out\\a.txt") == "new" && wc.entries.size() == 2, "writeFile: a read only file is replaced and not recorded as created");
+
+    // a second name of the file (hard link) would be changed too
+    if (CreateHardLinkW((root + L"\\other.txt").c_str(), (root + L"\\out\\a.txt").c_str(), nullptr) != FALSE) {
+        w.Set(L"Content", L"evil");
+        Report(ThrowsText([&] { DoWriteFile(0, w, wc); }, L"hard link") && ReadAllBytes(root + L"\\other.txt") == "new", "writeFile: a file with two hard links is not overwritten");
+        DeleteFileW((root + L"\\other.txt").c_str());
+    } else {
+        Report(false, "test setup: hard link created");
+    }
+
+    // delete: a read only file in a sub folder, and the folders below the given one
+    CreateDirectoryW((root + L"\\tree").c_str(), nullptr);
+    CreateDirectoryW((root + L"\\tree\\a").c_str(), nullptr);
+    CreateDirectoryW((root + L"\\tree\\b").c_str(), nullptr);
+    Put(root + L"\\tree\\a\\locked.txt", "x");
+    Put(root + L"\\tree\\b\\keep.txt", "x");
+    SetFileAttributesW((root + L"\\tree\\a\\locked.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+    Record tree;
+    tree.Set(L"Source", root + L"\\tree");
+    tree.Set(L"Exclude", L"keep.txt");
+    DoDelete(0, tree);
+    Report(!Exists(root + L"\\tree\\a") && Exists(root + L"\\tree\\b\\keep.txt"), "delete: a read only file goes, an excluded file and its folder stay");
+
+    // rollback and uninstall: the parent of a recorded file is a junction by now
+    const std::wstring moved = root + L"\\moved";
+    CreateDirectoryW(moved.c_str(), nullptr);
+    CreateDirectoryW((moved + L"\\sub").c_str(), nullptr);
+    Put(moved + L"\\sub\\secret.txt", "mine");
+    DWORD error = 0;
+    MoveFileW((moved + L"\\sub").c_str(), (moved + L"\\old").c_str());
+    Report(MakeJunction(moved + L"\\sub", outside), "test setup: second junction created");
+    CreateDirectoryW((outside + L"\\empty").c_str(), nullptr);
+    Report(ThrowsText([&] { DeleteRecorded(moved + L"\\sub\\secret.txt", false, error); }, L"link") && Exists(outside + L"\\secret.txt"), "rollback: a file behind a junction survives");
+    Report(ThrowsText([&] { DeleteRecorded(moved + L"\\sub\\empty", true, error); }, L"link") && Exists(outside + L"\\empty"), "rollback: a folder behind a junction survives");
+    Report(DeleteRecorded(moved + L"\\sub", true, error) == Removal::Changed && Exists(moved + L"\\sub"), "rollback: a junction in place of a folder is left alone");
+    Report(DeleteRecorded(moved + L"\\none\\x.txt", false, error) == Removal::Missing, "rollback: what is gone is not an error");
+    Report(DeleteRecorded(moved + L"\\old", true, error) == Removal::Failed && error == ERROR_DIR_NOT_EMPTY, "rollback: a folder with content stays");
+    Report(Throws([&] { DeleteRecorded(L"C:\\Windows", true, error); }), "rollback: a refused root");
+
+    // the folder is open: it cannot be renamed, and turning it into a junction does not redirect the write
+    {
+        const std::wstring target = root + L"\\race";
+        Created race;
+        race.log = root + L"\\race.log";
+        const Handle open = EnsureFolder(target, race);
+        Report(MoveFileW(target.c_str(), (root + L"\\race2").c_str()) == FALSE, "an open folder cannot be renamed");
+        Report(TurnIntoJunction(target, outside), "test setup: the open folder became a junction");
+        bool isNew = false;
+        try {
+            OpenForWriting(open.Get(), target + L"\\planted.txt", isNew);
+        } catch (const Error&) {
+        }
+
+        Report(!Exists(outside + L"\\planted.txt"), "a write does not go through a folder that became a junction");
+        Report(ThrowsText([&] { EnsureFolder(target + L"\\deeper", race); }, L"link") && !Exists(outside + L"\\deeper"), "createFolder: nothing is created behind it");
+    }
+
+    // arguments keep their place, whatever the values are; a missing secret stops the step
+    Record needs;
+    needs.Set(L"Name", L"s");
+    needs.Set(L"Phase", L"repair");
+    needs.Set(NumberedKey(L"Arguments", 0), L"srv");
+    needs.Set(NumberedKey(L"Arguments", 1), L"");
+    needs.Set(NumberedKey(L"Arguments", 2), L"my db");
+    needs.Set(NumberedKey(L"Arguments", 10), L"last");
+    const std::vector<std::wstring> placed = NumberedFields(needs, L"Arguments");
+    Report(placed.size() == 4 && placed[1].empty() && placed[2] == L"my db" && placed[3] == L"last", "run: an empty value stays an argument");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a step without a secret runs");
+    needs.Set(L"Needs.PW", L"");
+    needs.Set(L"NeedsRollback.PW", L"");
+    Report(ThrowsText([&] { LacksSecret(0, needs, L"Needs", true); }, L"PW") && LacksSecret(0, needs, L"NeedsRollback", false), "a missing secret fails a repair and skips a rollback program");
+    needs.Set(L"Phase", L"uninstall");
+    Report(LacksSecret(0, needs, L"Needs", true), "a missing secret skips the step in an uninstall");
+    needs.Set(L"Needs.PW", L"saved by an older version");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a saved secret is used");
+
+    // a repair must leave a good file alone
+    Record blank;
+    blank.Set(L"Op", L"install");
+    blank.Set(L"Kind", L"writeFile");
+    blank.Set(L"Name", L"conf");
+    blank.Set(L"Phase", L"repair");
+    blank.Set(L"Source", root + L"\\good.txt");
+    blank.Set(L"Content", L"password=");
+    blank.Set(L"NeedsContent.PW", L"");
+    Put(root + L"\\good.txt", "password=x");
+    Report(ThrowsText([&] { Apply(0, blank); }, L"secret") && ReadAllBytes(root + L"\\good.txt") == "password=x", "a repair does not blank a password in a file");
+    blank.Set(L"Phase", L"uninstall");
+    Report(!Throws([&] { Apply(0, blank); }) && ReadAllBytes(root + L"\\good.txt") == "password=x", "an uninstall skips it");
+
+    // the installing user: only a run an administrator approved may use another user, or read as the system
+    const std::wstring me = L"S-1-5-21-1-2-3-1001";
+    const std::wstring other = L"S-1-5-21-1-2-3-1002";
+    Report(AcceptsSessionUser(L"repair", me, me) && !AcceptsSessionUser(L"repair", other, me) && !AcceptsSessionUser(L"uninstall", other, L"") && AcceptsSessionUser(L"install", other, me),
+           "asUser: a repair runs only as the user who started it");
+    Report(AcceptsSystemRead(L"install", me) && AcceptsSystemRead(L"repair", L"S-1-5-18") && !AcceptsSystemRead(L"repair", me) && !AcceptsSystemRead(L"uninstall", L""),
+           "copy: a repair by a user never reads as the system");
+    DWORD session = 0;
+    Report(ProcessIdToSessionId(GetCurrentProcessId(), &session) != FALSE && CurrentSession() == std::to_wstring(session), "the session of the setup");
+    Record as;
+    as.Set(L"AsUser", L"Yes");
+    if (!pinned::RunsAsSystem()) {
+        const UserToken self(0, as);
+        self.RequireToRun();
+        Report(self.Primary() == nullptr && !self.ReadsAsSystem(), "without LocalSystem the action is the user already");
+    }
+
     RemoveTree(root);
 }
 

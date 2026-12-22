@@ -6,6 +6,17 @@ All notable changes to Installo are documented here. The format follows [Keep a 
 
 First public development state of Installo. Pre-1.0: the YAML format (`schemaVersion: 1`), the CLI and the diagnostic codes are in place but can still change.
 
+### Security
+
+- **Steps cannot be redirected.** Files and folders are opened relative to their verified parent folder and written or deleted through that handle, also in a rollback and an uninstall, so a junction that appears between the check and the change is not followed. A file with more than one hard link is not overwritten.
+- **Steps run as the right user.** `asUser` and the source of `copy` use the session the setup was started in (before: the console session, the wrong user over Remote Desktop) and never fall back to LocalSystem when Windows refuses. `asUser` now fails when nobody is signed in to that session, for example in a deployment by the system account.
+- **Secrets of steps are not saved.** A hidden property used in a step is no longer written to the registry; `INS4175` warns when a repair or uninstall would need it. Such a step fails in a repair and is skipped in an uninstall or rollback, never run with a blank; a `writeFile` that would replace the file in a repair is a build error (`INS4176`).
+- **Arguments of steps keep their place.** They are split before the values are filled in: a value with a space is one argument, and an empty value is an empty argument (before: it disappeared).
+- **System folders are recognized by where a path leads**, so a step cannot reach `C:\Program Files` as `C:\PROGRA~1` or with stream syntax.
+- **Steps that run an installed file as LocalSystem** check the install folder before the old version is removed and before anything is copied. Properties such as `REMOVE` and `REINSTALL` have the value of the current run.
+- **Drivers that were there before the product stay** when it is removed or rolled back, and so does another vendor's driver that got the published name of ours.
+- **Config edits and installed SQL scripts** are refused when the folder is owned by an account other than SYSTEM, Administrators and TrustedInstaller.
+
 ### Added
 
 - **Robustness.** `installo lint` runs the build's checks (including the permission security rules) without writing an MSI (new info `INS4183` when the files are not published yet). A build can be cancelled during harvesting, hashing and cabinet compression and leaves no output. Payload files are read fewer times. The Upgrade Guard gives minor upgrade advice for INS4010, always as an error there.
