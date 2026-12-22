@@ -3,11 +3,15 @@ using Installo.Core.Model;
 
 namespace Installo.Core.Build;
 
+/// <summary>Diagnostic codes of <see cref="MsiBuilder.Check"/>.</summary>
+public static class LintCodes
+{
+    /// <summary>The payload is not on disk, so errors about installed files were left to the build.</summary>
+    public const string PayloadNotPresent = "INS4183";
+}
+
 public static partial class MsiBuilder
 {
-    /// <summary>Info code of <see cref="Check"/>: the payload is not on disk, so errors about installed files were left to the build.</summary>
-    public const string PayloadNotPresent = "INS4183";
-
     /// <summary>Errors that do not depend on which files are installed, so they are reported even without a payload.</summary>
     private static readonly HashSet<string> PayloadIndependentErrors = new(StringComparer.Ordinal)
     {
@@ -18,7 +22,7 @@ public static partial class MsiBuilder
     /// <summary>
     /// Runs the rules of the build on a project without writing anything (<c>installo lint</c>). When every file set matches
     /// files, the diagnostics are those of the planning step of <see cref="Build"/>. When the payload is not there (not published
-    /// yet), only warnings, infos and errors that do not depend on the files are returned, plus <see cref="PayloadNotPresent"/>.
+    /// yet), only warnings, infos and errors that do not depend on the files are returned, plus <see cref="LintCodes.PayloadNotPresent"/>.
     /// </summary>
     /// <param name="project">The project.</param>
     /// <param name="baselineMsi">The released MSI, as in <see cref="BuildOptions.BaselineMsi"/>, or null.</param>
@@ -65,7 +69,7 @@ public static partial class MsiBuilder
                 || PayloadIndependentErrors.Contains(d.Code)
                 || (d.Code == BuildCodes.InvalidPermission && !servicePermissions))
             .ToList();
-        kept.Add(new Diagnostic(PayloadNotPresent, Severity.Info,
+        kept.Add(new Diagnostic(LintCodes.PayloadNotPresent, Severity.Info,
             "Some 'files' sources are not there, so errors that depend on the installed files were not checked. Publish the program first, or run 'installo build', to check everything."));
         return kept;
     }
