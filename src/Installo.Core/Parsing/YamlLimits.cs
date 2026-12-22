@@ -4,7 +4,7 @@ using YamlDotNet.Core.Events;
 namespace Installo.Core.Parsing;
 
 /// <summary>Limits that keep a hostile or broken YAML document from crashing the process.</summary>
-internal static class YamlLimits
+public static class YamlLimits
 {
     /// <summary>Largest project file that is read.</summary>
     public const long MaxFileBytes = 5 * 1024 * 1024;
@@ -17,6 +17,7 @@ internal static class YamlLimits
 
     /// <summary>
     /// Reads the parser events once (no recursion) and returns the first limit that is broken, or null.
+    /// Call it before loading YAML text into a tree.
     /// Syntax errors are thrown by the parser, as the loader would.
     /// </summary>
     public static (string Message, Mark Mark)? Check(string yamlText)
