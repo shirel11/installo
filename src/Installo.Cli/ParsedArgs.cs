@@ -23,7 +23,8 @@ internal sealed class ParsedArgs
 
     /// <summary>
     /// Parses <paramref name="args"/>. <paramref name="valueOptions"/> map every accepted spelling to the long name;
-    /// <paramref name="flags"/> likewise for options without a value.
+    /// <paramref name="flags"/> likewise for options without a value. A value option does not take another option as its
+    /// value, and everything after <c>--</c> is positional.
     /// </summary>
     public static ParsedArgs Parse(
         IEnumerable<string> args,
@@ -35,6 +36,12 @@ internal sealed class ParsedArgs
         for (var i = 0; i < list.Count && result.Error is null; i++)
         {
             var a = list[i];
+            if (a == "--")
+            {
+                result.Positionals.AddRange(list.Skip(i + 1));
+                break;
+            }
+
             string? inline = null;
             var name = a;
             var eq = a.StartsWith("--", StringComparison.Ordinal) ? a.IndexOf('=') : -1;
@@ -48,7 +55,7 @@ internal sealed class ParsedArgs
                 result._options[flag] = null;
             else if (valueOptions.TryGetValue(name, out var key))
             {
-                if (inline is null && i + 1 < list.Count)
+                if (inline is null && i + 1 < list.Count && !IsOption(list[i + 1], key))
                     inline = list[++i];
                 if (inline is null)
                     result.Error = $"Option {name} needs a value.";
@@ -67,5 +74,14 @@ internal sealed class ParsedArgs
         }
 
         return result;
+
+        // "--args" passes silent switches to another installer, so only the options known here are refused there.
+        bool IsOption(string token, string key)
+        {
+            var eq = token.IndexOf('=');
+            var bare = eq > 0 ? token[..eq] : token;
+            return flags.ContainsKey(token) || valueOptions.ContainsKey(bare)
+                || (key != "args" && token.StartsWith("--", StringComparison.Ordinal));
+        }
     }
 }

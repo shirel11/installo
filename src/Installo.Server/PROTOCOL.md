@@ -398,8 +398,9 @@ Groups, always in this order (a group can be empty): `variables`, `assets`, `tex
 ## Tool methods (protocol 1.1)
 
 These wrap the other commands of the command line tool. List results are objects with a named array. Path
-parameters (`path`, `msi`, `output` and so on) are resolved against the folder of the project file when `uri`
-or `path` names one, otherwise against the server's working directory. Argument problems are `-32602`.
+parameters (`path`, `msi`, `output` and so on) are resolved against the folder of the project file named by `uri`
+(`sign` and `outputs` also accept the project `path`), otherwise against the server's working directory.
+Argument problems are `-32602`.
 Operations that run an external step (`sign`, `outputs`, `patch`, `transform`) report `installo/progress`
 (operation name equals the method name) and honor `$/cancelRequest`. Diagnostics use the diagnostic object above.
 

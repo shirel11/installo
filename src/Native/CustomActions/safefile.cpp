@@ -2,6 +2,8 @@
 #include <aclapi.h>
 #include <sddl.h>
 
+#include <cwctype>
+
 #include "common.h"
 
 namespace installo {
@@ -59,17 +61,20 @@ bool IsTrustedWriter(PSID sid) {
            SidIsText(sid, L"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
 }
 
-}  // namespace
-
-bool IsFolderWritableByUsers(const std::wstring& folder) {
+// True when the DACL grants any right of the mask to an account that is not a trusted writer, or there is no DACL. ownerTrusted tells whether the
+// owner is one (an owner can always change the DACL). With children, the question is about a file or folder SYSTEM creates below path later: only
+// inherited entries count, and CREATOR OWNER is SYSTEM.
+bool GrantsOthers(const std::wstring& path, DWORD mask, bool& ownerTrusted, bool children = false) {
     PACL dacl = nullptr;
     PSID owner = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    const DWORD error = GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &dacl,
+    const DWORD error = GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr, &dacl,
                                               nullptr, &descriptor);
     if (error != ERROR_SUCCESS) {
-        FailWin32(L"Could not read the permissions of the folder '" + folder + L"'", error);
+        FailWin32(L"Could not read the permissions of '" + path + L"'", error);
     }
+
+    ownerTrusted = owner != nullptr && IsTrustedWriter(owner);
 
     bool writable = dacl == nullptr;  // no DACL: everyone has full access
     if (dacl != nullptr) {
@@ -80,12 +85,13 @@ bool IsFolderWritableByUsers(const std::wstring& folder) {
             }
 
             const ACE_HEADER* header = static_cast<const ACE_HEADER*>(raw);
-            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE || (header->AceFlags & INHERIT_ONLY_ACE) != 0) {
+            const bool applies = children ? (header->AceFlags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE)) != 0 : (header->AceFlags & INHERIT_ONLY_ACE) == 0;
+            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE || !applies) {
                 continue;  // deny entries are ignored on purpose (strict); inherit-only entries do not apply to the folder itself
             }
 
             const ACCESS_ALLOWED_ACE* ace = static_cast<const ACCESS_ALLOWED_ACE*>(raw);
-            if ((ace->Mask & kFolderWriteMask) == 0) {
+            if ((ace->Mask & mask) == 0) {
                 continue;
             }
 
@@ -93,13 +99,104 @@ bool IsFolderWritableByUsers(const std::wstring& folder) {
             // Any other trustee with write access counts (Users, Everyone, a domain group, a single user ...), not only the well known four.
             // CREATOR OWNER and OWNER RIGHTS mean the owner, which is trusted only when the owner is an administrator.
             const bool ownerRights = SidMatches(sid, WinCreatorOwnerSid) || SidIsText(sid, L"S-1-3-4");
-            const bool trusted = IsTrustedWriter(sid) || (ownerRights && owner != nullptr && IsTrustedWriter(owner));
+            const bool trusted = IsTrustedWriter(sid) || (ownerRights && (children || ownerTrusted));
             writable = !trusted;
         }
     }
 
     LocalFree(descriptor);
     return writable;
+}
+
+}  // namespace
+
+bool IsFolderWritableByUsers(const std::wstring& folder) {
+    bool ownerTrusted = false;
+    return GrantsOthers(folder, kFolderWriteMask, ownerTrusted);
+}
+
+namespace {
+
+// Empty for a full path on a local drive, which full and root then describe.
+std::wstring LocalPathReason(const std::wstring& path, std::wstring& full, std::wstring& root) {
+    if (path.size() > 3 && iswalpha(path[0]) != 0 && path[1] == L':' && path[2] == L'\\') {
+        full = FullPath(path);
+        root = full.substr(0, 3);
+        if (GetDriveTypeW(root.c_str()) != DRIVE_REMOTE) {
+            return L"";
+        }
+    }
+
+    return L"the path is not on a local drive";
+}
+
+std::wstring ParentOf(const std::wstring& path, const std::wstring& root) {
+    const size_t slash = path.find_last_of(L'\\');
+    return slash <= 2 ? root : path.substr(0, slash);
+}
+
+// Checks path and every folder above it. The first strict levels must not be writable at all; a folder further up must not let anyone rename or
+// delete what is below it. New entries there do no harm (every user can create a folder in the root of the system drive).
+std::wstring ChainReason(std::wstring current, const std::wstring& root, int strict) {
+    constexpr DWORD kReplaceMask = FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER | GENERIC_ALL;
+    for (int level = 0;; ++level) {
+        const bool isRoot = current.size() <= 3;
+        const DWORD attributes = GetFileAttributesW(current.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES) {
+            FailWin32(L"'" + current + L"' could not be found", GetLastError());
+        }
+
+        if (!isRoot && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return L"'" + current + L"' is a link (junction or symbolic link)";
+        }
+
+        bool ownerTrusted = false;
+        const DWORD mask = level < strict ? kFolderWriteMask : isRoot ? kReplaceMask : kReplaceMask | DELETE;
+        if (GrantsOthers(current, mask, ownerTrusted)) {
+            return L"'" + current + L"' can be changed by ordinary users";
+        }
+
+        if (!isRoot && !ownerTrusted) {
+            return L"'" + current + L"' is owned by an account that is not SYSTEM, Administrators or TrustedInstaller";
+        }
+
+        if (isRoot) {
+            return L"";
+        }
+
+        current = ParentOf(current, root);
+    }
+}
+
+}  // namespace
+
+std::wstring UnprotectedProgramReason(const std::wstring& path) {
+    std::wstring full;
+    std::wstring root;
+    const std::wstring reason = LocalPathReason(path, full, root);
+    return reason.empty() ? ChainReason(full, root, 2) : reason;
+}
+
+std::wstring UnprotectedTargetReason(const std::wstring& path) {
+    std::wstring full;
+    std::wstring root;
+    const std::wstring reason = LocalPathReason(path, full, root);
+    if (!reason.empty()) {
+        return reason;
+    }
+
+    std::wstring folder = ParentOf(full, root);
+    const std::wstring target = folder;
+    while (folder.size() > 3 && GetFileAttributesW(folder.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        folder = ParentOf(folder, root);
+    }
+
+    bool ownerTrusted = false;
+    if (GrantsOthers(folder, kFolderWriteMask, ownerTrusted, true)) {
+        return L"what is created in '" + folder + L"' can be changed by ordinary users";
+    }
+
+    return ChainReason(folder, root, folder == target ? 1 : 0);
 }
 
 VerifiedFile::~VerifiedFile() {

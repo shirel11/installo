@@ -369,6 +369,46 @@ public sealed class ToolMethodTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "feed-bad", "feed.json")));
     }
 
+    // ---- relative paths --------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Relative_paths_resolve_against_the_folder_of_the_document_uri()
+    {
+        var msi = BuildMsi("rel");
+        var root = Path.GetDirectoryName(msi)!;
+        var uri = Json(new Uri(Path.Combine(root, "installo.yaml")).AbsoluteUri);
+        File.WriteAllText(Path.Combine(root, "Package.wxs"), """
+            <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+              <Package Name="Rel Demo" Manufacturer="Acme" Version="1.0.0" UpgradeCode="3B5D7F91-2A4C-4E6B-8D0F-1A3C5E7B9D21" />
+            </Wix>
+            """);
+        File.WriteAllText(Path.Combine(root, "fail.log"), "MSI (s) (C0:D4) [10:00:15:600]: MainEngineThread is returning 1603\n");
+        File.WriteAllText(Path.Combine(root, "notes.txt"), "Fixes");
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        Environment.SetEnvironmentVariable(_envName, key.ExportPkcs8PrivateKeyPem());
+        await using var client = new TestClient();
+        await client.InitializeAsync();
+
+        var imported = await Call(client, "installo/import", $$"""{"uri":{{uri}},"kind":"wix","path":"Package.wxs","output":"out.yaml"}""");
+        Assert.Contains("Rel Demo", imported.GetProperty("yaml").GetString());
+
+        var log = await Call(client, "installo/analyzeLog", $$"""{"uri":{{uri}},"path":"fail.log"}""");
+        Assert.Equal("failed", log.GetProperty("outcome").GetString());
+
+        var transform = await Call(client, "installo/transform", $$"""{"uri":{{uri}},"msi":"out.msi","output":"custom.mst","set":{"SERVER_URL":"x"},"noIce":true}""");
+        Assert.True(transform.GetProperty("success").GetBoolean(), transform.GetRawText());
+        Assert.Equal(Path.Combine(root, "custom.mst"), transform.GetProperty("outputPath").GetString());
+        await Call(client, "installo/transformShow", $$"""{"uri":{{uri}},"mst":"custom.mst","msi":"out.msi"}""");
+
+        var feed = await Call(client, "installo/feed",
+            $$"""{"uri":{{uri}},"msi":"out.msi","url":"https://example.com/tool.msi","keyEnv":"{{_envName}}","notesFile":"notes.txt","output":"pub/feed.json"}""");
+        Assert.Equal(Path.Combine(root, "pub", "feed.json"), feed.GetProperty("feedPath").GetString());
+
+        var missing = await client.RequestAsync("installo/patch", $$"""{"uri":{{uri}},"baseline":"out.msi","target":"none.msi","output":"u.msp"}""");
+        Assert.Equal(-32602, ErrorCode(missing));
+        Assert.Contains(Path.Combine(root, "none.msi"), missing.GetProperty("error").GetProperty("message").GetString());
+    }
+
     // ---- analyzeLog, doctor, explain -------------------------------------------------------------------------
 
     [Fact]

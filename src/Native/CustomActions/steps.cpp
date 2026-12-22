@@ -10,6 +10,7 @@
 //  - a copy whose source is, or contains, the destination stops with an error;
 //  - a command line is built from separate arguments and every argument is quoted (CommandLineToArgvW rules); a value is never pasted
 //    into a command line as it is. A .cmd or .bat file gets no argument with a character cmd.exe would interpret;
+//  - an installed program or script is not started as LocalSystem when it, its folder or a folder above it can be changed by ordinary users;
 //  - what a step created is written to a manifest in a folder only administrators and SYSTEM can write (%CommonProgramFiles%\Installo\Steps),
 //    keyed by the upgrade code and the step id. Uninstall removes only what the manifest lists; a file the user added is never touched.
 #include "common.h"
@@ -33,6 +34,58 @@
 #include <vector>
 
 namespace installo {
+namespace internal {
+
+std::wstring SystemFolder() {
+    wchar_t buffer[MAX_PATH]{};
+    const UINT n = GetSystemDirectoryW(buffer, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+        Fail(L"The system folder was not found.");
+    }
+
+    return buffer;
+}
+
+DWORD RunCommand(MSIHANDLE h, const std::wstring& file, const std::wstring& command, const std::wstring& directory, DWORD timeoutMs, HANDLE user) {
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
+    PROCESS_INFORMATION info{};
+    std::wstring writable = command;
+    if (user != nullptr) {
+        LPVOID environment = nullptr;
+        CreateEnvironmentBlock(&environment, user, FALSE);
+        const BOOL started = CreateProcessAsUserW(user, nullptr, writable.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environment,
+                                                  directory.c_str(), &startup, &info);
+        const DWORD error = GetLastError();
+        if (environment != nullptr) {
+            DestroyEnvironmentBlock(environment);
+        }
+
+        if (started == FALSE) {
+            FailWin32(L"Could not start '" + file + L"' as the signed in user", error);
+        }
+    } else if (CreateProcessW(nullptr, writable.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &info) == FALSE) {
+        FailWin32(L"Could not start '" + file + L"'", GetLastError());
+    }
+
+    CloseHandle(info.hThread);
+    DWORD code = 1;
+    if (WaitForSingleObject(info.hProcess, timeoutMs) == WAIT_TIMEOUT) {
+        TerminateProcess(info.hProcess, 1);
+        CloseHandle(info.hProcess);
+        Fail(L"'" + file + L"' did not finish within " + std::to_wstring(timeoutMs / 60000) + L" minutes and was stopped.");
+    }
+
+    GetExitCodeProcess(info.hProcess, &code);
+    CloseHandle(info.hProcess);
+    LogInfo(h, L"'" + file + L"' finished with exit code " + std::to_wstring(code) + L".");
+    return code;
+}
+
+}  // namespace internal
+
 namespace steps {
 namespace {
 
@@ -777,16 +830,6 @@ void DoWriteFile(MSIHANDLE h, const Record& r, Created& created) {
 
 // ---------------------------------------------------------------- programs
 
-std::wstring SystemFolder() {
-    wchar_t buffer[MAX_PATH]{};
-    const UINT n = GetSystemDirectoryW(buffer, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) {
-        Fail(L"The system folder was not found.");
-    }
-
-    return buffer;
-}
-
 std::vector<std::wstring> SplitArguments(const std::wstring& text) {
     std::vector<std::wstring> out;
     size_t pos = 0;
@@ -890,7 +933,7 @@ DWORD RunProgram(MSIHANDLE h, const std::wstring& file, const std::vector<std::w
     const std::wstring extension = EndsWith(file);
     std::wstring command;
     if (extension == L".ps1") {
-        command = installo_checks::QuoteArgument(SystemFolder() + L"\\WindowsPowerShell\\v1.0\\powershell.exe") + L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + installo_checks::QuoteArgument(file);
+        command = installo_checks::QuoteArgument(internal::SystemFolder() + L"\\WindowsPowerShell\\v1.0\\powershell.exe") + L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + installo_checks::QuoteArgument(file);
     } else if (extension == L".exe") {
         command = installo_checks::QuoteArgument(file);
     } else if (extension == L".cmd" || extension == L".bat") {
@@ -904,7 +947,7 @@ DWORD RunProgram(MSIHANDLE h, const std::wstring& file, const std::vector<std::w
             Fail(L"The path of the .cmd or .bat file contains a character cmd.exe would interpret.");
         }
 
-        command = installo_checks::QuoteArgument(SystemFolder() + L"\\cmd.exe") + L" /d /c \"\"" + file + L"\"";
+        command = installo_checks::QuoteArgument(internal::SystemFolder() + L"\\cmd.exe") + L" /d /c \"\"" + file + L"\"";
     } else {
         Fail(L"The file '" + file + L"' is not a .ps1, .exe, .cmd or .bat file.");
     }
@@ -917,50 +960,11 @@ DWORD RunProgram(MSIHANDLE h, const std::wstring& file, const std::vector<std::w
         command += L"\"";
     }
 
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESHOWWINDOW;
-    startup.wShowWindow = SW_HIDE;
-    PROCESS_INFORMATION info{};
-    const std::wstring directory = Parent(file);
-    std::wstring writable = command;
-    BOOL started = FALSE;
-    if (asUser) {
-        if (!user.Available()) {
-            Fail(L"A step with asUser needs a user who is signed in at this computer, and none was found.");
-        }
-
-        LPVOID environment = nullptr;
-        CreateEnvironmentBlock(&environment, user.Primary(), FALSE);
-        started = CreateProcessAsUserW(user.Primary(), nullptr, writable.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environment,
-                                       directory.c_str(), &startup, &info);
-        const DWORD error = GetLastError();
-        if (environment != nullptr) {
-            DestroyEnvironmentBlock(environment);
-        }
-
-        if (started == FALSE) {
-            FailWin32(L"Could not start '" + file + L"' as the signed in user", error);
-        }
-    } else {
-        started = CreateProcessW(nullptr, writable.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &info);
-        if (started == FALSE) {
-            FailWin32(L"Could not start '" + file + L"'", GetLastError());
-        }
+    if (asUser && !user.Available()) {
+        Fail(L"A step with asUser needs a user who is signed in at this computer, and none was found.");
     }
 
-    CloseHandle(info.hThread);
-    DWORD code = 1;
-    if (WaitForSingleObject(info.hProcess, kRunTimeoutMs) == WAIT_TIMEOUT) {
-        TerminateProcess(info.hProcess, 1);
-        CloseHandle(info.hProcess);
-        Fail(L"'" + file + L"' did not finish within 30 minutes and was stopped.");
-    }
-
-    GetExitCodeProcess(info.hProcess, &code);
-    CloseHandle(info.hProcess);
-    LogInfo(h, L"Steps: '" + file + L"' finished with exit code " + std::to_wstring(code) + L".");
-    return code;
+    return internal::RunCommand(h, file, command, Parent(file), kRunTimeoutMs, asUser ? user.Primary() : nullptr);
 }
 
 // A bundled script is written to the journal folder (administrators only), run from there and deleted again.
@@ -1000,6 +1004,19 @@ void DoRun(MSIHANDLE h, const Record& r, const UserToken& user, bool rollback) {
         }
 
         RequireNoLink(file);
+        if (!asUser && pinned::RunsAsSystem()) {
+            const std::wstring reason = UnprotectedProgramReason(file);
+            if (!reason.empty()) {
+                const std::wstring message = L"'" + file + L"' is not run as LocalSystem: " + reason + L". Install below Program Files or restrict the folder permissions.";
+                if (r.Get(L"Phase") != L"uninstall") {
+                    Fail(message);
+                }
+
+                LogInfo(h, L"Steps: " + message + L" The removal continues without it.");  // the product must stay removable
+                return;
+            }
+        }
+
         code = RunProgram(h, file, arguments, asUser, user);
     }
 

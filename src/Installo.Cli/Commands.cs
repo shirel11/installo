@@ -92,7 +92,16 @@ internal static partial class Commands
 
         var suppress = (ctx.Args.Get("suppress") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var shown = IceValidator.Validate(msi, ctx.Args.Get("cub"), includeInfo: false, suppress);
+        IReadOnlyList<Diagnostic> shown;
+        try
+        {
+            shown = IceValidator.Validate(msi, ctx.Args.Get("cub"), includeInfo: false, suppress);
+        }
+        catch (FileNotFoundException ex)
+        {
+            ctx.Err.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
 
         ctx.Print(shown);
         var failed = HasErrors(shown, false);

@@ -44,6 +44,10 @@ EXPORTS
     Installo_StepEndSchedule
     Installo_StepExecute
     Installo_StepRollback
+    Installo_ScriptSchedule
+    Installo_ScriptExecute
+    Installo_SettingsExecute
+    Installo_SettingsRollback
     Installo_Managed01
     Installo_Managed02
     Installo_Managed03

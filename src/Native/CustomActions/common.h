@@ -126,6 +126,12 @@ private:
 // (CREATOR OWNER and OWNER RIGHTS count only when the owner is not one of those), or the folder has no DACL. Fails when the DACL cannot be read.
 bool IsFolderWritableByUsers(const std::wstring& folder);
 
+// Why a program must not be started as LocalSystem: it is not on a local drive, is behind a link, or the file, its folder or a folder above it can be
+// changed or replaced by an account other than SYSTEM, Administrators and TrustedInstaller. Empty when it is fine. Fails when the file is missing.
+std::wstring UnprotectedProgramReason(const std::wstring& path);
+// The same question before the file is installed: judges the nearest existing folder and what a new folder or file below it would inherit.
+std::wstring UnprotectedTargetReason(const std::wstring& path);
+
 // Settings saved at first install under HKLM\SOFTWARE\Installo\Products\<ProductCode>\Properties (administrators and SYSTEM only).
 namespace propstore {
 bool Read(const std::wstring& productCode, std::map<std::wstring, std::wstring>& values);
@@ -355,6 +361,10 @@ UINT Inherit(MSIHANDLE h);
 std::vector<std::wstring> ProductCodes(const std::wstring& found);
 // The folder with a trailing backslash, or empty when it is not a usable absolute path (drive or UNC, no control or wildcard characters). Exposed for tests.
 std::wstring NormalizeLocation(const std::wstring& location);
+bool InstallsPerMachine(MSIHANDLE h);
+// Whether the product is registered as installed for the machine, and its InstallLocation (normalized, empty when unknown). Both come from HKLM.
+bool IsInstalledForMachine(const std::wstring& productCode);
+std::wstring MachineLocation(const std::wstring& productCode);
 }  // namespace installdir
 UINT Commit(MSIHANDLE h);
 
@@ -362,13 +372,82 @@ UINT Commit(MSIHANDLE h);
 namespace internal {
 std::wstring NewToken();
 std::wstring BuildTemplate(MSIHANDLE h, const std::wstring& raw, std::set<std::wstring>& refs);
+std::wstring FormatField(MSIHANDLE h, const std::wstring& text);
 std::wstring FetchString(MSIHANDLE record, unsigned field);
 std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name);
 void AppendCommitRecord(MSIHANDLE h, const Record& record);
 // The rollback journal folder (created with its protected DACL when missing) and any other folder that only administrators and SYSTEM may use.
 std::wstring JournalDirectory();
 void ProtectedDirectory(const std::wstring& path);
+// The saved values a maintenance record uses (null for an install record or when nothing was saved), and writing the "P." values of a save record.
+const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded);
+void SaveValues(const Record& record);
+// steps.cpp: the system folder, and starting a command line hidden and waiting for it (as the user of the token when given). Returns the exit code.
+std::wstring SystemFolder();
+DWORD RunCommand(MSIHANDLE h, const std::wstring& file, const std::wstring& command, const std::wstring& directory, DWORD timeoutMs, HANDLE user);
 }  // namespace internal
+
+// A part of a formatted text: text of the package author, or the value of a property (before ExpandRecord: its marker).
+struct Piece {
+    bool value = false;
+    std::wstring text;
+};
+
+// Property values for scripts and .NET actions that run as LocalSystem (pinned.cpp).
+namespace pinned {
+// True when the current thread runs as LocalSystem (false for an impersonated action and for a per-user install).
+bool RunsAsSystem();
+// Splits a template at its property markers. Exposed for tests, like the next four.
+std::vector<Piece> SplitPieces(const std::wstring& text);
+void PutPieces(Record& record, const std::wstring& prefix, const std::vector<Piece>& pieces);
+std::vector<Piece> GetPieces(const Record& record, const std::wstring& prefix);
+std::wstring JoinPieces(const std::vector<Piece>& pieces);
+// KEY=value;KEY=value text for Session.GetData (Session.cs decodes it): '%' becomes %25, and in a property value ';' becomes %3B and '=' %3D, so a
+// value cannot add or change a key.
+std::wstring EncodePairs(const std::vector<Piece>& pieces);
+
+// Builds the records of one immediate scheduler and queues what a first install must save.
+class Scheduler {
+public:
+    Scheduler(MSIHANDLE h, MSIHANDLE database);
+    // A record with the keys ValidateRecord needs. op: install or remove.
+    Record NewRecord(const wchar_t* op) const;
+    // Adds the pieces of an author text, and the live value and authored default of every property it refers to. A bad value stops the install or
+    // repair; in a removal it becomes empty, so the product stays removable.
+    void Add(Record& record, const std::wstring& prefix, const std::wstring& raw);
+    bool Removing() const { return removing_; }
+    bool Maintenance() const { return maintenance_; }
+    // Call once, after the last Add: passes the values to save to the settings action, and the cleanup of an uninstall to the commit action.
+    void Finish();
+
+private:
+    MSIHANDLE h_;
+    MSIHANDLE database_;
+    std::wstring productCode_;
+    bool maintenance_ = false;
+    bool removing_ = false;
+    std::set<std::wstring> hidden_;
+    std::map<std::wstring, std::wstring> save_;
+};
+
+// Properties that describe the current run (UPGRADINGPRODUCTCODE, REMOVE, REINSTALL, Installed, UILevel ...). They are never saved: the value of
+// this run is used when it has the expected shape. Exposed for tests: whether the name is one, and whether the value has its shape.
+bool IsRunState(const std::wstring& name);
+bool IsRunStateValue(const std::wstring& name, const std::wstring& value);
+// The record with its property values: the saved ones in a maintenance run as LocalSystem, else the live ones.
+Record Resolve(const Record& record, bool system);
+// Deferred: saves the values of a first install, and recovers a missing INSTALLDIR in maintenance. Rollback: deletes them again.
+UINT Execute(MSIHANDLE h);
+UINT Rollback(MSIHANDLE h);
+}  // namespace pinned
+
+// Scripts that run as LocalSystem (scripts.cpp).
+namespace scripts {
+// The full command line. Fails when a property value cannot be passed safely. Exposed for tests.
+std::wstring CommandLine(const std::wstring& file, const std::vector<Piece>& arguments, const std::wstring& systemFolder);
+UINT Schedule(MSIHANDLE h);
+UINT Execute(MSIHANDLE h);
+}  // namespace scripts
 
 // Steps (steps.cpp): scheduler per stage (before the files, after the files, end), execute and rollback.
 namespace steps {

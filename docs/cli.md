@@ -16,7 +16,10 @@ These work with every command.
 | `--no-color` | Turn off colored output. Colors are also off when output is redirected, when the `NO_COLOR` environment variable is set, and with `--format json`. |
 | `--format text\|json` | How diagnostics are printed. `text` (default) uses the form `path(line,col): error INS1002: message`. `json` prints one JSON array of objects with `code`, `severity`, `message`, `file`, `line` and `column`, and suppresses progress lines so stdout stays valid JSON. |
 | `--version` | Print the tool version (same as `installo version`). |
-| `-h`, `--help`, `help`, `/?` | Print the usage text. |
+| `-h`, `--help`, `help`, `/?` | Print the usage text and exit 0. `-h` and `--help` also work after a command. |
+| `--` | End of options: everything after it is a plain argument. |
+
+An option that needs a value does not take another option as the value (`-o --no-sign` is a usage error). Write `--name=value` for a value that starts with `--`; `repackage --args` accepts such a value directly. `build` and `lint` take at most one path.
 
 ## Commands
 
@@ -95,7 +98,7 @@ installo validate <msi> [--cub <path>] [--suppress ICE03,ICE61]
 | `--cub <path>` | Path of `darice.cub`. Default: found automatically (see below). |
 | `--suppress <list>` | Comma separated ICE names to hide, for example `ICE03,ICE61`. |
 
-`darice.cub` is located through the `INSTALLO_DARICE_CUB` environment variable, the Windows SDK, a cache, or by extracting it from MsiVal2 without installing it.
+`darice.cub` is located through the `INSTALLO_DARICE_CUB` environment variable, the Windows SDK, a cache, or by extracting it from MsiVal2 without installing it. When it is not found, `installo validate` fails, and `installo build` still builds but warns with INS3187.
 
 ### `installo diff`
 
