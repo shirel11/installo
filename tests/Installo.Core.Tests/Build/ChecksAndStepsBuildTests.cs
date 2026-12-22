@@ -153,7 +153,7 @@ public sealed class ChecksAndStepsBuildTests : BuildTestBase
             Pages = [new PageSpec("db", "Database", null, null, [new FieldSpec("DB_PASSWORD", "Password", FieldType.Password)], [])],
             Steps = [step],
         }).Diagnostics.Where(d => d.Severity == Severity.Warning).Select(d => d.Code).ToList();
-        var write = new StepSpec("conf", StepKind.WriteFile, "conf.txt") { Content = "[DB_PASSWORD] [PATCH]", On = [StepPhase.Repair] };
+        var write = new StepSpec("conf", StepKind.WriteFile, "conf.txt") { Content = "[DB_PASSWORD] [PATCH]", On = [StepPhase.Repair], Overwrite = StepOverwrite.Never };
         Assert.Contains(StepCodes.SecretNotSaved, Codes(write));
         Assert.Contains(ScriptCodes.RunPropertyIsFrozen, Codes(write));
         var install = Codes(write with { On = [StepPhase.Install, StepPhase.Upgrade] });
@@ -161,6 +161,48 @@ public sealed class ChecksAndStepsBuildTests : BuildTestBase
         Assert.DoesNotContain(ScriptCodes.RunPropertyIsFrozen, install);
         // the rollback file runs again when the product is removed
         Assert.Contains(StepCodes.SecretNotSaved, Codes(new StepSpec("go", StepKind.Run, "Tool.exe") { Rollback = "Tool.exe", RollbackArguments = "[DB_PASSWORD]" }));
+    }
+
+    [NativeCaFact]
+    public void A_repair_cannot_replace_a_file_that_holds_a_secret()
+    {
+        var project = WithPage() with
+        {
+            Pages = [new PageSpec("db", "Database", null, null, [new FieldSpec("DB_PASSWORD", "Password", FieldType.Password)], [])],
+            Steps = [new StepSpec("conf", StepKind.WriteFile, "conf.txt") { Content = "[DB_PASSWORD]", On = [StepPhase.Install, StepPhase.Repair] }],
+        };
+        Assert.Contains(Build(project).Diagnostics, d => d.Code == StepCodes.SecretInRepairedFile && d.Severity == Severity.Error);
+    }
+
+    [NativeCaFact]
+    public void Arguments_are_split_before_the_values_are_filled_in()
+    {
+        var project = WithPage() with
+        {
+            Pages = [new PageSpec("db", "Database", null, null, [new FieldSpec("DB_PASSWORD", "Password", FieldType.Password)], [])],
+            Steps = [new StepSpec("go", StepKind.Run, "Tool.exe") { Arguments = "-x  [NAME] end", Rollback = "Tool.exe", RollbackArguments = "[NAME] [DB_PASSWORD] last", AsUser = true, On = [StepPhase.Install, StepPhase.Repair] }],
+        };
+        var msi = BuildOk(project).OutputPath!;
+        const string password = "\uE000DB_PASSWORD\uE001";
+        foreach (var installed in new[] { "", "1" })
+        {
+            using var session = MsiSession.Open(msi);
+            session.SetProperty("NAME", "two words");
+            session.SetProperty("DB_PASSWORD", installed.Length == 0 ? "s3cret" : "from the command line");
+            session.SetProperty("Installed", installed);
+            session.Expect(0, "InstalloStepAfterSchedule");
+            var fields = session.GetProperty("InstalloStepAfterExec").Split('\u001E')[0].Split('\u001F');
+            Assert.Contains("Arguments.00000=-x", fields);
+            Assert.Contains("Arguments.00001=\uE000NAME\uE001", fields);
+            Assert.Contains("Arguments.00002=end", fields);
+            Assert.Contains($"RollbackArguments.00001={password}", fields);
+            Assert.Contains("RollbackArguments.00002=last", fields);
+
+            // A repair says which text needs the secret, and takes no value for it from anywhere but the saved ones.
+            Assert.Equal(installed.Length > 0, fields.Contains($"NeedsRollback.DB_PASSWORD={password}"));
+            Assert.Equal(installed.Length > 0, fields.Contains("D.DB_PASSWORD="));
+            Assert.DoesNotContain(fields, f => f.StartsWith("Needs.", StringComparison.Ordinal) || f.Contains("from the command line", StringComparison.Ordinal));
+        }
     }
 
     [NativeCaFact]

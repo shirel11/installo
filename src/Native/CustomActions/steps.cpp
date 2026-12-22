@@ -517,7 +517,7 @@ bool IsMissing(DWORD error) { return error == ERROR_FILE_NOT_FOUND || error == E
 
 // Opens one entry of an open folder. The name is looked up in that folder itself, not through a path, and a link is opened as the link it is.
 Handle OpenChild(HANDLE folder, const std::wstring& name, DWORD access, DWORD share, ULONG disposition, ULONG options, DWORD& error, bool* created = nullptr) {
-    if (name.empty() || name.size() > 255 || name.find(L'\\') != std::wstring::npos) {
+    if (name.empty() || name.size() > 255 || name.find_first_of(L"\\:") != std::wstring::npos) {  // ":" would open a stream
         error = ERROR_INVALID_NAME;
         return Handle();
     }
@@ -1191,6 +1191,8 @@ void DoWriteFile(MSIHANDLE h, const Record& r, Created& created) {
 
 // ---------------------------------------------------------------- programs
 
+// Splits at spaces. The scheduler does this with the text of the author, before the values are filled in: a value is always one argument, also when it
+// is empty or has a space, so it can never move the arguments after it.
 std::vector<std::wstring> SplitArguments(const std::wstring& text) {
     std::vector<std::wstring> out;
     size_t pos = 0;
@@ -1212,6 +1214,54 @@ std::vector<std::wstring> SplitArguments(const std::wstring& text) {
     }
 
     return out;
+}
+
+// The fields "<prefix>.000", "<prefix>.001" ... in order.
+std::vector<std::wstring> NumberedFields(const Record& r, const std::wstring& prefix) {
+    std::vector<std::wstring> out;
+    const std::wstring start = prefix + L".";
+    for (const auto& pair : r.Values()) {  // sorted by key, and the numbers have a fixed width
+        if (pair.first.compare(0, start.size(), start) == 0) {
+            out.push_back(pair.second);
+        }
+    }
+
+    return out;
+}
+
+std::wstring NumberedKey(const std::wstring& prefix, size_t index) {
+    std::wstring number = std::to_wstring(index);
+    return prefix + L"." + std::wstring(number.size() < 5 ? 5 - number.size() : 0, L'0') + number;
+}
+
+// A step must not go on with a blank where a secret belongs. In a repair or removal the scheduler adds "<use>.NAME" (use: Needs, NeedsContent,
+// NeedsRollback) for every hidden property, which holds the saved value; nothing saves it any more, so it is empty unless an older Installo did.
+// Returns the first name without a value, or empty.
+std::wstring MissingSecret(const Record& r, const std::wstring& use) {
+    const std::wstring start = use + L".";
+    for (const auto& pair : r.Values()) {
+        if (pair.first.compare(0, start.size(), start) == 0 && pair.second.empty()) {
+            return pair.first.substr(start.size());
+        }
+    }
+
+    return L"";
+}
+
+// True when the work must be left out because a secret is missing (a removal or rollback goes on without it). Fails in a repair.
+bool LacksSecret(MSIHANDLE h, const Record& r, const std::wstring& use, bool mayFail) {
+    const std::wstring name = MissingSecret(r, use);
+    if (name.empty()) {
+        return false;
+    }
+
+    const std::wstring why = L"it needs the secret " + name + L", which is only known in the install it is given to and is never saved";
+    if (mayFail && r.Get(L"Phase") != L"uninstall") {
+        Fail(L"The step cannot run in a repair: " + why + L".");
+    }
+
+    LogInfo(h, L"Steps: " + std::wstring(use == L"NeedsRollback" ? L"the rollback program of step '" : L"step '") + r.Get(L"Name") + L"' is skipped: " + why + L".");
+    return true;
 }
 
 std::wstring DecodeScript(const std::string& bytes) {
@@ -1352,7 +1402,7 @@ private:
 void DoRun(MSIHANDLE h, const Record& r, const UserToken& user, bool rollback) {
     const bool asUser = r.Get(L"AsUser") == L"Yes";
     const std::wstring text = r.Get(rollback ? L"RollbackScript" : L"Script");
-    const std::vector<std::wstring> arguments = SplitArguments(r.Get(rollback ? L"RollbackArguments" : L"Arguments"));
+    const std::vector<std::wstring> arguments = NumberedFields(r, rollback ? L"RollbackArguments" : L"Arguments");
     DWORD code = 0;
     if (!text.empty()) {
         ScriptFile script(r, text);
@@ -1553,10 +1603,17 @@ void Apply(MSIHANDLE h, const Record& r) {
         Status(h, r);
         const UserToken user(h, r);
         if (r.Get(L"Op") == L"remove") {
-            if (kind == L"run") {
+            if (kind == L"run" && !LacksSecret(h, r, L"NeedsRollback", false)) {
                 DoRun(h, r, user, true);
             }
 
+            return;
+        }
+
+        // A file that stays as it is needs no content.
+        const bool keepsFile = kind == L"writeFile" && r.Get(L"Overwrite") == L"Never" && MissingSecret(r, L"Needs").empty() &&
+                               GetFileAttributesW(FullPath(r.Require(L"Source")).c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (LacksSecret(h, r, L"Needs", true) || (!keepsFile && LacksSecret(h, r, L"NeedsContent", true))) {
             return;
         }
 
@@ -1618,7 +1675,7 @@ void Undo(MSIHANDLE h, const Record& r) {
         }
     }
 
-    if (ran && kind == L"run" && (!r.Get(L"Rollback").empty() || !r.Get(L"RollbackScript").empty())) {
+    if (ran && kind == L"run" && (!r.Get(L"Rollback").empty() || !r.Get(L"RollbackScript").empty()) && !LacksSecret(h, r, L"NeedsRollback", false)) {
         try {
             const UserToken user(h, r);
             DoRun(h, r, user, true);
@@ -1873,10 +1930,18 @@ UINT Schedule(MSIHANDLE h, int stage) {
 
             Record rec;
             std::set<std::wstring> refs;
-            auto put = [&](const wchar_t* key, const std::wstring& raw, bool tpl) {
+            // needs: what a missing secret in this text stops (see MissingSecret), or null.
+            auto put = [&](const std::wstring& key, const std::wstring& raw, bool tpl, const wchar_t* needs = nullptr) {
                 std::wstring value = raw;
                 if (tpl) {
                     std::vector<Piece> pieces = pinned::SplitPieces(internal::BuildTemplate(h, raw, refs));
+                    for (const Piece& piece : pieces) {
+                        const std::wstring name = piece.value ? piece.text.substr(1, piece.text.size() - 2) : L"";
+                        if (maintenance && needs != nullptr && hidden.find(name) != hidden.end()) {
+                            rec.Set(std::wstring(needs) + L"." + name, piece.text);
+                        }
+                    }
+
                     pinned::ResolveLive(h, database, pieces, refs, removing);
                     value = pinned::JoinPieces(pieces);
                 }
@@ -1888,20 +1953,27 @@ UINT Schedule(MSIHANDLE h, int stage) {
                 rec.Set(key, value);
             };
 
+            auto putArguments = [&](const std::wstring& key, const std::wstring& raw, const wchar_t* needs) {
+                const std::vector<std::wstring> parts = SplitArguments(raw);
+                for (size_t i = 0; i < parts.size(); ++i) {
+                    put(NumberedKey(key, i), parts[i], true, needs);
+                }
+            };
+
             put(L"Name", r.name, false);
             put(L"Kind", r.kind, false);
             put(L"Status", r.status, true);
             put(L"FailOnError", r.failOnError, false);
-            put(L"Source", r.source, true);
-            put(L"Target", r.target, true);
+            put(L"Source", r.source, true, L"Needs");
+            put(L"Target", r.target, true, L"Needs");
             put(L"Include", r.include, false);
             put(L"Exclude", r.exclude, false);
             put(L"Overwrite", r.overwrite, false);
-            put(L"Content", r.content, true);
+            put(L"Content", r.content, true, L"NeedsContent");
             put(L"Encoding", r.encoding, false);
-            put(L"Arguments", r.arguments, true);
-            put(L"Rollback", r.rollback, true);
-            put(L"RollbackArguments", r.rollbackArguments, true);
+            putArguments(L"Arguments", r.arguments, L"Needs");
+            put(L"Rollback", r.rollback, true, L"NeedsRollback");
+            putArguments(L"RollbackArguments", r.rollbackArguments, L"NeedsRollback");
             put(L"AsUser", r.asUser, false);
             if (!r.binary.empty()) {
                 const std::wstring text = DecodeScript(ReadBinary(database, r.binary));
@@ -1936,7 +2008,8 @@ UINT Schedule(MSIHANDLE h, int stage) {
                         referenced[name] = propertyValues[name];  // a hidden property holds a secret: used by this run only, never written to the registry
                     }
                 } else {
-                    rec.Set(L"D." + name, internal::AuthoredDefault(database, name));
+                    // The default of a secret is not what was used in the install, so it does not stand in for it.
+                    rec.Set(L"D." + name, hidden.find(name) == hidden.end() ? internal::AuthoredDefault(database, name) : L"");
                 }
             }
 

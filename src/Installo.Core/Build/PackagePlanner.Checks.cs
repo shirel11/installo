@@ -398,10 +398,16 @@ internal sealed partial class PackagePlanner
 
         var secrets = _project.Pages.SelectMany(p => p.Fields).Concat(UiBlocks.ScreenFields(_project.Ui ?? UiSpec.Default))
             .Where(f => f.Type == FieldType.Password).Select(f => f.Id).Concat(_hiddenProperties).ToHashSet(StringComparer.Ordinal);
-        if (AnyPropertyReference().Matches(text).Select(m => m.Groups[1].Value).FirstOrDefault(secrets.Contains) is { } name)
+        string? Secret(string? value) => AnyPropertyReference().Matches(value ?? "").Select(m => m.Groups[1].Value).FirstOrDefault(secrets.Contains);
+        if (step.Kind == StepKind.WriteFile && step.On.Contains(StepPhase.Repair) && step.Overwrite != StepOverwrite.Never && Secret(step.Content) is { } lost)
+        {
+            Report(Severity.Error, StepCodes.SecretInRepairedFile,
+                $"{what} writes the secret [{lost}] in a repair. A secret is never saved, so a repair cannot write the file again. Remove 'repair' from 'on', or use 'overwrite: never' to keep the file.", step);
+        }
+        else if (Secret(text) is { } name)
         {
             Report(Severity.Warning, StepCodes.SecretNotSaved,
-                $"{what} uses the secret [{name}] in a repair or removal. A secret is used in the install it is given to and is never saved, so it is empty then. Use it in 'on: install' and 'on: upgrade' only.", step);
+                $"{what} uses the secret [{name}] in a repair or removal. A secret is used in the install it is given to and is never saved, so the step then fails in a repair and is skipped in a removal. Use it in 'on: install' and 'on: upgrade' only.", step);
         }
     }
 

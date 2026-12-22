@@ -1039,6 +1039,10 @@ static void SqlTests() {
 
 // ---------------------------------------------------------------- Folder of the installed older version
 
+static std::wstring TempRoot();
+static void Put(const std::wstring& path, const std::string& text);
+static void RemoveTree(const std::wstring& dir);
+
 static void DriverTests() {
     Report(driver::PublishedName(L"C:\\Windows\\INF\\OEM12.INF") == L"oem12.inf", "the published name is found in a path, in lower case");
     Report(driver::PublishedName(L"Driver package added successfully.\r\nPublished Name: oem7.inf\r\n") == L"oem7.inf", "the published name is found in pnputil output");
@@ -1059,11 +1063,27 @@ static void DriverTests() {
     Report(driver::ParseState(L"").published.empty() && driver::ParseState(L"kept:").published.empty() && driver::ParseState(L"kept:..\\oem1.inf").published.empty() &&
                driver::ParseState(L"x oem1.inf").published.empty(), "driver state: other text is refused");
     const std::set<std::wstring> before{L"oem3.inf", L"oem12.inf"};
-    Report(!driver::NextState(L"oem13.inf", before, {}).kept, "a new driver belongs to the product");
-    Report(driver::NextState(L"oem12.inf", before, {}).kept, "a driver that was there before does not");
-    Report(!driver::NextState(L"oem12.inf", before, ours).kept, "a repair keeps the ownership of the product");
-    Report(driver::NextState(L"oem12.inf", before, kept).kept, "a repair does not take over a driver of somebody else");
-    Report(!driver::NextState(L"oem12.inf", {L"oem3.inf"}, kept).kept, "a driver that was removed in between and added again belongs to the product");
+    Report(!driver::NextState(L"oem13.inf", L"", before, {}).kept, "a new driver belongs to the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, {}).kept, "a driver that was there before does not");
+    Report(!driver::NextState(L"oem12.inf", std::wstring(64, L'a'), before, ours).kept, "a repair keeps the ownership of the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, kept).kept, "a repair does not take over a driver of somebody else");
+    Report(!driver::NextState(L"oem12.inf", L"", {L"oem3.inf"}, kept).kept, "a driver that was removed in between and added again belongs to the product");
+
+    // The name alone is no proof: Windows gives it to another package once ours is gone.
+    const auto known = driver::ParseState(L"oem12.inf|" + std::wstring(64, L'a'));
+    Report(known.published == L"oem12.inf" && known.hash == std::wstring(64, L'a') && driver::StateText(known) == L"oem12.inf|" + std::wstring(64, L'a'), "driver state: with the hash");
+    Report(driver::ParseState(L"oem12.inf|abc").published.empty() && driver::ParseState(L"oem12.inf|" + std::wstring(64, L'G')).published.empty(), "driver state: a damaged hash is refused");
+    Report(driver::NextState(L"oem12.inf", std::wstring(64, L'b'), before, known).kept, "a package that took over our name is not ours");
+    const std::wstring infs = TempRoot();
+    Put(infs + L"\\oem12.inf", "abc");
+    Put(infs + L"\\product.inf", "abc");
+    Put(infs + L"\\other.inf", "other vendor");
+    driver::State mine{L"oem12.inf", false, driver::FileHash(infs + L"\\oem12.inf")};
+    Report(mine.hash == L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of a file");
+    Report(driver::IsStillOurs(mine, infs + L"\\oem12.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\other.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\gone.inf", L""), "a driver is removed only while it is the same file");
+    Report(driver::IsStillOurs(ours, infs + L"\\oem12.inf", infs + L"\\product.inf") && !driver::IsStillOurs(ours, infs + L"\\other.inf", infs + L"\\product.inf") &&
+               !driver::IsStillOurs(ours, infs + L"\\gone.inf", infs + L"\\gone.inf"), "without a hash the file of the product is compared");
+    RemoveTree(infs);
 }
 
 static void InstallDirTests() {
@@ -1197,6 +1217,19 @@ static void CheckEngineTests() {
     Report(IsRefusedRoot(L"C:\\Users\\someone"), "refused: a profile root");
     Report(IsRefusedRoot(L"C:\\Program Files\\Contoso\\..\\.."), "refused: dot dot to the drive root");
     Report(IsRefusedRoot(L""), "refused: empty");
+    // other spellings of the same folders
+    for (const wchar_t* folder : {L"C:\\Program Files", L"C:\\Program Files (x86)", L"C:\\Windows"}) {
+        wchar_t shortName[MAX_PATH]{};
+        const DWORD n = GetShortPathNameW(folder, shortName, MAX_PATH);
+        Report(n == 0 || n >= MAX_PATH || IsRefusedRoot(shortName), "refused: the short name of a system folder");
+    }
+
+    Report(IsRefusedRoot(L"C:\\Windows::$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Program Files:$I30:$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Contoso\\a.txt:stream"), "refused: stream syntax");
+    Report(IsRefusedRoot(L"\\\\?\\C:\\Windows") && IsRefusedRoot(L"\\\\.\\C:\\Windows") && IsRefusedRoot(L"\\\\?\\GLOBALROOT\\Device\\X\\y"), "refused: device paths");
+    const std::wstring alias = TempRoot();
+    Report(MakeJunction(alias + L"\\pf", L"C:\\Program Files") && IsRefusedRoot(alias + L"\\pf") && !IsRefusedRoot(alias + L"\\not there\\yet"), "refused: a link to a system folder");
+    RemoveDirectoryW((alias + L"\\pf").c_str());
+    RemoveTree(alias);
     Report(!IsRefusedRoot(L"C:\\Program Files\\Contoso\\MillPM"), "allowed: a product folder below Program Files");
     Report(!IsRefusedRoot(L"D:\\Contoso\\Toolkit"), "allowed: a folder on another drive");
     Report(IsAbsolutePath(L"C:\\a\\b") && IsAbsolutePath(L"\\\\srv\\share\\a") && !IsAbsolutePath(L"a\\b") && !IsAbsolutePath(L"C:\\a\\*") && !IsAbsolutePath(L"..\\a"), "absolute path rules");
@@ -1401,6 +1434,39 @@ static void StepTests() {
         Report(!Exists(outside + L"\\planted.txt"), "a write does not go through a folder that became a junction");
         Report(ThrowsText([&] { EnsureFolder(target + L"\\deeper", race); }, L"link") && !Exists(outside + L"\\deeper"), "createFolder: nothing is created behind it");
     }
+
+    // arguments keep their place, whatever the values are; a missing secret stops the step
+    Record needs;
+    needs.Set(L"Name", L"s");
+    needs.Set(L"Phase", L"repair");
+    needs.Set(NumberedKey(L"Arguments", 0), L"srv");
+    needs.Set(NumberedKey(L"Arguments", 1), L"");
+    needs.Set(NumberedKey(L"Arguments", 2), L"my db");
+    needs.Set(NumberedKey(L"Arguments", 10), L"last");
+    const std::vector<std::wstring> placed = NumberedFields(needs, L"Arguments");
+    Report(placed.size() == 4 && placed[1].empty() && placed[2] == L"my db" && placed[3] == L"last", "run: an empty value stays an argument");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a step without a secret runs");
+    needs.Set(L"Needs.PW", L"");
+    needs.Set(L"NeedsRollback.PW", L"");
+    Report(ThrowsText([&] { LacksSecret(0, needs, L"Needs", true); }, L"PW") && LacksSecret(0, needs, L"NeedsRollback", false), "a missing secret fails a repair and skips a rollback program");
+    needs.Set(L"Phase", L"uninstall");
+    Report(LacksSecret(0, needs, L"Needs", true), "a missing secret skips the step in an uninstall");
+    needs.Set(L"Needs.PW", L"saved by an older version");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a saved secret is used");
+
+    // a repair must leave a good file alone
+    Record blank;
+    blank.Set(L"Op", L"install");
+    blank.Set(L"Kind", L"writeFile");
+    blank.Set(L"Name", L"conf");
+    blank.Set(L"Phase", L"repair");
+    blank.Set(L"Source", root + L"\\good.txt");
+    blank.Set(L"Content", L"password=");
+    blank.Set(L"NeedsContent.PW", L"");
+    Put(root + L"\\good.txt", "password=x");
+    Report(ThrowsText([&] { Apply(0, blank); }, L"secret") && ReadAllBytes(root + L"\\good.txt") == "password=x", "a repair does not blank a password in a file");
+    blank.Set(L"Phase", L"uninstall");
+    Report(!Throws([&] { Apply(0, blank); }) && ReadAllBytes(root + L"\\good.txt") == "password=x", "an uninstall skips it");
 
     // the installing user: only a run an administrator approved may use another user, or read as the system
     const std::wstring me = L"S-1-5-21-1-2-3-1001";
