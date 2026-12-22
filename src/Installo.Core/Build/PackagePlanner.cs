@@ -80,7 +80,7 @@ internal sealed partial class PackagePlanner
         }
 
         var layout = InstallLayout.Parse(_project, _diagnostics.Add);
-        var files = Harvester.Harvest(_project, _features[0].Id, _featureIds, _diagnostics.Add);
+        var files = Harvester.Harvest(_project, _features[0].Id, _featureIds, _diagnostics.Add, warnOutsideProject: true);
         if (layout is null || HasErrors)
         {
             return null;
@@ -104,6 +104,7 @@ internal sealed partial class PackagePlanner
             BuildDirectoriesAndFiles(files);
             BuildMergeModules();
             BuildFonts();
+            CheckCabinetLimits(); // Every file of the cabinet is known here.
             BuildFeatures();
             BuildShortcuts();
             BuildRegistry();
@@ -187,6 +188,15 @@ internal sealed partial class PackagePlanner
             InstanceProperty = _instanceProperty,
             Instances = _instancePlans,
         };
+    }
+
+    private void CheckCabinetLimits()
+    {
+        var total = _cabinetFiles.Sum(e => new FileInfo(e.SourcePath).Length);
+        if (Cab.CabinetBuilder.DescribeLimitProblem(total, _cabinetFiles.Count) is { } problem)
+        {
+            Report(Severity.Error, BuildCodes.CabinetLimit, problem + " Splitting the payload into several cabinets is not supported yet; package fewer or smaller files.");
+        }
     }
 
     private string TemplatePlatform => _project.Platform switch
