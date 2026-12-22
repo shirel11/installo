@@ -543,7 +543,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4363"></a>`INS4363` | Info | A deferred custom action has no rollback action in the package, so its changes stay when a later step fails. |
 | <a id="ins4364"></a>`INS4364` | Warning | `dotnet` custom actions need the .NET runtime, but no bundle is built, so nothing installs it. |
 
-Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
+Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise, and always an error for a minor upgrade or patch (fixed `productCode`).
 
 ## INS5xxx: signing
 
