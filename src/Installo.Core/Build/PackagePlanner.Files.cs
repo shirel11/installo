@@ -122,6 +122,7 @@ internal sealed partial class PackagePlanner
 
     private void AddFile(FileEntry entry)
     {
+        CancellationToken.ThrowIfCancellationRequested();
         var source = entry.Source;
         var hint = source.RelPath.Replace('\\', '_');
         entry.Key = Claim(_fileKeys, hint);

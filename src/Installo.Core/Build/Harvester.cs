@@ -17,7 +17,8 @@ internal static class Harvester
     /// Resolves every file set (folder, single file or glob, minus excludes). Problems are reported through
     /// <paramref name="report"/>. The result is sorted by target path and free of duplicate targets.
     /// </summary>
-    public static List<HarvestedFile> Harvest(InstalloProject project, string firstFeature, ISet<string> featureIds, Action<Diagnostic> report)
+    public static List<HarvestedFile> Harvest(InstalloProject project, string firstFeature, ISet<string> featureIds, Action<Diagnostic> report,
+        CancellationToken cancellationToken = default)
     {
         var all = new List<HarvestedFile>();
         foreach (var set in project.Files)
@@ -33,7 +34,7 @@ internal static class Harvester
                 continue;
             }
 
-            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere);
+            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere, cancellationToken);
         }
 
         var seen = new Dictionary<string, HarvestedFile>(StringComparer.OrdinalIgnoreCase);
@@ -60,7 +61,8 @@ internal static class Harvester
         return unique;
     }
 
-    internal static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report)
+    internal static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report,
+        CancellationToken cancellationToken = default)
     {
         if (!TryNormalizeTarget(set.Target, out var target))
         {
@@ -115,6 +117,7 @@ internal static class Harvester
         {
             foreach (var file in new DirectoryInfo(baseDirectory).EnumerateFiles("*", options))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var rel = Path.GetRelativePath(baseDirectory, file.FullName).Replace('\\', '/');
                 if (!include(rel) || excludes.Any(e => e.IsMatch(rel)))
                 {

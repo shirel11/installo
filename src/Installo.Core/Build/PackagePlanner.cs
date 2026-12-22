@@ -61,6 +61,9 @@ internal sealed partial class PackagePlanner
     /// <summary>Scratch files created while planning (converted license); the caller deletes them after the MSI was written.</summary>
     public List<string> TemporaryFiles { get; } = [];
 
+    /// <summary>Stops the planning; checked per file and between the steps.</summary>
+    public CancellationToken CancellationToken { get; init; }
+
     private bool Is64Bit => _project.Platform != Platform.X86;
 
     private string PlatformName => _project.Platform switch
@@ -81,7 +84,7 @@ internal sealed partial class PackagePlanner
         }
 
         var layout = InstallLayout.Parse(_project, _diagnostics.Add);
-        var files = Harvester.Harvest(_project, _features[0].Id, _featureIds, _diagnostics.Add);
+        var files = Harvester.Harvest(_project, _features[0].Id, _featureIds, _diagnostics.Add, CancellationToken);
         if (layout is null || HasErrors)
         {
             return null;
@@ -159,6 +162,7 @@ internal sealed partial class PackagePlanner
             return null;
         }
 
+        CancellationToken.ThrowIfCancellationRequested();
         var cabinetFiles = OrderedCabinetFiles();
         string packageCode;
         try
@@ -335,6 +339,7 @@ internal sealed partial class PackagePlanner
         int read;
         while ((read = stream.Read(buffer)) > 0)
         {
+            CancellationToken.ThrowIfCancellationRequested();
             empty = false;
             sha256.AppendData(buffer, 0, read);
             md5.AppendData(buffer, 0, read);
