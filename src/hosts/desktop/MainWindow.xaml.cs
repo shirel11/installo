@@ -400,7 +400,13 @@ public partial class MainWindow : Window
 
         try
         {
-            d.Save();
+            if (!d.SaveChecked(() => AskSaveConflict(d)))
+            {
+                // Reloaded or cancelled: whoever asked for the save (close, open) stops here.
+                UpdateTitle();
+                _autoSaver.Refresh();
+                return false;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -412,6 +418,25 @@ public partial class MainWindow : Window
         UpdateTitle();
         _autoSaver.Refresh();
         return true;
+    }
+
+    private SaveConflictChoice AskSaveConflict(StudioDocument d)
+    {
+        bool prompting = _prompting;
+        _prompting = true; // the watcher must not ask about the same change on top of this question
+        try
+        {
+            return MessageBox.Show(this, Loc.T("saveConflictText", d.FileName), Loc.T("reloadTitle"), MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) switch
+            {
+                MessageBoxResult.Yes => SaveConflictChoice.Overwrite,
+                MessageBoxResult.No => SaveConflictChoice.Reload,
+                _ => SaveConflictChoice.Cancel,
+            };
+        }
+        finally
+        {
+            _prompting = prompting;
+        }
     }
 
     private void SaveAsCurrent()
@@ -443,8 +468,15 @@ public partial class MainWindow : Window
         _ = _server.DidCloseAsync(oldUri);
         _ = _server.DidOpenAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         _recent.Add(d.Path);
+        _readOnly = new FileInfo(d.Path).IsReadOnly;
         UpdateTitle();
         _autoSaver.Refresh();
+
+        // The web UI must learn the new uri (Build and every other request use it). A page that is not ready yet gets it with its first init.
+        if (_pageInitialized && !string.Equals(oldUri, d.Uri, StringComparison.Ordinal))
+        {
+            SendInit();
+        }
     }
 
     // ----- external changes --------------------------------------------------------------------------------------
