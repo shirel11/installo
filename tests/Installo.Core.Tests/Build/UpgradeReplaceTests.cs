@@ -246,7 +246,7 @@ public sealed class UpgradeReplaceTests : BuildTestBase
         BuildOk(NewProject(p => p with { Upgrade = new UpgradeSpec(AllowDowngrade: true) }));
     }
 
-    [Fact]
+    [NativeCaFact]
     public void ReplaceChangedRejectsAnUninstallScriptThatRunsDuringUpgrade()
     {
         Directory.CreateDirectory(Path.Combine(Project, "app", "scripts"));

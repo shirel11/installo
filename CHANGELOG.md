@@ -64,6 +64,11 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - **Project files.** Apache-2.0 license and NOTICE, contributing guide, security policy, Contributor Covenant 2.1 code of conduct, issue and pull request templates.
 - **CI and release.** GitHub Actions workflows for build and test, and for tagged releases (dotnet tool, native DLLs, SBOM, guarded NuGet publish), plus a reusable `installo-build` action. Third-party actions are pinned to commit SHAs.
 
+### Security
+
+- **Scripts and .NET custom actions no longer take values from a repair command line.** A standard user may be able to start a repair and pass properties; a script or deferred `dotnet` action that runs as LocalSystem now uses the values saved at first install, and a value cannot add an argument, a command or a `data` key. Scripts that run as LocalSystem now need the native custom action DLL. The build warns about `dll` and `exe` actions that still get such a value (`INS4172`) and about braces in script arguments (`INS4173`). See [scripts](docs/scripts.md#security) and [custom actions](docs/custom-actions.md#values-from-the-user).
+- **Setup does not run a program as LocalSystem that ordinary users can change** (`scripts` and `run` steps). The build warns about the known cases (`INS3038`).
+
 ### Fixed
 
 - Folder checks and steps refuse drive-relative paths such as `C:` and `C:folder`, which pointed at the current folder of the drive.

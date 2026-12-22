@@ -155,7 +155,8 @@ public static partial class NativeCustomActions
             .. Features.Where(f => f.User).Select(f => $"Installo_{f.Name}Commit"), CommitExport, InheritInstallDirExport,
             ChecksExport, StepExecuteExport, StepRollbackExport, .. StepScheduleExports,
             .. Enumerable.Range(1, PackagePlanner.ManagedImmediateSlots).Select(PackagePlanner.ManagedImmediateExport),
-            PackagePlanner.ManagedScheduleExport, PackagePlanner.ManagedDeferredExport];
+            PackagePlanner.ManagedScheduleExport, PackagePlanner.ManagedDeferredExport,
+            PackagePlanner.ScriptScheduleExport, PackagePlanner.ScriptExecuteExport, PackagePlanner.SettingsExecuteExport, PackagePlanner.SettingsRollbackExport];
 
     /// <summary>
     /// Finds the built DLL for a package platform. Search order: <c>%INSTALLO_NATIVE_CA_DIR%\&lt;platform&gt;</c>,
@@ -263,8 +264,8 @@ public static partial class NativeCustomActions
 
         if (rowsByFeature.Count > 0)
         {
-            customActions.Add(ActionRow(CommitAction, TypeCommit, CommitExport));
-            sequence.Add([CommitAction, $"{CommitAction}<>\"\"", CommitSequence]);
+            customActions.Add(CommitActionRow);
+            sequence.Add(CommitSequenceRow);
         }
 
         List<object?[]> uiSequence = [];
@@ -297,7 +298,11 @@ public static partial class NativeCustomActions
         return new NativeCustomActionPlan(tables);
     }
 
-    private static object?[] ActionRow(string action, int type, string export) => [action, type, BinaryName, export, null];
+    internal static object?[] CommitActionRow => ActionRow(CommitAction, TypeCommit, CommitExport);
+
+    internal static object?[] CommitSequenceRow => [CommitAction, $"{CommitAction}<>\"\"", CommitSequence];
+
+    internal static object?[] ActionRow(string action, int type, string export) => [action, type, BinaryName, export, null];
 
     // How each column of the native tables reaches the deferred action (see ScanTemplate in common.cpp):
     //   expanded: [PROPERTY] references are replaced at install time (from the values saved at first install when the product is repaired).
@@ -310,7 +315,7 @@ public static partial class NativeCustomActions
     public static IReadOnlyList<string> PathColumns { get; } = ["File", "Program"];
 
     private static readonly Regex ReferenceLike = new(@"\[(?:[#$!%][A-Za-z_][A-Za-z0-9_.]*|[A-Z_][A-Z0-9_.]*|ProductName|Manufacturer|ProductVersion|ProductCode|UpgradeCode|ProductLanguage|[A-Za-z0-9]+Folder)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
-    private static readonly Regex EnvironmentReference = new(@"\[%[^\]]*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    internal static readonly Regex EnvironmentReference = new(@"\[%[^\]]*\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex FileKeyOnly = new(@"^\[#[A-Za-z_][A-Za-z0-9_.]*\]$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>

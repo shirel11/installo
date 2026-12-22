@@ -1,3 +1,4 @@
+using Installo.Core.Build.CustomActions;
 using Installo.Core.Diagnostics;
 using Installo.Core.Model;
 using Installo.Core.Msi.Schema;
@@ -6,9 +7,11 @@ namespace Installo.Core.Build;
 
 /// <summary>Scripts and executables that run during install, uninstall or repair (<c>scripts:</c> in the YAML file).</summary>
 /// <remarks>
-/// Each script and phase becomes one deferred custom action (type 34: exe with the install folder as working directory, plus 1024 deferred,
-/// 2048 no impersonation unless <c>impersonate</c>, 64 continue when <c>ignoreExitCode</c>, 8192 hidden target when the arguments use a
-/// <c>[PROPERTY]</c>). <c>.ps1</c> files run through Windows PowerShell with <c>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File</c>,
+/// Each script and phase becomes one deferred custom action with the install folder as working directory. A script that runs as LocalSystem is a
+/// type 1 action of the Installo native DLL with a row in <c>InstalloScript</c>: a standard user can start a repair and pass properties, so the
+/// DLL uses the property values saved at first install there, passes each value as data and refuses a file that ordinary users can change (see
+/// pinned.cpp and scripts.cpp). A script with <c>impersonate</c> has no more rights than the user and stays a plain type 34 action (8192 hidden
+/// target when the arguments use a <c>[PROPERTY]</c>). <c>.ps1</c> files run through Windows PowerShell with <c>-NoProfile -NonInteractive -ExecutionPolicy Bypass -File</c>,
 /// <c>.cmd</c> and <c>.bat</c> through <c>cmd.exe /c</c>, <c>.exe</c> files directly. Install and repair actions are scheduled after PublishProduct
 /// (6410 and up, before the commit action at 6590), so files, registry values, services and tasks exist; uninstall actions run right after
 /// InstallInitialize (1810 and up), before the files are removed. A major upgrade removes the old product through the same uninstall
@@ -30,6 +33,19 @@ internal sealed partial class PackagePlanner
     private const int ScriptTypeDeferred = 1024;
     private const int ScriptTypeNoImpersonate = 2048;
     private const int ScriptTypeHideTarget = 8192;
+
+    // Right before the first uninstall script (1810), so both schedulers (scripts, .NET actions) ran before the settings are saved.
+    private const int ScriptScheduleSequence = 1807;
+    private const int SettingsRollbackSequence = 1808;
+    private const int SettingsExecuteSequence = 1809;
+
+    internal const string ScriptScheduleAction = "InstalloScheduleScripts";
+    internal const string ScriptScheduleExport = "Installo_ScriptSchedule";
+    internal const string ScriptExecuteExport = "Installo_ScriptExecute";
+    internal const string SettingsExecuteAction = "InstalloSettingsExec";
+    internal const string SettingsExecuteExport = "Installo_SettingsExecute";
+    internal const string SettingsRollbackAction = "InstalloSettingsRollback";
+    internal const string SettingsRollbackExport = "Installo_SettingsRollback";
 
     private void BuildScripts()
     {
@@ -61,7 +77,7 @@ internal sealed partial class PackagePlanner
             }
 
             var command = ScriptCommand(file, spec.Run, spec.Arguments);
-            if (command.Length > 255)
+            if (spec.Impersonate && command.Length > 255)
             {
                 Report(Severity.Error, ScriptCodes.TooLong,
                     $"The command line of {what} is {command.Length} characters; the CustomAction table allows 255. Use shorter arguments or a shorter path.");
@@ -69,6 +85,7 @@ internal sealed partial class PackagePlanner
             }
 
             string? rollbackCommand = null;
+            string? rollbackPath = null;
             if (spec.Rollback is not null)
             {
                 var rollbackFile = FindFile(spec.Rollback);
@@ -79,8 +96,9 @@ internal sealed partial class PackagePlanner
                     continue;
                 }
 
+                rollbackPath = InstalledPath(rollbackFile);
                 rollbackCommand = ScriptCommand(rollbackFile, spec.Rollback, spec.RollbackArguments ?? spec.Arguments);
-                if (rollbackCommand.Length > 255)
+                if (spec.Impersonate && rollbackCommand.Length > 255)
                 {
                     Report(Severity.Error, ScriptCodes.TooLong,
                         $"The rollback command line of {what} is {rollbackCommand.Length} characters; the CustomAction table allows 255. Use shorter arguments or a shorter path.");
@@ -88,13 +106,16 @@ internal sealed partial class PackagePlanner
                 }
             }
 
+            if (!spec.Impersonate && !CheckSystemScript(spec, what, file))
+            {
+                continue;
+            }
+
             var type = ScriptTypeExeInDirectory | ScriptTypeDeferred
-                | (spec.Impersonate ? 0 : ScriptTypeNoImpersonate)
                 | (spec.IgnoreExitCode ? ScriptTypeContinue : 0)
                 | (spec.Arguments?.Contains('[') == true ? ScriptTypeHideTarget : 0);
 
             var rollbackType = ScriptTypeExeInDirectory | ScriptTypeDeferred | ScriptTypeRollback | ScriptTypeContinue
-                | (spec.Impersonate ? 0 : ScriptTypeNoImpersonate)
                 | ((spec.RollbackArguments ?? spec.Arguments)?.Contains('[') == true ? ScriptTypeHideTarget : 0);
 
             foreach (var phase in spec.When)
@@ -132,10 +153,26 @@ internal sealed partial class PackagePlanner
                 }
 
                 var action = $"InstalloScript{number}{phase}";
-                _rows.Add(MsiTables.CustomAction, action, type, "INSTALLDIR", command, null);
+                if (spec.Impersonate)
+                {
+                    _rows.Add(MsiTables.CustomAction, action, type, "INSTALLDIR", command, null);
+                }
+                else
+                {
+                    AddSystemScript(action, NativeCustomActions.TypeDeferred, phase, InstalledPath(file), spec.Arguments, spec.IgnoreExitCode);
+                }
+
                 if (rollbackCommand is not null)
                 {
-                    _rows.Add(MsiTables.CustomAction, action + "Rollback", rollbackType, "INSTALLDIR", rollbackCommand, null);
+                    if (spec.Impersonate)
+                    {
+                        _rows.Add(MsiTables.CustomAction, action + "Rollback", rollbackType, "INSTALLDIR", rollbackCommand, null);
+                    }
+                    else
+                    {
+                        AddSystemScript(action + "Rollback", NativeCustomActions.TypeRollback, phase, rollbackPath!, spec.RollbackArguments ?? spec.Arguments, ignoreFailure: true);
+                    }
+
                     _rows.Add(MsiTables.InstallExecuteSequence, action + "Rollback", condition, sequence);
                 }
 
@@ -161,12 +198,101 @@ internal sealed partial class PackagePlanner
 
         if (runsAsSystem)
         {
+            EnsureNativeDll(BuildCodes.NativeDllMissing, "Scripts that run as LocalSystem");
+            _rows.Add(MsiTables.CustomAction, NativeCustomActions.ActionRow(ScriptScheduleAction, NativeCustomActions.TypeImmediate, ScriptScheduleExport));
+            _rows.Add(MsiTables.InstallExecuteSequence, ScriptScheduleAction, null, ScriptScheduleSequence);
+            EnsureSettingsActions();
             Report(Severity.Info, ScriptCodes.RunsAsSystem,
                 "Scripts run as LocalSystem by default: they have full rights on the machine and no access to the user's profile or mapped drives. Set 'impersonate: true' to run one as the installing user.");
         }
     }
 
-    /// <summary>Full command line of a script: the host program (quoted), its fixed switches, the installed file and the user's arguments.</summary>
+    /// <summary>Checks the argument text of a script that runs as LocalSystem, and notes its files for the folder check. Reports and returns false on an error.</summary>
+    private bool CheckSystemScript(ScriptSpec spec, string what, FileEntry file)
+    {
+        _nativeTargets.Add((what, file.Source.RelPath, true, true));
+        if (spec.Rollback is not null && FindFile(spec.Rollback) is { } rollback)
+        {
+            _nativeTargets.Add(($"The rollback file '{spec.Rollback}' of {what}", rollback.Source.RelPath, true, true));
+        }
+
+        foreach (var text in new[] { spec.Arguments, spec.RollbackArguments })
+        {
+            if (text is null)
+            {
+                continue;
+            }
+
+            if (!CheckDeferredText(text, $"The arguments of {what}", spec))
+            {
+                return false;
+            }
+
+            if (ConditionalGroup().IsMatch(text))
+            {
+                Report(Severity.Warning, ScriptCodes.BracesAreLiteral,
+                    $"The arguments of {what} have a property reference inside braces. A script that runs as LocalSystem gets the braces as written; they do not make the text optional.", spec);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks a text whose <c>[PROPERTY]</c> references are expanded by a deferred native action. Reports and returns false on an error.</summary>
+    private bool CheckDeferredText(string text, string what, object at)
+    {
+        if (NativeCustomActions.EnvironmentReference.Match(text) is { Success: true } environment)
+        {
+            Report(Severity.Error, BuildCodes.NativeReferenceNotExpanded,
+                $"{what} have the environment reference {environment.Value}, which is not allowed there: a standard user who starts a repair controls the environment. Use a property instead.", at);
+            return false;
+        }
+
+        if (text.Any(c => c is '\uE000' or '\uE001' || (c < ' ' && c is not ('\t' or '\r' or '\n'))))
+        {
+            Report(Severity.Error, BuildCodes.NativeReferenceNotExpanded, $"{what} have a control or private-use character, which cannot be passed to the installer actions.", at);
+            return false;
+        }
+
+        return true;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{[^{}]*\[[A-Za-z_][A-Za-z0-9_.]*\][^{}]*\}")]
+    private static partial System.Text.RegularExpressions.Regex ConditionalGroup();
+
+    private void AddSystemScript(string action, int type, ScriptPhase phase, string path, string? arguments, bool ignoreFailure)
+    {
+        _rows.Add(MsiTables.CustomAction, NativeCustomActions.ActionRow(action, type | (ignoreFailure ? ScriptTypeContinue : 0), ScriptExecuteExport));
+        _rows.Add(NativeTables.Script, action, phase.ToString(), path, string.IsNullOrWhiteSpace(arguments) ? null : arguments.Trim(), ignoreFailure ? "Yes" : "No");
+        _hiddenProperties.Add(action);
+    }
+
+    /// <summary>
+    /// Adds the actions that save the property values used by scripts and .NET actions at first install (their schedulers set the data), and the
+    /// commit action that deletes them on uninstall, when no other feature added it.
+    /// </summary>
+    private void EnsureSettingsActions()
+    {
+        bool Planned(string action) => _rows.Rows(MsiTables.CustomAction).Any(r => (string)r[0]! == action);
+        if (!Planned(SettingsExecuteAction))
+        {
+            _rows.Add(MsiTables.CustomAction, NativeCustomActions.ActionRow(SettingsRollbackAction, NativeCustomActions.TypeRollback, SettingsRollbackExport));
+            _rows.Add(MsiTables.CustomAction, NativeCustomActions.ActionRow(SettingsExecuteAction, NativeCustomActions.TypeDeferred, SettingsExecuteExport));
+            _rows.Add(MsiTables.InstallExecuteSequence, SettingsRollbackAction, $"{SettingsRollbackAction}<>\"\"", SettingsRollbackSequence);
+            _rows.Add(MsiTables.InstallExecuteSequence, SettingsExecuteAction, $"{SettingsExecuteAction}<>\"\"", SettingsExecuteSequence);
+            _hiddenProperties.Add(SettingsRollbackAction);
+            _hiddenProperties.Add(SettingsExecuteAction);
+        }
+
+        if (!Planned(NativeCustomActions.CommitAction))
+        {
+            _rows.Add(MsiTables.CustomAction, NativeCustomActions.CommitActionRow);
+            _rows.Add(MsiTables.InstallExecuteSequence, NativeCustomActions.CommitSequenceRow);
+            _hiddenProperties.Add(NativeCustomActions.CommitAction);
+        }
+    }
+
+    /// <summary>Full command line of an impersonated script: the host program (quoted), its fixed switches, the installed file and the user's arguments.</summary>
     private string ScriptCommand(FileEntry file, string run, string? scriptArguments)
     {
         // The 32-bit system folder also exists on 32-bit Windows; System64Folder only on 64-bit Windows.

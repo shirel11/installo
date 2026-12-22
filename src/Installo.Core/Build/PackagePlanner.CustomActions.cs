@@ -22,7 +22,9 @@ namespace Installo.Core.Build;
 /// <para>
 /// The <c>data</c> of a deferred <c>dll</c> or <c>exe</c> action becomes a type 51 action <c>&lt;id&gt;_Data</c>, sequenced between InstallValidate and
 /// InstallInitialize. Every CustomActionData property is listed in <c>MsiHiddenProperties</c> and the deferred action has the hidden target bit, so the
-/// data does not reach the log.
+/// data does not reach the log. These actions get the text as Windows Installer formats it, in every run, so <c>INS4172</c> warns when one that runs as
+/// LocalSystem in a repair or uninstall uses a property a user can set. The <c>data</c> of a .NET action is encoded per value, and a repair or
+/// uninstall as LocalSystem uses the values saved at first install (pinned.cpp).
 /// </para>
 /// </remarks>
 internal sealed partial class PackagePlanner
@@ -112,6 +114,11 @@ internal sealed partial class PackagePlanner
                         continue;
                     }
 
+                    if (spec.Data is not null && !CheckDeferredText(spec.Data, $"The data of {what}", spec))
+                    {
+                        continue;
+                    }
+
                     needsNativeDll = true;
                     _rows.Add(MsiTables.Binary, spec.Id, payload);
                     string? export = null;
@@ -147,10 +154,11 @@ internal sealed partial class PackagePlanner
 
         if (needsNativeDll)
         {
-            EnsureNativeDllForManagedActions();
+            EnsureNativeDll(CustomActionCodes.HostMissing, ".NET custom actions");
             if (_project.CustomActions.Any(a => a.Kind == CustomActionKind.DotNet && a.Execute != CustomActionExecution.Immediate))
             {
                 _rows.Add(MsiTables.CustomAction, ManagedScheduleAction, CaDll, NativeCustomActions.BinaryName, ManagedScheduleExport, null);
+                EnsureSettingsActions();
             }
         }
     }
@@ -235,6 +243,14 @@ internal sealed partial class PackagePlanner
                 $"{what} runs as LocalSystem, which needs administrator rights, but the package is per-user. Set 'impersonate: true'.", spec);
         }
 
+        if (spec.Execute != CustomActionExecution.Immediate && !spec.Impersonate && _project.Scope != InstallScope.PerUser
+            && spec.Kind is CustomActionKind.Dll or CustomActionKind.Exe && RunsInMaintenance(spec)
+            && UserSettableReference(spec.Kind == CustomActionKind.Exe ? $"{spec.Data} {spec.Target}" : spec.Data) is { } property)
+        {
+            Report(Severity.Warning, CustomActionCodes.UserValueInMaintenance,
+                $"{what} runs as LocalSystem in a repair or uninstall and gets [{property}] from the command line of that run. A standard user may be able to start a repair and choose the value. Limit the action with 'when: [install]', set 'impersonate: true', or use a 'dotnet' action or a step, which use the value saved at first install.", spec);
+        }
+
         if (spec.Execute == CustomActionExecution.Deferred && spec.Kind is CustomActionKind.Dll or CustomActionKind.Exe or CustomActionKind.DotNet
             && !_project.CustomActions.Any(a => a.Execute == CustomActionExecution.Rollback))
         {
@@ -243,8 +259,37 @@ internal sealed partial class PackagePlanner
         }
     }
 
+    /// <summary>False when the action runs in a first install only: by its phases, or by a condition that starts with NOT Installed and has no OR.</summary>
+    private static bool RunsInMaintenance(CustomActionSpec spec)
+    {
+        var condition = spec.Condition?.Trim() ?? "";
+        return (spec.When.Count == 0 || spec.Feature is not null || spec.When.Any(w => w is ScriptPhase.Repair or ScriptPhase.Uninstall))
+            && !(condition.StartsWith("NOT Installed", StringComparison.OrdinalIgnoreCase)
+                && condition.Split(' ', '(', ')') is var words && (words.Length == 2 || words[2].Equals("AND", StringComparison.OrdinalIgnoreCase))
+                && !words.Any(w => w.ToUpperInvariant() is "OR" or "XOR" or "EQV" or "IMP"));
+    }
+
+    /// <summary>
+    /// The first property reference a user can influence: a public property (no lower case letter), or a private one that a <c>setProperty</c>
+    /// action of the project fills from such a property. Null when there is none.
+    /// </summary>
+    private string? UserSettableReference(string? text)
+    {
+        var tainted = new HashSet<string>(StringComparer.Ordinal);
+        string? Find(string? value) => value is null ? null : AnyPropertyReference().Matches(value).Select(m => m.Groups[1].Value)
+            .FirstOrDefault(n => tainted.Contains(n) || !n.Any(char.IsAsciiLetterLower));
+        while (_project.CustomActions.Any(a => a.Kind == CustomActionKind.SetProperty && Find(a.Target) is not null && tainted.Add(a.Source)))
+        {
+        }
+
+        return Find(text);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[([A-Za-z_][A-Za-z0-9_.]*)\]")]
+    private static partial System.Text.RegularExpressions.Regex AnyPropertyReference();
+
     /// <summary>Adds the Installo native DLL to the Binary table when no other feature did.</summary>
-    private void EnsureNativeDllForManagedActions()
+    private void EnsureNativeDll(string missingCode, string who)
     {
         if (_rows.Rows(MsiTables.Binary).Any(r => (string)r[0]! == NativeCustomActions.BinaryName))
         {
@@ -254,8 +299,8 @@ internal sealed partial class PackagePlanner
         var dll = NativeCustomActions.FindDll(PlatformName);
         if (dll is null)
         {
-            Report(Severity.Error, CustomActionCodes.HostMissing,
-                $".NET custom actions need the native custom action DLL for {PlatformName}, which was not found. Build it with src\\Native\\CustomActions\\build-native.ps1 or set {NativeCustomActions.DllDirectoryVariable}.");
+            Report(Severity.Error, missingCode,
+                $"{who} need the native custom action DLL for {PlatformName}, which was not found. Build it with src\\Native\\CustomActions\\build-native.ps1 or set {NativeCustomActions.DllDirectoryVariable}.");
             return;
         }
 

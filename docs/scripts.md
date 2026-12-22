@@ -9,7 +9,7 @@ files:
 scripts:
   - run: scripts\setup.ps1
     arguments: -Server "[DB_SERVER]" -Version [ProductVersion]
-    when: [install, repair]
+    when: [install, repair]               # a repair uses the DB_SERVER of the first install, see Security
     rollback: scripts\undo-setup.ps1      # runs if the install fails after this script ran
   - run: scripts\migrate.ps1
     when: upgrade                         # only when an older version is being replaced
@@ -26,7 +26,7 @@ scripts:
 | Field | Meaning |
 |---|---|
 | `run` | Required. Path relative to the install folder of a file that the package installs: `.ps1`, `.exe`, `.cmd` or `.bat` (INS1120, INS1121, INS3160). |
-| `arguments` | Command line arguments. May use `[PROPERTY]` formatting. The whole command line is at most 255 characters (INS3161). |
+| `arguments` | Command line arguments. May use `[PROPERTY]` references; see [Security](#security) for the characters a value may hold. With `impersonate: true` the whole command line is at most 255 characters (INS3161). |
 | `when` | `install`, `upgrade`, `uninstall` or `repair`, one value or a list. Default `install`. `upgrade` runs only when this install replaces an older version; `install` also runs then, so list one of the two (INS1122). |
 | `rollback` | Optional. A file like `run` (`.ps1`, `.exe`, `.cmd`, `.bat`) that undoes the step when the install (or uninstall) fails later and Windows Installer rolls back. See below. |
 | `rollbackArguments` | Arguments of the rollback file. Default: the same as `arguments`. |
@@ -42,11 +42,11 @@ scripts:
 |---|---|
 | `.ps1` | `"[System64Folder]WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<file>" <arguments>` |
 | `.exe` | `"<file>" <arguments>` |
-| `.cmd`, `.bat` | `"[System64Folder]cmd.exe" /c ""<file>" <arguments>"` |
+| `.cmd`, `.bat` | `"[System64Folder]cmd.exe" /d /c ""<file>" <arguments>"` (without `/d` when `impersonate: true`) |
 
 The working directory is the install folder. A 32-bit package uses `[SystemFolder]` instead of `[System64Folder]`.
 
-Each script and phase is one deferred custom action (type 34, plus 1024 deferred, 2048 no impersonation unless `impersonate`, 64 when `ignoreExitCode`, 8192 hidden target when the arguments use a `[PROPERTY]`). The rows are named `InstalloScript<n><Phase>`, where `n` is the position in the list (for example `InstalloScript1Install`).
+Each script and phase is one deferred custom action. A script that runs as LocalSystem is started by the native Installo custom action (type 1, plus 1024 deferred, 2048 no impersonation, 8192 hidden, 64 when `ignoreExitCode`), which reads the file and the arguments from the `InstalloScript` table, so the package needs the native custom action DLL (INS3028). A script with `impersonate: true` is a plain type 34 action (plus 1024, 64 when `ignoreExitCode`, 8192 when the arguments use a `[PROPERTY]`). The rows are named `InstalloScript<n><Phase>`, where `n` is the position in the list (for example `InstalloScript1Install`).
 
 ## When it runs
 
@@ -67,7 +67,12 @@ Each script and phase is one deferred custom action (type 34, plus 1024 deferred
 
 - Scripts run as LocalSystem by default: full rights on the machine, but no access to the user's profile, mapped drives or interactive desktop (INS4160). A per-user package has no administrator rights, so use `impersonate: true` there (INS4162).
 - `-ExecutionPolicy Bypass` applies only to this process. The script is part of the signed package; sign the MSI as usual (see the signing section of the cookbook).
-- Arguments are formatted by Windows Installer. Do not put a public property that the user can set on the command line into the arguments without checking it in the script. Passwords belong in hidden properties (`MsiHiddenProperties`), and the log still shows the action but not its command line when the arguments use a property.
+- **A repair or uninstall uses the property values of the first install.** A standard user may be able to start a repair of a per-machine product and pass any public property, so a script that runs as LocalSystem never gets a value from that command line. The values are saved at first install in a key only administrators and SYSTEM can read, as for [native actions](security.md#elevated-actions-config-edits-firewall-url-reservations-tasks). To change one, install again or ship a new version. A value that was never saved is the default written in the package.
+- **Hidden properties are not saved.** A password (`MsiHiddenProperties`) reaches the script in the first install only; in a repair or uninstall it is the default of the package, usually empty.
+- **A value is data, not command line text.** A value with a space is quoted unless you already wrote quotes around it, so it stays one argument. The install stops when a value holds a quotation mark or a line break, and for a `.cmd` or `.bat` file also for `& | < > ^ % !`. A program can still read a value that starts with `-` or `/` as an option, so check values in the script.
+- `[%NAME]` (an environment variable) is an error in the arguments (INS3037), and braces are passed as written: `{-Name [NAME]}` does not become optional (INS4173).
+- **Setup does not run a file that ordinary users can change as LocalSystem.** The script, its folder, the install folder and the folders above must not be writable or replaceable by accounts other than SYSTEM, Administrators and TrustedInstaller, and the path must be on a local drive without links. An install or repair fails with a message that names the folder; an uninstall logs it and skips the script. Program Files is fine, a folder below ProgramData is not (INS3038).
+- With `impersonate: true` Windows Installer formats the arguments with the live values of every run. The script then has no more rights than the user who started it.
 - `ignoreExitCode` on an install or repair script hides failures (INS4161).
 
 ## Sample

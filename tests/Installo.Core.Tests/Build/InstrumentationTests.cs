@@ -125,7 +125,7 @@ public sealed class InstrumentationTests : BuildTestBase
         Assert.Equal(1913, Row(msi, "InstalloPerf1Uninstall").Sequence);
     }
 
-    [Fact]
+    [NativeCaFact]
     public void NoCollisionWithScriptsOrNativeActions()
     {
         var msi = BuildOk(NewProject(p => p with

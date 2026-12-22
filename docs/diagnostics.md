@@ -322,8 +322,8 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3034"></a>`INS3034` | Warning | A service runs as LocalSystem from a folder that ordinary users can write to. |
 | <a id="ins3035"></a>`INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
 | <a id="ins3036"></a>`INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
-| <a id="ins3037"></a>`INS3037` | Error | A native action text has a `[PROPERTY]` reference in a column that is never expanded, a bad file or program path, or a control character. |
-| <a id="ins3038"></a>`INS3038` | Warning | A config edit, firewall program or scheduled task command is in a folder that ordinary users can write to (the elevated edit is refused there). |
+| <a id="ins3037"></a>`INS3037` | Error | A native action text has a `[PROPERTY]` reference in a column that is never expanded, a bad file or program path, a control character, or an environment reference (`[%NAME]`), also in the arguments of a script that runs as LocalSystem and the `data` of a `dotnet` action. |
+| <a id="ins3038"></a>`INS3038` | Warning | A config edit, firewall program or scheduled task command is in a folder that ordinary users can write to (the elevated edit is refused there), or a script or a `run` step runs as LocalSystem from such a folder (setup refuses to run it). |
 | <a id="ins3039"></a>`INS3039` | Warning | A raw SDDL lets a trustee other than SYSTEM, Administrators or a service write, delete or change permissions. |
 | <a id="ins3040"></a>`INS3040` | Error | The native bootstrapper (`InstalloSetup.exe`) for the package platform was not found. Run `src\Native\Bootstrapper\build-native.ps1` or set `INSTALLO_BOOTSTRAPPER_DIR`. |
 | <a id="ins3041"></a>`INS3041` | Error | The bootstrapper stub is not a PE file, or is already signed. The payload must be appended before signing. |
@@ -403,7 +403,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3153"></a>`INS3153` | Warning | A page that is shown in a new install only (`flow: install`) has a `password` field. Passwords are never remembered, so an upgrade, which skips the page, uses the default or the value given on the command line. |
 | <a id="ins3154"></a>`INS3154` | Error | An event source registry key (`SYSTEM\CurrentControlSet\Services\EventLog\<log>\<source>`) is longer than 255 characters. |
 | <a id="ins3160"></a>`INS3160` | Error | The `run` file of a `scripts` entry is not among the installed files. |
-| <a id="ins3161"></a>`INS3161` | Error | The command line of a script is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
+| <a id="ins3161"></a>`INS3161` | Error | The command line of a script with `impersonate: true` is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
 | <a id="ins3162"></a>`INS3162` | Error | Too many scripts: at most 90 uninstall and 180 install or repair actions fit the sequence numbers Installo reserves for them. |
 | <a id="ins3170"></a>`INS3170` | Error | The `file` of a COM class or type library is not among the installed files. |
 | <a id="ins3171"></a>`INS3171` | Error | A ProgId or version independent ProgId is registered by more than one COM class. |
@@ -509,6 +509,8 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4162"></a>`INS4162` | Warning | A script runs as LocalSystem (no `impersonate`) in a per-user package, which has no administrator rights. |
 | <a id="ins4170"></a>`INS4170` | Info | A per-user (or dual-purpose) package registers COM under `HKCU\Software\Classes`: only the installing user can create the objects; services and other users do not see them. |
 | <a id="ins4171"></a>`INS4171` | Info | A .NET COM class is registered through `mscoree.dll` with a CodeBase: the type must be COM visible and `assembly` and `class` must match the assembly. |
+| <a id="ins4172"></a>`INS4172` | Warning | A `dll` or `exe` custom action runs as LocalSystem in a repair or uninstall and its `data` or `arguments` use a property a user can set on the command line of that run. Limit it with `when: [install]`, set `impersonate: true`, or use a `dotnet` action or a step. |
+| <a id="ins4173"></a>`INS4173` | Warning | The arguments of a script that runs as LocalSystem have a property reference inside braces. The braces are passed as written and do not make the text optional. |
 | <a id="ins4180"></a>`INS4180` | Info | An ETW manifest has no `resourceFile`, so `wevtutil` uses the `resourceFileName` and `messageFileName` written in the manifest: they must be the full paths of the installed file. |
 | <a id="ins4181"></a>`INS4181` | Info | Performance counters are registered machine-wide with `lodctr.exe`; the counter DLL must stay in the install folder while they are registered. |
 | <a id="ins4182"></a>`INS4182` | Warning | `instrumentation` is registered by LocalSystem commands that need administrator rights, but the package is per-user. |

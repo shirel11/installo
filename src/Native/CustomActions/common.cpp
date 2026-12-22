@@ -1276,6 +1276,10 @@ std::wstring AuthoredDefault(MSIHANDLE database, const std::wstring& name) { ret
 void AppendCommitRecord(MSIHANDLE h, const Record& record) { installo::AppendCommitRecord(h, record); }
 std::wstring JournalDirectory() { return journal::JournalDirectory(); }
 void ProtectedDirectory(const std::wstring& path) { journal::CreateProtectedDirectory(path); }
+const std::map<std::wstring, std::wstring>* LoadSaved(const Record& record, std::map<std::wstring, std::wstring>& storage, bool& loaded) {
+    return installo::LoadSaved(record, storage, loaded);
+}
+void SaveValues(const Record& record) { installo::SaveValues(record); }
 }  // namespace internal
 
 }  // namespace installo
