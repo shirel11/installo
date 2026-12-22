@@ -4,7 +4,8 @@
 //
 // Safety rules (the steps run elevated on end user machines):
 //  - a link (junction, symbolic link, mount point) is never followed: a source entry that is one is skipped, a destination whose path
-//    contains one stops the step;
+//    contains one stops the step. Files and folders that a step writes or deletes are opened one path component at a time, each relative to the
+//    open handle of its parent, and changed through that handle, so nothing can be swapped for a link between the check and the change;
 //  - delete, copy destination, create and write refuse a drive root, the Windows folder, a Program Files root, the user profile folders
 //    (installo_checks::IsRefusedRoot), also when the path only becomes known at run time from a property;
 //  - a copy whose source is, or contains, the destination stops with an error;
@@ -20,10 +21,12 @@
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <userenv.h>
+#include <winternl.h>
 #include <wtsapi32.h>
 
 #pragma comment(lib, "wtsapi32.lib")
 #pragma comment(lib, "userenv.lib")
+#pragma comment(lib, "ntdll.lib")
 
 #include <algorithm>
 #include <cwctype>
@@ -31,6 +34,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace installo {
@@ -55,7 +59,10 @@ DWORD RunCommand(MSIHANDLE h, const std::wstring& file, const std::wstring& comm
     std::wstring writable = command;
     if (user != nullptr) {
         LPVOID environment = nullptr;
-        CreateEnvironmentBlock(&environment, user, FALSE);
+        if (CreateEnvironmentBlock(&environment, user, FALSE) == FALSE) {
+            FailWin32(L"Could not read the environment of the user to start '" + file + L"'", GetLastError());  // never the one of LocalSystem
+        }
+
         const BOOL started = CreateProcessAsUserW(user, nullptr, writable.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, environment,
                                                   directory.c_str(), &startup, &info);
         const DWORD error = GetLastError();
@@ -216,15 +223,73 @@ bool MatchAny(const std::vector<std::wstring>& patterns, const std::wstring& rel
 
 // ---------------------------------------------------------------- the installing user
 
-// The user whose session started the setup (the active console session). Reading a source folder as that user keeps a source the
-// administrator account cannot reach, or should not reach, out of the copy. When no such user exists the read happens as SYSTEM.
+// The terminal services session this code runs for, as text. The scheduler runs as the user who started the setup, so there it is that user's session
+// (also over Remote Desktop, where the console session belongs to somebody else). Empty when it cannot be read.
+std::wstring CurrentSession() {
+    HANDLE token = nullptr;
+    if (OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token) == FALSE && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == FALSE) {
+        return L"";
+    }
+
+    DWORD session = 0;
+    DWORD size = 0;
+    const BOOL read = GetTokenInformation(token, TokenSessionId, &session, sizeof(session), &size);
+    CloseHandle(token);
+    return read != FALSE ? std::to_wstring(session) : L"";
+}
+
+std::wstring TokenUserSid(HANDLE token) {
+    std::vector<BYTE> buffer(sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE);
+    DWORD size = 0;
+    if (GetTokenInformation(token, TokenUser, buffer.data(), static_cast<DWORD>(buffer.size()), &size) == FALSE) {
+        FailWin32(L"Could not read the signed in user", GetLastError());
+    }
+
+    const BYTE* sid = static_cast<const BYTE*>(reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid);
+    return SidToString(std::vector<BYTE>(sid, sid + GetLengthSid(const_cast<BYTE*>(sid))));
+}
+
+// Whether the user signed in to the session of the setup may be used. An install or upgrade was approved by an administrator, who may have given other
+// credentials than the signed in user. Anybody can start a repair or removal, so there it must be the same user (installer: the UserSID of the
+// installer service).
+bool AcceptsSessionUser(const std::wstring& phase, const std::wstring& sessionUser, const std::wstring& installer) {
+    return phase == L"install" || phase == L"upgrade" || (!installer.empty() && EqualsIgnoreCase(sessionUser, installer));
+}
+
+// Whether a source may be read as LocalSystem because nobody is signed in to the session: a deployment by LocalSystem, or an install or upgrade an
+// administrator approved. A repair or removal by any other user must not read with rights that user does not have.
+bool AcceptsSystemRead(const std::wstring& phase, const std::wstring& installer) {
+    return phase == L"install" || phase == L"upgrade" || installer == L"S-1-5-18";
+}
+
+// The user a copy reads its source as, and a program with asUser runs as: the one signed in to the session the setup was started in.
 class UserToken {
 public:
-    UserToken() {
-        const DWORD session = WTSGetActiveConsoleSessionId();
+    // This action runs as the installing user already (a per-user install).
+    UserToken() = default;
+
+    UserToken(MSIHANDLE h, const Record& r) {
+        if ((r.Get(L"Kind") != L"copy" && r.Get(L"AsUser") != L"Yes") || !pinned::RunsAsSystem()) {
+            return;
+        }
+
+        system_ = true;
+        const std::wstring phase = r.Get(L"Phase");
+        const std::wstring installer = GetProperty(h, L"UserSID");  // one of the few properties a deferred action can read
+        const std::wstring session = r.Get(L"Session");
+        maySystemRead_ = AcceptsSystemRead(phase, installer);
         HANDLE primary = nullptr;
-        if (session != 0xFFFFFFFF && WTSQueryUserToken(session, &primary) != FALSE) {
-            primary_ = primary;
+        if (!IsValidIdx(session) || WTSQueryUserToken(wcstoul(session.c_str(), nullptr, 10), &primary) == FALSE) {
+            problem_ = L"nobody is signed in to the session the setup was started in";
+            return;
+        }
+
+        primary_ = primary;
+        if (!AcceptsSessionUser(phase, TokenUserSid(primary), installer)) {
+            CloseHandle(primary);
+            primary_ = nullptr;
+            maySystemRead_ = false;
+            problem_ = L"the user signed in to the session is not the one who started the setup";
         }
     }
 
@@ -236,23 +301,40 @@ public:
 
     UserToken(const UserToken&) = delete;
     UserToken& operator=(const UserToken&) = delete;
-    bool Available() const { return primary_ != nullptr; }
+    // Null when this action runs as the user already, or when there is no such user (see the two checks below).
     HANDLE Primary() const { return primary_; }
+    bool ReadsAsSystem() const { return system_ && primary_ == nullptr; }
+
+    void RequireToRun() const {
+        if (ReadsAsSystem()) {
+            Fail(L"A step with asUser runs as the user who started the setup, but " + problem_ + L".");
+        }
+    }
+
+    bool MayRead() const { return !ReadsAsSystem() || maySystemRead_; }
+
+    void RequireToRead() const {
+        if (!MayRead()) {
+            Fail(L"The source is read as the user who started the setup, but " + problem_ + L".");
+        }
+    }
 
 private:
     HANDLE primary_ = nullptr;
+    bool system_ = false;
+    bool maySystemRead_ = false;
+    std::wstring problem_;
 };
 
+// Runs a block as the user of the token (when there is one). Fails when Windows refuses: the block must not run as LocalSystem instead.
 class Impersonation {
 public:
     explicit Impersonation(const UserToken& token) {
-        if (token.Available()) {
-            HANDLE duplicate = nullptr;
-            if (DuplicateTokenEx(token.Primary(), TOKEN_QUERY | TOKEN_IMPERSONATE | TOKEN_DUPLICATE, nullptr, SecurityImpersonation, TokenImpersonation, &duplicate) != FALSE) {
-                active_ = ImpersonateLoggedOnUser(duplicate) != FALSE;
-                CloseHandle(duplicate);
-            }
+        if (token.Primary() != nullptr && ImpersonateLoggedOnUser(token.Primary()) == FALSE) {
+            FailWin32(L"Could not continue as the user who started the setup", GetLastError());
         }
+
+        active_ = token.Primary() != nullptr;
     }
 
     ~Impersonation() {
@@ -395,33 +477,280 @@ struct Created {
 
 // ---------------------------------------------------------------- folders and files
 
-// Creates the folder and its missing parents; every folder that did not exist is recorded.
-void EnsureFolder(const std::wstring& folder, Created& created) {
-    RequireNoLink(folder);
-    const DWORD attributes = GetFileAttributesW(folder.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES) {
-        if (!IsDirectoryAttr(attributes)) {
-            Fail(L"'" + folder + L"' exists and is not a folder.");
+class Handle {
+public:
+    Handle() = default;
+    explicit Handle(HANDLE handle) : handle_(handle == INVALID_HANDLE_VALUE ? nullptr : handle) {}
+    ~Handle() { Close(); }
+    Handle(Handle&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+    Handle& operator=(Handle&& other) noexcept {
+        if (this != &other) {
+            Close();
+            handle_ = std::exchange(other.handle_, nullptr);
         }
 
-        return;
+        return *this;
     }
 
-    const std::wstring parent = Parent(folder);
-    if (parent.size() < folder.size()) {
-        EnsureFolder(parent, created);
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    HANDLE Get() const { return handle_; }
+    explicit operator bool() const { return handle_ != nullptr; }
+    void Close() {
+        if (handle_ != nullptr) {
+            CloseHandle(handle_);
+            handle_ = nullptr;
+        }
     }
 
-    if (CreateDirectoryW(folder.c_str(), nullptr) == FALSE) {
+private:
+    HANDLE handle_ = nullptr;
+};
+
+constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+constexpr DWORD kShareHold = FILE_SHARE_READ | FILE_SHARE_WRITE;  // nobody can rename or delete the folder while it is open
+constexpr DWORD kDeleteAccess = DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES;
+
+std::wstring NameOf(const std::wstring& path) { return path.substr(path.find_last_of(L'\\') + 1); }
+
+bool IsMissing(DWORD error) { return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND; }
+
+// Opens one entry of an open folder. The name is looked up in that folder itself, not through a path, and a link is opened as the link it is.
+Handle OpenChild(HANDLE folder, const std::wstring& name, DWORD access, DWORD share, ULONG disposition, ULONG options, DWORD& error, bool* created = nullptr) {
+    if (name.empty() || name.size() > 255 || name.find(L'\\') != std::wstring::npos) {
+        error = ERROR_INVALID_NAME;
+        return Handle();
+    }
+
+    UNICODE_STRING text{};
+    text.Buffer = const_cast<PWSTR>(name.c_str());
+    text.Length = static_cast<USHORT>(name.size() * sizeof(wchar_t));
+    text.MaximumLength = text.Length;
+    OBJECT_ATTRIBUTES attributes{};
+    InitializeObjectAttributes(&attributes, &text, OBJ_CASE_INSENSITIVE, folder, nullptr);
+    IO_STATUS_BLOCK io{};
+    HANDLE handle = nullptr;
+    const NTSTATUS status = NtCreateFile(&handle, access | SYNCHRONIZE, &attributes, &io, nullptr, FILE_ATTRIBUTE_NORMAL, share, disposition,
+                                         options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
+    error = NT_SUCCESS(status) ? ERROR_SUCCESS : RtlNtStatusToDosError(status);
+    if (created != nullptr) {
+        *created = NT_SUCCESS(status) && io.Information == FILE_CREATED;
+    }
+
+    return NT_SUCCESS(status) ? Handle(handle) : Handle();
+}
+
+BY_HANDLE_FILE_INFORMATION InfoOf(const Handle& handle, const std::wstring& path) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandle(handle.Get(), &info) == FALSE) {
+        FailWin32(L"Could not inspect '" + path + L"'", GetLastError());
+    }
+
+    return info;
+}
+
+std::wstring FinalPath(HANDLE handle, const std::wstring& path) {
+    std::vector<wchar_t> buffer(32768);
+    const DWORD length = GetFinalPathNameByHandleW(handle, buffer.data(), static_cast<DWORD>(buffer.size()), FILE_NAME_OPENED | VOLUME_NAME_NT);
+    if (length == 0 || length >= buffer.size()) {
+        FailWin32(L"Could not verify the location of '" + path + L"'", GetLastError());
+    }
+
+    return std::wstring(buffer.data(), length);
+}
+
+// The opened entry must really be in the opened folder, also when somebody turned that (empty) folder into a junction after it was opened.
+bool IsInFolder(HANDLE folder, const Handle& child, const std::wstring& path) {
+    std::wstring parent = FinalPath(folder, path);
+    while (!parent.empty() && parent.back() == L'\\') {
+        parent.pop_back();
+    }
+
+    const std::wstring actual = FinalPath(child.Get(), path);
+    return EqualsIgnoreCase(actual.substr(0, actual.find_last_of(L'\\')), parent);
+}
+
+[[noreturn]] void FailLink(const std::wstring& path) { Fail(L"'" + path + L"' is a link (junction or symbolic link). Steps never follow links."); }
+
+// Opens a folder without following a link anywhere on its path. With created, the missing folders are created and recorded; without it, an empty
+// handle means that the folder does not exist.
+Handle OpenFolder(const std::wstring& path, Created* created) {
+    const size_t root = RootLength(path);
+    Handle current(CreateFileW(path.substr(0, root).c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE, kShareAll, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!current) {
         const DWORD error = GetLastError();
-        if (error != ERROR_ALREADY_EXISTS) {
-            FailWin32(L"Could not create the folder '" + folder + L"'", error);
+        if (created == nullptr && IsMissing(error)) {
+            return Handle();
         }
 
-        return;
+        FailWin32(L"Could not open '" + path.substr(0, root) + L"'", error);
     }
 
-    created.Add(L'D', folder);
+    for (size_t pos = root; pos < path.size();) {
+        const size_t end = std::min(path.find(L'\\', pos), path.size());
+        const std::wstring prefix = path.substr(0, end);
+        const std::wstring name = path.substr(pos, end - pos);
+        pos = end + 1;
+        if (name.empty()) {
+            continue;
+        }
+
+        DWORD error = ERROR_SUCCESS;
+        bool isNew = false;
+        const ULONG disposition = created != nullptr ? FILE_OPEN_IF : FILE_OPEN;
+        Handle next = OpenChild(current.Get(), name, FILE_READ_ATTRIBUTES | FILE_TRAVERSE, kShareHold, disposition, FILE_DIRECTORY_FILE, error, &isNew);
+        if (!next && error == ERROR_ACCESS_DENIED) {
+            next = OpenChild(current.Get(), name, FILE_READ_ATTRIBUTES, kShareHold, disposition, FILE_DIRECTORY_FILE, error, &isNew);  // a folder one may only pass through
+        }
+
+        if (!next) {
+            if (created == nullptr && IsMissing(error)) {
+                return Handle();
+            }
+
+            if (error == ERROR_DIRECTORY || error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+                Fail(L"'" + prefix + L"' exists and is not a folder.");
+            }
+
+            FailWin32((created != nullptr ? L"Could not open or create the folder '" : L"Could not open the folder '") + prefix + L"'", error);
+        }
+
+        if (IsLink(InfoOf(next, prefix).dwFileAttributes)) {
+            FailLink(prefix);
+        }
+
+        if (isNew) {
+            if (!IsInFolder(current.Get(), next, prefix)) {
+                FailLink(Parent(prefix));
+            }
+
+            created->Add(L'D', prefix);
+        }
+
+        current = std::move(next);
+    }
+
+    return current;
+}
+
+// Creates the folder and its missing parents; every folder that did not exist is recorded. Returns the open folder.
+Handle EnsureFolder(const std::wstring& folder, Created& created) { return OpenFolder(folder, &created); }
+
+// Marks an open file or empty folder for deletion. Returns the error code.
+DWORD DeleteOpened(const Handle& handle) {
+    FILE_DISPOSITION_INFO_EX modern{};
+    modern.Flags = FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE;
+    if (SetFileInformationByHandle(handle.Get(), FileDispositionInfoEx, &modern, sizeof(modern)) != FALSE) {
+        return ERROR_SUCCESS;
+    }
+
+    const DWORD error = GetLastError();
+    if (error != ERROR_INVALID_PARAMETER && error != ERROR_INVALID_FUNCTION && error != ERROR_NOT_SUPPORTED) {
+        return error;
+    }
+
+    // an older Windows, or a file system without these flags
+    FILE_BASIC_INFO basic{};
+    basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+    SetFileInformationByHandle(handle.Get(), FileBasicInfo, &basic, sizeof(basic));
+    FILE_DISPOSITION_INFO simple{};
+    simple.DeleteFile = TRUE;
+    return SetFileInformationByHandle(handle.Get(), FileDispositionInfo, &simple, sizeof(simple)) != FALSE ? ERROR_SUCCESS : GetLastError();
+}
+
+enum class Removal { Done, Missing, Changed, Failed };  // Changed: a link, or a folder where a file is expected (or the reverse); left alone
+
+// Deletes a file or an empty folder in an open folder.
+Removal DeleteChild(HANDLE folder, const std::wstring& path, bool directory, DWORD& error) {
+    const Handle child = OpenChild(folder, NameOf(path), kDeleteAccess, kShareAll, FILE_OPEN, 0, error);
+    if (!child) {
+        return IsMissing(error) ? Removal::Missing : Removal::Failed;
+    }
+
+    const DWORD attributes = InfoOf(child, path).dwFileAttributes;
+    if (IsLink(attributes) || IsDirectoryAttr(attributes) != directory || !IsInFolder(folder, child, path)) {
+        return Removal::Changed;
+    }
+
+    error = DeleteOpened(child);
+    return error == ERROR_SUCCESS ? Removal::Done : Removal::Failed;
+}
+
+// The same for a recorded path (rollback and uninstall). Fails when a folder on the way is a link now.
+Removal DeleteRecorded(const std::wstring& recorded, bool directory, DWORD& error) {
+    const std::wstring path = FullPath(recorded);
+    RequireAllowedTarget(path);
+    const Handle folder = OpenFolder(Parent(path), nullptr);
+    return folder ? DeleteChild(folder.Get(), path, directory, error) : Removal::Missing;
+}
+
+// Opens a file in an open folder to write it from the start; it is created when it does not exist.
+Handle OpenForWriting(HANDLE folder, const std::wstring& path, bool& created) {
+    constexpr DWORD kAccess = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | DELETE;
+    const std::wstring name = NameOf(path);
+    DWORD error = ERROR_SUCCESS;
+    Handle file = OpenChild(folder, name, kAccess, 0, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE, error, &created);
+    if (!file && error == ERROR_ACCESS_DENIED) {
+        DWORD ignored = ERROR_SUCCESS;
+        const Handle existing = OpenChild(folder, name, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, kShareAll, FILE_OPEN, FILE_NON_DIRECTORY_FILE, ignored);
+        if (existing) {
+            const BY_HANDLE_FILE_INFORMATION info = InfoOf(existing, path);
+            if (!IsLink(info.dwFileAttributes) && info.nNumberOfLinks == 1 && (info.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0) {
+                FILE_BASIC_INFO basic{};
+                basic.FileAttributes = FILE_ATTRIBUTE_NORMAL;
+                SetFileInformationByHandle(existing.Get(), FileBasicInfo, &basic, sizeof(basic));
+                file = OpenChild(folder, name, kAccess, 0, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE, error, &created);
+            }
+        }
+    }
+
+    if (!file) {
+        FailWin32(L"Could not write '" + path + L"'", error);
+    }
+
+    const BY_HANDLE_FILE_INFORMATION info = InfoOf(file, path);
+    if (IsLink(info.dwFileAttributes)) {
+        FailLink(path);
+    }
+
+    if (!IsInFolder(folder, file, path)) {
+        if (created) {
+            DeleteOpened(file);
+        }
+
+        FailLink(Parent(path));
+    }
+
+    if (info.nNumberOfLinks != 1) {
+        Fail(L"The file '" + path + L"' has more than one hard link, so it is not overwritten.");
+    }
+
+    if (!created && SetEndOfFile(file.Get()) == FALSE) {
+        FailWin32(L"Could not write '" + path + L"'", GetLastError());
+    }
+
+    return file;
+}
+
+// What is at a path in an open folder: the attributes and the time of the last change. False when there is nothing. A link or folder is an error.
+bool ExistingFile(HANDLE folder, const std::wstring& path, FILETIME& written) {
+    DWORD error = ERROR_SUCCESS;
+    const Handle file = OpenChild(folder, NameOf(path), FILE_READ_ATTRIBUTES, kShareAll, FILE_OPEN, 0, error);
+    if (!file) {
+        if (IsMissing(error)) {
+            return false;
+        }
+
+        FailWin32(L"Could not inspect '" + path + L"'", error);
+    }
+
+    const BY_HANDLE_FILE_INFORMATION info = InfoOf(file, path);
+    if (IsLink(info.dwFileAttributes) || IsDirectoryAttr(info.dwFileAttributes)) {
+        Fail(L"'" + path + L"' is a link or a folder where a file is expected.");
+    }
+
+    written = info.ftLastWriteTime;
+    return true;
 }
 
 struct SourceItem {
@@ -487,60 +816,49 @@ void Enumerate(const std::wstring& root, const std::wstring& relative, const std
     }
 }
 
-// Copies one file. The source is opened as the installing user; the destination is written as SYSTEM and never through a link.
-void CopyFileStep(const UserToken& user, const std::wstring& source, const std::wstring& destination, const FILETIME& written, const std::wstring& overwrite,
-                  Created& created, size_t& copied, size_t& skipped) {
-    const DWORD existing = GetFileAttributesW(destination.c_str());
-    const bool exists = existing != INVALID_FILE_ATTRIBUTES;
-    if (exists) {
-        if (IsLink(existing) || IsDirectoryAttr(existing)) {
-            Fail(L"'" + destination + L"' is a link or a folder where a file is expected.");
+// Opens a source file as the installing user. When the system reads it, a link on the path is refused as well: whoever can change the source folder
+// could otherwise point it at a file only the system can read.
+Handle OpenSource(const UserToken& user, const std::wstring& source) {
+    DWORD error = ERROR_SUCCESS;
+    Handle file;
+    if (user.ReadsAsSystem() && source[1] == L':') {
+        const Handle folder = OpenFolder(Parent(source), nullptr);
+        error = ERROR_PATH_NOT_FOUND;
+        if (folder) {
+            file = OpenChild(folder.Get(), NameOf(source), FILE_GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_OPEN, FILE_NON_DIRECTORY_FILE | FILE_SEQUENTIAL_ONLY, error);
         }
-
-        if (overwrite == L"Never") {
-            ++skipped;
-            return;
-        }
-
-        if (overwrite == L"Newer") {
-            WIN32_FILE_ATTRIBUTE_DATA info{};
-            if (GetFileAttributesExW(destination.c_str(), GetFileExInfoStandard, &info) != FALSE && CompareFileTime(&written, &info.ftLastWriteTime) <= 0) {
-                ++skipped;
-                return;
-            }
-        }
-    }
-
-    HANDLE in = INVALID_HANDLE_VALUE;
-    {
+    } else {
         Impersonation as(user);
-        in = CreateFileW(source.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        file = Handle(CreateFileW(source.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+        error = GetLastError();
     }
 
-    if (in == INVALID_HANDLE_VALUE) {
-        FailWin32(L"Could not read '" + source + L"'", GetLastError());
+    if (!file) {
+        FailWin32(L"Could not read '" + source + L"'", error);
     }
 
-    BY_HANDLE_FILE_INFORMATION info{};
-    if (GetFileInformationByHandle(in, &info) == FALSE || IsLink(info.dwFileAttributes) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        CloseHandle(in);
+    return file;
+}
+
+// Copies one file into an open folder. The source is opened as the installing user; the destination is written as SYSTEM and never through a link.
+void CopyFileStep(const UserToken& user, const std::wstring& source, const Handle& folder, const std::wstring& destination, const FILETIME& written,
+                  const std::wstring& overwrite, Created& created, size_t& copied, size_t& skipped) {
+    FILETIME existing{};
+    if (ExistingFile(folder.Get(), destination, existing) && (overwrite == L"Never" || (overwrite == L"Newer" && CompareFileTime(&written, &existing) <= 0))) {
         ++skipped;
         return;
     }
 
-    RequireNoLink(Parent(destination));
-    if (exists && (existing & FILE_ATTRIBUTE_READONLY) != 0) {
-        SetFileAttributesW(destination.c_str(), FILE_ATTRIBUTE_NORMAL);
+    const Handle in = OpenSource(user, source);
+    const DWORD attributes = InfoOf(in, source).dwFileAttributes;
+    if (IsLink(attributes) || IsDirectoryAttr(attributes)) {
+        ++skipped;
+        return;
     }
 
-    HANDLE out = CreateFileW(destination.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (out == INVALID_HANDLE_VALUE) {
-        const DWORD error = GetLastError();
-        CloseHandle(in);
-        FailWin32(L"Could not write '" + destination + L"'", error);
-    }
-
-    if (!exists) {
+    bool isNew = false;
+    const Handle out = OpenForWriting(folder.Get(), destination, isNew);
+    if (isNew) {
         created.Add(L'F', destination);
     }
 
@@ -548,7 +866,7 @@ void CopyFileStep(const UserToken& user, const std::wstring& source, const std::
     DWORD error = ERROR_SUCCESS;
     while (true) {
         DWORD read = 0;
-        if (ReadFile(in, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) == FALSE) {
+        if (ReadFile(in.Get(), buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) == FALSE) {
             error = GetLastError();
             break;
         }
@@ -558,18 +876,16 @@ void CopyFileStep(const UserToken& user, const std::wstring& source, const std::
         }
 
         DWORD done = 0;
-        if (WriteFile(out, buffer.data(), read, &done, nullptr) == FALSE || done != read) {
+        if (WriteFile(out.Get(), buffer.data(), read, &done, nullptr) == FALSE || done != read) {
             error = GetLastError() == ERROR_SUCCESS ? ERROR_WRITE_FAULT : GetLastError();
             break;
         }
     }
 
     if (error == ERROR_SUCCESS) {
-        SetFileTime(out, nullptr, nullptr, &written);
+        SetFileTime(out.Get(), nullptr, nullptr, &written);
     }
 
-    CloseHandle(out);
-    CloseHandle(in);
     if (error != ERROR_SUCCESS) {
         FailWin32(L"Could not copy '" + source + L"' to '" + destination + L"'", error);
     }
@@ -609,6 +925,16 @@ void DoCopy(MSIHANDLE h, const Record& r, const UserToken& user, Created& create
         Fail(L"The source '" + source + L"' is, or contains, the destination '" + destination + L"'. A copy step would copy into itself.");
     }
 
+    if (!user.MayRead() && r.Get(L"Phase") == L"uninstall") {
+        LogInfo(h, L"Steps: '" + source + L"' is not copied: it is read as the user who started the setup, who is not signed in to this session. The removal continues without it.");
+        return;
+    }
+
+    user.RequireToRead();
+    if (user.ReadsAsSystem()) {
+        LogInfo(h, L"Steps: nobody is signed in to the session of the setup, so the source is read as LocalSystem.");
+    }
+
     DWORD attributes = INVALID_FILE_ATTRIBUTES;
     {
         Impersonation as(user);
@@ -627,7 +953,7 @@ void DoCopy(MSIHANDLE h, const Record& r, const UserToken& user, Created& create
     size_t copied = 0;
     size_t skipped = 0;
     if (!IsDirectoryAttr(attributes)) {
-        EnsureFolder(destination, created);
+        const Handle folder = EnsureFolder(destination, created);
         const std::wstring name = source.substr(source.find_last_of(L'\\') + 1);
         Detail(h, name, true);
         WIN32_FILE_ATTRIBUTE_DATA info{};
@@ -636,7 +962,7 @@ void DoCopy(MSIHANDLE h, const Record& r, const UserToken& user, Created& create
             GetFileAttributesExW(source.c_str(), GetFileExInfoStandard, &info);
         }
 
-        CopyFileStep(user, source, destination + L"\\" + name, info.ftLastWriteTime, overwrite, created, copied, skipped);
+        CopyFileStep(user, source, folder, destination + L"\\" + name, info.ftLastWriteTime, overwrite, created, copied, skipped);
     } else {
         std::vector<SourceItem> items;
         size_t links = 0;
@@ -660,8 +986,8 @@ void DoCopy(MSIHANDLE h, const Record& r, const UserToken& user, Created& create
                 Detail(h, std::to_wstring(index + 1) + L" / " + std::to_wstring(total) + L"   " + item.relative, index == 0, index, total);
                 ++index;
                 const std::wstring target = destination + L"\\" + item.relative;
-                EnsureFolder(Parent(target), created);
-                CopyFileStep(user, source + L"\\" + item.relative, target, item.written, overwrite, created, copied, skipped);
+                const Handle folder = EnsureFolder(Parent(target), created);
+                CopyFileStep(user, source + L"\\" + item.relative, folder, target, item.written, overwrite, created, copied, skipped);
             }
         }
 
@@ -677,53 +1003,85 @@ void DoCopy(MSIHANDLE h, const Record& r, const UserToken& user, Created& create
     LogInfo(h, L"Steps: copy '" + source + L"' to '" + destination + L"': " + std::to_wstring(copied) + L" copied, " + std::to_wstring(skipped) + L" left as they were.");
 }
 
-void DeleteTree(MSIHANDLE h, const std::wstring& folder, const std::vector<std::wstring>& include, const std::vector<std::wstring>& exclude, const std::wstring& relative,
-                int depth, size_t& deleted) {
-    if (depth > kMaxDepth) {
-        Fail(L"The folder '" + folder + L"' is nested too deeply.");
-    }
+// Opens a folder in an open folder to list it. Empty when it is gone, cannot be read, or is a link or a file now.
+Handle OpenForListing(HANDLE folder, const std::wstring& path) {
+    DWORD error = ERROR_SUCCESS;
+    Handle child = OpenChild(folder, NameOf(path), FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES, kShareHold, FILE_OPEN, FILE_DIRECTORY_FILE, error);
+    return child && !IsLink(InfoOf(child, path).dwFileAttributes) && IsInFolder(folder, child, path) ? std::move(child) : Handle();
+}
 
-    const std::wstring here = relative.empty() ? folder : folder + L"\\" + relative;
-    WIN32_FIND_DATAW data{};
-    HANDLE find = FindFirstFileExW((here + L"\\*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0);
-    if (find == INVALID_HANDLE_VALUE) {
-        return;
-    }
+struct Found {
+    std::wstring name;
+    DWORD attributes = 0;
+};
 
-    std::vector<WIN32_FIND_DATAW> found;
-    do {
-        const std::wstring name = data.cFileName;
-        if (name != L"." && name != L"..") {
-            found.push_back(data);
+std::vector<Found> List(const Handle& folder, const std::wstring& path) {
+    std::vector<Found> found;
+    std::vector<ULONGLONG> buffer(8192);  // aligned for the records
+    FILE_INFO_BY_HANDLE_CLASS what = FileFullDirectoryRestartInfo;
+    while (GetFileInformationByHandleEx(folder.Get(), what, buffer.data(), static_cast<DWORD>(buffer.size() * sizeof(ULONGLONG))) != FALSE) {
+        what = FileFullDirectoryInfo;
+        const BYTE* at = reinterpret_cast<const BYTE*>(buffer.data());
+        while (true) {
+            const FILE_FULL_DIR_INFO* info = reinterpret_cast<const FILE_FULL_DIR_INFO*>(at);
+            const std::wstring name(info->FileName, info->FileNameLength / sizeof(wchar_t));
+            if (name != L"." && name != L"..") {
+                found.push_back({name, info->FileAttributes});
+            }
+
+            if (info->NextEntryOffset == 0) {
+                break;
+            }
+
+            at += info->NextEntryOffset;
         }
-    } while (FindNextFileW(find, &data) != FALSE);
+    }
 
-    FindClose(find);
-    for (const WIN32_FIND_DATAW& d : found) {
-        const std::wstring name = d.cFileName;
-        const std::wstring rel = relative.empty() ? name : relative + L"\\" + name;
-        const std::wstring path = folder + L"\\" + rel;
-        if (IsLink(d.dwFileAttributes)) {
+    const DWORD error = GetLastError();
+    if (error != ERROR_NO_MORE_FILES && error != ERROR_FILE_NOT_FOUND) {
+        FailWin32(L"Could not read the folder '" + path + L"'", error);
+    }
+
+    return found;
+}
+
+// here is the open folder root\relative.
+void DeleteTree(MSIHANDLE h, const Handle& here, const std::wstring& root, const std::vector<std::wstring>& include, const std::vector<std::wstring>& exclude,
+                const std::wstring& relative, int depth, size_t& deleted) {
+    if (depth > kMaxDepth) {
+        Fail(L"The folder '" + root + L"' is nested too deeply.");
+    }
+
+    for (const Found& entry : List(here, relative.empty() ? root : root + L"\\" + relative)) {
+        const std::wstring rel = relative.empty() ? entry.name : relative + L"\\" + entry.name;
+        const std::wstring path = root + L"\\" + rel;
+        if (IsLink(entry.attributes)) {
             continue;  // a link is neither followed nor removed
         }
 
-        if (!exclude.empty() && MatchAny(exclude, rel, name)) {
+        if (!exclude.empty() && MatchAny(exclude, rel, entry.name)) {
             continue;
         }
 
-        if ((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            DeleteTree(h, folder, include, exclude, rel, depth + 1, deleted);
-            if (include.empty()) {
-                RemoveDirectoryW(path.c_str());  // only when empty (excluded files may remain)
-            }
-        } else if (include.empty() || MatchAny(include, rel, name)) {
-            Detail(h, rel);
-            SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-            if (DeleteFileW(path.c_str()) == FALSE) {
-                FailWin32(L"Could not delete '" + path + L"'", GetLastError());
+        DWORD error = ERROR_SUCCESS;
+        if (IsDirectoryAttr(entry.attributes)) {
+            Handle child = OpenForListing(here.Get(), path);
+            if (child) {
+                DeleteTree(h, child, root, include, exclude, rel, depth + 1, deleted);
+                child.Close();
             }
 
-            ++deleted;
+            if (include.empty()) {
+                DeleteChild(here.Get(), path, true, error);  // only when empty (excluded files may remain)
+            }
+        } else if (include.empty() || MatchAny(include, rel, entry.name)) {
+            Detail(h, rel);
+            const Removal removal = DeleteChild(here.Get(), path, false, error);
+            if (removal == Removal::Failed) {
+                FailWin32(L"Could not delete '" + path + L"'", error);
+            }
+
+            deleted += removal == Removal::Done ? 1 : 0;
         }
     }
 }
@@ -731,23 +1089,43 @@ void DeleteTree(MSIHANDLE h, const std::wstring& folder, const std::vector<std::
 void DoDelete(MSIHANDLE h, const Record& r) {
     const std::wstring path = FullPath(r.Require(L"Source"));
     RequireAllowedTarget(path);
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES) {
+    const Handle folder = OpenFolder(Parent(path), nullptr);
+    DWORD error = ERROR_PATH_NOT_FOUND;
+    Handle target = folder ? OpenChild(folder.Get(), NameOf(path), FILE_READ_ATTRIBUTES, kShareAll, FILE_OPEN, 0, error) : Handle();
+    if (!target) {
+        if (!IsMissing(error)) {
+            FailWin32(L"Could not open '" + path + L"'", error);
+        }
+
         LogInfo(h, L"Steps: delete '" + path + L"': nothing there.");
         return;
     }
 
-    RequireNoLink(path);
+    const DWORD attributes = InfoOf(target, path).dwFileAttributes;
+    target.Close();
+    if (IsLink(attributes)) {
+        FailLink(path);
+    }
+
     size_t deleted = 0;
     if (IsDirectoryAttr(attributes)) {
-        DeleteTree(h, path, Lines(r.Get(L"Include")), Lines(r.Get(L"Exclude")), L"", 0, deleted);
-    } else {
-        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-        if (DeleteFileW(path.c_str()) == FALSE) {
-            FailWin32(L"Could not delete '" + path + L"'", GetLastError());
+        const Handle tree = OpenForListing(folder.Get(), path);
+        if (!tree) {
+            Fail(L"Could not read the folder '" + path + L"'.");
         }
 
-        deleted = 1;
+        DeleteTree(h, tree, path, Lines(r.Get(L"Include")), Lines(r.Get(L"Exclude")), L"", 0, deleted);
+    } else {
+        const Removal removal = DeleteChild(folder.Get(), path, false, error);
+        if (removal == Removal::Failed) {
+            FailWin32(L"Could not delete '" + path + L"'", error);
+        }
+
+        if (removal == Removal::Changed) {
+            Fail(L"'" + path + L"' changed while it was being deleted.");
+        }
+
+        deleted = removal == Removal::Done ? 1 : 0;
     }
 
     LogInfo(h, L"Steps: delete '" + path + L"': " + std::to_wstring(deleted) + L" file(s) deleted.");
@@ -789,40 +1167,23 @@ std::string EncodeText(const std::wstring& text, const std::wstring& encoding) {
 void DoWriteFile(MSIHANDLE h, const Record& r, Created& created) {
     const std::wstring path = FullPath(r.Require(L"Source"));
     RequireAllowedTarget(path);
-    const DWORD existing = GetFileAttributesW(path.c_str());
-    if (existing != INVALID_FILE_ATTRIBUTES) {
-        if (IsLink(existing) || IsDirectoryAttr(existing)) {
-            Fail(L"'" + path + L"' is a link or a folder where a file is expected.");
-        }
-
-        if (r.Get(L"Overwrite") == L"Never") {
-            LogInfo(h, L"Steps: write file '" + path + L"': it exists, left as it is.");
-            return;
-        }
-    }
-
-    EnsureFolder(Parent(path), created);
-    RequireNoLink(Parent(path));
-    if (existing != INVALID_FILE_ATTRIBUTES && (existing & FILE_ATTRIBUTE_READONLY) != 0) {
-        SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+    const Handle folder = EnsureFolder(Parent(path), created);
+    FILETIME existing{};
+    if (ExistingFile(folder.Get(), path, existing) && r.Get(L"Overwrite") == L"Never") {
+        LogInfo(h, L"Steps: write file '" + path + L"': it exists, left as it is.");
+        return;
     }
 
     const std::string bytes = EncodeText(r.Get(L"Content"), r.Get(L"Encoding"));
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (file == INVALID_HANDLE_VALUE) {
-        FailWin32(L"Could not write '" + path + L"'", GetLastError());
-    }
-
-    if (existing == INVALID_FILE_ATTRIBUTES) {
+    bool isNew = false;
+    const Handle file = OpenForWriting(folder.Get(), path, isNew);
+    if (isNew) {
         created.Add(L'F', path);
     }
 
     DWORD written = 0;
-    const BOOL ok = bytes.empty() || WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-    const DWORD error = GetLastError();
-    CloseHandle(file);
-    if (ok == FALSE) {
-        FailWin32(L"Could not write '" + path + L"'", error);
+    if (!bytes.empty() && WriteFile(file.Get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) == FALSE) {
+        FailWin32(L"Could not write '" + path + L"'", GetLastError());
     }
 
     LogInfo(h, L"Steps: wrote file '" + path + L"'.");
@@ -960,8 +1321,8 @@ DWORD RunProgram(MSIHANDLE h, const std::wstring& file, const std::vector<std::w
         command += L"\"";
     }
 
-    if (asUser && !user.Available()) {
-        Fail(L"A step with asUser needs a user who is signed in at this computer, and none was found.");
+    if (asUser) {
+        user.RequireToRun();
     }
 
     return internal::RunCommand(h, file, command, Parent(file), kRunTimeoutMs, asUser ? user.Primary() : nullptr);
@@ -1004,6 +1365,11 @@ void DoRun(MSIHANDLE h, const Record& r, const UserToken& user, bool rollback) {
         }
 
         RequireNoLink(file);
+        if (asUser && user.ReadsAsSystem() && r.Get(L"Phase") == L"uninstall") {
+            LogInfo(h, L"Steps: '" + file + L"' is not run: it runs as the user who started the setup, who is not signed in to this session. The removal continues without it.");
+            return;
+        }
+
         if (!asUser && pinned::RunsAsSystem()) {
             const std::wstring reason = UnprotectedProgramReason(file);
             if (!reason.empty()) {
@@ -1099,22 +1465,12 @@ void RemoveOwned(MSIHANDLE h, std::vector<Entry>& entries, const std::function<b
 
     for (const Entry& e : files) {
         try {
-            const std::wstring path = FullPath(e.path);
-            RequireAllowedTarget(path);
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES) {
-                continue;
-            }
-
-            if (IsLink(attributes) || IsDirectoryAttr(attributes)) {
-                LogInfo(h, L"Steps: '" + path + L"' is now a link or a folder, left alone.");
-                continue;
-            }
-
-            RequireNoLink(Parent(path));
-            SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-            if (DeleteFileW(path.c_str()) == FALSE) {
-                LogInfo(h, L"Steps: could not delete '" + path + L"' (" + Win32Message(GetLastError()) + L"), left in place.");
+            DWORD error = ERROR_SUCCESS;
+            const Removal removal = DeleteRecorded(e.path, false, error);
+            if (removal == Removal::Changed) {
+                LogInfo(h, L"Steps: '" + e.path + L"' is now a link or a folder, left alone.");
+            } else if (removal == Removal::Failed) {
+                LogInfo(h, L"Steps: could not delete '" + e.path + L"' (" + Win32Message(error) + L"), left in place.");
             }
         } catch (const Error& ex) {
             LogInfo(h, L"Steps: " + ex.message);
@@ -1124,12 +1480,8 @@ void RemoveOwned(MSIHANDLE h, std::vector<Entry>& entries, const std::function<b
     std::sort(folders.begin(), folders.end(), [](const Entry& a, const Entry& b) { return a.path.size() > b.path.size(); });
     for (const Entry& e : folders) {
         try {
-            const std::wstring path = FullPath(e.path);
-            RequireAllowedTarget(path);
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes != INVALID_FILE_ATTRIBUTES && IsDirectoryAttr(attributes) && !IsLink(attributes)) {
-                RemoveDirectoryW(path.c_str());  // fails when the folder still holds something that is not ours
-            }
+            DWORD error = ERROR_SUCCESS;
+            DeleteRecorded(e.path, true, error);  // fails when the folder still holds something that is not ours
         } catch (const Error& ex) {
             LogInfo(h, L"Steps: " + ex.message);
         }
@@ -1199,7 +1551,7 @@ void Apply(MSIHANDLE h, const Record& r) {
         }
 
         Status(h, r);
-        UserToken user;
+        const UserToken user(h, r);
         if (r.Get(L"Op") == L"remove") {
             if (kind == L"run") {
                 DoRun(h, r, user, true);
@@ -1268,7 +1620,7 @@ void Undo(MSIHANDLE h, const Record& r) {
 
     if (ran && kind == L"run" && (!r.Get(L"Rollback").empty() || !r.Get(L"RollbackScript").empty())) {
         try {
-            UserToken user;
+            const UserToken user(h, r);
             DoRun(h, r, user, true);
         } catch (const Error& e) {
             LogInfo(h, L"Steps: the rollback program of step '" + r.Get(L"Name") + L"' failed: " + e.message);
@@ -1281,21 +1633,15 @@ void Undo(MSIHANDLE h, const Record& r) {
         const wchar_t type = (*it)[0];
         const std::wstring path = it->substr(1);
         try {
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES || IsLink(attributes)) {
-                continue;
+            DWORD error = ERROR_SUCCESS;
+            const Removal removal = DeleteRecorded(path, type == L'D', error);
+            if (removal == Removal::Done || removal == Removal::Missing) {
+                removed.push_back({r.Get(L"Name"), type, path});
+            } else {
+                LogInfo(h, L"Steps: rollback left '" + path + L"' in place" + (removal == Removal::Failed ? L" (" + Win32Message(error) + L")." : L": it is something else now."));
             }
-
-            if (type == L'F' && !IsDirectoryAttr(attributes)) {
-                SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-                DeleteFileW(path.c_str());
-            } else if (type == L'D' && IsDirectoryAttr(attributes)) {
-                RemoveDirectoryW(path.c_str());
-            }
-
-            removed.push_back({r.Get(L"Name"), type, path});
-        } catch (...) {
-            LogInfo(h, L"Steps: rollback could not remove '" + path + L"'.");
+        } catch (const Error& e) {
+            LogInfo(h, L"Steps: rollback could not remove '" + path + L"': " + e.message);
         }
     }
 
@@ -1331,6 +1677,55 @@ bool ListHas(const std::wstring& list, const std::wstring& item) {
     return false;
 }
 
+// The text with the values of this run (for a check before the install; the deferred actions get the template).
+std::wstring Expanded(MSIHANDLE h, const std::wstring& raw) {
+    std::set<std::wstring> refs;
+    std::vector<Piece> pieces = pinned::SplitPieces(internal::BuildTemplate(h, raw, refs));
+    for (Piece& piece : pieces) {
+        if (piece.value) {
+            piece.text = GetProperty(h, piece.text.substr(1, piece.text.size() - 2).c_str());
+        }
+    }
+
+    return pinned::JoinPieces(pieces);
+}
+
+// Authored as 1 when a package runs an installed file as LocalSystem. The first call of the scheduler of stage 0 (action InstalloStepCheck, before
+// the old version is removed and before anything is copied) then only checks the folder, and clears it.
+constexpr const wchar_t* kCheckFirst = L"InstalloStepCheckFirst";
+
+// Stops a first install or upgrade when a program would later be refused because ordinary users can change it (see DoRun).
+void CheckRunFolders(MSIHANDLE h, MSIHANDLE database, const std::vector<Row>& rows, const std::wstring& phase) {
+    PMSIHANDLE view;
+    PMSIHANDLE lock;
+    const bool packageSetsPermissions =  // the package itself may close the folder
+        MsiDatabaseOpenViewW(database, L"SELECT `LockObject` FROM `MsiLockPermissionsEx` WHERE `Table`='CreateFolder'", &view) == ERROR_SUCCESS &&
+        MsiViewExecute(view, 0) == ERROR_SUCCESS && MsiViewFetch(view, &lock) == ERROR_SUCCESS;
+    if (packageSetsPermissions || !installdir::InstallsPerMachine(h)) {
+        return;
+    }
+
+    for (const Row& r : rows) {
+        if (r.kind != L"run" || r.asUser == L"Yes" || !r.binary.empty() || r.failOnError == L"No" || !ListHas(r.on, phase) ||
+            (!r.condition.empty() && MsiEvaluateConditionW(h, r.condition.c_str()) != MSICONDITION_TRUE)) {
+            continue;
+        }
+
+        const std::wstring file = Expanded(h, r.source);
+        std::wstring reason;
+        try {
+            reason = UnprotectedTargetReason(file);
+        } catch (const Error& e) {
+            LogInfo(h, L"Steps: the install folder could not be checked now, it is checked again before the program runs. " + e.message);
+        }
+
+        if (!reason.empty()) {
+            Fail(L"The product cannot be installed in this folder: the step '" + r.name + L"' runs '" + file + L"' as LocalSystem, and " + reason +
+                 L". Choose a folder below Program Files.");
+        }
+    }
+}
+
 UINT Schedule(MSIHANDLE h, int stage) {
     try {
         PMSIHANDLE database = MsiGetActiveDatabase(h);
@@ -1348,6 +1743,8 @@ UINT Schedule(MSIHANDLE h, int stage) {
         for (wchar_t& c : upgradeCode) c = static_cast<wchar_t>(towupper(c));
         const bool maintenance = !GetProperty(h, L"Installed").empty();
         const bool removing = EqualsIgnoreCase(GetProperty(h, L"REMOVE"), L"ALL");
+        const std::set<std::wstring> hidden = pinned::HiddenProperties(h);
+        const std::wstring session = CurrentSession();
         if (removing && !GetProperty(h, L"UPGRADINGPRODUCTCODE").empty()) {
             LogInfo(h, L"Steps: this old version is removed by an upgrade; what the setup created stays for the new version.");
             return ERROR_SUCCESS;
@@ -1406,10 +1803,18 @@ UINT Schedule(MSIHANDLE h, int stage) {
         }
 
         std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.position < b.position; });
+        if (stage == 0 && GetProperty(h, kCheckFirst) == L"1") {
+            MsiSetPropertyW(h, kCheckFirst, L"");
+            if (!maintenance) {
+                CheckRunFolders(h, database, rows, phase);
+            }
+
+            return ERROR_SUCCESS;
+        }
+
         const std::wstring token = internal::NewToken();
         const wchar_t* mode = maintenance ? L"maintenance" : L"install";
         std::vector<Record> records;
-        std::set<std::wstring> refsAll;
         std::map<std::wstring, std::wstring> referenced;
         std::map<std::wstring, std::wstring> propertyValues;
 
@@ -1421,6 +1826,7 @@ UINT Schedule(MSIHANDLE h, int stage) {
             rec.Set(L"Mode", mode);
             rec.Set(L"UpgradeCode", upgradeCode);
             rec.Set(L"Phase", phase);
+            rec.Set(L"Session", session);
         };
 
         // The special records of the first stage: what an uninstall removes, and what an upgrade drops for steps this version no longer has.
@@ -1468,7 +1874,13 @@ UINT Schedule(MSIHANDLE h, int stage) {
             Record rec;
             std::set<std::wstring> refs;
             auto put = [&](const wchar_t* key, const std::wstring& raw, bool tpl) {
-                const std::wstring value = tpl ? internal::BuildTemplate(h, raw, refs) : raw;
+                std::wstring value = raw;
+                if (tpl) {
+                    std::vector<Piece> pieces = pinned::SplitPieces(internal::BuildTemplate(h, raw, refs));
+                    pinned::ResolveLive(h, database, pieces, refs, removing);
+                    value = pinned::JoinPieces(pieces);
+                }
+
                 if (!IsSafeText(value)) {
                     Fail(L"A value of the step '" + r.name + L"' contains a control character, which is not allowed. A property value probably holds special characters.");
                 }
@@ -1520,7 +1932,9 @@ UINT Schedule(MSIHANDLE h, int stage) {
                     }
 
                     rec.Set(L"P." + name, propertyValues[name]);
-                    referenced[name] = propertyValues[name];
+                    if (hidden.find(name) == hidden.end()) {
+                        referenced[name] = propertyValues[name];  // a hidden property holds a secret: used by this run only, never written to the registry
+                    }
                 } else {
                     rec.Set(L"D." + name, internal::AuthoredDefault(database, name));
                 }
