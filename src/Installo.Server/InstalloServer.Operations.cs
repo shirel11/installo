@@ -71,7 +71,7 @@ public sealed partial class InstalloServer
             throw new RpcException(RpcErrors.InvalidParams, $"'{name}' is required.");
         }
 
-        var full = Path.GetFullPath(value);
+        var full = Resolve(BaseFolder(p), value);
         return File.Exists(full) ? full : throw new RpcException(RpcErrors.InvalidParams, $"File not found: '{full}'.");
     }
 
@@ -170,7 +170,7 @@ public sealed partial class InstalloServer
             suppress.AddRange(list.EnumerateArray().Select(e => e.GetString()).OfType<string>());
         }
 
-        var cub = p.GetString("cub");
+        var cub = OptionalPath(p, "cub");
         var diagnostics = await Task.Run(() => IceValidator.Validate(msi, cub, p.GetBool("includeInfo"), suppress), ct).ConfigureAwait(false);
         return new
         {
@@ -204,10 +204,10 @@ public sealed partial class InstalloServer
 
         string msi;
         InstalloProject? tested = null;
-        var baseline = p.GetString("baseline") is { Length: > 0 } b ? Path.GetFullPath(b) : null;
+        var baseline = OptionalPath(p, "baseline");
         if (p.GetString("msi") is { Length: > 0 } explicitMsi)
         {
-            msi = Path.GetFullPath(explicitMsi);
+            msi = Resolve(BaseFolder(p), explicitMsi);
         }
         else
         {
