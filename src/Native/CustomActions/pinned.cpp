@@ -102,6 +102,15 @@ void Append(MSIHANDLE h, const wchar_t* property, const std::wstring& data) {
     MsiSetPropertyW(h, property, (current.empty() ? data : current + kRecordSeparator + data).c_str());
 }
 
+// A value that cannot be used stops an install or repair. In a removal it is left out, so the product stays removable.
+void Refuse(MSIHANDLE h, bool lenient, const std::wstring& name, const wchar_t* why) {
+    if (!lenient) {
+        Fail(L"The property " + name + why + L" Installation stopped.");
+    }
+
+    LogInfo(h, L"The property " + name + why + L" The removal continues without it.");
+}
+
 std::wstring Number(size_t value) {
     std::wstring text = std::to_wstring(value);
     return std::wstring(text.size() < 5 ? 5 - text.size() : 0, L'0') + text;
@@ -139,6 +148,34 @@ bool IsRunStateValue(const std::wstring& name, const std::wstring& value) {
     }
 
     return true;
+}
+
+std::set<std::wstring> HiddenProperties(MSIHANDLE h) {
+    std::set<std::wstring> hidden;
+    for (const std::wstring& name : Split(GetProperty(h, L"MsiHiddenProperties"), L';')) {
+        hidden.insert(Trim(name));
+    }
+
+    return hidden;
+}
+
+void ResolveLive(MSIHANDLE h, MSIHANDLE database, std::vector<Piece>& pieces, std::set<std::wstring>& refs, bool lenient) {
+    for (Piece& piece : pieces) {
+        const std::wstring name = piece.value ? piece.text.substr(1, piece.text.size() - 2) : L"";
+        if (IsPackageIdentity(name)) {
+            piece.text = internal::AuthoredDefault(database, name);
+        } else if (IsRunState(name)) {
+            piece.text = GetProperty(h, name.c_str());
+            if (!IsRunStateValue(name, piece.text)) {
+                Refuse(h, lenient, name, L" does not have the form Windows Installer gives it.");
+                piece.text.clear();
+            }
+        } else {
+            continue;
+        }
+
+        refs.erase(name);
+    }
 }
 
 bool RunsAsSystem() {
@@ -245,9 +282,7 @@ Scheduler::Scheduler(MSIHANDLE h, MSIHANDLE database) : h_(h), database_(databas
 
     maintenance_ = !GetProperty(h, L"Installed").empty();
     removing_ = maintenance_ && EqualsIgnoreCase(GetProperty(h, L"REMOVE"), L"ALL");
-    for (const std::wstring& name : Split(GetProperty(h, L"MsiHiddenProperties"), L';')) {
-        hidden_.insert(Trim(name));
-    }
+    hidden_ = HiddenProperties(h);
 }
 
 Record Scheduler::NewRecord(const wchar_t* op) const {
@@ -262,14 +297,6 @@ Record Scheduler::NewRecord(const wchar_t* op) const {
 
 void Scheduler::Add(Record& record, const std::wstring& prefix, const std::wstring& raw) {
     const bool lenient = removing_ || (maintenance_ && record.Get(L"Op") == L"remove");
-    const auto refuse = [&](const std::wstring& name, const wchar_t* why) {
-        if (!lenient) {
-            Fail(L"The property " + name + why + L" Installation stopped.");
-        }
-
-        LogInfo(h_, L"The property " + name + why + L" The removal continues without it.");
-    };
-
     std::map<std::wstring, std::wstring> references;
     std::set<std::wstring> refs;
     std::vector<Piece> pieces = SplitPieces(internal::BuildTemplate(h_, MarkReferences(h_, raw, references), refs));
@@ -277,29 +304,13 @@ void Scheduler::Add(Record& record, const std::wstring& prefix, const std::wstri
         refs.insert(pair.first);
     }
 
-    for (Piece& piece : pieces) {
-        const std::wstring name = piece.value ? piece.text.substr(1, piece.text.size() - 2) : L"";
-        if (IsPackageIdentity(name)) {
-            piece.text = internal::AuthoredDefault(database_, name);
-        } else if (IsRunState(name)) {
-            piece.text = GetProperty(h_, name.c_str());
-            if (!IsRunStateValue(name, piece.text)) {
-                refuse(name, L" does not have the form Windows Installer gives it.");
-                piece.text.clear();
-            }
-        }
-    }
-
+    ResolveLive(h_, database_, pieces, refs, lenient);
     PutPieces(record, prefix, pieces);
     for (const std::wstring& name : refs) {
-        if (IsPackageIdentity(name) || IsRunState(name)) {
-            continue;
-        }
-
         const auto reference = references.find(name);
         std::wstring value = reference != references.end() ? reference->second : GetProperty(h_, name.c_str());
         if (!IsSafeText(value)) {
-            refuse(name, L" contains a control character, which is not allowed.");
+            Refuse(h_, lenient, name, L" contains a control character, which is not allowed.");
             value.clear();
         }
 

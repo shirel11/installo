@@ -86,7 +86,8 @@ bool GrantsOthers(const std::wstring& path, DWORD mask, bool& ownerTrusted, bool
 
             const ACE_HEADER* header = static_cast<const ACE_HEADER*>(raw);
             const bool applies = children ? (header->AceFlags & (CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE)) != 0 : (header->AceFlags & INHERIT_ONLY_ACE) == 0;
-            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE || !applies) {
+            // A conditional entry (callback) has the same layout; its condition is not evaluated, so it counts.
+            if ((header->AceType != ACCESS_ALLOWED_ACE_TYPE && header->AceType != ACCESS_ALLOWED_CALLBACK_ACE_TYPE) || !applies) {
                 continue;  // deny entries are ignored on purpose (strict); inherit-only entries do not apply to the folder itself
             }
 
@@ -287,7 +288,15 @@ VerifiedFile VerifiedFile::Open(const std::wstring& path, bool requireProtectedF
 
     if (requireProtectedFolder) {
         const std::wstring folder = full.substr(0, full.find_last_of(L'\\'));
-        if (IsFolderWritableByUsers(folder)) {
+        bool ownerTrusted = false;
+        const bool writable = GrantsOthers(folder, kFolderWriteMask, ownerTrusted);
+        if (!ownerTrusted) {
+            // The owner can give himself write access at any time.
+            Fail(L"The folder '" + folder + L"' is owned by an account that is not SYSTEM, Administrators or TrustedInstaller, so the file '" + full +
+                 L"' is not edited with elevated rights. Change the owner to Administrators or install below Program Files.");
+        }
+
+        if (writable) {
             Fail(L"The folder '" + folder + L"' can be changed by ordinary users (Users, Everyone, Authenticated Users or Interactive), so the file '" + full +
                  L"' is not edited with elevated rights. Restrict the folder permissions or install below Program Files.");
         }

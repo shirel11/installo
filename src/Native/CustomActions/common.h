@@ -102,7 +102,7 @@ void WriteAllBytes(const std::wstring& path, const std::string& bytes);
 // through that one handle, so the file cannot be swapped for a link between the check and the write.
 // Open refuses (with a clear error): a path that is not a local absolute path, a reparse point (junction, symbolic link, mount point) on any
 // path component or on the file, a file with more than one hard link, a handle whose final path differs from the requested path, and (unless
-// disabled) a file whose folder grants write, modify or full control to Users, Everyone, Authenticated Users or Interactive.
+// disabled) a file whose folder can be changed by, or is owned by, an account other than SYSTEM, Administrators and TrustedInstaller.
 class VerifiedFile {
 public:
     VerifiedFile() = default;
@@ -353,6 +353,18 @@ struct Options {
 Options ParseOptions(const std::wstring& text);
 // The first "oem<digits>.inf" in a path or in pnputil output, in lower case, or an empty string. Exposed for tests.
 std::wstring PublishedName(const std::wstring& text);
+// What the registry remembers of a package: its published name, and whether it was in the Driver Store before this product added it. Such a package
+// belongs to somebody else and is never removed. As text: "oem12.inf" or "kept:oem12.inf" (an older Installo finds no name in the second form).
+struct State {
+    std::wstring published;
+    bool kept = false;
+};
+State ParseState(const std::wstring& text);
+std::wstring StateText(const State& state);
+// The published names (oem<digits>.inf, lower case) in a folder: the INF folder of Windows, or a test folder. Exposed for tests.
+std::set<std::wstring> PublishedNames(const std::wstring& folder);
+// The state after a package was added: before holds the names that were there, previous is what was remembered. Exposed for tests.
+State NextState(const std::wstring& published, const std::set<std::wstring>& before, const State& previous);
 }  // namespace driver
 namespace installdir {
 // Major upgrade: proposes the install folder of the installed older version (sets INSTALLDIR). Never fails the install.
@@ -434,6 +446,11 @@ private:
 // this run is used when it has the expected shape. Exposed for tests: whether the name is one, and whether the value has its shape.
 bool IsRunState(const std::wstring& name);
 bool IsRunStateValue(const std::wstring& name, const std::wstring& value);
+// Replaces the markers of those properties, and of the ones that identify the package (ProductVersion ...), by their values of this run and removes the
+// names from refs. A value without the expected shape stops the run; when lenient (a removal) it becomes empty.
+void ResolveLive(MSIHANDLE h, MSIHANDLE database, std::vector<Piece>& pieces, std::set<std::wstring>& refs, bool lenient);
+// The names in MsiHiddenProperties. They hold secrets: the values are used in the run they are given to and are never saved.
+std::set<std::wstring> HiddenProperties(MSIHANDLE h);
 // The record with its property values: the saved ones in a maintenance run as LocalSystem, else the live ones.
 Record Resolve(const Record& record, bool system);
 // Deferred: saves the values of a first install, and recovers a missing INSTALLDIR in maintenance. Rollback: deletes them again.
