@@ -1837,7 +1837,7 @@
         },
         "arguments": {
           "type": "string",
-          "description": "Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters."
+          "description": "Command line arguments. May use [PROPERTY] references. As LocalSystem a repair or uninstall uses the values of the first install; see docs/scripts.md. With impersonate the whole command line is at most 255 characters."
         },
         "when": {
           "description": "When it runs: install, upgrade, uninstall or repair, one value or a list. Default: install. upgrade runs only when this install replaces an older version (install also runs then, so use one or the other). Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",

@@ -1,6 +1,7 @@
 import { Button, makeStyles, mergeClasses, tokens } from "@fluentui/react-components";
 import { DismissCircle16Regular } from "@fluentui/react-icons";
 import { useEffect, useRef, useState } from "react";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { PageScope } from "../components/layout";
 import { pageById } from "../doc/nav";
 import { useStore, useStudio, useT } from "../state/context";
@@ -119,7 +120,11 @@ export function ScreenSwitch() {
         return <ValuesScreen />;
     }
   })();
-  return <PageScope value={scope}>{body}</PageScope>;
+  return (
+    <ErrorBoundary resetKey={`${screen}:${pageId}`}>
+      <PageScope value={scope}>{body}</PageScope>
+    </ErrorBoundary>
+  );
 }
 
 /** The whole Studio window: header, navigation, editor, context panel, problems, status bar. */

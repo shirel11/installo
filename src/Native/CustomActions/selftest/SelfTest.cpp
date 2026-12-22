@@ -542,6 +542,154 @@ static void FileTests() {
     RemoveDirectoryW(root.c_str());
 }
 
+// ---------------------------------------------------------------- scripts and .NET action data: property values as SYSTEM
+
+static std::wstring ScriptLine(const wchar_t* file, const std::vector<Piece>& arguments) {
+    return scripts::CommandLine(file, arguments, L"C:\\Windows\\System32");
+}
+
+static void PinnedTests() {
+    const std::wstring open(1, kRefOpen);
+    const std::wstring close(1, kRefClose);
+
+    // Pieces survive the record encoding in order, and only values are marked as values.
+    const auto pieces = pinned::SplitPieces(L"-Name " + open + L"NAME" + close + open + L"B" + close + L" -End");
+    Report(pieces.size() == 4 && !pieces[0].value && pieces[1].value && pieces[2].value && pieces[3].text == L" -End", "a template splits into author text and values");
+    Report(Throws([&] { pinned::SplitPieces(open + L"NoClose"); }), "an unterminated marker is refused");
+    Record record = GoodRecord();
+    record.Set(L"Mode", L"maintenance");
+    pinned::PutPieces(record, L"Arguments", pieces);
+    record.Set(L"P.NAME", L"EVIL");
+    record.Set(L"P.B", L"EVIL");
+    record.Set(L"D.NAME", L"");
+    record.Set(L"D.B", L"");
+
+    // A repair takes the saved values, also after a trip through CustomActionData.
+    std::map<std::wstring, std::wstring> saved{{L"NAME", L"good"}, {L"B", L"[NAME]"}};
+    Record expanded;
+    std::wstring reason;
+    const Record decoded = ParseData(EncodeData({record})).at(0);
+    Report(ExpandRecord(decoded, &saved, expanded, reason) && pinned::JoinPieces(pinned::GetPieces(expanded, L"Arguments")) == L"-Name good[NAME] -End",
+           "a repair uses the saved values and does not expand a value again");
+
+    // Impersonated or per-user: no privilege to protect, so the values of this run.
+    const Record live = pinned::Resolve(record, false);
+    Report(pinned::JoinPieces(pinned::GetPieces(live, L"Arguments")) == L"-Name EVILEVIL -End", "without LocalSystem the values of this run are used");
+
+    // KEY=value data: a value cannot add a key.
+    Report(pinned::EncodePairs({{false, L"A="}, {true, L"x;B=evil%3B"}, {false, L";B=50%"}}) == L"A=x%3BB%3Devil%253B;B=50%25", "a value cannot add a key to the data");
+
+    // Command lines.
+    const wchar_t* exe = L"C:\\App\\Tool.exe";
+    const wchar_t* ps1 = L"C:\\App\\a b.ps1";
+    const wchar_t* cmd = L"C:\\App\\t.cmd";
+    Report(ScriptLine(exe, {}) == L"\"C:\\App\\Tool.exe\"", "no arguments");
+    Report(ScriptLine(ps1, {{false, L"-Mode full"}}) ==
+               L"\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"C:\\App\\a b.ps1\" -Mode full",
+           "a PowerShell script runs with -File");
+    Report(ScriptLine(cmd, {{false, L"one"}}) == L"\"C:\\Windows\\System32\\cmd.exe\" /d /c \"\"C:\\App\\t.cmd\" one\"", "a batch file runs through cmd.exe");
+    Report(ScriptLine(exe, {{false, L"/n "}, {true, L"a /evil"}, {false, L" /q"}}) == L"\"C:\\App\\Tool.exe\" /n \"a /evil\" /q", "a value with a space stays one argument");
+    Report(ScriptLine(exe, {{false, L"/n \""}, {true, L"a /evil"}, {false, L"\" /q"}}) == L"\"C:\\App\\Tool.exe\" /n \"a /evil\" /q", "a value inside the author's quotes is not quoted again");
+    Report(ScriptLine(exe, {{false, L"/d "}, {true, L"C:\\a"}, {true, L" b\\"}}) == L"\"C:\\App\\Tool.exe\" /d \"C:\\a b\\\\\"", "adjacent values are one argument and the final backslash is doubled");
+    Report(ScriptLine(exe, {{false, L"/d \""}, {true, L"C:\\a\\"}, {false, L"\" /q"}}) == L"\"C:\\App\\Tool.exe\" /d \"C:\\a\\\\\" /q", "a backslash before the author's closing quote is doubled");
+    Report(ScriptLine(exe, {{false, L"/d \\"}, {true, L"a b"}}) == L"\"C:\\App\\Tool.exe\" /d \\\\\"a b\"", "a backslash before an added quote is doubled");
+    {
+        // What the program receives, parsed by Windows itself.
+        const std::wstring line = ScriptLine(exe, {{false, L"/d \""}, {true, L"C:\\a b\\"}, {false, L"\" "}, {true, L"x y\\"}, {false, L" end"}});
+        int count = 0;
+        LPWSTR* argv = CommandLineToArgvW(line.c_str(), &count);
+        Report(argv != nullptr && count == 5 && std::wstring(argv[2]) == L"C:\\a b\\" && std::wstring(argv[3]) == L"x y\\" && std::wstring(argv[4]) == L"end", "every value arrives as one argument");
+        LocalFree(argv);
+    }
+
+    for (const wchar_t* bad : {L"a\" /evil \"", L"a\r\nb"}) {
+        Report(Throws([&] { ScriptLine(exe, {{true, bad}}); }) && Throws([&] { ScriptLine(cmd, {{true, bad}}); }), "a quote or line break in a value is refused");
+    }
+
+    for (const wchar_t* bad : {L"a&calc", L"a|b", L"%PATH%", L"^", L"!x!", L">f", L"<f"}) {
+        Report(Throws([&] { ScriptLine(cmd, {{true, bad}}); }), "a cmd.exe character in a value is refused for a batch file");
+        Report(!Throws([&] { ScriptLine(exe, {{true, bad}}); }), "the same value is fine for a program");
+    }
+
+    Report(Throws([&] { ScriptLine(L"C:\\App\\x.vbs", {}); }), "another file type is refused");
+    for (const wchar_t* bad : {L"a\xFF02 /evil", L"a\xFF3C"}) {
+        Report(Throws([&] { ScriptLine(exe, {{true, bad}}); }), "a character that becomes a quote or backslash in an ANSI program is refused");
+    }
+
+    Report(!Throws([&] { ScriptLine(exe, {{true, L"\x05D0\x00E9\x4E2D"}}); }), "other letters are fine");
+
+    // An empty value stays an argument; inside the author's text or quotes it adds nothing.
+    Report(ScriptLine(exe, {{false, L"-A "}, {true, L""}, {false, L" -B"}}) == L"\"C:\\App\\Tool.exe\" -A \"\" -B", "an empty value stays an argument");
+    Report(ScriptLine(cmd, {{true, L""}, {false, L" two"}}) == L"\"C:\\Windows\\System32\\cmd.exe\" /d /c \"\"C:\\App\\t.cmd\" \"\" two\"", "an empty value stays an argument of a batch file");
+    Report(ScriptLine(exe, {{false, L"/a:"}, {true, L""}, {false, L" \""}, {true, L""}, {false, L"\""}}) == L"\"C:\\App\\Tool.exe\" /a: \"\"", "an empty value in author text or quotes adds nothing");
+
+    // Backslashes on both sides of a value: the quote after them still closes, and the next value is still seen as unquoted.
+    for (const wchar_t* sub : {L"", L"\\", L"x\\", L"\\\\"}) {
+        const std::wstring line = ScriptLine(exe, {{false, L"\"C:\\"}, {true, sub}, {false, L"\" -Name "}, {true, L"a b"}});
+        int count = 0;
+        LPWSTR* argv = CommandLineToArgvW(line.c_str(), &count);
+        Report(argv != nullptr && count == 4 && std::wstring(argv[1]) == std::wstring(L"C:\\") + sub && std::wstring(argv[2]) == L"-Name" && std::wstring(argv[3]) == L"a b",
+               "backslashes around a value do not escape the closing quote");
+        LocalFree(argv);
+    }
+
+    // Properties of the current run are live, but only in the form Windows Installer gives them.
+    Report(pinned::IsRunState(L"UPGRADINGPRODUCTCODE") && pinned::IsRunState(L"REMOVE") && !pinned::IsRunState(L"SERVER") && !pinned::IsRunState(L"PATCH"), "run state names");
+    Report(pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"") && pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF}") &&
+               !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"1") && !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF} /evil"),
+           "an upgrade code list holds product codes only");
+    Report(pinned::IsRunStateValue(L"REMOVE", L"ALL") && pinned::IsRunStateValue(L"REINSTALL", L"Main,Server_1") && !pinned::IsRunStateValue(L"REMOVE", L"ALL /evil") &&
+               !pinned::IsRunStateValue(L"REINSTALL", L"-x") && pinned::IsRunStateValue(L"UILevel", L"5") && pinned::IsRunStateValue(L"Installed", L"2026/12/22 10:00:00"),
+           "feature lists and numbers hold no other text");
+
+    // A product that never saved INSTALLDIR: no relative path, and nothing empty goes to the store.
+    {
+        Record lost = GoodRecord();
+        lost.Set(L"Mode", L"maintenance");
+        lost.Set(L"Run", open + L"INSTALLDIR" + close + L"a.ps1");
+        lost.Set(L"D.INSTALLDIR", L"");
+        std::map<std::wstring, std::wstring> filled;
+        Report(!ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "INSTALLDIR is never replaced by a default");
+        lost.Set(L"Run", open + L"OTHER" + close + L"x");
+        lost.Set(L"D.OTHER", L"");
+        Report(ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "an empty default is not saved");
+    }
+
+    // A record that claims to be a first install: a saved value still wins.
+    {
+        Record claimed = GoodRecord();
+        claimed.Set(L"Value", open + L"A" + close + open + L"NEW" + close);
+        claimed.Set(L"P.A", L"EVIL");
+        claimed.Set(L"P.NEW", L"n");
+        const std::map<std::wstring, std::wstring> kept{{L"A", L"saved"}};
+        Report(ExpandRecord(claimed, &kept, expanded, reason) && expanded.Get(L"Value") == L"savedn", "saved values win over an install record");
+    }
+
+    Report(!installdir::IsInstalledForMachine(L"{01234567-89AB-CDEF-0123-456789ABCDEF}") && installdir::MachineLocation(L"{01234567-89AB-CDEF-0123-456789ABCDEF}").empty(), "an unknown product is not installed");
+
+    // Programs run as LocalSystem must be out of reach of ordinary users.
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring file = std::wstring(temp) + L"installo-selftest-program.exe";
+    WriteText(file, "x");
+    Report(UnprotectedProgramReason(internal::SystemFolder() + L"\\cmd.exe").empty(), "a program of Windows is protected");
+    // The normal place of a product: a program an MSI installed below Program Files (when this machine has it).
+    wchar_t installed[MAX_PATH]{};
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\dotnet\\dotnet.exe", installed, MAX_PATH);
+    if (GetFileAttributesW(installed) != INVALID_FILE_ATTRIBUTES) {
+        Report(UnprotectedProgramReason(installed).empty(), "a program below Program Files is protected");
+    } else {
+        std::printf("SKIP no dotnet.exe below Program Files\n");
+    }
+
+    Report(!UnprotectedProgramReason(file).empty(), "a program in a user's temp folder is not protected");
+    Report(!UnprotectedProgramReason(L"\\\\server\\share\\a.exe").empty() && !UnprotectedProgramReason(L"scripts\\a.exe").empty(), "a network or relative path is not protected");
+    Report(!UnprotectedTargetReason(std::wstring(temp) + L"installo-no-such-folder\\sub\\a.exe").empty(), "a new folder below a user's temp folder is not protected");
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\installo-no-such-folder\\sub\\a.exe", installed, MAX_PATH);
+    Report(UnprotectedTargetReason(installed).empty(), "a new folder below Program Files is protected");
+    DeleteFileW(file.c_str());
+}
+
 // ---------------------------------------------------------------- certificates (in-memory stores only, nothing is installed)
 
 // cerPath: a DER or PEM-free DER certificate file; pfxPath and password: a PFX with a test key. Both are made by the C# test at run time.
@@ -1137,6 +1285,7 @@ int main() {
     DataTests();
     IdentityTests();
     TemplateTests();
+    PinnedTests();
     FileTests();
 
     // Optional inputs for the certificate tests: --cer <file> --pfx <file> --password <text>.

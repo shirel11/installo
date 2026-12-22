@@ -23,7 +23,9 @@ type Status = { kind: "idle" } | { kind: "starting" } | { kind: "started" } | { 
 /** Sends the request. `unavailable` (a host without the server, or one that does not know the request) is not an error of the project: it needs the desktop app. */
 export async function startTrial(client: { rpc<T>(method: string, params?: unknown): Promise<T> }, params: TryUiParams): Promise<Status> {
   try {
-    await client.rpc<unknown>("installo/tryUi", params);
+    // A trial that could not open is a normal result, not an rpc error: `{ started: false, error }`.
+    const result = await client.rpc<{ started?: boolean; error?: string | null } | undefined>("installo/tryUi", params);
+    if (result?.started === false) return { kind: "failed", message: result.error ?? "" };
     return { kind: "started" };
   } catch (e) {
     if (e instanceof RpcFailure && e.unavailable) return { kind: "noHost" };

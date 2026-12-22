@@ -14,6 +14,8 @@ export const enShell = {
   "shell.search": "Search and commands (Ctrl+K)",
   "shell.view": "View",
   "shell.dismiss": "Dismiss message",
+  "shell.crash": "This view could not be shown.",
+  "shell.reloadView": "Reload view",
   "view.visual": "Visual",
   "view.yaml": "YAML",
   "view.split": "Split",

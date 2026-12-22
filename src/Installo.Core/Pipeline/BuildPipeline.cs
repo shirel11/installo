@@ -291,7 +291,7 @@ public static class BuildPipeline
             }
             catch (FileNotFoundException ex)
             {
-                Progress("      ICE validation skipped: " + ex.Message);
+                all.Add(IceSkipped(ex));
             }
 
             if (HasErrors(all, false))
@@ -300,7 +300,16 @@ public static class BuildPipeline
         else
         {
             Progress("[5/8] Validating (ICE)");
-            var ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            IReadOnlyList<Diagnostic> ice = [];
+            try
+            {
+                ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            }
+            catch (FileNotFoundException ex)
+            {
+                all.Add(IceSkipped(ex));
+            }
+
             // upgrade.replace: changed sets REINSTALLMODE on purpose (see PackagePlanner.Upgrade), so ICE40 about it is noise.
             all.AddRange(project.Upgrade.Replace == UpgradeReplace.Changed
                 ? ice.Where(d => !(d.Code == "ICE40" && d.Message.Contains("REINSTALLMODE", StringComparison.Ordinal)))
@@ -316,7 +325,7 @@ public static class BuildPipeline
         {
             Progress($"[6/8] Upgrade Guard against {show(baseline)}");
             if (!File.Exists(baseline))
-                all.Add(new Diagnostic("INS4099", Severity.Error, $"The baseline MSI was not found: '{baseline}'."));
+                all.Add(new Diagnostic(UpgradeCodes.Unreadable, Severity.Error, $"The baseline MSI was not found: '{baseline}'."));
             else
             {
                 var guard = UpgradeGuard.Compare(baseline, msi, minorUpgrade: project.Product.ProductCode is not null);
@@ -387,6 +396,9 @@ public static class BuildPipeline
 
         return Finish(msi, bundle, written);
     }
+
+    private static Diagnostic IceSkipped(FileNotFoundException ex) =>
+        new(PipelineCodes.IceSkipped, Severity.Warning, "ICE validation was skipped, so the package was built but not validated: " + ex.Message);
 
     // Builds the bundle next to the MSI and signs it (the payload is appended first, then Authenticode signs the whole file).
     private static string? BuildBundle(InstalloProject project, string msi, SigningOptions? signing, List<Diagnostic> all)

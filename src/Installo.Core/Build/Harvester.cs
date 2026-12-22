@@ -16,9 +16,11 @@ internal static class Harvester
     /// <summary>
     /// Resolves every file set (folder, single file or glob, minus excludes). Problems are reported through
     /// <paramref name="report"/>. The result is sorted by target path and free of duplicate targets.
+    /// <paramref name="warnOutsideProject"/> adds a warning for a source outside the project folder; only the build plan
+    /// asks for it, so a build says it once.
     /// </summary>
     public static List<HarvestedFile> Harvest(InstalloProject project, string firstFeature, ISet<string> featureIds, Action<Diagnostic> report,
-        CancellationToken cancellationToken = default)
+        bool warnOutsideProject = false, CancellationToken cancellationToken = default)
     {
         var all = new List<HarvestedFile>();
         foreach (var set in project.Files)
@@ -34,7 +36,7 @@ internal static class Harvester
                 continue;
             }
 
-            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere, cancellationToken);
+            HarvestSet(project.ProjectDirectory, set, feature, all, ReportHere, warnOutsideProject, cancellationToken);
         }
 
         var seen = new Dictionary<string, HarvestedFile>(StringComparer.OrdinalIgnoreCase);
@@ -61,8 +63,12 @@ internal static class Harvester
         return unique;
     }
 
+    /// <summary>
+    /// Adds the files of one set to <paramref name="result"/>. Links (junctions and symbolic links) found inside a source
+    /// folder are not followed and get a warning each; a source that itself is a link is followed, because it was named.
+    /// </summary>
     internal static void HarvestSet(string projectDirectory, FileSet set, string feature, List<HarvestedFile> result, Action<Diagnostic> report,
-        CancellationToken cancellationToken = default)
+        bool warnOutsideProject = false, CancellationToken cancellationToken = default)
     {
         if (!TryNormalizeTarget(set.Target, out var target))
         {
@@ -77,6 +83,8 @@ internal static class Harvester
 
         string baseDirectory;
         Func<string, bool> include;
+        string? namedFile = null;
+        var maxDepth = int.MaxValue; // How many folder levels below the base can hold a match.
         if (source.IndexOfAny(['*', '?']) >= 0)
         {
             var segments = path.Split('\\');
@@ -84,6 +92,11 @@ internal static class Harvester
             baseDirectory = firstWild == 0 ? "." : string.Join('\\', segments[..firstWild]);
             var pattern = Glob.Include(string.Join('/', segments[firstWild..]));
             include = pattern.IsMatch;
+            if (!segments[firstWild..].Any(s => s.Contains("**", StringComparison.Ordinal)))
+            {
+                maxDepth = segments.Length - firstWild - 1;
+            }
+
             if (!Directory.Exists(baseDirectory))
             {
                 report(new Diagnostic(BuildCodes.MissingSource, Severity.Error,
@@ -100,6 +113,8 @@ internal static class Harvester
         {
             baseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
             var name = Path.GetFileName(path);
+            namedFile = Path.GetFullPath(path);
+            maxDepth = 0;
             include = rel => string.Equals(rel, name, StringComparison.OrdinalIgnoreCase);
         }
         else
@@ -110,29 +125,71 @@ internal static class Harvester
         }
 
         baseDirectory = Path.GetFullPath(baseDirectory);
+        if (warnOutsideProject)
+        {
+            var resolved = namedFile ?? baseDirectory;
+            var fromProject = Path.GetRelativePath(Path.GetFullPath(projectDirectory), resolved);
+            if (Path.IsPathRooted(fromProject) || fromProject == ".." || fromProject.StartsWith("..\\", StringComparison.Ordinal))
+            {
+                report(new Diagnostic(BuildCodes.SourceOutsideProject, Severity.Warning,
+                    $"Source '{set.Source}' resolves outside the project folder, to '{resolved}'. Check that you meant to package files from there."));
+            }
+        }
+
         var excludes = set.Exclude.Select(Glob.Exclude).ToList();
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
+        var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
         var before = result.Count;
         try
         {
-            foreach (var file in new DirectoryInfo(baseDirectory).EnumerateFiles("*", options))
+            var folders = new Queue<(DirectoryInfo Folder, int Depth)>();
+            folders.Enqueue((new DirectoryInfo(baseDirectory), 0));
+            while (folders.TryDequeue(out var current))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var rel = Path.GetRelativePath(baseDirectory, file.FullName).Replace('\\', '/');
-                if (!include(rel) || excludes.Any(e => e.IsMatch(rel)))
+                foreach (var entry in current.Folder.EnumerateFileSystemInfos("*", options))
                 {
-                    continue;
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var rel = Path.GetRelativePath(baseDirectory, entry.FullName).Replace('\\', '/');
+                    var folder = entry as DirectoryInfo;
+                    if (folder is not null ? current.Depth >= maxDepth : !include(rel))
+                    {
+                        continue;
+                    }
 
-                var targetPath = target.Length == 0 ? rel.Replace('/', '\\') : target + "\\" + rel.Replace('/', '\\');
-                if (file.Length > int.MaxValue)
-                {
-                    report(new Diagnostic(BuildCodes.FileTooLarge, Severity.Error,
-                        $"'{file.FullName}' is {file.Length} bytes; Windows Installer supports files up to 2147483647 bytes."));
-                    continue;
-                }
+                    // A folder that an exclude matches has nothing left to give.
+                    if (excludes.Any(e => e.IsMatch(rel)))
+                    {
+                        continue;
+                    }
 
-                result.Add(new HarvestedFile(file.FullName, targetPath, feature, file.Length));
+                    // LinkTarget is set for junctions and symbolic links only, not for other reparse points such as cloud files.
+                    var isLink = entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && entry.LinkTarget is not null;
+                    var isNamedFile = namedFile is not null && folder is null;
+                    if (isLink && !isNamedFile)
+                    {
+                        report(new Diagnostic(BuildCodes.LinkSkipped, Severity.Warning,
+                            $"Skipped the linked {(folder is null ? "file" : "folder")} '{entry.FullName}' (it points to '{entry.LinkTarget}'): " +
+                            "links inside a source folder are not followed. To package it, name it as its own source."));
+                        continue;
+                    }
+
+                    if (folder is not null)
+                    {
+                        folders.Enqueue((folder, current.Depth + 1));
+                        continue;
+                    }
+
+                    // The length of a link is 0; the size that gets packaged is the one of its target.
+                    var file = isLink ? (FileInfo?)entry.ResolveLinkTarget(returnFinalTarget: true) ?? (FileInfo)entry : (FileInfo)entry;
+                    var targetPath = target.Length == 0 ? rel.Replace('/', '\\') : target + "\\" + rel.Replace('/', '\\');
+                    if (file.Length > int.MaxValue)
+                    {
+                        report(new Diagnostic(BuildCodes.FileTooLarge, Severity.Error,
+                            $"'{entry.FullName}' is {file.Length} bytes; Windows Installer supports files up to 2147483647 bytes."));
+                        continue;
+                    }
+
+                    result.Add(new HarvestedFile(entry.FullName, targetPath, feature, file.Length));
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

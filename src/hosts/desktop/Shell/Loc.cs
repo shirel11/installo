@@ -34,6 +34,7 @@ internal static class Loc
         ["unsavedText"] = ("Save the changes to {0}?", "לשמור את השינויים ב-{0}?"),
         ["reloadTitle"] = ("File changed on disk", "הקובץ השתנה בדיסק"),
         ["reloadText"] = ("{0} was changed by another program, and you have unsaved changes. Reload it and lose your changes?", "הקובץ {0} שונה על ידי תוכנה אחרת, ויש לך שינויים שלא נשמרו. לטעון מחדש ולאבד אותם?"),
+        ["saveConflictText"] = ("{0} was changed by another program since it was loaded.\n\nYes: overwrite it with your version.\nNo: reload it and lose your changes.\nCancel: do nothing.", "הקובץ {0} שונה על ידי תוכנה אחרת מאז שנטען.\n\nכן: לדרוס אותו עם הגרסה שלך.\nלא: לטעון אותו מחדש ולאבד את השינויים.\nביטול: לא לעשות כלום."),
         ["deletedStatus"] = ("{0} was deleted from the disk. Save to create it again.", "הקובץ {0} נמחק מהדיסק. שמירה תיצור אותו מחדש."),
         ["reloadedStatus"] = ("Reloaded {0} from disk.", "הקובץ {0} נטען מחדש מהדיסק."),
         ["openFailed"] = ("Could not open {0}.", "לא ניתן לפתוח את {0}."),

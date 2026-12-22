@@ -122,7 +122,14 @@ public sealed class MsiDatabase : IDisposable
         }
         finally
         {
-            Directory.Delete(folder, true);
+            // Best effort: a failed cleanup must not replace the exception of the import.
+            try
+            {
+                Directory.Delete(folder, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 

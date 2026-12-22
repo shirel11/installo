@@ -14,7 +14,7 @@ public static partial class MsiBuilder
         var found = new List<Diagnostic>();
         var featureIds = project.Features.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
         string first = project.Features.Count > 0 ? project.Features[0].Id : FeatureSpec.ImplicitId;
-        var files = Harvester.Harvest(project, first, featureIds, found.Add, cancellationToken);
+        var files = Harvester.Harvest(project, first, featureIds, found.Add, cancellationToken: cancellationToken);
         diagnostics = found;
         return files.Select(f => f.SourcePath).ToList();
     }

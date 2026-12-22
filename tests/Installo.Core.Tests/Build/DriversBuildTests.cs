@@ -134,7 +134,7 @@ public sealed class DriversBuildTests : BuildTestBase
 
     // ---- scripts: rollback and upgrade ----
 
-    [Fact]
+    [NativeCaFact]
     public void RollbackActionIsScheduledRightBeforeTheScript()
     {
         var msi = BuildOk(WithScripts(
@@ -143,9 +143,9 @@ public sealed class DriversBuildTests : BuildTestBase
             .OutputPath!;
 
         var rollback = Action(msi, "InstalloScript1InstallRollback");
-        Assert.Equal(34 | Deferred | Rollback | Continue | NoImpersonate, int.Parse(rollback.Type));
-        Assert.Equal("INSTALLDIR", rollback.Source);
-        Assert.Equal("\"[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"[INSTALLDIR]scripts\\undo.ps1\" -Mode full", rollback.Target);
+        Assert.Equal(1 | 8192 | Deferred | Rollback | Continue | NoImpersonate, int.Parse(rollback.Type));
+        Assert.Equal("Installo_ScriptExecute", rollback.Target);
+        Assert.Equal(new[] { @"[INSTALLDIR]scripts\undo.ps1", "-Mode full" }, Assert.Single(Query(msi, "SELECT `Run`, `Arguments` FROM `InstalloScript` WHERE `Script` = 'InstalloScript1InstallRollback'", 2)));
         Assert.Equal("NOT Installed", rollback.Condition);
         Assert.Equal(6410, rollback.Sequence);
         var main = Action(msi, "InstalloScript1Install");
@@ -157,11 +157,11 @@ public sealed class DriversBuildTests : BuildTestBase
     [Fact]
     public void RollbackArgumentsOverrideAndOtherFileTypesWork()
     {
-        var msi = BuildOk(WithScripts(new ScriptSpec(@"scripts\setup.ps1", "-A") { Rollback = @"scripts\undo.cmd", RollbackArguments = "-B" })).OutputPath!;
+        var msi = BuildOk(WithScripts(new ScriptSpec(@"scripts\setup.ps1", "-A", Impersonate: true) { Rollback = @"scripts\undo.cmd", RollbackArguments = "-B" })).OutputPath!;
         Assert.Equal("\"[System64Folder]cmd.exe\" /c \"\"[INSTALLDIR]scripts\\undo.cmd\" -B\"", Action(msi, "InstalloScript1InstallRollback").Target);
     }
 
-    [Fact]
+    [NativeCaFact]
     public void RollbackExistsForEveryPhase()
     {
         var msi = BuildOk(WithScripts(new ScriptSpec(@"scripts\setup.ps1")
@@ -188,7 +188,7 @@ public sealed class DriversBuildTests : BuildTestBase
         Assert.Contains(Errors(Build(WithScripts(many))), d => d.Code == ScriptCodes.TooMany);
     }
 
-    [Fact]
+    [NativeCaFact]
     public void UpgradePhaseRunsOnlyWhenAnOlderVersionIsReplaced()
     {
         var msi = BuildOk(WithScripts(
@@ -201,7 +201,7 @@ public sealed class DriversBuildTests : BuildTestBase
         Assert.DoesNotContain(Query(msi, "SELECT `Action` FROM `CustomAction`", 1), r => r[0]!.EndsWith("Install", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [NativeCaFact]
     public void UpgradePhaseWithAFixedProductCodeWarns()
     {
         var project = NewProject(p => p with

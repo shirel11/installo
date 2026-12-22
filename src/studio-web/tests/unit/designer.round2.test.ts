@@ -60,6 +60,10 @@ describe("Try it request", () => {
     expect(r.kind).toBe("started");
     expect(calls).toEqual([["installo/tryUi", params]]);
   });
+  it("shows the error of a trial that did not start", async () => {
+    const r = await startTrial({ rpc: () => Promise.resolve({ started: false, error: "preview DLL missing" }) } as never, params);
+    expect(r).toEqual({ kind: "failed", message: "preview DLL missing" });
+  });
   it("tells an unsupported host from a failure", async () => {
     expect((await startTrial(fail(new RpcFailure(METHOD_NOT_FOUND, "no")) as never, params)).kind).toBe("noHost");
     expect(await startTrial(fail(new Error("boom")) as never, params)).toEqual({ kind: "failed", message: "boom" });

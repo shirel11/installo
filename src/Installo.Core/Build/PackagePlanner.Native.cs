@@ -21,7 +21,8 @@ namespace Installo.Core.Build;
 internal sealed partial class PackagePlanner
 {
     private readonly Dictionary<string, string> _nativeComponents = new(StringComparer.Ordinal);
-    private readonly List<(string What, string RelPath, bool Elevated)> _nativeTargets = [];
+    // Runs: setup starts the file itself as LocalSystem, and refuses to when ordinary users can change it.
+    private readonly List<(string What, string RelPath, bool Elevated, bool Runs)> _nativeTargets = [];
     private readonly List<(string TaskPath, string Command)> _taskCommands = [];
 
     [GeneratedRegex(@"^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$", RegexOptions.CultureInvariant)]
@@ -221,7 +222,7 @@ internal sealed partial class PackagePlanner
 
                 component = file.ComponentId;
                 program = $"[#{file.Key}]";
-                _nativeTargets.Add(($"The firewall rule '{rule.Name}' (program '{rule.Program}')", file.Source.RelPath, true));
+                _nativeTargets.Add(($"The firewall rule '{rule.Name}' (program '{rule.Program}')", file.Source.RelPath, true, false));
             }
             else
             {
@@ -439,7 +440,7 @@ internal sealed partial class PackagePlanner
             }
 
             var target = $"[#{file.Key}]";
-            _nativeTargets.Add(($"The config edit of '{edit.File}'", file.Source.RelPath, false));
+            _nativeTargets.Add(($"The config edit of '{edit.File}'", file.Source.RelPath, false, false));
             var action = edit.Action.Trim().ToLowerInvariant() switch
             {
                 "set" => "Set",

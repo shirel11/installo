@@ -76,7 +76,7 @@ public sealed class MsiExplainerTests : BuildTestBase
         Assert.Contains("delete on uninstall", control.Actions);
     }
 
-    [Fact]
+    [NativeCaFact]
     public void Deferred_no_impersonate_script_is_high_risk_and_runs_as_system()
     {
         var project = NewProject(p => p with { Scripts = [new ScriptSpec(@"scripts\setup.ps1")] });
@@ -84,7 +84,7 @@ public sealed class MsiExplainerTests : BuildTestBase
 
         var action = Assert.Single(e.CustomActions, a => a.Name == "InstalloScript1Install");
         Assert.Equal(ActionRisk.High, action.Risk);
-        Assert.Equal("Exe", action.Kind);
+        Assert.Equal("Dll", action.Kind);
         Assert.Equal("Deferred", action.Timing);
         Assert.True(action.NoImpersonate);
         Assert.Equal("SYSTEM", action.RunsAs);

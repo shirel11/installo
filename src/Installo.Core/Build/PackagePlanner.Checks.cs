@@ -387,6 +387,11 @@ internal sealed partial class PackagePlanner
                 return null;
             }
 
+            if (!step.AsUser)
+            {
+                _nativeTargets.Add(($"The file '{path}' ('{key}') of the step '{step.Id}'", installed.Source.RelPath, true, true));
+            }
+
             return InstalledPath(installed);
         }
 

@@ -16,6 +16,8 @@ export const heShell: Partial<Record<StringKey, string>> = {
   "shell.search": "חיפוש ופקודות (Ctrl+K)",
   "shell.view": "תצוגה",
   "shell.dismiss": "סגירת הודעה",
+  "shell.crash": "לא ניתן להציג את התצוגה הזו.",
+  "shell.reloadView": "טעינה מחדש של התצוגה",
   "view.visual": "ויזואלי",
   "view.yaml": "YAML",
   "view.split": "מפוצל",

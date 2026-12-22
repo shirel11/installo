@@ -17,11 +17,28 @@ public sealed class CabinetBuilder
     /// <summary>Largest supported cabinet size in bytes (2 GB minus one).</summary>
     public const long MaxCabinetSize = 0x7FFFFFFF;
 
+    /// <summary>Largest number of files in one cabinet (the file count of the cabinet header is 16 bits).</summary>
+    public const int MaxFiles = 65535;
+
     private const uint FolderThreshold = 0x40000000;
     private const int MaxNameLength = 255;
 
     private readonly List<(string Source, string Name)> _entries = [];
     private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Says why <paramref name="fileCount"/> files of <paramref name="totalBytes"/> bytes (uncompressed) do not fit in
+    /// one cabinet, or returns null when they do.
+    /// </summary>
+    public static string? DescribeLimitProblem(long totalBytes, int fileCount)
+    {
+        if (fileCount > MaxFiles)
+            return $"The input has {fileCount} files, which exceeds the limit of {MaxFiles} files per cabinet.";
+        // Allow for headers and per-file records on top of stored data.
+        if (totalBytes + 1024L + 64L * fileCount > MaxCabinetSize)
+            return $"The input is {totalBytes} bytes, which exceeds the 2 GB cabinet limit ({MaxCabinetSize} bytes).";
+        return null;
+    }
 
     /// <summary>Number of files added so far.</summary>
     public int Count => _entries.Count;
@@ -51,7 +68,7 @@ public sealed class CabinetBuilder
     }
 
     /// <summary>Writes the cabinet to <paramref name="cabPath"/>, replacing any existing file.</summary>
-    /// <exception cref="CabinetException">FCI failed or the input exceeds the 2 GB cabinet limit.</exception>
+    /// <exception cref="CabinetException">FCI failed or the input exceeds the 2 GB or 65535 files cabinet limit.</exception>
     /// <exception cref="FileNotFoundException">A source file disappeared after it was added.</exception>
     /// <exception cref="OperationCanceledException">Cancelled; no cabinet file is left.</exception>
     public unsafe void Build(string cabPath, CabCompression compression = CabCompression.Mszip, CancellationToken cancellationToken = default)
@@ -68,9 +85,8 @@ public sealed class CabinetBuilder
                 throw new FileNotFoundException($"Source file for cabinet entry '{name}' was not found: {source}", source);
             total += info.Length;
         }
-        // Allow for headers and per-file records on top of stored data.
-        if (total + 1024L + 64L * _entries.Count > MaxCabinetSize)
-            throw new CabinetException($"The input is {total} bytes, which exceeds the 2 GB (0x7FFFFFFF bytes) cabinet limit.");
+        if (DescribeLimitProblem(total, _entries.Count) is { } problem)
+            throw new CabinetException(problem);
 
         ushort tcomp = compression switch
         {
