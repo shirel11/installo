@@ -244,6 +244,8 @@ With `--format json` the same data is printed as an array with `code`, `severity
 | <a id="ins1383"></a>`INS1383` | Error | `mergeModules[].configuration` is not a map of item names to values. |
 | <a id="ins1385"></a>`INS1385` | Error | `patch:` has no `baselines`, or an invalid `family`, `sequence` (a version) or `classification`. |
 | <a id="ins1386"></a>`INS1386` | Error | A `transforms` entry has a missing, invalid or repeated `name`, an unknown `appliesTo`, a private property, an invalid feature state or registry root, or changes nothing. |
+| <a id="ins1387"></a>`INS1387` | Error | The project file is larger than 5 MB. |
+| <a id="ins1388"></a>`INS1388` | Error | The YAML is too complex to read: lists and maps nested more than 100 levels deep, an alias that refers to the list or map that contains it, or aliases that expand to more than 1,000,000 values. |
 | <a id="ins1250"></a>`INS1250` | Error | `updates.feed` is missing or is not an absolute https URL without a user name or password (plain `http` is refused). |
 | <a id="ins1251"></a>`INS1251` | Error | `updates.channel` is not made of lower case letters, digits, `.`, `_` and `-` (at most 32 characters). |
 | <a id="ins1252"></a>`INS1252` | Error | `updates.publicKey` is not a usable file path. |
@@ -322,8 +324,8 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3034"></a>`INS3034` | Warning | A service runs as LocalSystem from a folder that ordinary users can write to. |
 | <a id="ins3035"></a>`INS3035` | Warning | Users, Everyone or Authenticated Users can change permissions or take ownership. |
 | <a id="ins3036"></a>`INS3036` | Warning | A protected raw SDDL DACL lacks full control for SYSTEM or Administrators. |
-| <a id="ins3037"></a>`INS3037` | Error | A native action text has a `[PROPERTY]` reference in a column that is never expanded, a bad file or program path, or a control character. |
-| <a id="ins3038"></a>`INS3038` | Warning | A config edit, firewall program or scheduled task command is in a folder that ordinary users can write to (the elevated edit is refused there). |
+| <a id="ins3037"></a>`INS3037` | Error | A native action text has a `[PROPERTY]` reference in a column that is never expanded, a bad file or program path, a control character, or an environment reference (`[%NAME]`), also in the arguments of a script that runs as LocalSystem and the `data` of a `dotnet` action. |
+| <a id="ins3038"></a>`INS3038` | Warning | A config edit, firewall program or scheduled task command is in a folder that ordinary users can write to (the elevated edit is refused there), or a script or a `run` step runs as LocalSystem from such a folder (setup refuses to run it). |
 | <a id="ins3039"></a>`INS3039` | Warning | A raw SDDL lets a trustee other than SYSTEM, Administrators or a service write, delete or change permissions. |
 | <a id="ins3040"></a>`INS3040` | Error | The native bootstrapper (`InstalloSetup.exe`) for the package platform was not found. Run `src\Native\Bootstrapper\build-native.ps1` or set `INSTALLO_BOOTSTRAPPER_DIR`. |
 | <a id="ins3041"></a>`INS3041` | Error | The bootstrapper stub is not a PE file, or is already signed. The payload must be appended before signing. |
@@ -403,7 +405,7 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3153"></a>`INS3153` | Warning | A page that is shown in a new install only (`flow: install`) has a `password` field. Passwords are never remembered, so an upgrade, which skips the page, uses the default or the value given on the command line. |
 | <a id="ins3154"></a>`INS3154` | Error | An event source registry key (`SYSTEM\CurrentControlSet\Services\EventLog\<log>\<source>`) is longer than 255 characters. |
 | <a id="ins3160"></a>`INS3160` | Error | The `run` file of a `scripts` entry is not among the installed files. |
-| <a id="ins3161"></a>`INS3161` | Error | The command line of a script is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
+| <a id="ins3161"></a>`INS3161` | Error | The command line of a script with `impersonate: true` is longer than 255 characters (CustomAction table), or its sequence condition is (InstallExecuteSequence table). |
 | <a id="ins3162"></a>`INS3162` | Error | Too many scripts: at most 90 uninstall and 180 install or repair actions fit the sequence numbers Installo reserves for them. |
 | <a id="ins3170"></a>`INS3170` | Error | The `file` of a COM class or type library is not among the installed files. |
 | <a id="ins3171"></a>`INS3171` | Error | A ProgId or version independent ProgId is registered by more than one COM class. |
@@ -411,6 +413,10 @@ Deterministic identifiers and version rules. Problems with the version are repor
 | <a id="ins3181"></a>`INS3181` | Error | The `resourceFile` of an ETW manifest is not among the installed files. |
 | <a id="ins3182"></a>`INS3182` | Error | The command line of an `instrumentation` item is longer than the 255 characters the CustomAction table allows. |
 | <a id="ins3183"></a>`INS3183` | Error | Too many `instrumentation` manifests: at most 45 fit the sequence numbers Installo reserves (6010 to 6099 install, 1910 to 1999 uninstall). |
+| <a id="ins3184"></a>`INS3184` | Warning | A junction or symbolic link inside a file set source was not followed, so what it points to is not packaged. To package it, name it as its own source. |
+| <a id="ins3185"></a>`INS3185` | Warning | A file set source resolves outside the project folder (an absolute path or `..`). The message names the resolved path. |
+| <a id="ins3186"></a>`INS3186` | Error | The payload does not fit in one cabinet: more than 65535 files, or about 2 GB (2147483647 bytes) before compression. Splitting into several cabinets is not supported yet. |
+| <a id="ins3187"></a>`INS3187` | Warning | ICE validation was skipped because `darice.cub` (`mergemod.cub` for a merge module) was not found. Install the Windows SDK component "MSI Tools", or set `INSTALLO_DARICE_CUB` (`INSTALLO_MERGEMOD_CUB`). |
 | <a id="ins3200"></a>`INS3200` | Error | A merge module is missing, cannot be opened, or has no `ModuleSignature` table (it is not a merge module). |
 | <a id="ins3201"></a>`INS3201` | Error / Warning | The platform or language of a merge module does not match: a 64-bit module in a 32-bit package, or a language other than `mergeModules[].language` (errors); a 32-bit module in a 64-bit package (warning). |
 | <a id="ins3202"></a>`INS3202` | Error | A `ModuleSubstitution` row of a configurable module targets a row or column that Installo does not merge. |
@@ -509,9 +515,15 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4162"></a>`INS4162` | Warning | A script runs as LocalSystem (no `impersonate`) in a per-user package, which has no administrator rights. |
 | <a id="ins4170"></a>`INS4170` | Info | A per-user (or dual-purpose) package registers COM under `HKCU\Software\Classes`: only the installing user can create the objects; services and other users do not see them. |
 | <a id="ins4171"></a>`INS4171` | Info | A .NET COM class is registered through `mscoree.dll` with a CodeBase: the type must be COM visible and `assembly` and `class` must match the assembly. |
+| <a id="ins4172"></a>`INS4172` | Warning | A `dll` or `exe` custom action runs as LocalSystem in a repair or uninstall and its `data` or `arguments` use a property a user can set on the command line of that run. Limit it with `when: [install]`, set `impersonate: true`, or use a `dotnet` action or a step. |
+| <a id="ins4173"></a>`INS4173` | Warning | The arguments of a script that runs as LocalSystem, or the `data` of a deferred `dotnet` action, have a property reference inside braces. The braces are passed as written and do not make the text optional. |
+| <a id="ins4174"></a>`INS4174` | Warning | The arguments of a script that runs as LocalSystem, the `data` of a deferred `dotnet` action, or the texts of a step, use a property that describes one run of the installer (`PATCH`, `LogonUser`, ...). A repair or uninstall gets the value of the first install. |
+| <a id="ins4175"></a>`INS4175` | Warning | A step that runs in a repair or uninstall (or its `rollback` file, which also runs when the product is removed) uses a secret: a `password` field or another hidden property. Secrets are never saved, so the step fails in a repair and is skipped in an uninstall or rollback. |
+| <a id="ins4176"></a>`INS4176` | Error | A `writeFile` step with `on: repair` writes a secret and replaces the file. A repair does not have the secret. Remove `repair` from `on`, or use `overwrite: never`. |
 | <a id="ins4180"></a>`INS4180` | Info | An ETW manifest has no `resourceFile`, so `wevtutil` uses the `resourceFileName` and `messageFileName` written in the manifest: they must be the full paths of the installed file. |
 | <a id="ins4181"></a>`INS4181` | Info | Performance counters are registered machine-wide with `lodctr.exe`; the counter DLL must stay in the install folder while they are registered. |
 | <a id="ins4182"></a>`INS4182` | Warning | `instrumentation` is registered by LocalSystem commands that need administrator rights, but the package is per-user. |
+| <a id="ins4183"></a>`INS4183` | Info | `installo lint`: a `files` source is not there, so errors that depend on the installed files were not checked. |
 | <a id="ins4200"></a>`INS4200` | Warning | A merge module writes to `HKEY_LOCAL_MACHINE` but the package is per-user. |
 | <a id="ins4201"></a>`INS4201` | Info | A merge module has custom actions, which run code during install and uninstall. Review them. |
 | <a id="ins4202"></a>`INS4202` | Info | The language of a merge module differs from `product.language`. |
@@ -543,7 +555,7 @@ These come from comparing the new MSI with the baseline (`installo build --basel
 | <a id="ins4363"></a>`INS4363` | Info | A deferred custom action has no rollback action in the package, so its changes stay when a later step fails. |
 | <a id="ins4364"></a>`INS4364` | Warning | `dotnet` custom actions need the .NET runtime, but no bundle is built, so nothing installs it. |
 
-Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise.
+Severity of INS4010 depends on where `RemoveExistingProducts` is scheduled: a warning when it runs early (the supported setup Installo creates), an error otherwise, and always an error for a minor upgrade or patch (fixed `productCode`).
 
 ## INS5xxx: signing
 

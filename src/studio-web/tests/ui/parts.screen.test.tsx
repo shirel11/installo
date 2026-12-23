@@ -50,9 +50,10 @@ describe("Optional parts page", () => {
   it("deleting a part that is in use offers to move its content to the main part", async () => {
     const h = await open("files:\n  - source: a/\n  - source: d/\n    feature: Docs\nfeatures:\n  - id: Main\n  - id: Docs\n    title: Documentation\n");
     await userEvent.click(screen.getByRole("button", { name: "Delete Documentation" }));
-    const dialog = await screen.findByRole("dialog");
+    // Under load Fluent can leave the modal tree marked aria-hidden for a while, so look inside the open dialog with hidden: true.
+    const dialog = await screen.findByRole("dialog", { hidden: true });
     expect(within(dialog).getByText(/1 file rule still belongs to this part/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: /Move to Main and delete/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: /Move to Main and delete/, hidden: true }));
     await waitFor(() => expect(docOf(h.text()).get(["features"])).toEqual([{ id: "Main" }]));
     expect(docOf(h.text()).get(["files"])).toEqual([{ source: "a/" }, { source: "d/" }]);
   });

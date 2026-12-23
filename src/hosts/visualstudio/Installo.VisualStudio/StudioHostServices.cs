@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Installo.VisualStudio.Core;
 using Microsoft.VisualStudio;
@@ -34,12 +35,12 @@ namespace Installo.VisualStudio
             _post(message);
         }
 
-        public async Task<JToken?> RequestAsync(string method, JToken parameters)
+        public async Task<JToken?> RequestAsync(string method, JToken parameters, CancellationToken cancellationToken)
         {
             string? text = null;
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             text = _buffer.Text; // used only when a private server process answers (the LSP client already knows the buffer)
-            return await InstalloServer.RequestAsync(method, parameters, text).ConfigureAwait(false);
+            return await InstalloServer.RequestAsync(method, parameters, text, cancellationToken).ConfigureAwait(false);
         }
 
         public void Log(string line)
@@ -93,7 +94,7 @@ namespace Installo.VisualStudio
             return ext == ".msi" || ext == ".msp" || ext == ".mst" || ext == ".exe" || ext == ".cab" || ext == ".dll" || ext == ".msix" || ext == ".appx";
         }
 
-        public async Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder)
+        public async Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder, IReadOnlyList<string> accept)
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             var start = Directory.Exists(baseFolder) ? baseFolder : Environment.CurrentDirectory;
@@ -105,7 +106,7 @@ namespace Installo.VisualStudio
                 }
             }
 
-            using (var dialog = new System.Windows.Forms.OpenFileDialog { InitialDirectory = start, Multiselect = multiple, CheckFileExists = true })
+            using (var dialog = new System.Windows.Forms.OpenFileDialog { InitialDirectory = start, Multiselect = multiple, CheckFileExists = true, Filter = Protocol.DialogFilter(accept) })
             {
                 return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.FileNames : new string[0];
             }

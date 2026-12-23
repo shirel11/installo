@@ -33,6 +33,12 @@ internal sealed record LocatorEnv(string AppFolder, string PathVar, Func<string,
 /// <summary>Finds <c>installo</c>: bundled with the app, else on PATH, else the repository build run through dotnet (same order as the VS Code extension).</summary>
 internal static class ServerLocator
 {
+    /// <summary>
+    /// Set to <c>1</c> by developers of Installo to also run a repository build found above the current folder. Off by default: that folder can be
+    /// a project the user only opened, and a file planted there must never be run.
+    /// </summary>
+    public const string DeveloperVariable = "INSTALLO_DEV_SERVER";
+
     /// <summary>Build output folders of the CLI inside the repository, preferred first.</summary>
     public static readonly string[] RepoDllRelatives =
     [
@@ -81,11 +87,15 @@ internal static class ServerLocator
         return null;
     }
 
+    /// <summary>Where a repository build may be looked for: above the running app itself, and above the current folder only for an opted in developer.</summary>
+    public static IReadOnlyList<string> SearchRoots(string appFolder, string currentFolder, string? developer) =>
+        developer == "1" ? [appFolder, currentFolder] : [appFolder];
+
     /// <summary>Resolves with the real environment.</summary>
     public static ServerCommand? ResolveDefault() =>
         Resolve(new LocatorEnv(
             StudioPaths.AppFolder,
             Environment.GetEnvironmentVariable("PATH") ?? string.Empty,
             File.Exists,
-            [StudioPaths.AppFolder, Environment.CurrentDirectory]));
+            SearchRoots(StudioPaths.AppFolder, Environment.CurrentDirectory, Environment.GetEnvironmentVariable(DeveloperVariable))));
 }

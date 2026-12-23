@@ -63,6 +63,31 @@ export function diffToEdit(before: string, after: string): TextEdit[] {
   return [{ offset: p, length: before.length - p - s, text: after.slice(p, after.length - s) }];
 }
 
+/** The text with LF line ends, as a textarea holds it. */
+export const toLf = (text: string): string => text.replace(/\r\n|\r/g, "\n");
+
+/** Like {@link diffToEdit} for an `after` that has LF line ends: `text` keeps its own line ends, and no CRLF or surrogate pair is split. */
+export function diffLfToEdit(text: string, after: string): TextEdit[] {
+  const before = toLf(text);
+  const edit = diffToEdit(before, after)[0];
+  if (!edit) return [];
+  let start = edit.offset;
+  let end = edit.offset + edit.length;
+  let afterEnd = edit.offset + edit.text.length;
+  if (/[\uD800-\uDBFF]/.test(before.charAt(start - 1))) start--;
+  if (/[\uDC00-\uDFFF]/.test(before.charAt(end))) {
+    end++;
+    afterEnd++;
+  }
+  const at = (lfOffset: number): number => {
+    let i = 0;
+    for (let n = 0; n < lfOffset; n++) i += text[i] === "\r" && text[i + 1] === "\n" ? 2 : 1;
+    return i;
+  };
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  return [{ offset: at(start), length: at(end) - at(start), text: after.slice(start, afterEnd).replace(/\n/g, eol) }];
+}
+
 /**
  * Runs several edit steps in order (each against the result of the previous one) and returns them as
  * one edit against the original text. Used when one user action needs more than one primitive.

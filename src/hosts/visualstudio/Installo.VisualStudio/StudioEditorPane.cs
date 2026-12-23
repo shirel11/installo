@@ -5,6 +5,7 @@ using Installo.VisualStudio.Core;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.OLE.Interop;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.TextManager.Interop;
 
 namespace Installo.VisualStudio
 {
@@ -12,26 +13,77 @@ namespace Installo.VisualStudio
     /// The document view of the visual editor. It owns the <see cref="StudioControl"/> and routes keys and the
     /// Undo / Redo commands to the shared document.
     /// </summary>
-    internal sealed class StudioEditorPane : WindowPane, IOleCommandTarget
+    internal sealed class StudioEditorPane : WindowPane, IOleCommandTarget, IVsTextBufferDataEvents
     {
         private const uint WmKeyDown = 0x0100;
         private const uint WmKeyUp = 0x0101;
         private const uint WmSysKeyDown = 0x0104;
 
-        private readonly VsDocumentBuffer _buffer;
+        private readonly IVsTextBuffer _docData;
+        private readonly Func<VsDocumentBuffer?> _wrap;
+        private VsDocumentBuffer? _buffer;
         private StudioControl? _control;
+        private IConnectionPoint? _loadEvents;
+        private uint _loadCookie;
 
-        public StudioEditorPane(VsDocumentBuffer buffer)
+        /// <param name="docData">The document data (text buffer) of the file.</param>
+        /// <param name="wrap">Wraps the loaded buffer; returns null while the file is not loaded yet.</param>
+        public StudioEditorPane(IVsTextBuffer docData, Func<VsDocumentBuffer?> wrap)
             : base(null)
         {
-            _buffer = buffer;
+            _docData = docData;
+            _wrap = wrap;
         }
 
         protected override void Initialize()
         {
             base.Initialize();
+            if (!TryShow())
+            {
+                // Opened before the text editor: the shell loads the file after the pane exists. Show Studio when it is in.
+                InstalloLog.Write("Studio editor: waiting for the file to load.");
+                var guid = typeof(IVsTextBufferDataEvents).GUID;
+                ((IConnectionPointContainer)_docData).FindConnectionPoint(ref guid, out _loadEvents);
+                _loadEvents.Advise(this, out _loadCookie);
+            }
+        }
+
+        private bool TryShow()
+        {
+            _buffer = _wrap();
+            if (_buffer == null)
+            {
+                return false;
+            }
+
             _control = new StudioControl(_buffer);
             Content = _control;
+            return true;
+        }
+
+        void IVsTextBufferDataEvents.OnFileChanged(uint grfChange, uint dwFileAttrs)
+        {
+        }
+
+        int IVsTextBufferDataEvents.OnLoadCompleted(int fReload)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            InstalloLog.Write("Studio editor: file loaded (reload " + fReload + ").");
+            if (_control == null && TryShow())
+            {
+                StopListening();
+            }
+
+            return VSConstants.S_OK;
+        }
+
+        private void StopListening()
+        {
+            if (_loadEvents != null)
+            {
+                _loadEvents.Unadvise(_loadCookie);
+                _loadEvents = null;
+            }
         }
 
         /// <summary>
@@ -73,10 +125,10 @@ namespace Installo.VisualStudio
                 switch ((VSConstants.VSStd97CmdID)prgCmds[0].cmdID)
                 {
                     case VSConstants.VSStd97CmdID.Undo:
-                        prgCmds[0].cmdf = (uint)(OLECMDF.OLECMDF_SUPPORTED | (_buffer.UndoHistory.CanUndo ? OLECMDF.OLECMDF_ENABLED : 0));
+                        prgCmds[0].cmdf = (uint)(OLECMDF.OLECMDF_SUPPORTED | (_buffer?.UndoHistory.CanUndo == true ? OLECMDF.OLECMDF_ENABLED : 0));
                         return VSConstants.S_OK;
                     case VSConstants.VSStd97CmdID.Redo:
-                        prgCmds[0].cmdf = (uint)(OLECMDF.OLECMDF_SUPPORTED | (_buffer.UndoHistory.CanRedo ? OLECMDF.OLECMDF_ENABLED : 0));
+                        prgCmds[0].cmdf = (uint)(OLECMDF.OLECMDF_SUPPORTED | (_buffer?.UndoHistory.CanRedo == true ? OLECMDF.OLECMDF_ENABLED : 0));
                         return VSConstants.S_OK;
                 }
             }
@@ -91,11 +143,27 @@ namespace Installo.VisualStudio
                 switch ((VSConstants.VSStd97CmdID)nCmdID)
                 {
                     case VSConstants.VSStd97CmdID.Undo:
-                        _buffer.Undo();
+                        _buffer?.Undo();
                         return VSConstants.S_OK;
                     case VSConstants.VSStd97CmdID.Redo:
-                        _buffer.Redo();
+                        _buffer?.Redo();
                         return VSConstants.S_OK;
+                    case VSConstants.VSStd97CmdID.Save:
+                    case VSConstants.VSStd97CmdID.SaveProjectItem:
+                        // The page writes the last keystrokes first, then the same command runs again and Visual Studio saves.
+                        if (_control?.SaveAfterFlush("File.SaveSelectedItems") == true)
+                        {
+                            return VSConstants.S_OK;
+                        }
+
+                        break;
+                    case VSConstants.VSStd97CmdID.SaveSolution:
+                        if (_control?.SaveAfterFlush("File.SaveAll") == true)
+                        {
+                            return VSConstants.S_OK;
+                        }
+
+                        break;
                 }
             }
 
@@ -106,6 +174,7 @@ namespace Installo.VisualStudio
         {
             if (disposing)
             {
+                StopListening();
                 _control?.Dispose();
                 _control = null;
             }

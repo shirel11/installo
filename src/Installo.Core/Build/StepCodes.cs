@@ -1,6 +1,6 @@
 namespace Installo.Core.Build;
 
-/// <summary>Diagnostic codes of the <c>steps</c> section: INS1230-INS1241 (YAML), INS3230-INS3243 (builder), INS4219-INS4221 (lint).</summary>
+/// <summary>Diagnostic codes of the <c>steps</c> section: INS1230-INS1241 (YAML), INS3230-INS3243 (builder), INS4175-INS4176 and INS4219-INS4221 (lint).</summary>
 public static class StepCodes
 {
     /// <summary>A step <c>id</c> is missing or not <c>^[a-z0-9_-]{1,32}$</c>.</summary>
@@ -59,6 +59,12 @@ public static class StepCodes
 
     /// <summary>Steps are used with <c>ui.style</c> <c>none</c>: the progress status text is not shown (information).</summary>
     public const string StatusNotShown = "INS3239";
+
+    /// <summary>A step that runs in a repair or uninstall uses a secret (a hidden property), which is not saved, so the step fails or is skipped there (warning).</summary>
+    public const string SecretNotSaved = "INS4175";
+
+    /// <summary>A <c>writeFile</c> step replaces a file in a repair with a text that needs a secret, which a repair does not have.</summary>
+    public const string SecretInRepairedFile = "INS4176";
 
     /// <summary>A <c>delete</c> step cannot be undone (information).</summary>
     public const string DeleteHasNoUndo = "INS4219";

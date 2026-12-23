@@ -66,7 +66,7 @@ module:
   manufacturer: Acme
   dependencies:
     - id: AcmeCore.11111111-2222-3333-4444-555555555555
-      minVersion: 1.0
+      version: 1.0          # or later
   exclusions:
     - id: OldRuntime.11111111-2222-3333-4444-555555555555
       maxVersion: 1.9

@@ -122,6 +122,30 @@ std::wstring LogDirSddl()
     return L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1300E9;;;IU)S:(ML;OICI;NW;;;HI)";
 }
 
+bool MayRunCachedSetup(bool perUser, TOKEN_ELEVATION_TYPE elevation)
+{
+    return !perUser || elevation != TokenElevationTypeFull;
+}
+
+bool IsBundleEntry(const std::wstring& key, const std::wstring& version)
+{
+    if (key.size() != 38 || key.front() != L'{' || key.back() != L'}') return false;
+    for (size_t i = 1; i < 37; i++)
+    {
+        const bool dash = i == 9 || i == 14 || i == 19 || i == 24;
+        if (dash ? key[i] != L'-' : !IsHexToken(key.substr(i, 1), 1, 1)) return false;
+    }
+
+    const std::vector<std::wstring> parts = SplitOn(version, L'.');
+    if (parts.size() > 4) return false;
+    for (const auto& part : parts)
+    {
+        if (part.empty() || part.size() > 9 || part.find_first_not_of(L"0123456789") != std::wstring::npos) return false;
+    }
+
+    return true;
+}
+
 bool IsHexToken(const std::wstring& s, size_t minLength, size_t maxLength)
 {
     if (s.size() < minLength || s.size() > maxLength)

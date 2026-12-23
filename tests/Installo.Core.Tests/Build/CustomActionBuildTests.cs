@@ -289,11 +289,88 @@ public sealed partial class CustomActionBuildTests : BuildTestBase
         session.Expect(0, PackagePlannerNames.ManagedSchedule);
         var data = session.GetProperty("Later");
         Assert.Contains("Entry=Installo.ManagedActions.TestActions.TestActions.ReadData", data);
-        Assert.Contains("Data=A=Test App;B=two", data);
+        Assert.Contains("Data.00001V=Test App\u001FData.00002T=;B=two", data);
 
         session.SetProperty("CustomActionData", data);
         session.Expect(0, "RunLater");
         Assert.Equal("Test App|two|True", session.GetProperty("RESULT"));
+    }
+
+    /// <summary>A property value with the separators of the data format stays one value, end to end through the native DLL and the .NET host.</summary>
+    [DotNetCaFact]
+    public void AValueCannotAddAKeyToTheDataOfADotNetAction()
+    {
+        var msi = BuildOk(With(DotNet("Later", "ReadData", CustomActionExecution.Deferred) with { Data = "A=[INPUT];B=50% two" })).OutputPath!;
+        using (var db = MsiDatabase.OpenTransact(msi))
+        {
+            db.Execute("INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (?, ?, ?, ?)", "RunLater", 1, NativeCustomActions.BinaryName, "Installo_ManagedDeferred");
+            db.Commit();
+        }
+
+        using var session = MsiSession.Open(msi);
+        session.SetProperty("INPUT", "x;B=evil;%3B=1");
+        session.Expect(0, PackagePlannerNames.ManagedSchedule);
+        session.SetProperty("CustomActionData", session.GetProperty("Later"));
+        session.Expect(0, "RunLater");
+        Assert.Equal("x;B=evil;%3B=1|50% two|True", session.GetProperty("RESULT"));
+
+        // A control character could forge a field of the record: refused before anything is scheduled.
+        session.SetProperty("INPUT", "x\u001FEntry=Evil");
+        session.Expect(1603, PackagePlannerNames.ManagedSchedule);
+    }
+
+    [Fact]
+    public void SessionDecodesTheDataOfTheNativeSide()
+    {
+        // The text EncodePairs (pinned.cpp) makes of "A=[X];B=50%" with X = "x;B=evil%3B"; the native self test checks the encoder.
+        var session = new Installo.ManagedActions.Session(Stream.Null, "A=x%3BB%3Devil%253B;B=50%25", 1);
+        Assert.Equal("x;B=evil%3B", session.GetData("A"));
+        Assert.Equal("50%", session.GetData("b"));
+        Assert.Null(session.GetData("C"));
+        Assert.Equal("A=x;B=evil%3B;B=50%", session.CustomActionData);
+    }
+
+    [NativeCaFact]
+    public void DeferredDotNetActionSavesItsValuesAtFirstInstall()
+    {
+        var msi = BuildOk(With(DotNet("Later", "ReadData", CustomActionExecution.Deferred) with { Data = "A=[INPUT]" })).OutputPath!;
+        var sequence = Sequence(msi);
+        Assert.True(sequence[PackagePlannerNames.ManagedSchedule] < sequence["InstalloSettingsRollback"] && sequence["InstalloSettingsRollback"] < sequence["InstalloSettingsExec"]);
+        Assert.Contains("InstalloCommit", sequence.Keys);
+
+        using var session = MsiSession.Open(msi);
+        session.SetProperty("INPUT", "first");
+        session.Expect(0, PackagePlannerNames.ManagedSchedule);
+        Assert.Contains("P.INPUT=first", session.GetProperty("InstalloSettingsExec").Split('\u001F'));
+    }
+
+    [Fact]
+    public void EnvironmentReferenceInDotNetDataIsAnError() =>
+        Assert.Contains(Errors(Build(With(new CustomActionSpec("Later", CustomActionKind.DotNet, typeof(CustomActionBuildTests).Assembly.Location, "A.B.C", CustomActionExecution.Deferred) { Data = "A=[%TEMP]" }))),
+            d => d.Code == BuildCodes.NativeReferenceNotExpanded);
+
+    [TestActionsFact]
+    public void BracesAndFrozenRunPropertiesInDotNetDataWarn()
+    {
+        var result = Build(With(DotNet("Later", "ReadData", CustomActionExecution.Deferred) with { Data = "A={[INPUT]};B=[PATCH]" }));
+        Assert.Contains(result.Diagnostics, d => d.Code == ScriptCodes.BracesAreLiteral && d.Severity == Severity.Warning);
+        Assert.Contains(result.Diagnostics, d => d.Code == ScriptCodes.RunPropertyIsFrozen && d.Severity == Severity.Warning);
+    }
+
+    [Fact]
+    public void NativeActionsThatGetAUserValueAsSystemInARepairWarn()
+    {
+        bool Warns(CustomActionSpec spec, params CustomActionSpec[] more) =>
+            BuildOk(With([spec, .. more])).Diagnostics.Any(d => d.Code == CustomActionCodes.UserValueInMaintenance && d.Severity == Severity.Warning);
+
+        Assert.True(Warns(Exe("A") with { Data = "S=[SERVER]" }), "no 'when': runs in a repair too");
+        Assert.True(Warns(Exe("A") with { Target = "/s [SERVER]", When = [ScriptPhase.Uninstall] }), "exe arguments count as well");
+        Assert.True(Warns(Exe("A") with { Data = "[Url]" }, new CustomActionSpec("SetUrl", CustomActionKind.SetProperty, "Url", "https://[HOST]/", CustomActionExecution.Immediate)), "a private property filled from a public one");
+        Assert.False(Warns(Exe("A") with { Data = "V=[ProductVersion]" }), "a private property cannot be given on the command line");
+        Assert.False(Warns(Exe("A") with { Data = "S=[SERVER]", When = [ScriptPhase.Install] }), "first install only");
+        Assert.False(Warns(Exe("A") with { Data = "S=[SERVER]", Condition = "NOT Installed" }), "first install only, by condition");
+        Assert.True(Warns(Exe("A") with { Data = "S=[SERVER]", Condition = "NOT Installed OR REINSTALL" }), "the condition includes a repair");
+        Assert.False(Warns(Exe("A") with { Data = "S=[SERVER]", Impersonate = true }), "runs as the user");
     }
 
     /// <summary>Names of the planner constants used by the tests.</summary>

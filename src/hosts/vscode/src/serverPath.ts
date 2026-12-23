@@ -18,7 +18,7 @@ export interface ResolveEnv {
   pathVar: string;
   /** `win32` or another platform name. */
   platform: string;
-  /** Folders to search upward from for the repository build output (workspace folders, extension folder). */
+  /** Folders to search upward from for the repository build output (see repoSearchRoots). */
   searchRoots: string[];
   /** True when the file exists. */
   exists(file: string): boolean;
@@ -26,6 +26,17 @@ export interface ResolveEnv {
 
 /** Relative path of the Debug build output of the CLI inside the repository. */
 export const repoDllRelative = path.join("src", "Installo.Cli", "bin", "Debug", "net10.0-windows", "installo.dll");
+
+/**
+ * Set to `1` by developers of Installo to also run a repository build found above the workspace folders. An environment variable and not a
+ * setting: a workspace can bring its own settings, and a dll planted in a workspace must never be run because that workspace says so.
+ */
+export const developerVariable = "INSTALLO_DEV_SERVER";
+
+/** Where a repository build may be looked for: above the extension itself (F5, tests), and above the workspace only for an opted in developer. */
+export function repoSearchRoots(extensionPath: string, workspaceFolders: string[], developer: string | undefined): string[] {
+  return developer === "1" ? [...workspaceFolders, extensionPath] : [extensionPath];
+}
 
 /** Builds the command for a setting value or a found file: `.dll` files run through dotnet. */
 function commandFor(file: string, source: ServerCommand["source"]): ServerCommand {
@@ -72,7 +83,7 @@ export function findRepoDll(roots: string[], exists: (file: string) => boolean):
 
 /**
  * Finds the server: the `installo.serverPath` setting, else `installo` on PATH,
- * else the repository Debug build run through `dotnet`. Returns undefined when nothing is found.
+ * else a repository Debug build above the search roots, run through `dotnet`. Returns undefined when nothing is found.
  * A setting that points to a missing file is reported by returning undefined too (no silent fallback).
  */
 export function resolveServer(env: ResolveEnv): ServerCommand | undefined {

@@ -48,8 +48,9 @@ inputs:
     default: ''
   native-dir:
     description: >
-      Folder with the native DLLs (subfolders x86, x64, arm64). Use it when you restored them yourself.
-      When empty, the installo-native zip of a release of native-repo is downloaded instead.
+      Folder with the native binaries (subfolders x86, x64, arm64). It overrides the ones inside the tool.
+      When empty, the binaries packed into the installed tool are used. Only a tool version without them
+      gets the installo-native zip of a release of native-repo.
     required: false
     default: ''
   native-repo:
@@ -57,7 +58,9 @@ inputs:
     required: false
     default: 'shirel11/installo'
   native-tag:
-    description: Release tag to download the native DLLs from. Empty means the latest release.
+    description: >
+      Release tag to download the native binaries from, for a tool version that does not carry them.
+      Empty means the release of the installed tool version. Ignored when the tool carries them.
     required: false
     default: ''
   dotnet-version:
@@ -118,17 +121,26 @@ runs:
         if ($env:NATIVE_DIR) {
           $dir = (Resolve-Path -LiteralPath $env:NATIVE_DIR).Path
         } else {
+          # The binaries inside the tool match its version, so they win: nothing is downloaded or overridden.
+          $store = Join-Path $HOME '.dotnet/tools/.store/installo.cli'
+          if (Get-ChildItem $store -Recurse -File -Filter Installo.CustomActions.dll | Where-Object { $_.FullName -match '[\\/]native[\\/]' }) {
+            if ($env:NATIVE_TAG) { Write-Host "::warning::native-tag is ignored: the installed tool carries its own native binaries." }
+            Write-Host 'Using the native binaries packed into the tool.'
+            exit 0
+          }
+          $version = (Get-ChildItem $store -Directory | Select-Object -First 1).Name
+          $tag = if ($env:NATIVE_TAG) { $env:NATIVE_TAG } else { "v$version" }
+          if ($tag -ne "v$version") { Write-Host "::warning::Native binaries of $tag are used with tool version $version." }
           $dir = Join-Path $env:RUNNER_TEMP 'installo-native'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $dl = @('release', 'download')
-          if ($env:NATIVE_TAG) { $dl += $env:NATIVE_TAG }
-          $dl += @('--repo', $env:NATIVE_REPO, '--pattern', 'installo-native-*.zip', '--dir', $dir, '--clobber')
+          $dl = @('release', 'download', $tag, '--repo', $env:NATIVE_REPO, '--pattern', 'installo-native-*.zip', '--dir', $dir, '--clobber')
           gh @dl
           if ($LASTEXITCODE -ne 0) { throw "Could not download the native DLLs from $env:NATIVE_REPO." }
           Get-ChildItem $dir -Filter 'installo-native-*.zip' | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath $dir -Force }
         }
         "INSTALLO_NATIVE_CA_DIR=$dir" >> $env:GITHUB_ENV
         "INSTALLO_EMBEDDED_UI_DIR=$dir" >> $env:GITHUB_ENV
+        "INSTALLO_BOOTSTRAPPER_DIR=$dir" >> $env:GITHUB_ENV
 
     - name: Build MSI
       id: build

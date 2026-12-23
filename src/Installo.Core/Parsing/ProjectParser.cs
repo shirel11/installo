@@ -15,7 +15,19 @@ public static partial class ProjectParser
     public const string FromAssembly = "from-assembly";
 
     /// <summary>Reads and parses a file.</summary>
-    public static ParseResult ParseFile(string path, ParseOptions? options = null) => Parse(File.ReadAllText(path), path, options);
+    public static ParseResult ParseFile(string path, ParseOptions? options = null)
+    {
+        using var reader = new StreamReader(path);
+        var length = reader.BaseStream.Length;
+        if (length > YamlLimits.MaxFileBytes)
+        {
+            return new ParseResult(null, [new Diagnostic(ParseCodes.FileTooLarge, Severity.Error,
+                $"The file is {length} bytes; a project file may be at most {YamlLimits.MaxFileBytes} bytes (5 MB).",
+                new SourceLocation(path, 1, 1))]);
+        }
+
+        return Parse(reader.ReadToEnd(), path, options);
+    }
 
     /// <summary>
     /// Parses YAML text. <paramref name="filePath"/> is used for diagnostics and to resolve relative paths.
@@ -30,6 +42,13 @@ public static partial class ProjectParser
         var stream = new YamlStream();
         try
         {
+            // Checked first and without recursion: the loader and the walkers below recurse per nesting level.
+            if (YamlLimits.Check(yamlText) is { } tooComplex)
+            {
+                ctx.Add(ParseCodes.TooComplex, Severity.Error, tooComplex.Message, tooComplex.Mark);
+                return new ParseResult(null, ctx.Diagnostics);
+            }
+
             stream.Load(new StringReader(yamlText));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

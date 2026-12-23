@@ -3,7 +3,7 @@ import { act, cleanup, configure, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { YamlDoc } from "../../src/doc/yamlDoc";
-import { axeViolations } from "./helpers";
+import { axeViolations, findSurface } from "./helpers";
 import { PROJECT, renderWithStub } from "./rpcStub";
 import { renderStudio } from "./helpers";
 
@@ -119,7 +119,7 @@ describe("Install steps page", () => {
     const h = await renderWithStub(PROJECT("files: [a/]\n"));
     await open(h);
     await userEvent.click(within(lane("Before the files are copied")).getByRole("button", { name: "Add a step" }));
-    const gallery = await screen.findByRole("dialog", { name: "What should the step do?", hidden: true });
+    const gallery = await findSurface("What should the step do?");
     await within(gallery).findByRole("button", { name: /^Copy files and folders/, hidden: true });
     for (const kind of ["Copy files and folders", "Create a folder", "Delete files", "Write a text file", "Run a program or script", "Close a running program"]) {
       expect(within(gallery).getByRole("button", { name: new RegExp(`^${kind}`), hidden: true })).toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("Install steps page", () => {
     expect(within(lane("Before the files are copied")).queryByText(/closing the running program/)).not.toBeInTheDocument();
 
     await userEvent.click(within(lane("On uninstall")).getByRole("button", { name: "Add a step" }));
-    await userEvent.click(within(await screen.findByRole("dialog", { name: "What should the step do?", hidden: true })).getByRole("button", { name: /^Close a running program/, hidden: true }));
+    await userEvent.click(within(await findSurface("What should the step do?")).getByRole("button", { name: /^Close a running program/, hidden: true }));
     await waitFor(() => expect(js(h).steps[1]).toEqual({ id: "close-app", on: "uninstall", closeApp: "" }), { timeout: T });
   });
 
@@ -243,7 +243,7 @@ steps:
     const h = await renderWithStub(PROJECT(PAGES));
     await open(h);
     await userEvent.click(within(lane("Before setup starts")).getByRole("button", { name: "Add a check" }));
-    const gallery = await screen.findByRole("dialog", { name: "What should the check make sure?", hidden: true });
+    const gallery = await findSurface("What should the check make sure?");
     expect(within(gallery).getAllByRole("button", { hidden: true })).toHaveLength(13);
     await userEvent.click(within(gallery).getByRole("button", { name: /^Enough free space/, hidden: true }));
     await waitFor(() => expect(js(h).checks).toEqual([{ value: "[INSTALLDIR]", freeSpaceMb: 1000, message: "There is not enough free disk space." }]), { timeout: T });
@@ -380,7 +380,7 @@ describe("The Checks section of a field in the designer", () => {
     const section = within(props).getByRole("group", { name: "Checks" });
     expect(within(section).getByText(/Nothing is checked yet/)).toBeInTheDocument();
     await userEvent.click(within(section).getByRole("button", { name: "Add a check" }));
-    const gallery = await screen.findByRole("dialog", { name: "What should the check make sure?", hidden: true });
+    const gallery = await findSurface("What should the check make sure?");
     expect(within(gallery).getAllByRole("button", { hidden: true })[0]).toHaveTextContent("Folder exists");
     await userEvent.click(within(gallery).getByRole("button", { name: /^Folder contains/, hidden: true }));
     await waitFor(() => expect(js(h).pages[0].blocks[0].field.checks).toEqual([{ contains: [], message: "This folder does not hold what setup needs." }]), { timeout: T });
@@ -414,7 +414,7 @@ describe("axe: the Install steps page", () => {
     }
     expect(await axeViolations()).toEqual([]);
     await userEvent.click(within(lane("After the files are copied")).getByRole("button", { name: "Add a step" }));
-    await screen.findByRole("dialog", { name: "What should the step do?", hidden: true });
+    await findSurface("What should the step do?");
     expect(await axeViolations()).toEqual([]);
   });
 

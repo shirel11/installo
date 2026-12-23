@@ -41,6 +41,8 @@ export const enPublish = {
   "res.validate": "Validate",
   "res.testButton": "Test in Windows Sandbox",
   "res.testRunning": "Testing...",
+  "res.testCancel": "Cancel the test",
+  "res.testCancelled": "The Sandbox test was cancelled. If the Windows Sandbox window is still open, close it.",
   "res.testStarting": "Starting Windows Sandbox...",
   "res.testNote": "Installs, repairs and uninstalls the last built MSI inside Windows Sandbox, a throwaway copy of Windows, then lists what an uninstall left behind. Nothing changes on this computer. Needs Windows Sandbox turned on and an MSI that was built before.",
   "res.needServer": "This needs the Installo server, which this host does not provide.",

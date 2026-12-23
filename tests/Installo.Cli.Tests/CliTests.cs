@@ -62,6 +62,64 @@ public sealed class CliTests : IDisposable
         Assert.Contains("Lint failed", r.Out);
     }
 
+    private string WritePermissionProject(string extra = "")
+    {
+        var path = Path.Combine(_dir, "installo.yaml");
+        File.WriteAllText(path, """
+            schemaVersion: 1
+            product:
+              name: Lint App
+              manufacturer: Acme
+              version: 1.0.0
+              upgradeCode: 6F1C3F0E-5A7B-4B7A-9D43-1B2C3D4E5F60
+            files:
+              - source: publish
+            shortcuts:
+              - name: Lint App
+                target: app.exe
+                location: startMenu
+            permissions:
+              - path: "[INSTALLDIR]data"
+                grant:
+                  Everyone: [full]
+            """.Replace("\r\n", "\n") + "\n" + extra);
+        return path;
+    }
+
+    [Fact]
+    public async Task Lint_reports_security_rules_without_the_payload()
+    {
+        var r = await Run("lint", WritePermissionProject());
+
+        Assert.True(r.Code == 0, r.Out + r.Err);
+        Assert.Contains("INS3032", r.Out);
+        Assert.Contains("INS4183", r.Out);
+    }
+
+    [Fact]
+    public async Task Lint_reports_errors_about_installed_files_when_the_payload_is_there()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "publish"));
+        File.WriteAllText(Path.Combine(_dir, "publish", "other.txt"), "x");
+
+        var r = await Run("lint", WritePermissionProject());
+
+        Assert.Equal(1, r.Code);
+        Assert.Contains("app.exe", r.Out);
+        Assert.Contains("INS3032", r.Out);
+        Assert.DoesNotContain("INS4183", r.Out);
+        Assert.False(Directory.Exists(Path.Combine(_dir, "out")));
+    }
+
+    [Fact]
+    public async Task Lint_reports_project_errors_without_the_payload()
+    {
+        var r = await Run("lint", WritePermissionProject("properties:\n  lower: x\n"));
+
+        Assert.Equal(1, r.Code);
+        Assert.Contains("lower", r.Out);
+    }
+
     [Fact]
     public async Task Json_format_is_valid_json_array()
     {

@@ -12,6 +12,17 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <!--
+    The SDK refuses to pack a tool that targets net10.0-windows (NETSDK1146), and Installo.Core needs that target.
+    Publishing is already done when this check runs, so hide the platform from the check and the package layout only.
+  -->
+  <Target Name="AllowWindowsTool" BeforeTargets="_PackToolValidation">
+    <PropertyGroup>
+      <TargetPlatformIdentifier></TargetPlatformIdentifier>
+      <TargetPlatformMoniker></TargetPlatformMoniker>
+    </PropertyGroup>
+  </Target>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Installo.Cli.Tests" />
   </ItemGroup>
@@ -21,6 +32,22 @@
     <ProjectReference Include="..\Installo.Server\Installo.Server.csproj" />
     <ProjectReference Include="..\Installo.Updater\Installo.Updater.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <!--
+    Native binaries for the packed tool, in the native\<platform> layout the locators search under the app folder.
+    Publish (and so pack) only: a plain build keeps using src\Native\*\bin. Files that were not built are left out.
+  -->
+  <Target Name="IncludeNativeAssets" BeforeTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <NativePlatform Include="x86;x64;arm64" />
+      <NativeAsset Include="..\Native\CustomActions\bin\%(NativePlatform.Identity)\Installo.CustomActions.dll" PublishAs="native\%(NativePlatform.Identity)\Installo.CustomActions.dll" />
+      <NativeAsset Include="..\Native\EmbeddedUi\bin\%(NativePlatform.Identity)\Release\InstalloEmbeddedUi.dll" PublishAs="native\%(NativePlatform.Identity)\InstalloEmbeddedUi.dll" />
+      <NativeAsset Include="..\Native\EmbeddedUi\bin\%(NativePlatform.Identity)\Preview\InstalloEmbeddedUi.dll" PublishAs="native\%(NativePlatform.Identity)\Preview\InstalloEmbeddedUi.dll" />
+      <NativeAsset Include="..\Native\Bootstrapper\bin\%(NativePlatform.Identity)\Release\InstalloSetup.exe" PublishAs="native\%(NativePlatform.Identity)\InstalloSetup.exe" />
+      <BuiltNativeAsset Include="@(NativeAsset)" Condition="Exists('%(FullPath)')" />
+      <ResolvedFileToPublish Include="@(BuiltNativeAsset->'%(FullPath)')" RelativePath="%(BuiltNativeAsset.PublishAs)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <!--
     The updater that products with updates get is published next to the tool, into the updater folder (found by
@@ -37,6 +64,17 @@
       <UpdaterFiles Include="..\Installo.Updater\bin\$(Configuration)\$(TargetFramework)\**\*" Exclude="..\Installo.Updater\bin\$(Configuration)\$(TargetFramework)\**\*.pdb" />
     </ItemGroup>
     <Copy Condition="'$(UpdaterSelfContained)' == 'false'" SourceFiles="@(UpdaterFiles)" DestinationFiles="@(UpdaterFiles->'$(OutDir)updater\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!--
+    The updater folder is written to the output folder by PublishUpdater below, which publish and pack do not look at.
+    Add it to the published files, so that the packed tool can build products with updates.
+  -->
+  <Target Name="IncludeUpdater" BeforeTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <UpdaterPackageFile Include="$(OutDir)updater\**\*" />
+      <ResolvedFileToPublish Include="@(UpdaterPackageFile->'%(FullPath)')" RelativePath="updater\%(UpdaterPackageFile.RecursiveDir)%(UpdaterPackageFile.Filename)%(UpdaterPackageFile.Extension)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
   </Target>
 
 </Project>

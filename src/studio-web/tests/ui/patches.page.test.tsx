@@ -113,7 +113,7 @@ describe("Transforms section", () => {
           files: { disable: ["f"] },
         },
       ],
-      module: { id: "M", guid: "2C7B9E14-6A3D-4F58-9B21-D4E6F8A0C135", version: "1.0.0", manufacturer: "B", description: "d", language: 0, dependencies: [{ id: "D", language: 0, minVersion: "1", maxVersion: "2" }], exclusions: [{ id: "E", language: 0, minVersion: "1", maxVersion: "2" }] },
+      module: { id: "M", guid: "2C7B9E14-6A3D-4F58-9B21-D4E6F8A0C135", version: "1.0.0", manufacturer: "B", description: "d", language: 0, dependencies: [{ id: "D", language: 0, version: "1" }], exclusions: [{ id: "E", language: 0, minVersion: "1", maxVersion: "2" }] },
     };
     const h = await renderWithStub(PROJECT(`files: [a/]\n${stringify(doc)}`));
     await open(h, "patches", true);
@@ -128,7 +128,8 @@ describe("Transforms section", () => {
       // A value to remove has no value: the name decides.
       ...["root", "key", "name"].map((k) => `transforms.0.registry.remove.0.${k}`),
       ...props(root.properties.module).filter((k) => k !== "dependencies" && k !== "exclusions").map((k) => `module.${k}`),
-      ...["dependencies", "exclusions"].flatMap((r) => ["id", "language", "minVersion", "maxVersion"].map((k) => `module.${r}.0.${k}`)),
+      ...["id", "language", "version"].map((k) => `module.dependencies.0.${k}`),
+      ...["id", "language", "minVersion", "maxVersion"].map((k) => `module.exclusions.0.${k}`),
     ];
     expect(expected.filter((p) => !has(all, p))).toEqual([]);
     expect(screen.getAllByText(/cannot have this section/).length).toBeGreaterThan(0);

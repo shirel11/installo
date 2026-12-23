@@ -6,8 +6,20 @@ All notable changes to Installo are documented here. The format follows [Keep a 
 
 First public development state of Installo. Pre-1.0: the YAML format (`schemaVersion: 1`), the CLI and the diagnostic codes are in place but can still change.
 
+### Security
+
+- **Steps cannot be redirected.** Files and folders are opened relative to their verified parent folder and written or deleted through that handle, also in a rollback and an uninstall, so a junction that appears between the check and the change is not followed. A file with more than one hard link is not overwritten.
+- **Steps run as the right user.** `asUser` and the source of `copy` use the session the setup was started in (before: the console session, the wrong user over Remote Desktop) and never fall back to LocalSystem when Windows refuses. `asUser` now fails when nobody is signed in to that session, for example in a deployment by the system account.
+- **Secrets of steps are not saved.** A hidden property used in a step is no longer written to the registry; `INS4175` warns when a repair or uninstall would need it. Such a step fails in a repair and is skipped in an uninstall or rollback, never run with a blank; a `writeFile` that would replace the file in a repair is a build error (`INS4176`).
+- **Arguments of steps keep their place.** They are split before the values are filled in: a value with a space is one argument, and an empty value is an empty argument (before: it disappeared).
+- **System folders are recognized by where a path leads**, so a step cannot reach `C:\Program Files` as `C:\PROGRA~1` or with stream syntax.
+- **Steps that run an installed file as LocalSystem** check the install folder before the old version is removed and before anything is copied. Properties such as `REMOVE` and `REINSTALL` have the value of the current run.
+- **Drivers that were there before the product stay** when it is removed or rolled back, and so does another vendor's driver that got the published name of ours.
+- **Config edits and installed SQL scripts** are refused when the folder is owned by an account other than SYSTEM, Administrators and TrustedInstaller.
+
 ### Added
 
+- **Robustness.** `installo lint` runs the build's checks (including the permission security rules) without writing an MSI (new info `INS4183` when the files are not published yet). A build can be cancelled during harvesting, hashing and cabinet compression and leaves no output. Payload files are read fewer times. The Upgrade Guard gives minor upgrade advice for INS4010, always as an error there.
 - **Custom actions.** A `customActions:` section for your own code: a function of a native DLL, a program stored in the package, a C# method, or a property or directory setter. Immediate, deferred, rollback and commit execution, placement before or after any action, `when` phases, conditions and `data` (CustomActionData). C# actions (.NET 8 or later, the `Installo.ManagedActions` API) run in a separate `dotnet` process that talks to the installer over a private named pipe, and a bundle adds the matching .NET runtime. New diagnostics `INS1360` to `INS1371`, `INS3360` to `INS3367`, `INS4360`, `INS4361`, `INS4363` and `INS4364`. See [custom actions](docs/custom-actions.md) and `samples/custom-actions`.
 - **Bundle chains.** `bundle.chain` installs your own MSIs, patches and installers in order from `setup.exe`, with detection, per package arguments and conditions, one Apps & Features entry, `/uninstall` and `/repair`, upgrades that remove what left the chain, and rollback of what this run installed. New diagnostics `INS1270`, `INS1271` and `INS3270` to `INS3275`. See [bundles](docs/bundles.md) and `samples/bundle-chain`.
 - **Merge module output, YAML patches and transforms.** A YAML with `module:` builds a `.msm`, `mergeModules[].configuration` sets configurable modules, `transforms:` writes `.mst` files and `patch:` builds one `.msp` from several baselines (`installo transform` and `installo patch` read the YAML). See [merge modules](docs/merge-modules.md) and [for IT admins](docs/it-admins.md).
@@ -32,6 +44,8 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - **Deterministic output.** Identifiers and table contents are the same for the same input.
 - **Documentation.** A documentation index, a user guide and getting started guide (also in Hebrew), a concepts page, an updated architecture page and contributing guide.
 - **Repository setup.** Dependabot, CodeQL, issue and pull request templates, CODEOWNERS and an `.editorconfig`.
+- **Release files.** A release carries the `Installo.Cli`, `Installo.Build`, `Installo.Sdk`, `Installo.Updates` and `Installo.ManagedActions` packages, Installo Studio (zip, and an MSI and `setup.exe` built by Installo), the VS Code and Visual Studio extensions, an SBOM and build provenance attestations.
+- **Packaging fixes.** The packed tool carries the `updater` folder, so it can build products with updates. The `installo-build` action and the Azure DevOps task use the native binaries inside the tool instead of overriding them with a download.
 - **CI fixes.** The Release build, the updater built as AnyCPU so ARM64 test hosts can load it, and the `expect` test using `cmd.exe`.
 - **Authoring.** MSI packages from `installo.yaml` with a JSON Schema (`schema/installo.schema.json`): product identity, files and globs, features, shortcuts, registry values, environment variables, services, properties, upgrade settings.
 - **Direct MSI writing.** Tables through `msi.dll` and cabinets through `cabinet.dll`, without WiX. Deterministic GUIDs (UUIDv5) and identifiers, correct components and key paths, always-on major upgrade.
@@ -64,8 +78,17 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - **Project files.** Apache-2.0 license and NOTICE, contributing guide, security policy, Contributor Covenant 2.1 code of conduct, issue and pull request templates.
 - **CI and release.** GitHub Actions workflows for build and test, and for tagged releases (dotnet tool, native DLLs, SBOM, guarded NuGet publish), plus a reusable `installo-build` action. Third-party actions are pinned to commit SHAs.
 
+### Security
+
+- **Scripts and .NET custom actions no longer take values from a repair command line.** A standard user may be able to start a repair and pass properties; a script or deferred `dotnet` action that runs as LocalSystem now uses the values saved at first install, and a value cannot add an argument, a command or a `data` key. Scripts that run as LocalSystem now need the native custom action DLL. The build warns about `dll` and `exe` actions that still get such a value (`INS4172`) and about braces (`INS4173`) and run properties that stay at the value of the first install (`INS4174`). A value or folder that a script of any phase could not use stops the first install before anything is copied, and never blocks an uninstall. See [scripts](docs/scripts.md#security) and [custom actions](docs/custom-actions.md#values-from-the-user).
+- **Setup does not run a program as LocalSystem that ordinary users can change** (`scripts` and `run` steps). The build warns about the known cases (`INS3038`).
+- **Security hardening of elevated runs and updates.** A per user bundle that needs administrator rights no longer runs the older version's cached `setup.exe` elevated; the unelevated copy runs it. Its cache and Apps & Features entry are written and removed without administrator rights, and never through a link. `setup.exe` and the updater keep the verified package locked until `msiexec` ends, not only until it starts. Check scripts and .NET custom actions of an elevated installer run from a folder only administrators can write. A hung .NET custom action is stopped after 60 minutes without a session call, and no C++ exception leaves the native custom action DLL. See [security](docs/security.md).
+- **Old update feeds cannot be replayed, and updates keep their publisher.** `installo feed` writes a `sequence` and an `expires` time (one year); the updater refuses expired feeds and feeds older than one it has seen. Products built with this version also refuse feeds without these fields; products built earlier still accept them. With a `signing` section the new MSI must have the publisher of the installed one, and nothing is installed when that publisher cannot be read. **Publish your feed again at least once a year.** See [updates](docs/updates.md#old-feeds-sequence-and-expires).
+
 ### Fixed
 
+- A package with `steps` and no other native feature now removes its saved values and rollback journal.
+- A repair of a product whose install folder was never saved no longer uses an empty `INSTALLDIR`.
 - Folder checks and steps refuse drive-relative paths such as `C:` and `C:folder`, which pointed at the current folder of the drive.
 - Merging a merge module that carries its own `_Validation` table no longer fails with error 2204.
 

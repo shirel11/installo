@@ -81,6 +81,12 @@ public static class BuildCodes
     public const string NativeTargetUserWritable = "INS3038";
     /// <summary>Warning: a raw SDDL grants write, delete or change-permission rights to an account that is not SYSTEM, Administrators or a service.</summary>
     public const string PermissionRawSddlNonAdmin = "INS3039";
+    /// <summary>Warning: a junction or symbolic link inside a source folder was not followed.</summary>
+    public const string LinkSkipped = "INS3184";
+    /// <summary>Warning: a file set source resolves outside the project folder.</summary>
+    public const string SourceOutsideProject = "INS3185";
+    /// <summary>The payload has too many files or bytes for one cabinet.</summary>
+    public const string CabinetLimit = "INS3186";
     /// <summary>Unexpected internal failure while building.</summary>
     public const string InternalError = "INS3099";
 }

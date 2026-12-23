@@ -311,6 +311,12 @@ export function registerCommands(context: vscode.ExtensionContext, hub: ServerHu
     await hub.restart();
     void vscode.window.showInformationMessage(hub.running ? "Installo: language server restarted." : "Installo: the language server is not running.");
   });
+  // Ctrl+S in the Studio editor: a plain save would miss the last keystrokes, which the page writes after a short pause.
+  reg("installo.save", async () => {
+    await studio.flushActive();
+    await vscode.commands.executeCommand("workbench.action.files.save");
+  });
+
   reg("installo.showOutput", () => hub.output.show());
 
   reg("installo.openStudio", async (arg?: unknown) => {

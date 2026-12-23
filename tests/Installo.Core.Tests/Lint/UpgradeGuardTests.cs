@@ -51,6 +51,33 @@ public sealed class UpgradeGuardTests : BuildTestBase
     }
 
     [Fact]
+    public void MovedSourceFolder_SameInstalledPaths_KeepsComponentGuids()
+    {
+        var prev = BuildOk(NewProject(p => WithVersion(p, V1)), "prev.msi").OutputPath!;
+        Directory.Move(Path.Combine(Project, "app"), Path.Combine(Project, "publish"));
+        var cur = BuildOk(NewProject(p => WithVersion(p, V2) with { Files = [p.Files[0] with { Source = "publish" }] }), "cur.msi").OutputPath!;
+
+        Assert.Empty(UpgradeGuard.Compare(prev, cur));
+    }
+
+    [Fact]
+    public void MinorUpgrade_SamePathNewComponentGuid_GivesMinorUpgradeAdvice()
+    {
+        var prev = BuildOk(NewProject(), "prev.msi").OutputPath!;
+        var cur = Edit(prev, "cur.msi", db => db.Execute("UPDATE `Component` SET `ComponentId` = ?", "{11111111-2222-3333-4444-555555555555}"));
+
+        var found = UpgradeGuard.Compare(prev, cur, minorUpgrade: true).Where(d => d.Code == UpgradeCodes.FileComponentGuidChanged).ToList();
+
+        Assert.NotEmpty(found);
+        Assert.All(found, d =>
+        {
+            Assert.Equal(Severity.Error, d.Severity);
+            Assert.Contains("patch", d.Message);
+            Assert.DoesNotContain("RemoveExistingProducts", d.Message);
+        });
+    }
+
+    [Fact]
     public void UpgradeCodeChanged_IsError()
     {
         var (prev, cur) = Pair(p => p with { Product = p.Product with { UpgradeCode = Guid.NewGuid() } });

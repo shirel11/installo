@@ -41,6 +41,8 @@ namespace Installo.VisualStudio
             Add(mcs, PackageIds.RestartServer, RestartServerAsync);
             Add(mcs, PackageIds.BuildContext, BuildAsync, onlyInInstalloContext: true);
             Add(mcs, PackageIds.OpenStudioContext, OpenStudioAsync, onlyInInstalloContext: true);
+            Add(mcs, PackageIds.CreateInstaller, () => StartFromSolutionAsync(openExisting: false));
+            Add(mcs, PackageIds.OpenStudioFromSolution, () => StartFromSolutionAsync(openExisting: true));
         }
 
         private static void Add(OleMenuCommandService mcs, int id, Func<Task> run, bool needsProject = false, bool onlyInInstalloContext = false)
@@ -316,7 +318,87 @@ namespace Installo.VisualStudio
             }
 
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            OpenInStudio(path);
+        }
+
+        /// <summary>
+        /// Right click on the solution or a project: finds the installo yaml next to it, or creates an empty <c>installo.yaml</c>
+        /// (added to Solution Items), and opens it in Studio. A new or empty file opens the onboarding wizard on the solution or
+        /// project, which fills in the product, files, shortcuts and screens from it.
+        /// </summary>
+        /// <param name="openExisting">True for "Open in Studio" (an existing project opens without asking).</param>
+        private static async Task StartFromSolutionAsync(bool openExisting)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            var source = ProjectLocator.SolutionOrProjectFile();
+            if (source == null)
+            {
+                await InstalloLog.ShowMessageAsync("Open a solution first (and save it), then right click it in Solution Explorer.");
+                return;
+            }
+
+            var folder = Path.GetDirectoryName(source)!;
+            var yaml = ProjectLocator.FindInFolder(folder) ?? Path.Combine(folder, "installo.yaml");
+            var exists = File.Exists(yaml);
+            var empty = !exists || File.ReadAllText(yaml).Trim().Length == 0;
+            if (!empty && !openExisting && !await InstalloLog.AskAsync("This solution already has an installer project:\n" + yaml + "\n\nOpen it in Installo Studio?"))
+            {
+                return;
+            }
+
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            if (!exists)
+            {
+                File.WriteAllText(yaml, string.Empty, new UTF8Encoding(false));
+                InstalloLog.Write("Created " + yaml);
+                if (source.EndsWith(".sln", StringComparison.OrdinalIgnoreCase) || source.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddToSolutionItems(yaml);
+                }
+            }
+
+            if (empty)
+            {
+                var relative = Uri.UnescapeDataString(new Uri(yaml).MakeRelativeUri(new Uri(source)).ToString());
+                StudioSession.RequestStart(new Uri(yaml).AbsoluteUri, relative);
+            }
+
+            OpenInStudio(yaml);
+        }
+
+        /// <summary>
+        /// Opens a file in Studio. The text editor opens it first, so the file is loaded into the document data
+        /// that Studio then shares (one buffer, one undo history, one save).
+        /// </summary>
+        private static void OpenInStudio(string path)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            VsShellUtilities.OpenDocument(_package, path);
             VsShellUtilities.OpenDocumentWithSpecificEditor(_package, path, PackageGuids.EditorFactoryGuid, VSConstants.LOGVIEWID_Designer);
+        }
+
+        /// <summary>Adds a file to the "Solution Items" solution folder (created when missing). Failures are only logged.</summary>
+        private static void AddToSolutionItems(string path)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                var solution = (EnvDTE80.Solution2)((EnvDTE.DTE)Package.GetGlobalService(typeof(EnvDTE.DTE))).Solution;
+                EnvDTE.Project? folder = null;
+                foreach (EnvDTE.Project p in solution.Projects)
+                {
+                    if (p.Kind == EnvDTE80.ProjectKinds.vsProjectKindSolutionFolder && p.Name == "Solution Items")
+                    {
+                        folder = p;
+                    }
+                }
+
+                (folder ?? solution.AddSolutionFolder("Solution Items")).ProjectItems.AddFromFile(path);
+            }
+            catch (Exception ex)
+            {
+                InstalloLog.Write("Could not add " + path + " to Solution Items: " + ex.Message);
+            }
         }
 
         private static async Task NewItemAsync()

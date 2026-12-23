@@ -6,7 +6,7 @@ import { Screen, Section } from "../../components/layout";
 import { DiagnosticFiles, DiagnosticText } from "../../components/DiagnosticText";
 import { ProblemActions, WhyText } from "../../shell/ProblemExtras";
 import { canBuild, runValidate } from "../../state/buildRunner";
-import { runSandboxTest } from "../../state/sandboxRunner";
+import { cancelSandboxTest, runSandboxTest } from "../../state/sandboxRunner";
 import type { ServerDiagnostic } from "../../state/buildTypes";
 import { useStore, useStudio, useT } from "../../state/context";
 import { buildProblemsStale, type Problem, type Severity } from "../../state/problems";
@@ -143,6 +143,11 @@ function SandboxTest() {
       <div className={styles.buttons}>
         {server ? validate : <Tooltip content={t("res.needServer")} relationship="description">{validate}</Tooltip>}
         {server ? button : <Tooltip content={t("res.needServer")} relationship="description">{button}</Tooltip>}
+        {state.status === "running" && (
+          <Button disabledFocusable={state.cancelling} onClick={() => cancelSandboxTest(store)}>
+            {state.cancelling ? t("build.cancelling") : t("res.testCancel")}
+          </Button>
+        )}
       </div>
       <p className={sh.muted}>{t("res.testNote")}</p>
       <div role="status" aria-live="polite" className={sh.result}>

@@ -158,6 +158,19 @@ public sealed class CabinetBuilderTests : IDisposable
     }
 
     [Fact]
+    public void Build_CancelledDuringCompression_ThrowsAndLeavesNoFile()
+    {
+        var builder = new CabinetBuilder();
+        builder.Add(Write("huge.bin", Random(64 * 1024 * 1024, 3)), "huge.bin");
+        string cab = Path.Combine(_root, "cancel.cab");
+        using var cancel = new CancellationTokenSource();
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(100)); // LZX needs seconds for this much data
+
+        Assert.ThrowsAny<OperationCanceledException>(() => builder.Build(cab, CabCompression.Lzx21, cancel.Token));
+        Assert.False(File.Exists(cab));
+    }
+
+    [Fact]
     public void Build_OverwritesExistingCabinet()
     {
         // Two files: expand.exe treats a single-file cabinet specially (names the output after the cab).

@@ -127,12 +127,15 @@ namespace Installo.VisualStudio
             }
         }
 
-        /// <summary>Finds the server command (option, PATH, repository build).</summary>
+        /// <summary>Finds the server command (option, PATH, known install folders, and for an opted in developer the repository build).</summary>
         public static async Task<ServerCommand?> ResolveAsync()
         {
             var setting = await ServerSettings.GetServerPathAsync().ConfigureAwait(false);
             var roots = await ServerSettings.GetSearchRootsAsync().ConfigureAwait(false);
-            return ServerResolver.ForDisk().Resolve(setting, Environment.GetEnvironmentVariable("PATH"), roots);
+            var known = ServerResolver.KnownInstallPaths(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+            return ServerResolver.ForDisk().Resolve(setting, Environment.GetEnvironmentVariable("PATH"), ServerResolver.RepoSearchRoots(roots, Environment.GetEnvironmentVariable(ServerResolver.DeveloperVariable)), known);
         }
 
         /// <summary>Tells the user (once per attempt) that the server was not found.</summary>
@@ -143,7 +146,21 @@ namespace Installo.VisualStudio
                 ? "Could not find the installo tool on PATH."
                 : "The file in the Installo > Server path option does not exist: " + setting;
             InstalloLog.Write(why + " Diagnostics, hover, completion and the Installo commands are off until it is installed (https://github.com/shirel11/installo/blob/main/docs/getting-started.md).");
-            await InstalloLog.ShowMessageAsync("Installo: " + why + "\n\nSet Tools > Options > Installo > General > Server path, or install the installo tool.").ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(setting))
+            {
+                await InstalloLog.ShowMessageAsync("Installo: " + why + "\n\nFix or clear Tools > Options > Installo > General > Server path.").ConfigureAwait(false);
+                return;
+            }
+
+            InstalloLog.Write("Install it with: " + ServerResolver.InstallCommand);
+            var copy = await InstalloLog.AskAsync(
+                "Installo: " + why + "\n\nInstall it from a terminal with:\n    " + ServerResolver.InstallCommand +
+                "\nthen run Extensions > Installo > Restart language server. Installo Studio also brings its own copy.\n\nCopy the command to the clipboard?").ConfigureAwait(false);
+            if (copy)
+            {
+                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+                System.Windows.Clipboard.SetText(ServerResolver.InstallCommand);
+            }
         }
 
         /// <summary>
@@ -189,7 +206,7 @@ namespace Installo.VisualStudio
             }
             catch (RemoteInvocationException ex)
             {
-                throw new RpcException(ex.ErrorCode, ex.Message);
+                throw new RpcException(ex.ErrorCode, ex.Message, ex.ErrorData as JToken);
             }
             catch (ConnectionLostException ex)
             {

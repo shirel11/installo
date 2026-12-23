@@ -8,8 +8,8 @@ namespace Installo.Core.Build;
 /// Each driver becomes a row of the native <c>InstalloDriver</c> table (see <c>src/Native/CustomActions/driver.cpp</c>): an immediate scheduler, a
 /// rollback action and a deferred action that runs as LocalSystem after InstallServices. The deferred action adds the package with
 /// DiInstallDriver (or only stages it with SetupCopyOEMInf), requests a restart when Windows needs one, and remembers the published name
-/// (<c>oem12.inf</c>) in <c>HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}</c>, one value per inf. Uninstall removes that package with
-/// DiUninstallDriver; a major upgrade keeps it and the new version removes the old package when its name changed.
+/// (<c>oem12.inf</c>) in <c>HKLM\SOFTWARE\Installo\Drivers\{UpgradeCode}</c>, one value per inf, and whether the package was
+/// there before the product (it then stays). Uninstall removes the package with DiUninstallDriver; a major upgrade keeps it and the new version removes the old package when its name changed.
 /// A driver with a feature gets a dedicated component in that feature; otherwise it follows the component of its .inf file.
 /// </remarks>
 internal sealed partial class PackagePlanner
@@ -42,7 +42,7 @@ internal sealed partial class PackagePlanner
             }
 
             var options = string.Join(',', new[] { spec.Force ? "force" : null, spec.StageOnly ? "stageOnly" : null }.OfType<string>());
-            _nativeTargets.Add((what, file.Source.RelPath, true));
+            _nativeTargets.Add((what, file.Source.RelPath, true, false));
             result.Add(new DriverRowSpec(Claim(_otherIds, "driver_" + spec.Inf), component, $"[#{file.Key}]", spec.Inf.Replace('\\', '/'), options, upgradeCode));
         }
 

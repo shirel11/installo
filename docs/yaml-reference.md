@@ -153,8 +153,7 @@ No other keys are allowed.
 |---|---|---|---|---|---|
 | `id` | string | yes | - | - | Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6. |
 | `language` | integer | no | - | - |  |
-| `minVersion` | string | no | - | - |  |
-| `maxVersion` | string | no | - | - |  |
+| `version` | string | no | - | - | Lowest version of the module that is accepted, for example 1.0. Any version when omitted. |
 
 No other keys are allowed.
 
@@ -230,7 +229,6 @@ No other keys are allowed.
 | `root` | enum | yes | - | `HKLM`, `HKCU`, `HKCR`, `HKU`, `HKMU` |  |
 | `key` | string | yes | - | - |  |
 | `name` | string | no | - | - |  |
-| `value` | string or integer | no | - | - |  |
 
 No other keys are allowed.
 
@@ -1039,7 +1037,7 @@ A script or executable to run at install, uninstall or repair.
 | Key | Type | Required | Default | Allowed values | Description |
 |---|---|---|---|---|---|
 | `run` | string | yes | - | - | Installed file to run, relative to the install folder (it must be one of the installed files): .ps1 (Windows PowerShell with -NoProfile -NonInteractive -ExecutionPolicy Bypass -File), .exe (run directly), .cmd or .bat (cmd.exe /c). |
-| `arguments` | string | no | - | - | Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters. |
+| `arguments` | string | no | - | - | Command line arguments. May use [PROPERTY] references. As LocalSystem a repair or uninstall uses the values of the first install; see docs/scripts.md. With impersonate the whole command line is at most 255 characters. |
 | `when` | [scriptPhase](#scriptphase) or list of [scriptPhase](#scriptphase) | no | `"install"` | see [scriptPhase](#scriptphase); at least 1 item(s); items: see [scriptPhase](#scriptphase) | When it runs: install, upgrade, uninstall or repair, one value or a list. Default: install. upgrade runs only when this install replaces an older version (install also runs then, so use one or the other). Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true. |
 | `ignoreExitCode` | boolean | no | `false` | - | A non-zero exit code does not fail the install (custom action type 64). |
 | `impersonate` | boolean | no | `false` | - | Run as the installing user instead of LocalSystem. |

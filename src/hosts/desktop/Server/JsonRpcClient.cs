@@ -8,11 +8,18 @@ namespace Installo.Studio.Server;
 internal sealed class RpcException : Exception
 {
     /// <summary>Creates the exception.</summary>
-    public RpcException(int code, string message)
-        : base(message) => Code = code;
+    public RpcException(int code, string message, JsonElement? errorData = null)
+        : base(message)
+    {
+        Code = code;
+        ErrorData = errorData;
+    }
 
     /// <summary>The JSON-RPC error code, for example -32601 (unknown method) or -32800 (cancelled).</summary>
     public int Code { get; }
+
+    /// <summary>The <c>error.data</c> of the answer (cloned, safe to keep), or null when the server sent none.</summary>
+    public JsonElement? ErrorData { get; }
 }
 
 /// <summary>A small JSON-RPC 2.0 client over a <see cref="JsonRpcChannel"/>: requests, notifications and a read loop.</summary>
@@ -43,7 +50,9 @@ internal sealed class JsonRpcClient : IDisposable
         _pending[id] = tcs;
         try
         {
-            await _channel.WriteAsync(Envelope(id, method, parameters), ct).ConfigureAwait(false);
+            // Not cancellable: half a message on the stream would break every message after it.
+            ct.ThrowIfCancellationRequested();
+            await _channel.WriteAsync(Envelope(id, method, parameters)).ConfigureAwait(false);
         }
         catch
         {
@@ -136,7 +145,8 @@ internal sealed class JsonRpcClient : IDisposable
             {
                 int code = err.TryGetProperty("code", out JsonElement c) && c.TryGetInt32(out int ci) ? ci : -32603;
                 string message = err.TryGetProperty("message", out JsonElement m) ? m.GetString() ?? string.Empty : string.Empty;
-                tcs.TrySetException(new RpcException(code, message));
+                JsonElement? data = err.TryGetProperty("data", out JsonElement ed) ? ed.Clone() : null;
+                tcs.TrySetException(new RpcException(code, message, data));
             }
             else
             {

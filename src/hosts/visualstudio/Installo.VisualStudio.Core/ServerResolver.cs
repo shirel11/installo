@@ -16,6 +16,9 @@ namespace Installo.VisualStudio.Core
 
         /// <summary>The repository Debug build of the CLI, run through <c>dotnet</c>.</summary>
         Repo,
+
+        /// <summary>A known install folder: the global dotnet tool, or the CLI bundled with Installo Studio.</summary>
+        Installed,
     }
 
     /// <summary>How to start <c>installo serve --stdio</c>.</summary>
@@ -52,13 +55,23 @@ namespace Installo.VisualStudio.Core
     }
 
     /// <summary>
-    /// Finds the server the same way as the VS Code host: the setting, then <c>installo.exe</c> on PATH,
-    /// then the repository Debug build run through <c>dotnet</c>. Everything touching the disk is injected.
+    /// Finds the server: the setting, then <c>installo.exe</c> on PATH, then the known install folders
+    /// (<see cref="KnownInstallPaths"/>), then, only for an opted in developer, the repository Debug build run through <c>dotnet</c>.
+    /// Everything touching the disk is injected.
     /// </summary>
     public sealed class ServerResolver
     {
         /// <summary>Relative path of the Debug build output of the CLI inside the repository.</summary>
         public static readonly string RepoDllRelative = Path.Combine("src", "Installo.Cli", "bin", "Debug", "net10.0-windows", "installo.dll");
+
+        /// <summary>The command that installs the CLI as a global dotnet tool (shown when no server is found).</summary>
+        public const string InstallCommand = "dotnet tool install -g Installo.Cli";
+
+        /// <summary>
+        /// The environment variable that lets developers of Installo run a repository build found above the open solution (set it to <c>1</c>).
+        /// Off by default: any repository can plant such a dll, and opening a solution must not run code from it.
+        /// </summary>
+        public const string DeveloperVariable = "INSTALLO_DEV_SERVER";
 
         private readonly Func<string, bool> _exists;
 
@@ -81,7 +94,8 @@ namespace Installo.VisualStudio.Core
         /// <param name="setting">The Server path option (may be empty).</param>
         /// <param name="pathVar">Value of the PATH environment variable.</param>
         /// <param name="searchRoots">Folders to search upward from for the repository build (solution folder, open document folder).</param>
-        public ServerCommand? Resolve(string? setting, string? pathVar, IEnumerable<string> searchRoots)
+        /// <param name="knownInstalls">Full paths of <c>installo.exe</c> in known install folders, tried after PATH.</param>
+        public ServerCommand? Resolve(string? setting, string? pathVar, IEnumerable<string> searchRoots, IEnumerable<string>? knownInstalls = null)
         {
             var configured = (setting ?? string.Empty).Trim().Trim('"');
             if (configured.Length > 0)
@@ -95,8 +109,43 @@ namespace Installo.VisualStudio.Core
                 return CommandFor(onPath, ServerSource.Path);
             }
 
+            var installed = (knownInstalls ?? Enumerable.Empty<string>()).FirstOrDefault(p => !string.IsNullOrEmpty(p) && _exists(p));
+            if (installed != null)
+            {
+                return CommandFor(installed, ServerSource.Installed);
+            }
+
             var dll = FindRepoDll(searchRoots);
             return dll != null ? CommandFor(dll, ServerSource.Repo) : null;
+        }
+
+        /// <summary>The search roots for a repository build: <paramref name="roots"/> when <paramref name="developer"/> (the value of <see cref="DeveloperVariable"/>) is <c>1</c>, else none.</summary>
+        public static IEnumerable<string> RepoSearchRoots(IEnumerable<string> roots, string? developer)
+        {
+            return developer == "1" ? roots : Enumerable.Empty<string>();
+        }
+
+        /// <summary>
+        /// Where <c>installo.exe</c> lands without being on the PATH Visual Studio sees: the global dotnet tool folder
+        /// (PATH changes reach Visual Studio only after a restart) and the CLI bundled with Installo Studio.
+        /// </summary>
+        /// <param name="userProfile">The user profile folder, or null.</param>
+        /// <param name="programFiles">The 64-bit Program Files folder, or null.</param>
+        public static IReadOnlyList<string> KnownInstallPaths(string? userProfile, string? programFiles)
+        {
+            var paths = new List<string>();
+            if (!string.IsNullOrEmpty(userProfile))
+            {
+                paths.Add(Path.Combine(userProfile, ".dotnet", "tools", "installo.exe"));
+            }
+
+            // ponytail: default Studio install folder only; read INSTALLDIR from the registry if users move it.
+            if (!string.IsNullOrEmpty(programFiles))
+            {
+                paths.Add(Path.Combine(programFiles, "Installo", "Installo Studio", "cli", "installo.exe"));
+            }
+
+            return paths;
         }
 
         /// <summary>Looks for <c>installo.exe</c> in the PATH folders.</summary>

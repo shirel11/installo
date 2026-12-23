@@ -204,7 +204,7 @@
         "manufacturer": { "type": "string" },
         "description": { "type": "string" },
         "language": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Module language (LCID). 0 is language neutral." },
-        "dependencies": { "type": "array", "description": "Modules that must also be merged (ModuleDependency).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } },
+        "dependencies": { "type": "array", "description": "Modules that must also be merged (ModuleDependency).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "version": { "type": "string", "description": "Lowest version of the module that is accepted, for example 1.0. Any version when omitted." } } } },
         "exclusions": { "type": "array", "description": "Modules that must not be merged with this one (ModuleExclusion).", "items": { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "description": "Module id with its GUID suffix, for example Runtime.6F1E3D2A_1B2C_4D5E_8F90_A1B2C3D4E5F6." }, "language": { "type": "integer", "minimum": 0, "maximum": 65535 }, "minVersion": { "type": "string" }, "maxVersion": { "type": "string" } } } }
       }
     },
@@ -239,7 +239,7 @@
           "appliesTo": { "enum": ["exact", "family", "any"], "default": "exact" },
           "properties": { "type": "object", "additionalProperties": { "type": ["string", "integer", "boolean"] }, "description": "Public property values." },
           "features": { "type": "object", "additionalProperties": { "type": ["string", "integer"] }, "description": "Feature states by id: off or on, or an install level (0 to 32767)." },
-          "registry": { "type": "object", "additionalProperties": false, "properties": { "set": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } }, "remove": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } } } },
+          "registry": { "type": "object", "additionalProperties": false, "properties": { "set": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["string", "integer"] } } } }, "remove": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["root", "key"], "properties": { "root": { "enum": ["HKLM", "HKCU", "HKCR", "HKU", "HKMU"] }, "key": { "type": "string" }, "name": { "type": "string" } } } } } },
           "shortcuts": { "type": "object", "additionalProperties": false, "properties": { "remove": { "type": "array", "items": { "type": "string" } } } },
           "files": { "type": "object", "additionalProperties": false, "properties": { "disable": { "type": "array", "items": { "type": "string" }, "description": "Files not to install: a path below INSTALLDIR or a unique file name." } } }
         }
@@ -1837,7 +1837,7 @@
         },
         "arguments": {
           "type": "string",
-          "description": "Command line arguments. May use [PROPERTY] formatting. The whole command line is at most 255 characters."
+          "description": "Command line arguments. May use [PROPERTY] references. As LocalSystem a repair or uninstall uses the values of the first install; see docs/scripts.md. With impersonate the whole command line is at most 255 characters."
         },
         "when": {
           "description": "When it runs: install, upgrade, uninstall or repair, one value or a list. Default: install. upgrade runs only when this install replaces an older version (install also runs then, so use one or the other). Uninstall scripts are skipped when a major upgrade removes the old version, unless duringUpgrade is true.",
