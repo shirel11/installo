@@ -60,11 +60,14 @@
   <!--
     dotnet publish also publishes the installo CLI into the "cli" subfolder, so the app finds its own
     language server without a global tool. Set BundleCli=false to skip it.
+    SelfContained is removed and not set to false: a global value reaches Installo.ManagedActions from the CLI but not
+    from Installo.Core, so it was compiled twice at the same time into the same obj folder.
   -->
   <Target Name="PublishBundledCli" AfterTargets="Publish" Condition="'$(BundleCli)' != 'false'">
     <MSBuild Projects="$(MSBuildThisFileDirectory)..\..\Installo.Cli\Installo.Cli.csproj"
              Targets="Restore;Publish"
-             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)'))cli\;NoBuild=false;SelfContained=false;Restore=true" />
+             RemoveProperties="SelfContained"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(PublishDir)'))cli\;NoBuild=false;Restore=true" />
   </Target>
 
 </Project>
