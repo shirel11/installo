@@ -16,7 +16,22 @@ public sealed class BundleChainTests : IDisposable
 
     public BundleChainTests() => Directory.CreateDirectory(_dir);
 
-    public void Dispose() => Directory.Delete(_dir, true);
+    public void Dispose()
+    {
+        // A setup.exe that has just exited can stay locked for a moment (seen on the ARM64 runner), so the cleanup retries for 5 seconds.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(_dir, true);
+                return;
+            }
+            catch (Exception e) when (attempt < 20 && e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(250);
+            }
+        }
+    }
 
     private ParseResult Parse(string bundle) =>
         ProjectParser.Parse($"""

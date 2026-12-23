@@ -1435,13 +1435,14 @@ RunFolder::RunFolder(const wchar_t* area) {
 
     PWSTR common = nullptr;
     const HRESULT hr = SHGetKnownFolderPath(FOLDERID_ProgramFilesCommon, 0, nullptr, &common);
-    if (FAILED(hr)) {
-        CoTaskMemFree(common);
-        FailHr(L"Could not find the Common Files folder", hr);
+    // Copied and freed once, before the failure check: no path reads the buffer after it is freed.
+    const std::wstring commonFiles = SUCCEEDED(hr) && common != nullptr ? common : L"";
+    CoTaskMemFree(common);
+    if (commonFiles.empty()) {
+        FailHr(L"Could not find the Common Files folder", FAILED(hr) ? hr : E_FAIL);
     }
 
-    const std::wstring base = std::wstring(common) + L"\\Installo";
-    CoTaskMemFree(common);
+    const std::wstring base = commonFiles + L"\\Installo";
     const std::wstring parent = base + L"\\" + area;
     const std::wstring path = parent + L"\\" + token;
     DWORD error = ERROR_PATH_NOT_FOUND;

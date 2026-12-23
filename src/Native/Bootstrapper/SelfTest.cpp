@@ -536,19 +536,24 @@ void FilesAndLog()
     CHECK(LogPath() == log && GetFileAttributesW(log.c_str()) != INVALID_FILE_ATTRIBUTES);
     Log(L"first %s", L"entry");
     LogOpen(log);
+    // Elevated (a CI runner is): an existing file is never reused, the second run writes to a new name next to it.
+    const std::wstring secondLog = LogPath();
+    CHECK(IsElevated() ? secondLog != log && !secondLog.empty() : secondLog == log);
     Log(L"second");
     LogOpen(L"");
-    HANDLE r = CreateFileW(log.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    char buffer[512] = {};
-    DWORD read = 0;
-    if (r != INVALID_HANDLE_VALUE)
-    {
-        ReadFile(r, buffer, sizeof(buffer) - 1, &read, nullptr);
-        CloseHandle(r);
-    }
+    const auto readLog = [](const std::wstring& path) {
+        HANDLE r = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        char buffer[512] = {};
+        DWORD read = 0;
+        if (r != INVALID_HANDLE_VALUE)
+        {
+            ReadFile(r, buffer, sizeof(buffer) - 1, &read, nullptr);
+            CloseHandle(r);
+        }
 
-    const std::string text(buffer, read);
-    CHECK(text.find("first entry") != std::string::npos && text.find("second") != std::string::npos);
+        return std::string(buffer, read);
+    };
+    CHECK(readLog(log).find("first entry") != std::string::npos && readLog(secondLog).find("second") != std::string::npos);
 
     CreateDirectoryW((dir + L"\\sub").c_str(), nullptr);
     Touch(dir + L"\\sub\\c.txt", "x");
