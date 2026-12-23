@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Installo.Studio.Protocol;
@@ -14,15 +13,13 @@ public class RpcErrorDataTests
     [InlineData("", null)]
     public async Task ErrorData_GoesFromTheServerToTheWebMessage(string dataJson, string? reason)
     {
-        using var c2s = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var c2sRead = new AnonymousPipeClientStream(PipeDirection.In, c2s.ClientSafePipeHandle);
-        using var s2c = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var s2cRead = new AnonymousPipeClientStream(PipeDirection.In, s2c.ClientSafePipeHandle);
-        using var client = new JsonRpcClient(new JsonRpcChannel(s2cRead, c2s));
+        using PipePair c2s = await PipePair.CreateAsync();
+        using PipePair s2c = await PipePair.CreateAsync();
+        using var client = new JsonRpcClient(new JsonRpcChannel(s2c.Reader, c2s.Writer));
         client.Start();
 
         Task<JsonElement> request = client.RequestAsync("installo/preview", null);
-        var server = new JsonRpcChannel(c2sRead, s2c);
+        var server = new JsonRpcChannel(c2s.Reader, s2c.Writer);
         using JsonDocument asked = JsonDocument.Parse((await server.ReadAsync().WaitAsync(TimeSpan.FromSeconds(10)))!);
         JsonElement id = asked.RootElement.GetProperty("id");
         await server.WriteAsync($$$"""{"jsonrpc":"2.0","id":{{{id.GetRawText()}}},"error":{"code":-32010,"message":"no dll"{{{dataJson}}}}}""");
