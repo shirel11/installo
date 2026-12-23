@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import axe from "axe-core";
 import { expect } from "vitest";
 import { App } from "../../src/App";
@@ -47,5 +47,17 @@ export async function axeViolations(root: Element = document.body): Promise<stri
 }
 
 export const themeOf = devTheme;
+
+/**
+ * Waits for the open popover or dialog with this aria-label. Under load Fluent can leave the open surface itself marked aria-hidden in jsdom, and an
+ * element that is aria-hidden has no accessible name, so a query by role and name misses it even with hidden: true.
+ */
+export async function findSurface(label: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const found = screen.queryAllByRole("dialog", { hidden: true }).filter((d) => d.getAttribute("aria-label") === label);
+    expect(found, `open dialogs labelled "${label}"`).toHaveLength(1);
+    return found[0]!;
+  });
+}
 
 export { autoExpandMore, expandMore, stopAutoExpandMore } from "./expand";

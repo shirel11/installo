@@ -7,6 +7,16 @@ import { chosenProfile } from "./profiles";
 /** True when the host has a server that can build. Until the first answer the answer is no. */
 export const canBuild = (store: StudioStore): boolean => store.getState().languageServer === true;
 
+const running = new WeakMap<StudioStore, AbortController>();
+
+/** Asks the server to stop the running build. The build ends when the step it is in is over. */
+export function cancelBuild(store: StudioStore): void {
+  const { build } = store.getState();
+  if (build.status !== "running" || build.cancelling) return;
+  store.setBuild({ ...build, cancelling: true });
+  running.get(store)?.abort();
+}
+
 /** Runs `installo/build` on the open document and keeps progress and result in the store (see Installo.Server/PROTOCOL.md). */
 export async function runBuild(store: StudioStore): Promise<void> {
   const s = store.getState();
@@ -16,9 +26,11 @@ export async function runBuild(store: StudioStore): Promise<void> {
   const text = s.text;
   const profile = chosenProfile(s);
   store.setBuild({ status: "running", step: 0, total: 8, message: store.translate("build.starting"), log: [] });
+  const abort = new AbortController();
+  running.set(store, abort);
   const steps = () => (store.getState().build.log ?? []).slice().sort((a, b) => a.step - b.step).map((x) => x.message);
   try {
-    const r = await store.client.rpc<BuildResult>("installo/build", { ...(s.uri ? { uri: s.uri } : {}), ...(profile ? { profile } : {}) });
+    const r = await store.client.rpc<BuildResult>("installo/build", { ...(s.uri ? { uri: s.uri } : {}), ...(profile ? { profile } : {}) }, abort.signal);
     const diagnostics = Array.isArray(r.diagnostics) ? r.diagnostics : [];
     store.setLastBuild({
       finishedAt: Date.now(),
@@ -40,6 +52,12 @@ export async function runBuild(store: StudioStore): Promise<void> {
       store.setProblemsOpen(true);
     }
   } catch (e) {
+    if (e instanceof RpcFailure && e.cancelled) {
+      // Not a result: the last finished build stays the last build.
+      store.setBuild({ status: "idle" });
+      store.notify("info", store.translate("build.cancelled"));
+      return;
+    }
     const message = e instanceof RpcFailure || e instanceof Error ? e.message : String(e);
     store.setLastBuild({ finishedAt: Date.now(), durationMs: Date.now() - started, success: false, outputs: [], diagnostics: [], steps: steps(), error: message, text, profile });
     store.setBuild({ status: "failed", diagnostics: 0, message });

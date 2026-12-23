@@ -3,9 +3,9 @@
 // session to that process over a private named pipe (see PipeProtocol.cs for the wire format). The .NET runtime never loads into msiexec.
 //
 // Security:
-// - The folder is new and uniquely named. When this code runs as LocalSystem (deferred, no impersonation) it lives below the protected
-//   %CommonProgramFiles%\Installo\Managed folder that only administrators and SYSTEM can write, so a user cannot swap a file before it runs.
-//   Otherwise the code runs as the installing user, as does the managed code, so the user's temp folder is fine.
+// - The folder is new and uniquely named. When this code runs elevated (LocalSystem, or an installer started by an elevated administrator) it
+//   lives below the protected %CommonProgramFiles%\Installo\Managed folder that only administrators and SYSTEM can write, so an unelevated
+//   program of the same user cannot swap a file before it runs. Otherwise the user's temp folder is fine. See internal::RunFolder.
 // - The pipe has a random name, one instance, rejects remote clients, grants access only to the account of this process, and the server checks
 //   that the connected client is the process it started.
 // - Only the log file handle is inherited by the child (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
@@ -13,7 +13,6 @@
 #include "managed.h"
 
 #include <sddl.h>
-#include <shlobj.h>
 #include <wincrypt.h>
 
 #include <memory>
@@ -115,78 +114,6 @@ std::wstring ProcessSid() {
     return sid;
 }
 
-void DeleteTree(const std::wstring& dir) {
-    WIN32_FIND_DATAW data{};
-    HANDLE find = FindFirstFileW((dir + L"\\*").c_str(), &data);
-    if (find != INVALID_HANDLE_VALUE) {
-        do {
-            const std::wstring name = data.cFileName;
-            if (name == L"." || name == L"..") {
-                continue;
-            }
-            const std::wstring path = dir + L"\\" + name;
-            const bool isLink = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-            if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && !isLink) {
-                DeleteTree(path);
-            } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-                RemoveDirectoryW(path.c_str());
-            } else {
-                SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
-                DeleteFileW(path.c_str());
-            }
-        } while (FindNextFileW(find, &data));
-        FindClose(find);
-    }
-    RemoveDirectoryW(dir.c_str());
-}
-
-// A new folder for one run; deleted by the destructor.
-class WorkFolder {
-public:
-    WorkFolder() {
-        const std::wstring token = internal::NewToken();
-        if (ProcessSid() == L"S-1-5-18") {
-            PWSTR common = nullptr;
-            const HRESULT hr = SHGetKnownFolderPath(FOLDERID_ProgramFilesCommon, 0, nullptr, &common);
-            if (FAILED(hr)) {
-                FailHr(L"Could not find the Common Files folder", hr);
-            }
-            const std::wstring base = std::wstring(common) + L"\\Installo";
-            CoTaskMemFree(common);
-            internal::ProtectedDirectory(base);
-            internal::ProtectedDirectory(base + L"\\Managed");
-            path_ = base + L"\\Managed\\" + token;
-            internal::ProtectedDirectory(path_);
-            parents_ = {base + L"\\Managed", base};
-        } else {
-            wchar_t temp[MAX_PATH + 1]{};
-            if (GetTempPathW(MAX_PATH + 1, temp) == 0) {
-                FailWin32(L"Could not find the temporary folder", GetLastError());
-            }
-            path_ = std::wstring(temp) + L"Installo-" + token;
-            if (!CreateDirectoryW(path_.c_str(), nullptr)) {
-                FailWin32(L"Could not create the folder " + path_, GetLastError());
-            }
-        }
-    }
-    ~WorkFolder() {
-        if (!path_.empty()) {
-            DeleteTree(path_);
-        }
-        // The shared parents go too once empty (RemoveDirectoryW fails while another action or product still uses them).
-        for (const auto& parent : parents_) {
-            RemoveDirectoryW(parent.c_str());
-        }
-    }
-    WorkFolder(const WorkFolder&) = delete;
-    WorkFolder& operator=(const WorkFolder&) = delete;
-    const std::wstring& Path() const { return path_; }
-
-private:
-    std::wstring path_;
-    std::vector<std::wstring> parents_;
-};
-
 void WriteNewFile(const std::wstring& path, const std::string& bytes) {
     Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
     if (!file.Valid()) {
@@ -250,8 +177,9 @@ std::wstring FindDotnet() {
     return L"";
 }
 
-// Blocking read or write on an overlapped pipe handle.
-bool PipeIo(HANDLE pipe, bool write, void* buffer, DWORD size) {
+// Reads or writes the whole buffer on an overlapped pipe handle. ERROR_SUCCESS, WAIT_TIMEOUT when the other side does nothing for timeoutMs, or
+// ERROR_BROKEN_PIPE when the connection ended.
+DWORD PipeIo(HANDLE pipe, bool write, void* buffer, DWORD size, DWORD timeoutMs) {
     DWORD done = 0;
     while (done < size) {
         OVERLAPPED ov{};
@@ -261,29 +189,54 @@ bool PipeIo(HANDLE pipe, bool write, void* buffer, DWORD size) {
         char* at = static_cast<char*>(buffer) + done;
         const BOOL ok = write ? WriteFile(pipe, at, size - done, nullptr, &ov) : ReadFile(pipe, at, size - done, nullptr, &ov);
         if (!ok && GetLastError() != ERROR_IO_PENDING) {
-            return false;
+            return ERROR_BROKEN_PIPE;
         }
+        const bool late = WaitForSingleObject(event.Get(), timeoutMs) == WAIT_TIMEOUT;
+        if (late) {
+            CancelIoEx(pipe, &ov);
+        }
+        // Waits for the end of the operation (at once after a cancel), so ov and the buffer are no longer in use afterwards.
         if (!GetOverlappedResult(pipe, &ov, &count, TRUE) || count == 0) {
-            return false;
+            return late ? WAIT_TIMEOUT : ERROR_BROKEN_PIPE;
         }
         done += count;
     }
-    return true;
+    return ERROR_SUCCESS;
 }
 
-bool ReadFrame(HANDLE pipe, std::string& payload) {
+DWORD ReadFrame(HANDLE pipe, std::string& payload, DWORD timeoutMs) {
     uint32_t length = 0;
-    if (!PipeIo(pipe, false, &length, 4) || length == 0 || length > kMaxFrame) {
-        return false;
+    const DWORD error = PipeIo(pipe, false, &length, 4, timeoutMs);
+    if (error != ERROR_SUCCESS || length == 0 || length > kMaxFrame) {
+        return error != ERROR_SUCCESS ? error : ERROR_BROKEN_PIPE;
     }
     payload.assign(length, '\0');
-    return PipeIo(pipe, false, payload.data(), length);
+    return PipeIo(pipe, false, payload.data(), length, timeoutMs);
 }
 
-bool WriteFrame(HANDLE pipe, const std::string& payload) {
+DWORD WriteFrame(HANDLE pipe, const std::string& payload, DWORD timeoutMs) {
     uint32_t length = static_cast<uint32_t>(payload.size());
-    return PipeIo(pipe, true, &length, 4) && PipeIo(pipe, true, const_cast<char*>(payload.data()), length);
+    const DWORD error = PipeIo(pipe, true, &length, 4, timeoutMs);
+    return error != ERROR_SUCCESS ? error : PipeIo(pipe, true, const_cast<char*>(payload.data()), length, timeoutMs);
 }
+
+// Ends the host process, if it still runs, on every way out of RunHost (also an exception), so it never outlives the action or blocks the
+// removal of its folder.
+class ProcessEnd {
+public:
+    explicit ProcessEnd(HANDLE process) : process_(process) {}
+    ~ProcessEnd() {
+        if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) {
+            TerminateProcess(process_, ERROR_INSTALL_FAILURE);
+            WaitForSingleObject(process_, kExitTimeoutMs);
+        }
+    }
+    ProcessEnd(const ProcessEnd&) = delete;
+    ProcessEnd& operator=(const ProcessEnd&) = delete;
+
+private:
+    HANDLE process_;
+};
 
 std::string ReadLog(const std::wstring& path) {
     try {
@@ -413,13 +366,13 @@ std::string FromBase64(const std::wstring& text) {
 // ---- Host process -----------------------------------------------------------------------------------------------------------------------
 
 UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstring& data, int flags, const RequestHandler& handle,
-             const LogSink& log) {
+             const LogSink& log, DWORD idleTimeoutMs) {
     const std::wstring dotnet = FindDotnet();
     if (dotnet.empty()) {
         Fail(L"This installer runs .NET code, but the .NET runtime is not installed. Install the .NET Runtime (https://dot.net) and run the installer again.");
     }
 
-    WorkFolder folder;
+    const internal::RunFolder folder(L"Managed");
     Unpack(payload, folder.Path());
 
     // Private pipe: only this account, local clients only, one instance.
@@ -471,6 +424,7 @@ UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstri
     }
     Handle process(info.hProcess);
     Handle thread(info.hThread);
+    const ProcessEnd processEnd(process.Get());
     logFile.Reset();
 
     auto failure = [&](const std::wstring& what) -> UINT {
@@ -516,12 +470,13 @@ UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstri
     start.Text(entry);
     start.Text(data);
     start.Int(flags);
-    if (!WriteFrame(pipe.Get(), start.Bytes())) {
+    if (WriteFrame(pipe.Get(), start.Bytes(), idleTimeoutMs) != ERROR_SUCCESS) {
         return failure(L"The .NET custom action host closed the connection.");
     }
 
     std::string request;
-    while (ReadFrame(pipe.Get(), request)) {
+    DWORD error = ERROR_SUCCESS;
+    while ((error = ReadFrame(pipe.Get(), request, idleTimeoutMs)) == ERROR_SUCCESS) {
         FrameReader reader(request);
         if (reader.Op() == kDone) {
             const int32_t result = reader.Int();
@@ -551,10 +506,19 @@ UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstri
             reply = FrameWriter(kFail);
             reply.Int(ERROR_INVALID_DATA);
             reply.Text(e.message);
+        } catch (const std::exception&) {
+            reply = FrameWriter(kFail);
+            reply.Int(ERROR_INVALID_DATA);
+            reply.Text(L"The request could not be handled.");
         }
-        if (!WriteFrame(pipe.Get(), reply.Bytes())) {
+        if ((error = WriteFrame(pipe.Get(), reply.Bytes(), idleTimeoutMs)) != ERROR_SUCCESS) {
             break;
         }
+    }
+
+    if (error == WAIT_TIMEOUT) {
+        return failure(L"The .NET custom action " + entry + L" did not respond for " + std::to_wstring(idleTimeoutMs / 1000) +
+                       L" seconds and was stopped. A long action must call the session from time to time, for example session.Log.");
     }
 
     return failure(L"The .NET custom action host stopped without a result.");
@@ -777,12 +741,13 @@ UINT Schedule(MSIHANDLE h) {
         if (rc != ERROR_SUCCESS || (rc = MsiViewExecute(view, 0)) != ERROR_SUCCESS) {
             FailWin32(L"Could not read the InstalloManagedAction table", rc);
         }
+        pinned::Scheduler scheduler(h, database);
         PMSIHANDLE row;
         while ((rc = MsiViewFetch(view, &row)) == ERROR_SUCCESS) {
             const std::wstring action = internal::FetchString(row, 1);
-            Record record;
+            Record record = scheduler.NewRecord(scheduler.Removing() ? L"remove" : L"install");
             record.Set(L"Entry", internal::FetchString(row, 3));
-            record.Set(L"Data", FormatText(h, internal::FetchString(row, 4)));
+            scheduler.Add(record, L"Data", internal::FetchString(row, 4));
             record.Set(L"Payload", ToBase64(ReadBinaryStream(h, internal::FetchString(row, 2))));
             rc = MsiSetPropertyW(h, action.c_str(), EncodeData({record}).c_str());
             if (rc != ERROR_SUCCESS) {
@@ -792,6 +757,7 @@ UINT Schedule(MSIHANDLE h) {
         if (rc != ERROR_NO_MORE_ITEMS) {
             FailWin32(L"Could not read the InstalloManagedAction table", rc);
         }
+        scheduler.Finish();
         return ERROR_SUCCESS;
     } catch (const Error& e) {
         ReportError(h, e.message);
@@ -805,11 +771,13 @@ UINT RunDeferred(MSIHANDLE h) {
         if (records.size() != 1) {
             Fail(L"The .NET custom action has no data. Is the InstalloManagedSchedule action in the sequence?");
         }
-        const Record& record = records[0];
+        // As LocalSystem, a repair or removal uses the property values saved at first install, never those of the current command line.
+        const Record record = pinned::Resolve(records[0], pinned::RunsAsSystem());
         int flags = 1;
         flags |= MsiGetMode(h, MSIRUNMODE_ROLLBACK) ? 2 : 0;
         flags |= MsiGetMode(h, MSIRUNMODE_COMMIT) ? 4 : 0;
-        return Run(h, L"deferred", FromBase64(record.Require(L"Payload")), record.Require(L"Entry"), record.Get(L"Data"), flags);
+        return Run(h, L"deferred", FromBase64(record.Require(L"Payload")), record.Require(L"Entry"),
+                   pinned::EncodePairs(pinned::GetPieces(record, L"Data")), flags);
     } catch (const Error& e) {
         ReportError(h, e.message);
         return ERROR_INSTALL_FAILURE;

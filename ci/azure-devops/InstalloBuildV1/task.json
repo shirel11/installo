@@ -112,7 +112,7 @@
       "defaultValue": "",
       "required": false,
       "groupName": "advanced",
-      "helpMarkDown": "Folder with the native DLLs (subfolders x86, x64, arm64). When empty, the installo-native zip of a release of nativeRepo is downloaded."
+      "helpMarkDown": "Folder with the native DLLs (subfolders x86, x64, arm64). When empty, the binaries packed into the tool are used; only a tool without them gets the installo-native zip of a release of nativeRepo."
     },
     {
       "name": "nativeRepo",
@@ -130,7 +130,7 @@
       "defaultValue": "",
       "required": false,
       "groupName": "advanced",
-      "helpMarkDown": "Release tag to download the native DLLs from. Empty means the latest release."
+      "helpMarkDown": "Release tag to download the native DLLs from, for a tool without its own. Empty means the release of the installed tool version."
     },
     {
       "name": "githubToken",

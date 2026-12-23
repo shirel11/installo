@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -10,6 +11,8 @@ public sealed record UpdateFeed
 {
     private static readonly Regex ChannelPattern = new("^[a-z0-9][a-z0-9._-]{0,31}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex Sha256Pattern = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
     /// <summary>Largest feed the updater reads, in bytes.</summary>
     public const int MaxBytes = 256 * 1024;
@@ -40,6 +43,12 @@ public sealed record UpdateFeed
 
     /// <summary>True when this release is allowed to replace a newer installed version (a rollback).</summary>
     public bool Rollback { get; init; }
+
+    /// <summary>Number that grows with every published feed of a channel, or null in a feed written before sequence numbers existed.</summary>
+    public long? Sequence { get; init; }
+
+    /// <summary>Time after which the feed is no longer accepted (whole seconds are written), or null for a feed that does not expire.</summary>
+    public DateTimeOffset? Expires { get; init; }
 
     /// <summary>Parses and checks a feed. Unknown fields are ignored so the format can grow.</summary>
     /// <param name="json">The exact bytes that were signed.</param>
@@ -80,6 +89,8 @@ public sealed record UpdateFeed
                 MinimumVersion = Text(root, "minimumVersion", false),
                 Size = Number(root, "size"),
                 Rollback = Flag(root, "rollback"),
+                Sequence = Number(root, "sequence"),
+                Expires = Time(root, "expires"),
             };
 
             if (!ChannelPattern.IsMatch(feed.Channel))
@@ -131,6 +142,16 @@ public sealed record UpdateFeed
                 writer.WriteBoolean("rollback", true);
             }
 
+            if (Sequence is { } sequence)
+            {
+                writer.WriteNumber("sequence", sequence);
+            }
+
+            if (Expires is { } expires)
+            {
+                writer.WriteString("expires", expires.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture));
+            }
+
             writer.WriteEndObject();
         }
 
@@ -168,6 +189,19 @@ public sealed record UpdateFeed
         return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) && number > 0
             ? number
             : throw new UpdateException(UpdateError.FeedInvalid, $"'{name}' in the feed must be a positive whole number.");
+    }
+
+    private static DateTimeOffset? Time(JsonElement root, string name)
+    {
+        var text = Text(root, name, false);
+        if (text is null)
+        {
+            return null;
+        }
+
+        return DateTimeOffset.TryParseExact(text, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+            ? time
+            : throw new UpdateException(UpdateError.FeedInvalid, $"'{name}' in the feed must be a UTC time such as 2027-01-31T12:00:00Z, not '{text}'.");
     }
 
     private static bool Flag(JsonElement root, string name)

@@ -49,9 +49,14 @@ Payload ParsePayload(const std::string& bytes);
 std::wstring ToBase64(const std::string& bytes);
 std::string FromBase64(const std::wstring& text);
 
+// How long an action may run without calling the session before it counts as hung.
+constexpr DWORD kIdleTimeoutMs = 60 * 60 * 1000;
+
 // Unpacks, starts "dotnet Installo.ManagedActions.dll <pipe>", serves requests until the host reports its result, cleans up. Returns the
-// action's result code. flags: 1 deferred, 2 rollback, 4 commit. Fails (Error) when the host cannot run.
-UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstring& data, int flags, const RequestHandler& handle, const LogSink& log);
+// action's result code. flags: 1 deferred, 2 rollback, 4 commit. Fails (Error) when the host cannot run or
+// makes no request for idleTimeoutMs (the time the installer itself needs to answer, such as a message box, does not count).
+UINT RunHost(const Payload& payload, const std::wstring& entry, const std::wstring& data, int flags, const RequestHandler& handle, const LogSink& log,
+             DWORD idleTimeoutMs = kIdleTimeoutMs);
 
 // Entry points.
 UINT RunImmediate(MSIHANDLE h, const wchar_t* exportName);

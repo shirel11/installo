@@ -1,5 +1,6 @@
 import { FluentProvider, RendererProvider } from "@fluentui/react-components";
 import { useEffect, useMemo } from "react";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Shell } from "./shell/Shell";
 import { StudioProvider, useStudio } from "./state/context";
 import type { StudioStore } from "./state/store";
@@ -18,7 +19,9 @@ function Themed() {
   }, [rtl, locale, theme]);
   return (
     <FluentProvider theme={fluent} dir={rtl ? "rtl" : "ltr"} style={{ height: "100%" }}>
-      <Shell />
+      <ErrorBoundary>
+        <Shell />
+      </ErrorBoundary>
     </FluentProvider>
   );
 }

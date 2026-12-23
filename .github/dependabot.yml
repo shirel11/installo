@@ -23,6 +23,9 @@ updates:
     groups:
       vscode-host-minor-patch:
         update-types: [minor, patch]
+    # The typings follow engines.vscode (the oldest supported VS Code); vsce refuses newer ones.
+    ignore:
+      - dependency-name: "@types/vscode"
 
   - package-ecosystem: github-actions
     directory: /

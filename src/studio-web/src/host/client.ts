@@ -1,4 +1,4 @@
-import { METHOD_NOT_FOUND, type HostCommandName, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
+import { METHOD_NOT_FOUND, REQUEST_CANCELLED, type HostCommandName, type HostToWeb, type HostTransport, type RpcError, type TextEdit, type WebToHost } from "./protocol";
 
 /** Error thrown when the host answers an rpc with an error. */
 export class RpcFailure extends Error {
@@ -13,6 +13,10 @@ export class RpcFailure extends Error {
   /** True when the host has no language server at all. */
   get unavailable(): boolean {
     return this.code === METHOD_NOT_FOUND;
+  }
+  /** True when the request was cancelled. */
+  get cancelled(): boolean {
+    return this.code === REQUEST_CANCELLED;
   }
 }
 
@@ -44,10 +48,20 @@ export class HostClient {
     this.send({ type: "applyEdits", version, edits });
   }
 
-  /** Calls an LSP or `installo/*` method. Rejects with {@link RpcFailure}. */
-  rpc<T = unknown>(method: string, params?: unknown): Promise<T> {
+  /**
+   * Calls an LSP or `installo/*` method. Rejects with {@link RpcFailure}. Aborting `signal` asks the host to cancel the request;
+   * the promise still settles with its answer (a failure with `cancelled`, or the result when it was already done).
+   */
+  rpc<T = unknown>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
     const id = this.nextId++;
-    return this.request<T>(id, { type: "rpc", id, method, params });
+    const answer = this.request<T>(id, { type: "rpc", id, method, params });
+    signal?.addEventListener("abort", () => this.pending.has(id) && this.send({ type: "cancelRpc", id }), { once: true });
+    return answer;
+  }
+
+  /** Answers a `flush` of the host: everything the user typed is in the document. */
+  flushed(id: number | string): void {
+    this.send({ type: "flushed", id });
   }
 
   /**
@@ -79,7 +93,7 @@ export class HostClient {
   dispose(): void {
     this.unsubscribe();
     this.listeners.clear();
-    for (const p of this.pending.values()) p.reject(new RpcFailure(-32800, "Disposed"));
+    for (const p of this.pending.values()) p.reject(new RpcFailure(REQUEST_CANCELLED, "Disposed"));
     this.pending.clear();
   }
 

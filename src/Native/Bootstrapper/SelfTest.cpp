@@ -536,24 +536,84 @@ void FilesAndLog()
     CHECK(LogPath() == log && GetFileAttributesW(log.c_str()) != INVALID_FILE_ATTRIBUTES);
     Log(L"first %s", L"entry");
     LogOpen(log);
+    // Elevated (a CI runner is): an existing file is never reused, the second run writes to a new name next to it.
+    const std::wstring secondLog = LogPath();
+    CHECK(IsElevated() ? secondLog != log && !secondLog.empty() : secondLog == log);
     Log(L"second");
     LogOpen(L"");
-    HANDLE r = CreateFileW(log.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    char buffer[512] = {};
-    DWORD read = 0;
-    if (r != INVALID_HANDLE_VALUE)
-    {
-        ReadFile(r, buffer, sizeof(buffer) - 1, &read, nullptr);
-        CloseHandle(r);
-    }
+    const auto readLog = [](const std::wstring& path) {
+        HANDLE r = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        char buffer[512] = {};
+        DWORD read = 0;
+        if (r != INVALID_HANDLE_VALUE)
+        {
+            ReadFile(r, buffer, sizeof(buffer) - 1, &read, nullptr);
+            CloseHandle(r);
+        }
 
-    const std::string text(buffer, read);
-    CHECK(text.find("first entry") != std::string::npos && text.find("second") != std::string::npos);
+        return std::string(buffer, read);
+    };
+    CHECK(readLog(log).find("first entry") != std::string::npos && readLog(secondLog).find("second") != std::string::npos);
 
     CreateDirectoryW((dir + L"\\sub").c_str(), nullptr);
     Touch(dir + L"\\sub\\c.txt", "x");
     DeleteTree(dir);
     CHECK(GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES);
+}
+
+void Junction(const std::wstring& link, const std::wstring& target)
+{
+    _wsystem((L"mklink /J \"" + link + L"\" \"" + target + L"\" >nul").c_str());
+    CHECK(GetFileAttributesW(link.c_str()) != INVALID_FILE_ATTRIBUTES && (GetFileAttributesW(link.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+// A junction in place of a cache folder, or inside it: what it points to is never emptied.
+void DeleteTreeAndLinks()
+{
+    const std::wstring dir = TempFolder();
+    const std::wstring target = dir + L"\\target", cache = dir + L"\\cache";
+    CreateDirectoryW(target.c_str(), nullptr);
+    Touch(target + L"\\keep.txt", "x");
+    Junction(cache, target);
+    DeleteTree(cache);
+    CHECK(GetFileAttributesW(cache.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW((target + L"\\keep.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+    CreateDirectoryW(cache.c_str(), nullptr);
+    Junction(cache + L"\\inner", target);
+    DeleteTree(cache);
+    CHECK(GetFileAttributesW(cache.c_str()) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW((target + L"\\keep.txt").c_str()) != INVALID_FILE_ATTRIBUTES);
+    DeleteTree(dir);
+}
+
+// Elevated or not, the thread can write the user's own folders and HKCU but nothing that needs an administrator, also not through a junction.
+void PlainUser()
+{
+    const std::wstring dir = TempFolder();
+    wchar_t windows[MAX_PATH];
+    GetWindowsDirectoryW(windows, _countof(windows));
+    const std::wstring link = dir + L"\\link", name = L"\\installo-selftest.txt";
+    Junction(link, windows);
+    auto create = [](const std::wstring& path)
+    {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        CloseHandle(h);
+        return true;
+    };
+    {
+        const AsPlainUser plain(true);
+        CHECK(plain.Ok());
+        CHECK(create(dir + L"\\own.txt"));
+        CHECK(!create(windows + name) && !create(link + name));
+        HKEY key = nullptr;
+        CHECK(RegOpenKeyExW(HKEY_CURRENT_USER, L"Software", 0, KEY_CREATE_SUB_KEY, &key) == ERROR_SUCCESS);
+        if (key) RegCloseKey(key);
+        CHECK(RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE", 0, KEY_CREATE_SUB_KEY, &key) != ERROR_SUCCESS);
+    }
+
+    HANDLE token = nullptr;
+    CHECK(!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token) && GetLastError() == ERROR_NO_TOKEN); // the rights are back
+    CHECK(AsPlainUser(false).Ok());
+    DeleteTree(dir);
 }
 
 // The identity check that Container::Open applies to the exe it reads: the mapped image of this very process.
@@ -673,6 +733,13 @@ void ChainManifest()
 
 void ChainHelpers()
 {
+    CHECK(!MayRunCachedSetup(true, TokenElevationTypeFull));    // per user cache, elevated through UAC: the user could have replaced it
+    CHECK(MayRunCachedSetup(true, TokenElevationTypeLimited) && MayRunCachedSetup(true, TokenElevationTypeDefault));
+    CHECK(MayRunCachedSetup(false, TokenElevationTypeFull));    // per machine cache: administrators only
+    const std::wstring id = L"{11111111-1111-1111-1111-11111111111a}";
+    CHECK(IsBundleEntry(id, L"1") && IsBundleEntry(id, L"1.2.3.4"));
+    CHECK(!IsBundleEntry(id, L"") && !IsBundleEntry(id, L"1..2") && !IsBundleEntry(id, L"1.2.3.4.5") && !IsBundleEntry(id, L"9999999999") && !IsBundleEntry(id, L"1.x"));
+    CHECK(!IsBundleEntry(L"Acme", L"1.0") && !IsBundleEntry(L"{11111111-1111-1111-1111-11111111111g}", L"1.0") && !IsBundleEntry(L"{11111111x1111-1111-1111-111111111111}", L"1.0"));
     CHECK(CompareVersions(L"1.2.3", L"1.2.3.0") == 0);
     CHECK(CompareVersions(L"1.10", L"1.9") == 1);
     CHECK(CompareVersions(L"2.0", L"10.0") == -1);
@@ -733,6 +800,8 @@ int main()
     DownloadLimits();
     SignersAndProducts();
     FilesAndLog();
+    DeleteTreeAndLinks();
+    PlainUser();
     RunningImage();
     JsonStrings();
     ManifestRules();

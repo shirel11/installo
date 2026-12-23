@@ -34,6 +34,8 @@ internal static class WebMessageParser
                 "hostDrop" => new HostDropMessage(),
                 "applyEdits" => ParseApplyEdits(root),
                 "rpc" => ParseRpc(root),
+                "cancelRpc" => TryId(root, out JsonElement cancelled) ? new CancelRpcMessage(cancelled) : null,
+                "flushed" => TryId(root, out JsonElement flushed) ? new FlushedMessage(flushed) : null,
                 "openFile" => root.TryGetProperty("path", out JsonElement p) && p.ValueKind == JsonValueKind.String
                     ? new OpenFileMessage(p.GetString()!)
                     : null,

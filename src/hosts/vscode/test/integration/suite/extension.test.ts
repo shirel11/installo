@@ -101,6 +101,8 @@ suite("Installo extension", function () {
       });
       assert.ok(doc.getText().includes("name: Renamed") && doc.getText().includes("manufacturer: Other Ltd"));
       await waitFor("textChanged after edit", () => sent.find((m) => m.message.type === "textChanged"));
+      const accepted = await waitFor("editsResult after edit", () => sent.find((m) => m.message.type === "editsResult"));
+      assert.deepEqual(accepted.message, { type: "editsResult", version: doc.version - 1, applied: true });
 
       // Stale version is ignored and answered with the current text.
       sent.length = 0;
@@ -108,6 +110,8 @@ suite("Installo extension", function () {
       assert.ok(!doc.getText().startsWith("XX"), "stale edit not applied");
       const reply = await waitFor("textChanged for stale edit", () => sent.find((m) => m.message.type === "textChanged"));
       assert.equal(reply.message.text, doc.getText());
+      const refused = await waitFor("editsResult for stale edit", () => sent.find((m) => m.message.type === "editsResult"));
+      assert.deepEqual(refused.message, { type: "editsResult", version: doc.version - 1, applied: false });
 
       await vscode.window.showTextDocument(editor.document, { viewColumn: vscode.ViewColumn.Two });
       await vscode.commands.executeCommand("undo");

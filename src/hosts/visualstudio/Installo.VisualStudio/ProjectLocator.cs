@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -72,6 +72,38 @@ namespace Installo.VisualStudio
                 && !string.IsNullOrEmpty(dir)
                     ? dir
                     : null;
+        }
+
+        /// <summary>
+        /// The file a "start from the solution" command reads: the selected .csproj, .vbproj or .fsproj when a project node
+        /// is selected, else the open solution file. Null when no solution is open.
+        /// </summary>
+        public static string? SolutionOrProjectFile()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var selected = SelectedItemPath();
+            var ext = selected == null ? string.Empty : Path.GetExtension(selected).ToLowerInvariant();
+            if ((ext == ".csproj" || ext == ".vbproj" || ext == ".fsproj") && File.Exists(selected))
+            {
+                return WithDiskCase(selected!);
+            }
+
+            return Package.GetGlobalService(typeof(SVsSolution)) is IVsSolution s
+                && ErrorHandler.Succeeded(s.GetSolutionInfo(out _, out var file, out _))
+                && !string.IsNullOrEmpty(file)
+                && File.Exists(file)
+                    ? WithDiskCase(file)
+                    : null;
+        }
+
+        /// <summary>
+        /// The path with the file name spelled as on disk. Visual Studio may hand out lower case paths, and the project
+        /// name (and so the exe name and shortcut target) is read from the file name.
+        /// </summary>
+        private static string WithDiskCase(string path)
+        {
+            var dir = Path.GetDirectoryName(path);
+            return dir == null ? path : Directory.GetFiles(dir, Path.GetFileName(path)).FirstOrDefault() ?? path;
         }
 
         /// <summary>

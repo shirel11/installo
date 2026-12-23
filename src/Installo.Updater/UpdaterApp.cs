@@ -21,7 +21,7 @@ internal static class UpdaterApp
 
     private const string Usage = "Usage: Installo.Updater --check | --update [--silent] [--wait] [--config <installo-updater.json>]";
 
-    public static async Task<int> RunAsync(string[] args, TextWriter stdout, TextWriter stderr, HttpClient http, IAuthenticodeVerifier verifier, IMsiLauncher launcher, string? tempRoot = null, CancellationToken cancellationToken = default)
+    public static async Task<int> RunAsync(string[] args, TextWriter stdout, TextWriter stderr, HttpClient http, IAuthenticodeVerifier verifier, IMsiLauncher launcher, string? tempRoot = null, FeedHistory? history = null, CancellationToken cancellationToken = default)
     {
         bool check = false, update = false, silent = false, wait = false;
         string? configPath = null;
@@ -51,7 +51,7 @@ internal static class UpdaterApp
         try
         {
             config = UpdaterConfig.Load(configPath ?? Path.Combine(AppContext.BaseDirectory, UpdaterConfig.FileName));
-            result = await new UpdateChecker(http).CheckAsync(config, cancellationToken).ConfigureAwait(false);
+            result = await new UpdateChecker(http, history).CheckAsync(config, cancellationToken).ConfigureAwait(false);
             if (check)
             {
                 WriteCheck(stdout, config, result, null);
@@ -62,6 +62,11 @@ internal static class UpdaterApp
             {
                 stdout.WriteLine($"Version {config.CurrentVersion} is the newest version. Nothing to do.");
                 return 0;
+            }
+
+            if (!config.RequireSignedMsi)
+            {
+                stdout.WriteLine("Note: this product was built without a 'signing' section, so the signature and the publisher of the package are not checked.");
             }
 
             var outcome = await new UpdateInstaller(http, verifier, launcher, tempRoot).InstallAsync(config, result, silent, wait, cancellationToken).ConfigureAwait(false);

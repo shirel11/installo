@@ -149,8 +149,8 @@ public partial class MainWindow : Window
         bool Idle() => _doc is not null && _operation is null;
         Bind(ApplicationCommands.New, () => _ = NewProjectAsync());
         Bind(ApplicationCommands.Open, () => _ = OpenDialogAsync());
-        Bind(ApplicationCommands.Save, () => SaveCurrent(), HasDoc);
-        Bind(ApplicationCommands.SaveAs, () => SaveAsCurrent(), HasDoc);
+        Bind(ApplicationCommands.Save, () => _ = SaveAsync(), HasDoc);
+        Bind(ApplicationCommands.SaveAs, () => _ = SaveAsAsync(), HasDoc);
         Bind(ApplicationCommands.Close, () => CloseDocument(), HasDoc);
         Bind(ApplicationCommands.Undo, UndoRedo(undo: true), () => _doc?.CanUndo == true);
         Bind(ApplicationCommands.Redo, UndoRedo(undo: false), () => _doc?.CanRedo == true);
@@ -391,6 +391,29 @@ public partial class MainWindow : Window
         _autoSaver.Changed();
     }
 
+    /// <summary>The Save command: takes the last keystrokes from the page first.</summary>
+    private async Task SaveAsync()
+    {
+        StudioDocument? d = _doc;
+        await FlushWebAsync();
+        if (ReferenceEquals(d, _doc))
+        {
+            SaveCurrent();
+        }
+    }
+
+    /// <summary>The Save As command: takes the last keystrokes from the page first.</summary>
+    private async Task SaveAsAsync()
+    {
+        StudioDocument? d = _doc;
+        await FlushWebAsync();
+        if (ReferenceEquals(d, _doc))
+        {
+            SaveAsCurrent();
+            PostHostState();
+        }
+    }
+
     private bool SaveCurrent()
     {
         if (_doc is not { } d)
@@ -400,7 +423,13 @@ public partial class MainWindow : Window
 
         try
         {
-            d.Save();
+            if (!d.SaveChecked(() => AskSaveConflict(d)))
+            {
+                // Reloaded or cancelled: whoever asked for the save (close, open) stops here.
+                UpdateTitle();
+                _autoSaver.Refresh();
+                return false;
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -412,6 +441,25 @@ public partial class MainWindow : Window
         UpdateTitle();
         _autoSaver.Refresh();
         return true;
+    }
+
+    private SaveConflictChoice AskSaveConflict(StudioDocument d)
+    {
+        bool prompting = _prompting;
+        _prompting = true; // the watcher must not ask about the same change on top of this question
+        try
+        {
+            return MessageBox.Show(this, Loc.T("saveConflictText", d.FileName), Loc.T("reloadTitle"), MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) switch
+            {
+                MessageBoxResult.Yes => SaveConflictChoice.Overwrite,
+                MessageBoxResult.No => SaveConflictChoice.Reload,
+                _ => SaveConflictChoice.Cancel,
+            };
+        }
+        finally
+        {
+            _prompting = prompting;
+        }
     }
 
     private void SaveAsCurrent()
@@ -443,8 +491,15 @@ public partial class MainWindow : Window
         _ = _server.DidCloseAsync(oldUri);
         _ = _server.DidOpenAsync(new OpenDocumentInfo(d.Uri, d.Text, d.Version));
         _recent.Add(d.Path);
+        _readOnly = new FileInfo(d.Path).IsReadOnly;
         UpdateTitle();
         _autoSaver.Refresh();
+
+        // The web UI must learn the new uri (Build and every other request use it). A page that is not ready yet gets it with its first init.
+        if (_pageInitialized && !string.Equals(oldUri, d.Uri, StringComparison.Ordinal))
+        {
+            SendInit();
+        }
     }
 
     // ----- external changes --------------------------------------------------------------------------------------

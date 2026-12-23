@@ -17,6 +17,7 @@ describe("DevHost and HostClient", () => {
     client.applyEdits(1, [{ offset: 3, length: 1, text: "2" }]);
     await tick();
     expect(got[1]).toMatchObject({ type: "textChanged", text: "a: 2\n", version: 2 });
+    expect(got[2]).toEqual({ type: "editsResult", version: 1, applied: true });
   });
   it("ignores edits for a stale version and answers with the current text", async () => {
     const client = new HostClient(new DevHost({ text: "a: 1\n" }));
@@ -25,7 +26,7 @@ describe("DevHost and HostClient", () => {
     client.ready();
     client.applyEdits(99, [{ offset: 0, length: 1, text: "z" }]);
     await tick();
-    expect(got.at(-1)).toMatchObject({ type: "textChanged", text: "a: 1\n", version: 1 });
+    expect(got.slice(-2)).toMatchObject([{ type: "textChanged", text: "a: 1\n", version: 1 }, { type: "editsResult", version: 99, applied: false }]);
   });
   it("answers every rpc with -32601, which the client reports as unavailable", async () => {
     const client = new HostClient(new DevHost());

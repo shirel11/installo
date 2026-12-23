@@ -27,7 +27,7 @@ export function buildCommands(store: StudioStore, state: StudioState, t: TFuncti
     { id: "shortcuts.add", title: t("cmd.addShortcut"), group: "action", run: () => { store.navigatePage("shortcuts"); store.edit((d) => d.insertItem(["shortcuts"], { name: t("shortcuts.newName"), target: "App.exe" })); } },
     { id: "product.genGuid", title: t("cmd.generateUpgradeCode"), group: "action", keywords: "guid upgrade", run: () => store.navigate("product", ["product", "upgradeCode"]) },
     { id: "advanced.toggle", title: state.showAdvanced ? t("cmd.hideAdvanced") : t("cmd.showAdvanced"), group: "action", run: () => store.setAdvanced(!state.showAdvanced) },
-    { id: "yaml.reveal", title: t("cmd.revealYaml"), group: "action", run: () => store.client.revealText(0) },
+    { id: "yaml.reveal", title: t("cmd.revealYaml"), group: "action", run: () => store.revealText(0) },
     { id: "problems.toggle", title: t("cmd.toggleProblems"), group: "action", run: () => store.setProblemsOpen(!state.problemsOpen) },
     { id: "view.visual", title: t("cmd.viewVisual"), group: "view", run: () => store.setViewMode("visual") },
     { id: "view.yaml", title: t("cmd.viewYaml"), group: "view", run: () => store.setViewMode("yaml") },

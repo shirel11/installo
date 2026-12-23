@@ -105,51 +105,17 @@ std::string ReadBinaryStream(MSIHANDLE database, const std::wstring& name) {
     return bytes;
 }
 
-// The script goes to a new file in the temp folder of the installing user (the check runs as that user), removed after the run.
-class TempScript {
+// The script goes to a new file in a new folder (see RunFolder: a protected one when the installer runs elevated), removed after the run.
+class ScriptFile {
 public:
-    explicit TempScript(const std::string& bytes) {
-        wchar_t dir[MAX_PATH + 2] = {};
-        const DWORD n = GetTempPathW(MAX_PATH, dir);
-        if (n == 0 || n > MAX_PATH) {
-            Fail(L"No temp folder for the check script.");
-        }
-
-        for (int attempt = 0; attempt < 8 && path_.empty(); ++attempt) {
-            const std::wstring candidate = std::wstring(dir) + L"installo-check-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                                           std::to_wstring(GetTickCount64() + static_cast<unsigned>(attempt)) + L".ps1";
-            HANDLE file = CreateFileW(candidate.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
-            if (file == INVALID_HANDLE_VALUE) {
-                continue;
-            }
-
-            DWORD written = 0;
-            const bool ok = bytes.empty() || WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-            CloseHandle(file);
-            if (!ok) {
-                DeleteFileW(candidate.c_str());
-                continue;
-            }
-
-            path_ = candidate;
-        }
-
-        if (path_.empty()) {
-            Fail(L"The check script could not be written to the temp folder.");
-        }
+    explicit ScriptFile(const std::string& bytes) : folder_(L"Checks"), path_(folder_.Path() + L"\\check.ps1") {
+        WriteAllBytes(path_, bytes);
     }
 
-    ~TempScript() {
-        if (!path_.empty()) {
-            DeleteFileW(path_.c_str());
-        }
-    }
-
-    TempScript(const TempScript&) = delete;
-    TempScript& operator=(const TempScript&) = delete;
     const std::wstring& Path() const { return path_; }
 
 private:
+    internal::RunFolder folder_;
     std::wstring path_;
 };
 
@@ -257,9 +223,9 @@ UINT RunChecks(MSIHANDLE h) {
                 }
             }
 
-            std::unique_ptr<TempScript> script;
+            std::unique_ptr<ScriptFile> script;
             if (check.kind == installo_checks::Kind::Script) {
-                script = std::make_unique<TempScript>(ReadBinaryStream(database, r.binary));
+                script = std::make_unique<ScriptFile>(ReadBinaryStream(database, r.binary));
                 check.script = script->Path();
                 check.arguments = SplitArguments(h, r.arguments);
             }

@@ -29,6 +29,10 @@ public static class ParseCodes
     public const string UnsupportedSchema = "INS1011";
     /// <summary>A value is well-formed YAML but not acceptable (bad number, bad identifier).</summary>
     public const string InvalidValue = "INS1012";
+    /// <summary>The project file is larger than the parser reads (5 MB).</summary>
+    public const string FileTooLarge = "INS1387";
+    /// <summary>The YAML is nested too deeply, or its aliases form a cycle or expand to too much.</summary>
+    public const string TooComplex = "INS1388";
     /// <summary>Warning: the 4th version field is ignored by upgrades.</summary>
     public const string RevisionIgnored = "INS1013";
 

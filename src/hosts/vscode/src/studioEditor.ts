@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { methodNotFound, parseWebMessage, type TextEditSpec, type WebMessage } from "./protocol";
+import { dialogFilters, methodNotFound, parseWebMessage, type TextEditSpec, type WebMessage } from "./protocol";
 import { folderOf, ServerHub } from "./server";
 import { buildTheme } from "./theme";
 import { buildStudioHtml, makeNonce } from "./webviewHtml";
@@ -59,6 +59,11 @@ export class StudioEditorProvider implements vscode.CustomTextEditorProvider {
     }
   }
 
+  /** Waits until the focused Studio editor wrote what the user typed in the last moment (its fields write after a short pause). */
+  async flushActive(): Promise<void> {
+    await Promise.all([...this.sessions].filter((s) => s.document === this.activeDocument).map((s) => s.flush()));
+  }
+
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
     void this.hub.ensureStarted();
     const bundle = vscode.Uri.joinPath(this.context.extensionUri, "generated", "studio");
@@ -97,6 +102,12 @@ export class StudioEditorProvider implements vscode.CustomTextEditorProvider {
 /** One open Studio editor: the host side of the message contract. */
 class Session implements vscode.Disposable {
   private readonly subs: vscode.Disposable[] = [];
+  /** Edits run one at a time, so each one sees the version the previous one left. */
+  private edits: Promise<void> = Promise.resolve();
+  /** The running requests of the webview, by rpc id. */
+  private readonly requests = new Map<number | string, vscode.CancellationTokenSource>();
+  private flushId = 0;
+  private flushed: (() => void) | undefined;
 
   constructor(
     readonly document: vscode.TextDocument,
@@ -120,6 +131,19 @@ class Session implements vscode.Disposable {
     void this.panel.webview.postMessage(m);
   }
 
+  /** Asks the webview to write what the user typed. Gives up after a second: a page that does not answer must not block a save. */
+  async flush(): Promise<void> {
+    const id = ++this.flushId;
+    await new Promise<void>((done) => {
+      const timer = setTimeout(done, 1000);
+      this.flushed = () => {
+        clearTimeout(timer);
+        done();
+      };
+      this.post({ type: "flush", id });
+    });
+  }
+
   private sendText(): void {
     this.post({ type: "textChanged", text: this.document.getText(), version: this.document.version });
   }
@@ -135,9 +159,18 @@ class Session implements vscode.Disposable {
       case "ready":
         return this.onReady();
       case "applyEdits":
-        return this.applyEdits(msg.version, msg.edits);
+        this.edits = this.edits.then(() => this.applyEdits(msg.version, msg.edits));
+        return this.edits;
       case "rpc":
         return this.onRpc(msg);
+      case "cancelRpc":
+        this.requests.get(msg.id)?.cancel();
+        return;
+      case "flushed":
+        if (msg.id === this.flushId) {
+          this.flushed?.();
+        }
+        return;
       case "openFile":
         return this.openFile(msg.path);
       case "pickFiles":
@@ -181,7 +214,9 @@ class Session implements vscode.Disposable {
       }
       try {
         if (await vscode.workspace.applyEdit(we)) {
-          return; // onDidChangeTextDocument answers with textChanged
+          // onDidChangeTextDocument already sent textChanged
+          this.post({ type: "editsResult", version, applied: true });
+          return;
         }
       } catch (err) {
         this.hub.output.appendLine(`Studio: applyEdits failed: ${String(err)}`);
@@ -189,6 +224,7 @@ class Session implements vscode.Disposable {
     }
     // Stale version, bad offsets or a refused edit: tell the web UI the truth.
     this.sendText();
+    this.post({ type: "editsResult", version, applied: false });
   }
 
   private async onRpc(msg: Extract<WebMessage, { type: "rpc" }>): Promise<void> {
@@ -199,12 +235,20 @@ class Session implements vscode.Disposable {
     if (typeof params === "object" && !Array.isArray(params) && (params as Record<string, unknown>).uri === undefined) {
       params = { ...(params as Record<string, unknown>), uri: this.document.uri.toString() };
     }
+    const cancel = new vscode.CancellationTokenSource();
+    this.requests.set(msg.id, cancel);
     try {
-      const result = await this.hub.request<unknown>(msg.method, params);
+      const result = await this.hub.request<unknown>(msg.method, params, cancel.token);
       this.post({ type: "rpcResult", id: msg.id, result: result ?? null });
     } catch (e) {
-      const err = e as { code?: number; message?: string };
-      this.post({ type: "rpcResult", id: msg.id, error: { code: err.code ?? methodNotFound, message: err.message ?? String(e) } });
+      const err = e as { code?: number; message?: string; data?: unknown };
+      this.post({ type: "rpcResult", id: msg.id, error: { code: err.code ?? methodNotFound, message: err.message ?? String(e), data: err.data } });
+    } finally {
+      // A reloaded page counts its ids from 1 again: remove only our own entry.
+      if (this.requests.get(msg.id) === cancel) {
+        this.requests.delete(msg.id);
+      }
+      cancel.dispose();
     }
   }
 
@@ -234,6 +278,7 @@ class Session implements vscode.Disposable {
       canSelectMany: msg.multiple === true,
       defaultUri: vscode.Uri.file(base),
       openLabel: "Select",
+      filters: msg.kind === "file" ? dialogFilters(msg.accept) : undefined,
     });
     const result = (picked ?? []).map((u) => path.relative(base, u.fsPath).split(path.sep).join("/") || ".");
     this.post({ type: "rpcResult", id: msg.id, result });

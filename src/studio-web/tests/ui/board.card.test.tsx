@@ -12,6 +12,7 @@ import type { Locale } from "../../src/host/protocol";
 import { buildBoard, type BoardScreen } from "../../src/screens/experience/board";
 import { StudioProvider, useStudio } from "../../src/state/context";
 import { StudioStore } from "../../src/state/store";
+import { findSurface } from "./helpers";
 import { PROJECT } from "./rpcStub";
 
 configure({ asyncUtilTimeout: 15000 });
@@ -93,7 +94,7 @@ async function show(key: string, opts: { extra?: Record<string, unknown>; locale
  */
 async function openPopover(_user: unknown, trigger: () => HTMLElement, name: string): Promise<HTMLElement> {
   fireEvent.click(trigger());
-  return screen.findByRole("dialog", { name, hidden: true });
+  return findSurface(name);
 }
 
 describe("screen card", () => {

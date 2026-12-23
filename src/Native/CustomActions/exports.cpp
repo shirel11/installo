@@ -3,7 +3,7 @@
 #include "managed.h"
 
 #define INSTALLO_EXPORT(name, call) \
-    extern "C" UINT __stdcall name(MSIHANDLE hInstall) { return call(hInstall); }
+    extern "C" UINT __stdcall name(MSIHANDLE hInstall) { return installo::internal::GuardEntry(hInstall, call); }
 
 INSTALLO_EXPORT(Installo_FirewallSchedule, installo::firewall::Schedule)
 INSTALLO_EXPORT(Installo_FirewallExecute, installo::firewall::Execute)
@@ -61,6 +61,10 @@ INSTALLO_EXPORT(Installo_StepAfterSchedule, installo::steps::ScheduleAfter)
 INSTALLO_EXPORT(Installo_StepEndSchedule, installo::steps::ScheduleEnd)
 INSTALLO_EXPORT(Installo_StepExecute, installo::steps::Execute)
 INSTALLO_EXPORT(Installo_StepRollback, installo::steps::Rollback)
+INSTALLO_EXPORT(Installo_ScriptSchedule, installo::scripts::Schedule)
+INSTALLO_EXPORT(Installo_ScriptExecute, installo::scripts::Execute)
+INSTALLO_EXPORT(Installo_SettingsExecute, installo::pinned::Execute)
+INSTALLO_EXPORT(Installo_SettingsRollback, installo::pinned::Rollback)
 
 // .NET custom actions: one numbered entry point per immediate action (it finds its row in InstalloManagedAction by export name), the scheduler
 // that passes deferred actions to the install script, and the deferred runner.

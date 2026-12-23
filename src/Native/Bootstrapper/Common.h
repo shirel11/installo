@@ -47,9 +47,31 @@ std::wstring SelfPath();
 std::wstring DirOf(const std::wstring& path);
 std::wstring Timestamp();
 bool IsElevated();
+/// The elevation type of this process: full (elevated through UAC, the same user also runs unelevated programs), limited or default (no split token:
+/// a standard user, SYSTEM, the built-in Administrator or UAC off). Full when it cannot be read.
+TOKEN_ELEVATION_TYPE TokenElevationKind();
 std::wstring FormatBytes(uint64_t bytes);
-/// Deletes a folder tree (links are removed, never followed).
+/// Deletes a folder tree (links are removed, never followed, also when `dir` itself is one).
 void DeleteTree(const std::wstring& dir);
+
+/// While it lives, this thread has the rights the user has without elevation: a copy of the process token without the administrators group and
+/// privileges, at medium integrity. An elevated process uses it for files and registry keys the user controls (the profile, HKCU), so a link the
+/// user planted there, even in the middle of the work, leads nowhere the user could not write anyway.
+class AsPlainUser
+{
+public:
+    /// needed = false: does nothing and Ok() is true.
+    explicit AsPlainUser(bool needed);
+    ~AsPlainUser();
+    AsPlainUser(const AsPlainUser&) = delete;
+    AsPlainUser& operator=(const AsPlainUser&) = delete;
+    /// False when the rights could not be dropped: do not touch the files then.
+    bool Ok() const { return ok_; }
+
+private:
+    bool active_ = false;
+    bool ok_ = true;
+};
 
 // ---------------------------------------------------------------- security helpers (Security.cpp, also built into the self test)
 /// The command line for the log: every PROPERTY=value argument keeps its name and its value becomes "***" (values may be passwords).
@@ -60,6 +82,13 @@ std::wstring WorkDirSddl(bool elevated, const std::wstring& userSid);
 /// SDDL of the folder that hands the elevated logs back to the unelevated parent: SYSTEM and Administrators full control, the interactive
 /// user may read and delete (not write), no write up for lower integrity.
 std::wstring LogDirSddl();
+/// May this process run the cached setup.exe of an older bundle? A per machine cache is below Program Files, which only administrators can write.
+/// A per user cache and the registry value that names it belong to the user, so a process elevated through UAC must not run what is there: an
+/// unelevated program of the same user could have replaced it.
+bool MayRunCachedSetup(bool perUser, TOKEN_ELEVATION_TYPE elevation);
+/// Does an Apps & Features entry have the form setup writes: a GUID in braces as the key, a version of 1 to 4 numbers? A per user entry can be
+/// changed by any program of the user, so anything else is ignored.
+bool IsBundleEntry(const std::wstring& key, const std::wstring& version);
 /// True for a hex string of min..max characters (the /logtoken value).
 bool IsHexToken(const std::wstring& s, size_t minLength, size_t maxLength);
 /// %windir%\Temp\Installo-log-<token>: where the elevated instance leaves its logs for the parent.
@@ -328,8 +357,11 @@ struct Engine
     void DetectAll();
     /// True when a selected, missing prerequisite needs an elevated process and this process is not elevated.
     bool NeedsElevation() const;
+    /// The unelevated parent calls this with the exit code of the elevated instance it started: a per user bundle removes the older versions
+    /// here, as the user, because the elevated instance does not run their setup.exe (see MayRunCachedSetup). Returns the exit code to report.
+    uint32_t FinishElevatedRun(uint32_t code);
 private:
-    /// A payload file held open (read sharing only: nobody can write, replace or delete it) from verification until the process that runs it exists.
+    /// A payload file held open (read sharing only: nobody can write, replace or delete it) from verification until the process that uses it ended.
     struct Lock
     {
         std::wstring group, path;
@@ -354,7 +386,10 @@ private:
     std::wstring ChainLog(const std::wstring& id) const;
     struct Related { std::wstring key, version, cache; std::vector<std::wstring> owns; };  // owns: chain ids that bundle installed
     std::vector<Related> FindRelatedBundles() const;
+    void RemoveOlderBundles(const std::vector<Related>& related);
     std::wstring CacheDir() const;
+    /// A per user bundle keeps its cache and its registry entry where the user can write: an elevated process does not use its rights there.
+    bool WritesToUserProfile() const { return manifest.perUser && IsElevated(); }
     bool Register(const std::vector<std::wstring>& owns, std::wstring& error);
     void Unregister();
     uint32_t InstallPrereq(const Prereq& p, const std::wstring& payloadPath);
@@ -426,7 +461,7 @@ int RunPreview(const Options& options);
 // ---------------------------------------------------------------- elevation and restart (Main.cpp)
 /// Starts a second, elevated instance of this exe that skips the pages and runs the install, and waits for it.
 /// Returns its exit code; `denied` is true when the user declined the UAC prompt. `started` runs once the elevated process exists.
-uint32_t RelaunchElevated(const Engine& engine, bool& denied, const std::function<void()>& started = {});
+uint32_t RelaunchElevated(Engine& engine, bool& denied, const std::function<void()>& started = {});
 /// Restarts Windows (planned, application installation).
 bool RestartComputer();
 

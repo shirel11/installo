@@ -662,6 +662,80 @@ std::wstring QuoteArgument(const std::wstring& argument)
     return out;
 }
 
+namespace
+{
+// Where a path really is: the final path of the deepest folder of it that exists (opened, so short 8.3 names, subst drives and links are resolved),
+// plus the part that does not exist yet. False when a short name could not be resolved, so the path cannot be judged. A path whose drive or share
+// cannot be reached stays as it is.
+bool ResolvePath(const std::wstring& path, std::wstring& resolved)
+{
+    resolved = path;
+    const size_t root = path.size() > 1 && path[1] == L':' ? 3 : 2;
+    size_t end = path.size();
+    while (end >= root && end != std::wstring::npos)
+    {
+        const std::wstring part = path.substr(0, end);
+        HANDLE handle = CreateFileW(part.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle != INVALID_HANDLE_VALUE)
+        {
+            std::wstring buffer(32768, L'\0');
+            const DWORD n = GetFinalPathNameByHandleW(handle, buffer.data(), static_cast<DWORD>(buffer.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            CloseHandle(handle);
+            if (n == 0 || n >= buffer.size())
+            {
+                return part.find(L'~') == std::wstring::npos;
+            }
+
+            std::wstring real = buffer.substr(0, n);
+            if (real.compare(0, 8, L"\\\\?\\UNC\\") == 0)
+            {
+                real = L"\\\\" + real.substr(8);
+            }
+            else if (real.compare(0, 4, L"\\\\?\\") == 0)
+            {
+                real = real.substr(4);
+            }
+
+            std::wstring rest = path.substr(end);
+            while (!real.empty() && real.back() == L'\\')
+            {
+                real.pop_back();
+            }
+
+            if (!rest.empty() && rest.front() != L'\\')
+            {
+                rest.insert(0, 1, L'\\');
+            }
+
+            resolved = real + rest;
+            if (resolved.size() == 2)
+            {
+                resolved += L'\\';
+            }
+
+            return true;
+        }
+
+        const DWORD error = GetLastError();
+        const size_t slash = part.find_last_of(L'\\');
+        if ((error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION) && part.find(L'~', slash == std::wstring::npos ? 0 : slash) != std::wstring::npos)
+        {
+            return false;
+        }
+
+        if (slash == std::wstring::npos || end == root)
+        {
+            break;
+        }
+
+        end = slash < root ? root : slash;
+    }
+
+    return true;
+}
+} // namespace
+
 bool IsRefusedRoot(const std::wstring& rawPath)
 {
     std::wstring path = CleanPath(rawPath);
@@ -690,6 +764,22 @@ bool IsRefusedRoot(const std::wstring& rawPath)
         path = path.substr(4);
     }
 
+    // Only "C:\..." and "\\server\share\..." can be judged: no device path ("\\.\", "\\?\Volume{...}", "\\?\GLOBALROOT") and no NTFS stream
+    // ("C:\Windows::$INDEX_ALLOCATION" is the folder C:\Windows).
+    const bool drive = path.size() >= 3 && iswalpha(path[0]) && path[1] == L':' && path[2] == L'\\';
+    const bool share = path.size() > 2 && path[0] == L'\\' && path[1] == L'\\' && path[2] != L'.' && path[2] != L'?';
+    if ((!drive && !share) || path.find(L':', drive ? 2 : 0) != std::wstring::npos)
+    {
+        return true;
+    }
+
+    std::wstring resolved;
+    if (!ResolvePath(path, resolved))
+    {
+        return true;
+    }
+
+    path = resolved;
     while (path.size() > 3 && path.back() == L'\\')
     {
         path.pop_back();
@@ -720,8 +810,9 @@ bool IsRefusedRoot(const std::wstring& rawPath)
 
     auto same = [&path](const std::wstring& other)
     {
-        std::wstring o = CleanPath(other);
-        return !o.empty() && _wcsicmp(path.c_str(), o.c_str()) == 0;
+        const std::wstring o = CleanPath(other);
+        std::wstring real;
+        return !o.empty() && (_wcsicmp(path.c_str(), o.c_str()) == 0 || (ResolvePath(o, real) && _wcsicmp(path.c_str(), real.c_str()) == 0));
     };
 
     const KNOWNFOLDERID ids[] = {FOLDERID_Windows, FOLDERID_System, FOLDERID_SystemX86, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, FOLDERID_ProgramFilesX64,
@@ -781,10 +872,14 @@ bool IsRefusedRoot(const std::wstring& rawPath)
     const UINT w = GetWindowsDirectoryW(windows, MAX_PATH);
     if (w > 0 && w < MAX_PATH)
     {
-        const std::wstring prefix = std::wstring(windows, w) + L"\\";
-        if (_wcsnicmp(path.c_str(), prefix.c_str(), prefix.size()) == 0)
+        std::wstring real;
+        ResolvePath(std::wstring(windows, w), real);
+        for (const std::wstring& prefix : {std::wstring(windows, w) + L"\\", real + L"\\"})
         {
-            return true; // nothing below the Windows folder is ever a target
+            if (_wcsnicmp(path.c_str(), prefix.c_str(), prefix.size()) == 0)
+            {
+                return true; // nothing below the Windows folder is ever a target
+            }
         }
     }
 

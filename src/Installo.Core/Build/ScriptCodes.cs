@@ -1,6 +1,6 @@
 namespace Installo.Core.Build;
 
-/// <summary>Diagnostic codes of the <c>scripts</c> section: INS1120-INS1124 (YAML), INS3160-INS3162 (builder), INS4160-INS4162 (lint).</summary>
+/// <summary>Diagnostic codes of the <c>scripts</c> section: INS1120-INS1124 (YAML), INS3160-INS3162 (builder), INS4160-INS4162, INS4173 and INS4174 (lint).</summary>
 public static class ScriptCodes
 {
     /// <summary>A <c>run</c> path is blank, absolute, contains '..' or characters Windows does not allow.</summary>
@@ -35,6 +35,12 @@ public static class ScriptCodes
 
     /// <summary>A script that runs as LocalSystem is used in a per-user package, which has no administrator rights.</summary>
     public const string SystemInPerUser = "INS4162";
+
+    /// <summary>The arguments of a script that runs as LocalSystem, or the data of a .NET action, have a property reference inside braces, which are passed as written.</summary>
+    public const string BracesAreLiteral = "INS4173";
+
+    /// <summary>The same texts use a property of the current installer run that a repair or uninstall gets with the value of the first install.</summary>
+    public const string RunPropertyIsFrozen = "INS4174";
 
     /// <summary>A script uses <c>when: upgrade</c> in a package with a fixed <c>productCode</c> (minor upgrade or patch mode), where no major upgrade ever happens.</summary>
     public const string UpgradeNeedsMajorUpgrade = "INS3076";

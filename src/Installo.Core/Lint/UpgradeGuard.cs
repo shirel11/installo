@@ -44,7 +44,7 @@ public static class UpgradeGuard
         CheckIdentity(previous, current, found, minorUpgrade);
         CheckPlatformAndScope(previous, current, found);
         CheckComponents(previous, current, found);
-        CheckFiles(previous, current, found);
+        CheckFiles(previous, current, found, minorUpgrade);
         CheckLayout(previous, current, found);
         if (minorUpgrade)
         {
@@ -179,7 +179,7 @@ public static class UpgradeGuard
         }
     }
 
-    private static void CheckFiles(MsiSnapshot prev, MsiSnapshot cur, List<Diagnostic> found)
+    private static void CheckFiles(MsiSnapshot prev, MsiSnapshot cur, List<Diagnostic> found, bool minorUpgrade)
     {
         var oldFiles = ByPath(prev);
         var newFiles = ByPath(cur);
@@ -196,8 +196,10 @@ public static class UpgradeGuard
             var newGuid = cur.Component(now.Component)?.Guid;
             if (!string.IsNullOrEmpty(oldGuid) && !string.IsNullOrEmpty(newGuid) && !SameGuid(oldGuid, newGuid))
             {
-                var severity = early ? Severity.Warning : Severity.Error;
-                var advice = early
+                var severity = early && !minorUpgrade ? Severity.Warning : Severity.Error;
+                var advice = minorUpgrade
+                    ? "A minor upgrade or patch keeps the product installed, so a component GUID must not change for a file that stays at the same path. Keep the platform, installDir and the file set 'target' of the baseline, or use 'productCode: auto' and ship a major upgrade."
+                    : early
                     ? "RemoveExistingProducts runs before the new files are installed, so the files are removed and reinstalled, which works but can interrupt running programs and resets user changes. Keep the component GUID to avoid this."
                     : "RemoveExistingProducts is not scheduled early (before InstallExecute), so the old component is removed after the new files are written and the file can be deleted. Move RemoveExistingProducts between InstallValidate and InstallInitialize, or keep the component GUID.";
                 Add(found, UpgradeCodes.FileComponentGuidChanged, severity,

@@ -6,6 +6,7 @@
 //      /link msi.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib
 #include "../certificate.h"
 #include "../common.h"
+#include "../managed.h"
 #include "../../Shared/CheckEngine.h"
 #include "../steps.cpp"  // the step logic lives in an unnamed namespace: the test is compiled together with it
 
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <winioctl.h>
 
 #include <cstdio>
 #include <string>
@@ -527,6 +529,32 @@ static void FileTests() {
         Report(!IsFolderWritableByUsers(adminFolder), "SYSTEM and Administrators full control with Users read only is not writable");
     }
 
+    // The owner of a folder can open it at any time, whatever its permissions say now.
+    {
+        HANDLE token = nullptr;
+        BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
+        DWORD size = 0;
+        LPWSTR sid = nullptr;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) != FALSE && GetTokenInformation(token, TokenUser, user, sizeof(user), &size) != FALSE &&
+            ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &sid) != FALSE && !pinned::RunsAsSystem()) {
+            const std::wstring sddl = L"O:" + std::wstring(sid) + L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid + L")";
+            const std::wstring owned = root + L"\\owned";
+            if (ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr) != FALSE) {
+                SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
+                CreateDirectoryW(owned.c_str(), &attributes);
+                LocalFree(descriptor);
+                WriteText(owned + L"\\app.json", "{}");
+                Report(ThrowsText([&] { VerifiedFile::Open(owned + L"\\app.json"); }, L"is owned by"), "a file in a folder owned by a user is refused");
+                DeleteFileW((owned + L"\\app.json").c_str());
+                RemoveDirectoryW(owned.c_str());
+            }
+
+            LocalFree(sid);
+        }
+
+        CloseHandle(token);
+    }
+
     // Clean up (remove the link first so the junction target is not followed).
     RemoveDirectoryW(junction.c_str());
     for (const std::wstring& dir : {openFolder, readFolder, modifyFolder, userFolder, adminFolder}) {
@@ -540,6 +568,154 @@ static void FileTests() {
 
     RemoveDirectoryW(real.c_str());
     RemoveDirectoryW(root.c_str());
+}
+
+// ---------------------------------------------------------------- scripts and .NET action data: property values as SYSTEM
+
+static std::wstring ScriptLine(const wchar_t* file, const std::vector<Piece>& arguments) {
+    return scripts::CommandLine(file, arguments, L"C:\\Windows\\System32");
+}
+
+static void PinnedTests() {
+    const std::wstring open(1, kRefOpen);
+    const std::wstring close(1, kRefClose);
+
+    // Pieces survive the record encoding in order, and only values are marked as values.
+    const auto pieces = pinned::SplitPieces(L"-Name " + open + L"NAME" + close + open + L"B" + close + L" -End");
+    Report(pieces.size() == 4 && !pieces[0].value && pieces[1].value && pieces[2].value && pieces[3].text == L" -End", "a template splits into author text and values");
+    Report(Throws([&] { pinned::SplitPieces(open + L"NoClose"); }), "an unterminated marker is refused");
+    Record record = GoodRecord();
+    record.Set(L"Mode", L"maintenance");
+    pinned::PutPieces(record, L"Arguments", pieces);
+    record.Set(L"P.NAME", L"EVIL");
+    record.Set(L"P.B", L"EVIL");
+    record.Set(L"D.NAME", L"");
+    record.Set(L"D.B", L"");
+
+    // A repair takes the saved values, also after a trip through CustomActionData.
+    std::map<std::wstring, std::wstring> saved{{L"NAME", L"good"}, {L"B", L"[NAME]"}};
+    Record expanded;
+    std::wstring reason;
+    const Record decoded = ParseData(EncodeData({record})).at(0);
+    Report(ExpandRecord(decoded, &saved, expanded, reason) && pinned::JoinPieces(pinned::GetPieces(expanded, L"Arguments")) == L"-Name good[NAME] -End",
+           "a repair uses the saved values and does not expand a value again");
+
+    // Impersonated or per-user: no privilege to protect, so the values of this run.
+    const Record live = pinned::Resolve(record, false);
+    Report(pinned::JoinPieces(pinned::GetPieces(live, L"Arguments")) == L"-Name EVILEVIL -End", "without LocalSystem the values of this run are used");
+
+    // KEY=value data: a value cannot add a key.
+    Report(pinned::EncodePairs({{false, L"A="}, {true, L"x;B=evil%3B"}, {false, L";B=50%"}}) == L"A=x%3BB%3Devil%253B;B=50%25", "a value cannot add a key to the data");
+
+    // Command lines.
+    const wchar_t* exe = L"C:\\App\\Tool.exe";
+    const wchar_t* ps1 = L"C:\\App\\a b.ps1";
+    const wchar_t* cmd = L"C:\\App\\t.cmd";
+    Report(ScriptLine(exe, {}) == L"\"C:\\App\\Tool.exe\"", "no arguments");
+    Report(ScriptLine(ps1, {{false, L"-Mode full"}}) ==
+               L"\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"C:\\App\\a b.ps1\" -Mode full",
+           "a PowerShell script runs with -File");
+    Report(ScriptLine(cmd, {{false, L"one"}}) == L"\"C:\\Windows\\System32\\cmd.exe\" /d /c \"\"C:\\App\\t.cmd\" one\"", "a batch file runs through cmd.exe");
+    Report(ScriptLine(exe, {{false, L"/n "}, {true, L"a /evil"}, {false, L" /q"}}) == L"\"C:\\App\\Tool.exe\" /n \"a /evil\" /q", "a value with a space stays one argument");
+    Report(ScriptLine(exe, {{false, L"/n \""}, {true, L"a /evil"}, {false, L"\" /q"}}) == L"\"C:\\App\\Tool.exe\" /n \"a /evil\" /q", "a value inside the author's quotes is not quoted again");
+    Report(ScriptLine(exe, {{false, L"/d "}, {true, L"C:\\a"}, {true, L" b\\"}}) == L"\"C:\\App\\Tool.exe\" /d \"C:\\a b\\\\\"", "adjacent values are one argument and the final backslash is doubled");
+    Report(ScriptLine(exe, {{false, L"/d \""}, {true, L"C:\\a\\"}, {false, L"\" /q"}}) == L"\"C:\\App\\Tool.exe\" /d \"C:\\a\\\\\" /q", "a backslash before the author's closing quote is doubled");
+    Report(ScriptLine(exe, {{false, L"/d \\"}, {true, L"a b"}}) == L"\"C:\\App\\Tool.exe\" /d \\\\\"a b\"", "a backslash before an added quote is doubled");
+    {
+        // What the program receives, parsed by Windows itself.
+        const std::wstring line = ScriptLine(exe, {{false, L"/d \""}, {true, L"C:\\a b\\"}, {false, L"\" "}, {true, L"x y\\"}, {false, L" end"}});
+        int count = 0;
+        LPWSTR* argv = CommandLineToArgvW(line.c_str(), &count);
+        Report(argv != nullptr && count == 5 && std::wstring(argv[2]) == L"C:\\a b\\" && std::wstring(argv[3]) == L"x y\\" && std::wstring(argv[4]) == L"end", "every value arrives as one argument");
+        LocalFree(argv);
+    }
+
+    for (const wchar_t* bad : {L"a\" /evil \"", L"a\r\nb"}) {
+        Report(Throws([&] { ScriptLine(exe, {{true, bad}}); }) && Throws([&] { ScriptLine(cmd, {{true, bad}}); }), "a quote or line break in a value is refused");
+    }
+
+    for (const wchar_t* bad : {L"a&calc", L"a|b", L"%PATH%", L"^", L"!x!", L">f", L"<f"}) {
+        Report(Throws([&] { ScriptLine(cmd, {{true, bad}}); }), "a cmd.exe character in a value is refused for a batch file");
+        Report(!Throws([&] { ScriptLine(exe, {{true, bad}}); }), "the same value is fine for a program");
+    }
+
+    Report(Throws([&] { ScriptLine(L"C:\\App\\x.vbs", {}); }), "another file type is refused");
+    for (const wchar_t* bad : {L"a\xFF02 /evil", L"a\xFF3C"}) {
+        Report(Throws([&] { ScriptLine(exe, {{true, bad}}); }), "a character that becomes a quote or backslash in an ANSI program is refused");
+    }
+
+    Report(!Throws([&] { ScriptLine(exe, {{true, L"\x05D0\x00E9\x4E2D"}}); }), "other letters are fine");
+
+    // An empty value stays an argument; inside the author's text or quotes it adds nothing.
+    Report(ScriptLine(exe, {{false, L"-A "}, {true, L""}, {false, L" -B"}}) == L"\"C:\\App\\Tool.exe\" -A \"\" -B", "an empty value stays an argument");
+    Report(ScriptLine(cmd, {{true, L""}, {false, L" two"}}) == L"\"C:\\Windows\\System32\\cmd.exe\" /d /c \"\"C:\\App\\t.cmd\" \"\" two\"", "an empty value stays an argument of a batch file");
+    Report(ScriptLine(exe, {{false, L"/a:"}, {true, L""}, {false, L" \""}, {true, L""}, {false, L"\""}}) == L"\"C:\\App\\Tool.exe\" /a: \"\"", "an empty value in author text or quotes adds nothing");
+
+    // Backslashes on both sides of a value: the quote after them still closes, and the next value is still seen as unquoted.
+    for (const wchar_t* sub : {L"", L"\\", L"x\\", L"\\\\"}) {
+        const std::wstring line = ScriptLine(exe, {{false, L"\"C:\\"}, {true, sub}, {false, L"\" -Name "}, {true, L"a b"}});
+        int count = 0;
+        LPWSTR* argv = CommandLineToArgvW(line.c_str(), &count);
+        Report(argv != nullptr && count == 4 && std::wstring(argv[1]) == std::wstring(L"C:\\") + sub && std::wstring(argv[2]) == L"-Name" && std::wstring(argv[3]) == L"a b",
+               "backslashes around a value do not escape the closing quote");
+        LocalFree(argv);
+    }
+
+    // Properties of the current run are live, but only in the form Windows Installer gives them.
+    Report(pinned::IsRunState(L"UPGRADINGPRODUCTCODE") && pinned::IsRunState(L"REMOVE") && !pinned::IsRunState(L"SERVER") && !pinned::IsRunState(L"PATCH"), "run state names");
+    Report(pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"") && pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF}") &&
+               !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"1") && !pinned::IsRunStateValue(L"UPGRADINGPRODUCTCODE", L"{01234567-89AB-CDEF-0123-456789ABCDEF} /evil"),
+           "an upgrade code list holds product codes only");
+    Report(pinned::IsRunStateValue(L"REMOVE", L"ALL") && pinned::IsRunStateValue(L"REINSTALL", L"Main,Server_1") && !pinned::IsRunStateValue(L"REMOVE", L"ALL /evil") &&
+               !pinned::IsRunStateValue(L"REINSTALL", L"-x") && pinned::IsRunStateValue(L"UILevel", L"5") && pinned::IsRunStateValue(L"Installed", L"2026/12/22 10:00:00"),
+           "feature lists and numbers hold no other text");
+
+    // A product that never saved INSTALLDIR: no relative path, and nothing empty goes to the store.
+    {
+        Record lost = GoodRecord();
+        lost.Set(L"Mode", L"maintenance");
+        lost.Set(L"Run", open + L"INSTALLDIR" + close + L"a.ps1");
+        lost.Set(L"D.INSTALLDIR", L"");
+        std::map<std::wstring, std::wstring> filled;
+        Report(!ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "INSTALLDIR is never replaced by a default");
+        lost.Set(L"Run", open + L"OTHER" + close + L"x");
+        lost.Set(L"D.OTHER", L"");
+        Report(ExpandRecord(lost, nullptr, expanded, reason, &filled) && filled.empty(), "an empty default is not saved");
+    }
+
+    // A record that claims to be a first install: a saved value still wins.
+    {
+        Record claimed = GoodRecord();
+        claimed.Set(L"Value", open + L"A" + close + open + L"NEW" + close);
+        claimed.Set(L"P.A", L"EVIL");
+        claimed.Set(L"P.NEW", L"n");
+        const std::map<std::wstring, std::wstring> kept{{L"A", L"saved"}};
+        Report(ExpandRecord(claimed, &kept, expanded, reason) && expanded.Get(L"Value") == L"savedn", "saved values win over an install record");
+    }
+
+    Report(!installdir::IsInstalledForMachine(L"{01234567-89AB-CDEF-0123-456789ABCDEF}") && installdir::MachineLocation(L"{01234567-89AB-CDEF-0123-456789ABCDEF}").empty(), "an unknown product is not installed");
+
+    // Programs run as LocalSystem must be out of reach of ordinary users.
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring file = std::wstring(temp) + L"installo-selftest-program.exe";
+    WriteText(file, "x");
+    Report(UnprotectedProgramReason(internal::SystemFolder() + L"\\cmd.exe").empty(), "a program of Windows is protected");
+    // The normal place of a product: a program an MSI installed below Program Files (when this machine has it).
+    wchar_t installed[MAX_PATH]{};
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\dotnet\\dotnet.exe", installed, MAX_PATH);
+    if (GetFileAttributesW(installed) != INVALID_FILE_ATTRIBUTES) {
+        Report(UnprotectedProgramReason(installed).empty(), "a program below Program Files is protected");
+    } else {
+        std::printf("SKIP no dotnet.exe below Program Files\n");
+    }
+
+    Report(!UnprotectedProgramReason(file).empty(), "a program in a user's temp folder is not protected");
+    Report(!UnprotectedProgramReason(L"\\\\server\\share\\a.exe").empty() && !UnprotectedProgramReason(L"scripts\\a.exe").empty(), "a network or relative path is not protected");
+    Report(!UnprotectedTargetReason(std::wstring(temp) + L"installo-no-such-folder\\sub\\a.exe").empty(), "a new folder below a user's temp folder is not protected");
+    ExpandEnvironmentStringsW(L"%ProgramW6432%\\installo-no-such-folder\\sub\\a.exe", installed, MAX_PATH);
+    Report(UnprotectedTargetReason(installed).empty(), "a new folder below Program Files is protected");
+    DeleteFileW(file.c_str());
 }
 
 // ---------------------------------------------------------------- certificates (in-memory stores only, nothing is installed)
@@ -864,6 +1040,10 @@ static void SqlTests() {
 
 // ---------------------------------------------------------------- Folder of the installed older version
 
+static std::wstring TempRoot();
+static void Put(const std::wstring& path, const std::string& text);
+static void RemoveTree(const std::wstring& dir);
+
 static void DriverTests() {
     Report(driver::PublishedName(L"C:\\Windows\\INF\\OEM12.INF") == L"oem12.inf", "the published name is found in a path, in lower case");
     Report(driver::PublishedName(L"Driver package added successfully.\r\nPublished Name: oem7.inf\r\n") == L"oem7.inf", "the published name is found in pnputil output");
@@ -875,6 +1055,36 @@ static void DriverTests() {
     const auto none = driver::ParseOptions(L"");
     Report(!none.force && !none.stageOnly, "no driver options by default");
     Report(ThrowsText([] { driver::ParseOptions(L"force,reboot"); }, L"reboot"), "an unknown driver option is refused");
+
+    // A package that was there before the product is remembered as such, in a form an older Installo does not take for a name.
+    const auto ours = driver::ParseState(L"oem12.inf");
+    const auto kept = driver::ParseState(L"kept:oem12.inf");
+    Report(ours.published == L"oem12.inf" && !ours.kept && driver::StateText(ours) == L"oem12.inf", "driver state: added by the product");
+    Report(kept.published == L"oem12.inf" && kept.kept && driver::StateText(kept) == L"kept:oem12.inf", "driver state: there before the product");
+    Report(driver::ParseState(L"").published.empty() && driver::ParseState(L"kept:").published.empty() && driver::ParseState(L"kept:..\\oem1.inf").published.empty() &&
+               driver::ParseState(L"x oem1.inf").published.empty(), "driver state: other text is refused");
+    const std::set<std::wstring> before{L"oem3.inf", L"oem12.inf"};
+    Report(!driver::NextState(L"oem13.inf", L"", before, {}).kept, "a new driver belongs to the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, {}).kept, "a driver that was there before does not");
+    Report(!driver::NextState(L"oem12.inf", std::wstring(64, L'a'), before, ours).kept, "a repair keeps the ownership of the product");
+    Report(driver::NextState(L"oem12.inf", L"", before, kept).kept, "a repair does not take over a driver of somebody else");
+    Report(!driver::NextState(L"oem12.inf", L"", {L"oem3.inf"}, kept).kept, "a driver that was removed in between and added again belongs to the product");
+
+    // The name alone is no proof: Windows gives it to another package once ours is gone.
+    const auto known = driver::ParseState(L"oem12.inf|" + std::wstring(64, L'a'));
+    Report(known.published == L"oem12.inf" && known.hash == std::wstring(64, L'a') && driver::StateText(known) == L"oem12.inf|" + std::wstring(64, L'a'), "driver state: with the hash");
+    Report(driver::ParseState(L"oem12.inf|abc").published.empty() && driver::ParseState(L"oem12.inf|" + std::wstring(64, L'G')).published.empty(), "driver state: a damaged hash is refused");
+    Report(driver::NextState(L"oem12.inf", std::wstring(64, L'b'), before, known).kept, "a package that took over our name is not ours");
+    const std::wstring infs = TempRoot();
+    Put(infs + L"\\oem12.inf", "abc");
+    Put(infs + L"\\product.inf", "abc");
+    Put(infs + L"\\other.inf", "other vendor");
+    driver::State mine{L"oem12.inf", false, driver::FileHash(infs + L"\\oem12.inf")};
+    Report(mine.hash == L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of a file");
+    Report(driver::IsStillOurs(mine, infs + L"\\oem12.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\other.inf", L"") && !driver::IsStillOurs(mine, infs + L"\\gone.inf", L""), "a driver is removed only while it is the same file");
+    Report(driver::IsStillOurs(ours, infs + L"\\oem12.inf", infs + L"\\product.inf") && !driver::IsStillOurs(ours, infs + L"\\other.inf", infs + L"\\product.inf") &&
+               !driver::IsStillOurs(ours, infs + L"\\gone.inf", infs + L"\\gone.inf"), "without a hash the file of the product is compared");
+    RemoveTree(infs);
 }
 
 static void InstallDirTests() {
@@ -894,6 +1104,30 @@ static void InstallDirTests() {
 
 
 // ---------------------------------------------------------------- checks and steps
+
+// Turns an existing empty folder into a junction, as an attacker does while the folder is open.
+static bool TurnIntoJunction(const std::wstring& folder, const std::wstring& target) {
+    const std::wstring name = L"\\??\\" + target;
+    const WORD bytes = static_cast<WORD>(name.size() * sizeof(wchar_t));
+    std::vector<BYTE> buffer(16 + bytes + 2 * sizeof(wchar_t));
+    const auto word = [&](size_t at, WORD value) { memcpy(&buffer[at], &value, sizeof(value)); };
+    const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+    memcpy(&buffer[0], &tag, sizeof(tag));
+    word(4, static_cast<WORD>(buffer.size() - 8));
+    word(10, bytes);                                        // length of the target; its offset (8) is 0
+    word(12, static_cast<WORD>(bytes + sizeof(wchar_t)));  // offset of the (empty) display name
+    memcpy(&buffer[16], name.data(), bytes);
+    HANDLE handle = CreateFileW(folder.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    DWORD returned = 0;
+    const BOOL ok = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr);
+    CloseHandle(handle);
+    return ok != FALSE;
+}
 
 static std::wstring TempRoot() {
     wchar_t temp[MAX_PATH + 2] = {};
@@ -984,6 +1218,19 @@ static void CheckEngineTests() {
     Report(IsRefusedRoot(L"C:\\Users\\someone"), "refused: a profile root");
     Report(IsRefusedRoot(L"C:\\Program Files\\Contoso\\..\\.."), "refused: dot dot to the drive root");
     Report(IsRefusedRoot(L""), "refused: empty");
+    // other spellings of the same folders
+    for (const wchar_t* folder : {L"C:\\Program Files", L"C:\\Program Files (x86)", L"C:\\Windows"}) {
+        wchar_t shortName[MAX_PATH]{};
+        const DWORD n = GetShortPathNameW(folder, shortName, MAX_PATH);
+        Report(n == 0 || n >= MAX_PATH || IsRefusedRoot(shortName), "refused: the short name of a system folder");
+    }
+
+    Report(IsRefusedRoot(L"C:\\Windows::$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Program Files:$I30:$INDEX_ALLOCATION") && IsRefusedRoot(L"C:\\Contoso\\a.txt:stream"), "refused: stream syntax");
+    Report(IsRefusedRoot(L"\\\\?\\C:\\Windows") && IsRefusedRoot(L"\\\\.\\C:\\Windows") && IsRefusedRoot(L"\\\\?\\GLOBALROOT\\Device\\X\\y"), "refused: device paths");
+    const std::wstring alias = TempRoot();
+    Report(MakeJunction(alias + L"\\pf", L"C:\\Program Files") && IsRefusedRoot(alias + L"\\pf") && !IsRefusedRoot(alias + L"\\not there\\yet"), "refused: a link to a system folder");
+    RemoveDirectoryW((alias + L"\\pf").c_str());
+    RemoveTree(alias);
     Report(!IsRefusedRoot(L"C:\\Program Files\\Contoso\\MillPM"), "allowed: a product folder below Program Files");
     Report(!IsRefusedRoot(L"D:\\Contoso\\Toolkit"), "allowed: a folder on another drive");
     Report(IsAbsolutePath(L"C:\\a\\b") && IsAbsolutePath(L"\\\\srv\\share\\a") && !IsAbsolutePath(L"a\\b") && !IsAbsolutePath(L"C:\\a\\*") && !IsAbsolutePath(L"..\\a"), "absolute path rules");
@@ -1124,7 +1371,199 @@ static void StepTests() {
     w.Set(L"Content", L"other");
     DoWriteFile(0, w, wc);
     Report(ReadAllBytes(root + L"\\out\\a.txt").size() == 9, "writeFile: overwrite never keeps the file");
+
+    // a shorter text replaces a read only file completely
+    SetFileAttributesW((root + L"\\out\\a.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+    w.Set(L"Overwrite", L"Always");
+    w.Set(L"Encoding", L"Utf8");
+    w.Set(L"Content", L"new");
+    DoWriteFile(0, w, wc);
+    Report(ReadAllBytes(root + L"\\out\\a.txt") == "new" && wc.entries.size() == 2, "writeFile: a read only file is replaced and not recorded as created");
+
+    // a second name of the file (hard link) would be changed too
+    if (CreateHardLinkW((root + L"\\other.txt").c_str(), (root + L"\\out\\a.txt").c_str(), nullptr) != FALSE) {
+        w.Set(L"Content", L"evil");
+        Report(ThrowsText([&] { DoWriteFile(0, w, wc); }, L"hard link") && ReadAllBytes(root + L"\\other.txt") == "new", "writeFile: a file with two hard links is not overwritten");
+        DeleteFileW((root + L"\\other.txt").c_str());
+    } else {
+        Report(false, "test setup: hard link created");
+    }
+
+    // delete: a read only file in a sub folder, and the folders below the given one
+    CreateDirectoryW((root + L"\\tree").c_str(), nullptr);
+    CreateDirectoryW((root + L"\\tree\\a").c_str(), nullptr);
+    CreateDirectoryW((root + L"\\tree\\b").c_str(), nullptr);
+    Put(root + L"\\tree\\a\\locked.txt", "x");
+    Put(root + L"\\tree\\b\\keep.txt", "x");
+    SetFileAttributesW((root + L"\\tree\\a\\locked.txt").c_str(), FILE_ATTRIBUTE_READONLY);
+    Record tree;
+    tree.Set(L"Source", root + L"\\tree");
+    tree.Set(L"Exclude", L"keep.txt");
+    DoDelete(0, tree);
+    Report(!Exists(root + L"\\tree\\a") && Exists(root + L"\\tree\\b\\keep.txt"), "delete: a read only file goes, an excluded file and its folder stay");
+
+    // rollback and uninstall: the parent of a recorded file is a junction by now
+    const std::wstring moved = root + L"\\moved";
+    CreateDirectoryW(moved.c_str(), nullptr);
+    CreateDirectoryW((moved + L"\\sub").c_str(), nullptr);
+    Put(moved + L"\\sub\\secret.txt", "mine");
+    DWORD error = 0;
+    MoveFileW((moved + L"\\sub").c_str(), (moved + L"\\old").c_str());
+    Report(MakeJunction(moved + L"\\sub", outside), "test setup: second junction created");
+    CreateDirectoryW((outside + L"\\empty").c_str(), nullptr);
+    Report(ThrowsText([&] { DeleteRecorded(moved + L"\\sub\\secret.txt", false, error); }, L"link") && Exists(outside + L"\\secret.txt"), "rollback: a file behind a junction survives");
+    Report(ThrowsText([&] { DeleteRecorded(moved + L"\\sub\\empty", true, error); }, L"link") && Exists(outside + L"\\empty"), "rollback: a folder behind a junction survives");
+    Report(DeleteRecorded(moved + L"\\sub", true, error) == Removal::Changed && Exists(moved + L"\\sub"), "rollback: a junction in place of a folder is left alone");
+    Report(DeleteRecorded(moved + L"\\none\\x.txt", false, error) == Removal::Missing, "rollback: what is gone is not an error");
+    Report(DeleteRecorded(moved + L"\\old", true, error) == Removal::Failed && error == ERROR_DIR_NOT_EMPTY, "rollback: a folder with content stays");
+    Report(Throws([&] { DeleteRecorded(L"C:\\Windows", true, error); }), "rollback: a refused root");
+
+    // the folder is open: it cannot be renamed, and turning it into a junction does not redirect the write
+    {
+        const std::wstring target = root + L"\\race";
+        Created race;
+        race.log = root + L"\\race.log";
+        const Handle open = EnsureFolder(target, race);
+        Report(MoveFileW(target.c_str(), (root + L"\\race2").c_str()) == FALSE, "an open folder cannot be renamed");
+        Report(TurnIntoJunction(target, outside), "test setup: the open folder became a junction");
+        bool isNew = false;
+        try {
+            OpenForWriting(open.Get(), target + L"\\planted.txt", isNew);
+        } catch (const Error&) {
+        }
+
+        Report(!Exists(outside + L"\\planted.txt"), "a write does not go through a folder that became a junction");
+        Report(ThrowsText([&] { EnsureFolder(target + L"\\deeper", race); }, L"link") && !Exists(outside + L"\\deeper"), "createFolder: nothing is created behind it");
+    }
+
+    // arguments keep their place, whatever the values are; a missing secret stops the step
+    Record needs;
+    needs.Set(L"Name", L"s");
+    needs.Set(L"Phase", L"repair");
+    needs.Set(NumberedKey(L"Arguments", 0), L"srv");
+    needs.Set(NumberedKey(L"Arguments", 1), L"");
+    needs.Set(NumberedKey(L"Arguments", 2), L"my db");
+    needs.Set(NumberedKey(L"Arguments", 10), L"last");
+    const std::vector<std::wstring> placed = NumberedFields(needs, L"Arguments");
+    Report(placed.size() == 4 && placed[1].empty() && placed[2] == L"my db" && placed[3] == L"last", "run: an empty value stays an argument");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a step without a secret runs");
+    needs.Set(L"Needs.PW", L"");
+    needs.Set(L"NeedsRollback.PW", L"");
+    Report(ThrowsText([&] { LacksSecret(0, needs, L"Needs", true); }, L"PW") && LacksSecret(0, needs, L"NeedsRollback", false), "a missing secret fails a repair and skips a rollback program");
+    needs.Set(L"Phase", L"uninstall");
+    Report(LacksSecret(0, needs, L"Needs", true), "a missing secret skips the step in an uninstall");
+    needs.Set(L"Needs.PW", L"saved by an older version");
+    Report(!LacksSecret(0, needs, L"Needs", true), "a saved secret is used");
+
+    // a repair must leave a good file alone
+    Record blank;
+    blank.Set(L"Op", L"install");
+    blank.Set(L"Kind", L"writeFile");
+    blank.Set(L"Name", L"conf");
+    blank.Set(L"Phase", L"repair");
+    blank.Set(L"Source", root + L"\\good.txt");
+    blank.Set(L"Content", L"password=");
+    blank.Set(L"NeedsContent.PW", L"");
+    Put(root + L"\\good.txt", "password=x");
+    Report(ThrowsText([&] { Apply(0, blank); }, L"secret") && ReadAllBytes(root + L"\\good.txt") == "password=x", "a repair does not blank a password in a file");
+    blank.Set(L"Phase", L"uninstall");
+    Report(!Throws([&] { Apply(0, blank); }) && ReadAllBytes(root + L"\\good.txt") == "password=x", "an uninstall skips it");
+
+    // the installing user: only a run an administrator approved may use another user, or read as the system
+    const std::wstring me = L"S-1-5-21-1-2-3-1001";
+    const std::wstring other = L"S-1-5-21-1-2-3-1002";
+    Report(AcceptsSessionUser(L"repair", me, me) && !AcceptsSessionUser(L"repair", other, me) && !AcceptsSessionUser(L"uninstall", other, L"") && AcceptsSessionUser(L"install", other, me),
+           "asUser: a repair runs only as the user who started it");
+    Report(AcceptsSystemRead(L"install", me) && AcceptsSystemRead(L"repair", L"S-1-5-18") && !AcceptsSystemRead(L"repair", me) && !AcceptsSystemRead(L"uninstall", L""),
+           "copy: a repair by a user never reads as the system");
+    DWORD session = 0;
+    Report(ProcessIdToSessionId(GetCurrentProcessId(), &session) != FALSE && CurrentSession() == std::to_wstring(session), "the session of the setup");
+    Record as;
+    as.Set(L"AsUser", L"Yes");
+    if (!pinned::RunsAsSystem()) {
+        const UserToken self(0, as);
+        self.RequireToRun();
+        Report(self.Primary() == nullptr && !self.ReadsAsSystem(), "without LocalSystem the action is the user already");
+    }
+
     RemoveTree(root);
+}
+
+// ---------------------------------------------------------------- run folder, exception guard and .NET host timeout
+
+static void RunFolderTests() {
+    wchar_t windows[MAX_PATH]{};
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    Report(internal::IsAdminOwnedFolder(windows), "the Windows folder is owned by administrators");
+    Report(!internal::IsAdminOwnedFolder(std::wstring(windows) + L"\\explorer.exe"), "a file is not an administrator folder");
+    const std::wstring root = TempRoot();
+    Report(!internal::IsAdminOwnedFolder(root + L"\\missing"), "a missing folder is not an administrator folder");
+    Report(MakeJunction(root + L"\\link", windows) && !internal::IsAdminOwnedFolder(root + L"\\link"), "a junction to an administrator folder is refused");
+
+    std::wstring first;
+    {
+        const internal::RunFolder a(L"SelfTest");
+        const internal::RunFolder b(L"SelfTest");
+        first = a.Path();
+        Report(Exists(a.Path()) && Exists(b.Path()) && a.Path() != b.Path(), "every run folder is new");
+        // The branch that this process can take: the other one needs administrator rights (or is the only one, in an elevated test run).
+        const bool inCommonFiles = first.find(L"\\Common Files\\Installo\\SelfTest\\") != std::wstring::npos;
+        Report(inCommonFiles == internal::IsProcessElevated(), "an elevated process uses the protected folder, any other the temp folder");
+        Report(!inCommonFiles || (internal::IsAdminOwnedFolder(first) && !IsFolderWritableByUsers(first)), "the protected folder is not writable by users");
+        CreateDirectoryW((first + L"\\sub").c_str(), nullptr);
+        Put(first + L"\\sub\\file.txt", "x");
+    }
+    Report(!Exists(first), "the run folder is removed with its content");
+    RemoveTree(root);
+}
+
+static void GuardTests() {
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { return 1602; }) == 1602, "the guard passes the result on");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw Error{L"x"}; }) == ERROR_INSTALL_FAILURE, "the guard turns an Error into a failure");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw std::bad_alloc(); }) == ERROR_INSTALL_FAILURE, "the guard stops a standard exception");
+    Report(internal::GuardEntry(0, [](MSIHANDLE) -> UINT { throw 5; }) == ERROR_INSTALL_FAILURE, "the guard stops any other exception");
+}
+
+// payload: a packed copy of tests/Installo.ManagedActions.TestActions, made by the C# test that runs this program.
+static void ManagedTimeoutTests(const std::wstring& payload) {
+    if (payload.empty()) {
+        std::printf("skipped: .NET action timeout (no --managed payload)\n");
+        return;
+    }
+
+    const managed::Payload packed = managed::ParsePayload(ReadAllBytes(payload));
+    std::wstring message;
+    const auto run = [&](const wchar_t* method, const managed::RequestHandler& handle, DWORD timeout) -> UINT {
+        message.clear();
+        try {
+            return managed::RunHost(packed, std::wstring(L"Installo.ManagedActions.TestActions.TestActions.") + method, L"A=1;B=2", 1, handle,
+                                    [](const std::wstring&) {}, timeout);
+        } catch (const Error& e) {
+            message = e.message;
+            std::printf("note: %ls: %s\n", method, ToUtf8(message).c_str());
+            return ERROR_INSTALL_FAILURE;
+        }
+    };
+    const managed::RequestHandler answer = [](managed::FrameReader&, managed::FrameWriter&) -> UINT { return ERROR_SUCCESS; };
+    const ULONGLONG start = GetTickCount64();
+    run(L"Hang", answer, 15000);
+    Report(message.find(L"did not respond for 15 seconds") != std::wstring::npos, "a hung .NET action is stopped with a clear message");
+    Report(GetTickCount64() - start < 100000, "a hung .NET action is stopped in time");
+
+    // The time the installer itself needs for an answer (a message box, for example) does not count as idle time of the action.
+    bool slept = false;
+    const managed::RequestHandler slow = [&](managed::FrameReader&, managed::FrameWriter&) -> UINT {
+        if (!slept) {
+            slept = true;
+            Sleep(16000);
+        }
+        return ERROR_SUCCESS;
+    };
+    Report(run(L"ReadData", slow, 15000) == ERROR_SUCCESS && slept, "a slow answer of the installer is not a timeout");
+
+    // An exception in the installer side answers the request with an error; the host then reports a failed action.
+    const managed::RequestHandler broken = [](managed::FrameReader&, managed::FrameWriter&) -> UINT { throw std::bad_alloc(); };
+    Report(run(L"ReadData", broken, 60000) == ERROR_INSTALL_FAILURE, "an exception while answering fails the action, not the process");
 }
 
 int main() {
@@ -1137,12 +1576,14 @@ int main() {
     DataTests();
     IdentityTests();
     TemplateTests();
+    PinnedTests();
     FileTests();
 
     // Optional inputs for the certificate tests: --cer <file> --pfx <file> --password <text>.
     std::wstring cer;
     std::wstring pfx;
     std::wstring password;
+    std::wstring managedPayload;
     int count = 0;
     LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
     for (int i = 1; args != nullptr && i + 1 < count; ++i) {
@@ -1153,6 +1594,8 @@ int main() {
             pfx = args[++i];
         } else if (flag == L"--password") {
             password = args[++i];
+        } else if (flag == L"--managed") {
+            managedPayload = args[++i];
         }
     }
 
@@ -1166,6 +1609,9 @@ int main() {
     SqlTests();
     CheckEngineTests();
     StepTests();
+    RunFolderTests();
+    GuardTests();
+    ManagedTimeoutTests(managedPayload);
     std::printf(failures == 0 ? "All custom action self tests passed.\n" : "%d failure(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

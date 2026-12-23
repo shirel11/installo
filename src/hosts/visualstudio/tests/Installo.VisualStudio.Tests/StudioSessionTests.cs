@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Installo.VisualStudio.Core;
 using Newtonsoft.Json.Linq;
@@ -22,7 +23,7 @@ namespace Installo.VisualStudio.Tests
             public JArray? Diagnostics { get; set; }
 
             public void Post(JObject message) => Posted.Add(message);
-            public Task<JToken?> RequestAsync(string method, JToken parameters)
+            public Task<JToken?> RequestAsync(string method, JToken parameters, CancellationToken cancellationToken)
             {
                 Requests.Add((method, parameters));
                 return OnRequest(method, parameters);
@@ -35,7 +36,7 @@ namespace Installo.VisualStudio.Tests
                 return Task.FromResult(true);
             }
 
-            public Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder) => Task.FromResult(Picked);
+            public Task<IReadOnlyList<string>> PickAsync(string kind, bool multiple, string baseFolder, IReadOnlyList<string> accept) => Task.FromResult(Picked);
             public void RevealText(int offset) => Revealed = offset;
             public ThemeMessage CurrentTheme() => new ThemeMessage(ThemeKind.Dark, new Dictionary<string, string> { ["--installo-bg"] = "#1f1f1f" });
             public string Locale => "he";
@@ -47,6 +48,19 @@ namespace Installo.VisualStudio.Tests
             var b = new FakeBuffer(text);
             var h = new FakeHost();
             return (new StudioSession(b, h), b, h);
+        }
+
+        [Fact]
+        public async Task StartRequestGoesIntoInitOnce()
+        {
+            var (s, b, h) = Make();
+            StudioSession.RequestStart(b.Uri, "App.sln");
+            await s.HandleAsync("{\"type\":\"ready\"}");
+            Assert.Equal("App.sln", (string?)Assert.Single(h.Posted)["startProject"]);
+
+            h.Posted.Clear();
+            await s.HandleAsync("{\"type\":\"ready\"}");
+            Assert.Null(Assert.Single(h.Posted)["startProject"]);
         }
 
         [Fact]
@@ -82,7 +96,7 @@ namespace Installo.VisualStudio.Tests
             await s.HandleAsync("{\"type\":\"applyEdits\",\"version\":1,\"edits\":[{\"offset\":0,\"length\":1,\"text\":\"X\"},{\"offset\":5,\"length\":1,\"text\":\"Y\"}]}");
             Assert.Equal("XbcdeY", b.Text);
             Assert.Equal(1, b.Transactions);
-            var changed = Assert.Single(h.Posted);
+            var changed = AssertTextThenResult(h, 1, applied: true);
             Assert.Equal("textChanged", (string?)changed["type"]);
             Assert.Equal("XbcdeY", (string?)changed["text"]);
             Assert.Equal(b.Version, (int)changed["version"]!);
@@ -96,7 +110,7 @@ namespace Installo.VisualStudio.Tests
             h.Posted.Clear();
             await s.HandleAsync("{\"type\":\"applyEdits\",\"version\":1,\"edits\":[{\"offset\":0,\"length\":1,\"text\":\"X\"}]}");
             Assert.Equal("abcd", b.Text);
-            var changed = Assert.Single(h.Posted);
+            var changed = AssertTextThenResult(h, 1, applied: false);
             Assert.Equal("textChanged", (string?)changed["type"]);
             Assert.Equal("abcd", (string?)changed["text"]);
             Assert.Equal(2, (int)changed["version"]!);
@@ -108,7 +122,38 @@ namespace Installo.VisualStudio.Tests
             var (s, b, h) = Make("abc");
             await s.HandleAsync("{\"type\":\"applyEdits\",\"version\":1,\"edits\":[{\"offset\":2,\"length\":9,\"text\":\"X\"}]}");
             Assert.Equal("abc", b.Text);
-            Assert.Equal("textChanged", (string?)Assert.Single(h.Posted)["type"]);
+            AssertTextThenResult(h, 1, applied: false);
+        }
+
+        [Fact]
+        public async Task ARefusedEditIsReportedAsNotApplied()
+        {
+            var (s, b, h) = Make("abc");
+            b.Refuse = true;
+            await s.HandleAsync("{\"type\":\"applyEdits\",\"version\":1,\"edits\":[{\"offset\":0,\"length\":1,\"text\":\"X\"}]}");
+            AssertTextThenResult(h, 1, applied: false);
+        }
+
+        [Fact]
+        public async Task TheSameEditSentTwiceIsAppliedOnce()
+        {
+            var (s, b, h) = Make("abc");
+            const string edit = "{\"type\":\"applyEdits\",\"version\":1,\"edits\":[{\"offset\":0,\"length\":0,\"text\":\"X\"}]}";
+            await s.HandleAsync(edit);
+            h.Posted.Clear();
+            await s.HandleAsync(edit);
+            Assert.Equal("Xabc", b.Text);
+            Assert.Equal(1, b.Transactions);
+            AssertTextThenResult(h, 1, applied: false);
+        }
+
+        /// <summary>The answer to applyEdits: the current text, then editsResult for the version of the message. Returns the textChanged.</summary>
+        private static JObject AssertTextThenResult(FakeHost h, int version, bool applied)
+        {
+            Assert.Equal(new[] { "textChanged", "editsResult" }, h.Posted.Select(m => (string?)m["type"]).ToArray());
+            Assert.Equal(version, (int)h.Posted[1]["version"]!);
+            Assert.Equal(applied, (bool)h.Posted[1]["applied"]!);
+            return h.Posted[0];
         }
 
         [Fact]
@@ -177,6 +222,16 @@ namespace Installo.VisualStudio.Tests
             h.OnRequest = (m, p) => throw new RpcException(-32010, "Sandbox is not installed.");
             await s.HandleAsync("{\"type\":\"rpc\",\"id\":1,\"method\":\"installo/test\"}");
             Assert.Equal(-32010, (int)h.Posted[0]["error"]!["code"]!);
+            Assert.Null(h.Posted[0]["error"]!["data"]);
+        }
+
+        [Fact]
+        public async Task RpcPassesServerErrorDataThrough()
+        {
+            var (s, _, h) = Make();
+            h.OnRequest = (m, p) => throw new RpcException(-32010, "No preview.", new JObject { ["reason"] = "previewDllMissing" });
+            await s.HandleAsync("{\"type\":\"rpc\",\"id\":1,\"method\":\"installo/preview\"}");
+            Assert.Equal("previewDllMissing", (string?)h.Posted[0]["error"]!["data"]!["reason"]);
         }
 
         [Fact]

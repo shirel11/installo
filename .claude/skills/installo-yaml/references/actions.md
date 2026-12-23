@@ -94,7 +94,7 @@ scripts:
     ignoreExitCode: true
 ```
 
-Runs as LocalSystem unless `impersonate: true`. The whole command line is at most 255 characters. `feature:` ties it to a feature, `condition:` adds an MSI condition.
+Runs as LocalSystem unless `impersonate: true`. As LocalSystem, a repair or uninstall gets the property values of the first install (hidden ones are empty), and the file must not be in a folder users can write. With `impersonate`, the whole command line is at most 255 characters. `feature:` ties it to a feature, `condition:` adds an MSI condition.
 
 ## Custom actions
 

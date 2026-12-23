@@ -47,6 +47,28 @@ public sealed class BuildPipelineTests : IDisposable
         WriteOutputs = false,
     };
 
+    [Theory]
+    [InlineData("[4/8]")] // while the MSI is planned
+    [InlineData("[6/8]")] // after the MSI was written
+    public void Cancelling_leaves_no_output(string cancelAt)
+    {
+        WriteFile(@"payload\app.txt", "app");
+        using var cancel = new CancellationTokenSource();
+        var options = Options(WriteYaml("1.0.0", "payload")) with
+        {
+            CancellationToken = cancel.Token,
+            Progress = line =>
+            {
+                if (line.StartsWith(cancelAt, StringComparison.Ordinal))
+                    cancel.Cancel();
+            },
+        };
+
+        Assert.ThrowsAny<OperationCanceledException>(() => BuildPipeline.Run(options));
+        var output = Path.Combine(_dir, "out");
+        Assert.Empty(Directory.Exists(output) ? Directory.GetFiles(output) : []);
+    }
+
     [Fact]
     public void A_source_root_wins_for_relative_sources_and_falls_back_to_the_yaml_folder()
     {

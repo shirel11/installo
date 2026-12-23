@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using Installo.Studio.Server;
@@ -65,13 +64,11 @@ public class JsonRpcTests
     [Fact]
     public async Task Client_RequestsNotificationsAndErrors()
     {
-        using var c2s = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var c2sRead = new AnonymousPipeClientStream(PipeDirection.In, c2s.ClientSafePipeHandle);
-        using var s2c = new AnonymousPipeServerStream(PipeDirection.Out);
-        using var s2cRead = new AnonymousPipeClientStream(PipeDirection.In, s2c.ClientSafePipeHandle);
-        Task server = Task.Run(() => RunFakeServerAsync(c2sRead, s2c));
+        using PipePair c2s = await PipePair.CreateAsync();
+        using PipePair s2c = await PipePair.CreateAsync();
+        Task server = Task.Run(() => RunFakeServerAsync(c2s.Reader, s2c.Writer));
 
-        using var client = new JsonRpcClient(new JsonRpcChannel(s2cRead, c2s));
+        using var client = new JsonRpcClient(new JsonRpcChannel(s2c.Reader, c2s.Writer));
         var notes = new System.Collections.Concurrent.ConcurrentQueue<string>();
         client.Notification += (m, _) => notes.Enqueue(m);
         client.Start();
@@ -83,7 +80,7 @@ public class JsonRpcTests
         RpcException ex = await Assert.ThrowsAsync<RpcException>(() => client.RequestAsync("boom", null).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(-32601, ex.Code);
 
-        c2s.Dispose();
+        c2s.Writer.Dispose();
         await server.WaitAsync(TimeSpan.FromSeconds(10));
     }
 }

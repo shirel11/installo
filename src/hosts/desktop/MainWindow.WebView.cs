@@ -20,6 +20,9 @@ public partial class MainWindow
         [".txt", ".md", ".json", ".yaml", ".yml", ".xml", ".rtf", ".config", ".ini", ".log", ".png", ".jpg", ".jpeg", ".bmp", ".ico", ".svg"];
 
     private readonly Dictionary<string, JsonElement> _diagnostics = [];
+    private readonly Dictionary<string, CancellationTokenSource> _webRequests = [];
+    private TaskCompletionSource? _flush;
+    private int _flushId;
     private bool _webReceivedReady;
     private bool _pageInitialized;
     private CoreWebView2Environment? _webEnvironment;
@@ -232,6 +235,31 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Waits until the web UI wrote what the user typed in the last moment (its fields write after a short pause), so a save has it.
+    /// A page that does not answer does not block the save.
+    /// </summary>
+    private async Task FlushWebAsync()
+    {
+        if (!_pageInitialized || _readOnly)
+        {
+            return;
+        }
+
+        if (_flush is null)
+        {
+            _flush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            PostToWeb(HostMessages.Flush(++_flushId));
+        }
+
+        TaskCompletionSource flush = _flush;
+        await Task.WhenAny(flush.Task, Task.Delay(TimeSpan.FromSeconds(1)));
+        if (ReferenceEquals(_flush, flush))
+        {
+            _flush = null;
+        }
+    }
+
     // ----- messages from the web UI ------------------------------------------------------------------------------
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -260,6 +288,20 @@ public partial class MainWindow
                     break;
                 case RpcMessage r:
                     await HandleRpcAsync(r);
+                    break;
+                case CancelRpcMessage c:
+                    if (_webRequests.TryGetValue(c.Id.GetRawText(), out CancellationTokenSource? running))
+                    {
+                        running.Cancel();
+                    }
+
+                    break;
+                case FlushedMessage f:
+                    if (f.Id.ValueKind == JsonValueKind.Number && f.Id.TryGetInt32(out int flushed) && flushed == _flushId)
+                    {
+                        _flush?.TrySetResult();
+                    }
+
                     break;
                 case OpenFileMessage o:
                     OpenProjectFile(o.Path);
@@ -303,6 +345,10 @@ public partial class MainWindow
             // Stale version, bad offsets, nothing to change or a read-only file: tell the web UI the truth.
             PostToWeb(HostMessages.TextChanged(d.Text, d.Version));
         }
+
+        // Edits that change nothing are done too: only a refused edit is sent again by the web UI.
+        bool applied = result is ApplyResult.Applied or ApplyResult.NoChange;
+        PostToWeb(new JsonObject { ["type"] = "editsResult", ["version"] = a.Version, ["applied"] = applied }.ToJsonString());
     }
 
     private async Task HandleRpcAsync(RpcMessage r)
@@ -330,11 +376,15 @@ public partial class MainWindow
             BeginProgress(Loc.T(r.Method == "installo/test" ? "testing" : "building"), r.Method == "installo/test");
         }
 
+        string key = r.Id.GetRawText();
+        using var cancel = new CancellationTokenSource();
+        _webRequests[key] = cancel;
+
         // What the status bar says when the request is over: the result, never the last progress line.
         string? after = null;
         try
         {
-            JsonElement result = await _server.RequestAsync(r.Method, p);
+            JsonElement result = await _server.RequestAsync(r.Method, p, cancel.Token);
             JsonNode? node = result.ValueKind == JsonValueKind.Undefined ? null : JsonNode.Parse(result.GetRawText());
             PostToWeb(HostMessages.RpcResult(r.Id, node));
             if (tracked)
@@ -344,14 +394,25 @@ public partial class MainWindow
         }
         catch (RpcException ex)
         {
-            PostToWeb(HostMessages.RpcError(r.Id, ex.Code, ex.Message));
+            PostToWeb(HostMessages.RpcError(r.Id, ex.Code, ex.Message, ex.ErrorData));
             if (tracked)
             {
                 after = ex.Code == -32800 ? Loc.T("ready") : Loc.T("operationFailed", r.Method["installo/".Length..], ex.Message);
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled before the request reached the server.
+            PostToWeb(HostMessages.RpcError(r.Id, -32800, "The request was cancelled."));
+        }
         finally
         {
+            // A reloaded page counts its ids from 1 again: remove only our own entry.
+            if (_webRequests.TryGetValue(key, out CancellationTokenSource? mine) && ReferenceEquals(mine, cancel))
+            {
+                _webRequests.Remove(key);
+            }
+
             if (tracked)
             {
                 EndProgress();
@@ -454,11 +515,10 @@ public partial class MainWindow
                 _ = _doc?.Redo();
                 break;
             case "save":
-                SaveCurrent();
+                _ = SaveAsync();
                 break;
             case "saveAs":
-                SaveAsCurrent();
-                PostHostState();
+                _ = SaveAsAsync();
                 break;
             case "close":
                 CloseDocument();

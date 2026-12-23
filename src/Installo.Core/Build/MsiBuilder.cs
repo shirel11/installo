@@ -18,6 +18,9 @@ public sealed record BuildOptions(string OutputPath, string IntermediateDirector
 
     /// <summary>Folder with the built updater (<c>Installo.Updater.exe</c> and its files) for products with <c>updates:</c>. Null searches the default places (see <see cref="UpdaterLocator"/>).</summary>
     public string? UpdaterDirectory { get; init; }
+
+    /// <summary>Cancels the build. <see cref="MsiBuilder.Build"/> then throws <see cref="OperationCanceledException"/> and leaves the output path untouched.</summary>
+    public CancellationToken CancellationToken { get; init; }
 }
 
 /// <summary>Result of a build.</summary>
@@ -34,7 +37,7 @@ public sealed record BuildResult(bool Success, string? OutputPath, IReadOnlyList
 /// </remarks>
 public static partial class MsiBuilder
 {
-    /// <summary>Builds the MSI. Never throws for user mistakes; they come back as diagnostics.</summary>
+    /// <summary>Builds the MSI. Never throws for user mistakes; they come back as diagnostics. Throws <see cref="OperationCanceledException"/> when cancelled.</summary>
     public static BuildResult Build(InstalloProject project, BuildOptions options)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -48,7 +51,7 @@ public static partial class MsiBuilder
         try
         {
             var scratch = Path.GetFullPath(options.IntermediateDirectory);
-            planner = new PackagePlanner(project, diagnostics, scratch) { BaselineMsi = options.BaselineMsi, UpdaterDirectory = options.UpdaterDirectory };
+            planner = new PackagePlanner(project, diagnostics, scratch) { BaselineMsi = options.BaselineMsi, UpdaterDirectory = options.UpdaterDirectory, CancellationToken = options.CancellationToken };
             var plan = planner.Plan();
             if (plan is null)
             {
@@ -63,16 +66,21 @@ public static partial class MsiBuilder
             temporary = Path.Combine(intermediate, "installo-" + Guid.NewGuid().ToString("N") + ".msi");
             if (project.Module is null)
             {
-                MsiPackageWriter.Write(plan, temporary, intermediate);
+                MsiPackageWriter.Write(plan, temporary, intermediate, options.CancellationToken);
             }
-            else if (!MergeModuleWriter.Write(plan, project, temporary, intermediate, diagnostics))
+            else if (!MergeModuleWriter.Write(plan, project, temporary, intermediate, diagnostics, options.CancellationToken))
             {
                 return new BuildResult(false, null, diagnostics);
             }
 
+            options.CancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, output, overwrite: true);
             temporary = null;
             return new BuildResult(true, output, diagnostics);
+        }
+        catch (OperationCanceledException) when (options.CancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (CabinetException ex)
         {

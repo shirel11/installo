@@ -38,4 +38,4 @@ transforms:
     shortcuts:
       remove: [Transforms Demo]
     files:
-      disable: ['bin\helper.txt']
+      disable: ['tools\helper.txt']

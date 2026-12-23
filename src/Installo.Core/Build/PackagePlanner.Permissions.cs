@@ -352,7 +352,8 @@ internal sealed partial class PackagePlanner
 
     /// <summary>
     /// Elevated native actions use files from these places: config edits run as SYSTEM and are refused at install time when the folder can be
-    /// written by ordinary users; a firewall rule or task points at a program that something privileged starts later.
+    /// written by ordinary users; a firewall rule or task points at a program that something privileged starts later;
+    /// a script or program setup runs as LocalSystem is refused at install time when ordinary users can change it.
     /// </summary>
     private bool IsUserWritableFolder(string relativePath, out string reason)
     {
@@ -386,15 +387,22 @@ internal sealed partial class PackagePlanner
 
     private void WarnAboutNativeTargets()
     {
-        foreach (var (what, relPath, elevated) in _nativeTargets)
+        foreach (var (what, relPath, elevated, runs) in _nativeTargets)
         {
             if (elevated && _project.Scope == InstallScope.PerUser)
             {
                 continue;
             }
 
-            if (!IsUserWritableFolder(Path.GetDirectoryName(relPath) ?? "", out var reason))
+            if (!IsUserWritableFolder(runs ? relPath : Path.GetDirectoryName(relPath) ?? "", out var reason))
             {
+                continue;
+            }
+
+            if (runs)
+            {
+                Report(Severity.Warning, BuildCodes.NativeTargetUserWritable,
+                    $"{what} runs as LocalSystem from a place that ordinary users can write to ({reason}). Setup refuses to run it, so the install fails there (an uninstall skips it). Install below Program Files, keep writable data in a separate folder, or run it as the user.");
                 continue;
             }
 

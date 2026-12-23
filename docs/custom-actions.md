@@ -63,10 +63,19 @@ customActions:
 | `when` | `install`, `upgrade`, `uninstall`, `repair`, one value or a list. Default: every time the sequence runs. Same meaning as in [scripts](scripts.md). |
 | `condition` | Extra MSI condition, combined with `when` using AND. |
 | `feature` | The phases refer to this feature. |
-| `data` | Deferred actions cannot read properties. `data` is formatted before the install script starts and passed as `CustomActionData`; it is hidden from the log. |
+| `data` | Deferred actions cannot read properties. `data` is formatted before the install script starts and passed as `CustomActionData`; it is hidden from the log. See [Values from the user](#values-from-the-user). |
 | `impersonate` | Deferred actions run as LocalSystem by default; `true` runs them as the installing user. |
 | `continueOnError` | A failure does not stop the install. |
 | `duringUpgrade` | With `when: uninstall`: also run when a major upgrade removes the old version. |
+
+## Values from the user
+
+A standard user may be able to start a repair of a per-machine product and pass any public property (an upper case name, `INSTALLDIR` included). What an action that runs as LocalSystem gets then depends on its kind:
+
+| Kind | `[PROPERTY]` in `data` or `arguments` |
+|---|---|
+| `dotnet` | A repair or uninstall uses the values saved at first install, never those of its command line (hidden properties are not saved: they get the default of the package). `session.GetData` returns each value as one text, even when it contains `;` or `=`, so a value cannot add a key. An environment reference (`[%NAME]`) is an error (INS3037), and braces are passed as written (INS4173). Properties of the current run are live, as for [scripts](scripts.md#security). |
+| `dll`, `exe` | Windows Installer formats the text in every run, with the live values and without any encoding: a value `x;B=1` in `A=[INPUT]` looks like a second key. The build warns (INS4172) when such an action can run in a repair or uninstall. Use `when: [install]`, `impersonate: true`, a `dotnet` action or a [step](steps.md), and check the values in your code. |
 
 ## C# custom actions
 
@@ -121,7 +130,7 @@ The method is `public static ActionResult Name(Session session)` (or `void`). An
 
 The .NET runtime never loads into the Windows Installer process. At build time Installo packs the assembly's folder (its dependencies included, at most 16 MB) with its own small host into the package. At install time the native Installo custom action:
 
-1. unpacks the folder into a new directory. When it runs as LocalSystem, the directory is below `%CommonProgramFiles%\Installo\Managed`, which only administrators and SYSTEM can write;
+1. unpacks the folder into a new directory. When the installer runs elevated (LocalSystem, or started by an elevated administrator), the directory is below `%CommonProgramFiles%\Installo\Managed`, which only administrators and SYSTEM can write;
 2. starts `dotnet Installo.ManagedActions.dll` there;
 3. answers the host's session calls over a private named pipe (random name, local only, only this account, only the process it started);
 4. returns the method's result and deletes the directory.
@@ -136,5 +145,6 @@ The action needs the .NET runtime it was built for (read from the assembly, or s
 
 - At most 32 immediate `dotnet` actions per package (deferred ones are not limited).
 - A deferred `dotnet` action carries its packed folder in `CustomActionData`; keep the action project small.
+- A `dotnet` action that does not call its `Session` for 60 minutes is stopped and fails. A longer action must call it from time to time, for example `session.Log`.
 - Native `dll` actions run in the Windows Installer custom action server of the package platform: build the DLL for that platform (INS3361).
 - WiX DTF assemblies cannot be used as they are: move the method body to a `public static ActionResult M(Session session)` with `Installo.ManagedActions`. The API is close to DTF's (`session["X"]`, `session.Log`, `ActionResult`).

@@ -130,7 +130,7 @@ export const enSystem = {
   "scripts.condition": "Extra condition",
   "scripts.feature": "Feature",
   "help.scripts.run": "An installed file, relative to the install folder: a .ps1 (PowerShell), an .exe, or a .cmd or .bat file. It must be one of the files the installer copies.",
-  "help.scripts.arguments": "Command line arguments. May use [PROPERTY]. The whole command line is at most 255 characters.",
+  "help.scripts.arguments": "Command line arguments. May use [PROPERTY]. The whole command line is at most 255 characters only when the script runs as the installing user.",
   "help.scripts.when": "Installing by default. Upgrading runs only when this install replaces an older version. Uninstall scripts do not run when an upgrade removes the old version, unless the option for that is on.",
   "help.scripts.ignoreExitCode": "Turn it on when a non-zero exit code is not a reason to roll the install back.",
   "help.scripts.impersonate": "By default the script runs as LocalSystem. Turn it on to run it as the person who runs the installer.",

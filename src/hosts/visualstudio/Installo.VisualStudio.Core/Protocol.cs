@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -38,6 +40,12 @@ namespace Installo.VisualStudio.Core
         /// <summary>Forward a request to <c>installo serve</c>.</summary>
         Rpc,
 
+        /// <summary>Cancel a running request.</summary>
+        CancelRpc,
+
+        /// <summary>The answer to a <c>flush</c>: everything the user typed is in the document.</summary>
+        Flushed,
+
         /// <summary>Open a file in the IDE.</summary>
         OpenFile,
 
@@ -63,7 +71,7 @@ namespace Installo.VisualStudio.Core
         /// <summary>The edits (applyEdits).</summary>
         public IReadOnlyList<TextEditSpec> Edits { get; set; } = Array.Empty<TextEditSpec>();
 
-        /// <summary>Request id, kept as sent (number or string) so the answer carries the same token (rpc, pickFiles).</summary>
+        /// <summary>Request id, kept as sent (number or string) so the answer carries the same token (rpc, cancelRpc, flushed, pickFiles).</summary>
         public JToken? Id { get; set; }
 
         /// <summary>The method (rpc).</summary>
@@ -80,6 +88,9 @@ namespace Installo.VisualStudio.Core
 
         /// <summary>Whether several items may be picked (pickFiles).</summary>
         public bool Multiple { get; set; }
+
+        /// <summary>The file extensions a file picker is limited to, letters and digits only (pickFiles). Empty offers all files.</summary>
+        public IReadOnlyList<string> Accept { get; set; } = Array.Empty<string>();
 
         /// <summary>Offset (revealText).</summary>
         public int Offset { get; set; }
@@ -99,6 +110,9 @@ namespace Installo.VisualStudio.Core
 
         /// <summary>JSON-RPC error code answered when no language server is available.</summary>
         public const int MethodNotFound = -32601;
+
+        /// <summary>JSON-RPC error code of a request that was cancelled.</summary>
+        public const int RequestCancelled = -32800;
 
         /// <summary>The host name the web UI is served from (virtual host mapping).</summary>
         public const string VirtualHost = "installo-studio.local";
@@ -162,6 +176,12 @@ namespace Installo.VisualStudio.Core
                         };
                     }
 
+                case "cancelRpc":
+                case "flushed":
+                    return IsId(raw["id"])
+                        ? new WebMessage { Type = (string)type! == "flushed" ? WebMessageType.Flushed : WebMessageType.CancelRpc, Id = raw["id"] }
+                        : null;
+
                 case "openFile":
                     {
                         var path = raw["path"];
@@ -191,6 +211,7 @@ namespace Installo.VisualStudio.Core
                             Id = id,
                             Kind = k,
                             Multiple = raw["multiple"]?.Type == JTokenType.Boolean && (bool)raw["multiple"]!,
+                            Accept = ParseAccept(raw["accept"]),
                         };
                     }
 
@@ -222,6 +243,27 @@ namespace Installo.VisualStudio.Core
                 default:
                     return null;
             }
+        }
+
+        private static IReadOnlyList<string> ParseAccept(JToken? raw)
+        {
+            var list = new List<string>();
+            foreach (var e in raw as JArray ?? new JArray())
+            {
+                if (list.Count < 12 && e.Type == JTokenType.String && Regex.IsMatch((string)e!, "^[A-Za-z0-9]{1,8}\\z"))
+                {
+                    list.Add(((string)e!).ToLowerInvariant());
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>The <c>Filter</c> of a Win32 file dialog for an accept list, or an empty string (all files) when the list is empty.</summary>
+        public static string DialogFilter(IReadOnlyList<string> accept)
+        {
+            var patterns = string.Join(";", accept.Select(e => "*." + e));
+            return patterns.Length == 0 ? string.Empty : patterns + "|" + patterns + "|All files (*.*)|*.*";
         }
 
         private static WebMessage? ParseApplyEdits(JObject raw)

@@ -114,7 +114,7 @@ export interface DraftOptions {
 export function useDraft(path: readonly PathSegment[], optional: boolean, options: DraftOptions = {}) {
   const store = useStore();
   const t = useT();
-  const { problems } = useStudio();
+  const { problems, doc } = useStudio();
   const external = useDocText(path);
   const [draft, setDraft] = useState(external);
   const [touched, setTouched] = useState(false);
@@ -150,9 +150,18 @@ export function useDraft(path: readonly PathSegment[], optional: boolean, option
     [store, key, optional, validate],
   );
 
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
+  // A field that goes away (another page, a collapsed card) writes what was typed in the last moment instead of dropping it.
+  const flush = useRef<() => void>(() => {});
+  flush.current = () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    // Not when the field's list item was removed or its value was replaced meanwhile: writing would bring back stale content.
+    const now = store.getState().doc;
+    const itemGone = path.some((s, i) => typeof s === "number" && now.get(path.slice(0, i + 1)) === undefined);
+    if (dirty.current && !itemGone && now.get(path) === doc.get(path)) commit(draft);
+  };
+  useEffect(() => () => flush.current(), []);
 
   const onChange = (value: string) => {
     dirty.current = true;

@@ -15,7 +15,14 @@ internal sealed unsafe class FciSession
     private nint _nextHandle = 1;
     private int _tempCounter;
 
-    public FciSession(string tempDirectory) => TempDirectory = tempDirectory;
+    public FciSession(string tempDirectory, CancellationToken cancellationToken = default)
+    {
+        TempDirectory = tempDirectory;
+        CancellationToken = cancellationToken;
+    }
+
+    /// <summary>Checked before every read, which makes FCI give up within one block.</summary>
+    public CancellationToken CancellationToken { get; }
 
     public string TempDirectory { get; }
 
@@ -102,6 +109,7 @@ internal sealed unsafe class FciSession
         var s = From(pv);
         try
         {
+            s.CancellationToken.ThrowIfCancellationRequested();
             var span = new Span<byte>(memory, (int)cb);
             var fs = s.Get(hf);
             int total = 0;

@@ -12,7 +12,7 @@ product:
 
 platform: x64
 scope: perMachine     # the iis section needs a per-machine install
-installDir: "[ProgramFiles64Folder]\\{{manufacturer}}\\{{name}}"
+installDir: "[ProgramFiles64Folder]\\[Manufacturer]\\[ProductName]"
 
 files:
   # Output of: dotnet publish -c Release -r win-x64 (includes web.config)

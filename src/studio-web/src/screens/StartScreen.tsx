@@ -117,6 +117,10 @@ export function StartScreen() {
   const t = useT();
   const styles = useStyles();
   const [flow, setFlow] = useState<{ template?: TemplateId; project?: string } | undefined>(undefined);
+  // The host asked to start from a solution (for example the Visual Studio command on a solution node): open the wizard on it.
+  useEffect(() => {
+    if (s.startProject) setFlow({ project: s.startProject });
+  }, [s.startProject]);
   const [importing, setImporting] = useState<{ kind: ImportKind; path: string } | undefined>(undefined);
   const [templates, setTemplates] = useState<ServerTemplate[]>([]);
   const blocked = s.project.hasProject || s.readOnly;
@@ -181,7 +185,7 @@ export function StartScreen() {
       </>)}
       <Section title={t("start.open")} description={t("start.openText")}>
         <div>
-          <Button onClick={() => store.client.revealText(0)}>{t("start.openAction")}</Button>
+          <Button onClick={() => store.revealText(0)}>{t("start.openAction")}</Button>
         </div>
       </Section>
     </Screen>

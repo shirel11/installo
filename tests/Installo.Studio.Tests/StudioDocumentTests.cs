@@ -235,6 +235,54 @@ public class StudioDocumentTests
     }
 
     [Fact]
+    public void SaveAs_FailureKeepsTheDocumentOnTheOldFile()
+    {
+        using var dir = new TempFolder();
+        StudioDocument doc = OpenText(dir, "abc");
+        string original = doc.Path;
+        doc.ApplyEdits(1, [new TextEdit(0, 0, "x")]);
+        string blocked = dir.File("blocked.yaml");
+        Directory.CreateDirectory(blocked); // a folder with that name: the write fails
+        Exception? failure = Record.Exception(() => doc.SaveAs(blocked));
+        Assert.True(failure is IOException or UnauthorizedAccessException, failure?.ToString());
+        Assert.Equal(original, doc.Path);
+        Assert.True(doc.IsDirty);
+    }
+
+    [Theory]
+    [InlineData((int)SaveConflictChoice.Overwrite, true, "xabc", "xabc")]
+    [InlineData((int)SaveConflictChoice.Reload, false, "disk", "disk")]
+    [InlineData((int)SaveConflictChoice.Cancel, false, "xabc", "disk")]
+    public void SaveChecked_AsksWhenTheFileChangedOnDisk(int choice, bool saved, string text, string onDisk)
+    {
+        using var dir = new TempFolder();
+        StudioDocument doc = OpenText(dir, "abc");
+        doc.ApplyEdits(1, [new TextEdit(0, 0, "x")]);
+        File.WriteAllText(doc.Path, "disk");
+        int asked = 0;
+
+        Assert.Equal(saved, doc.SaveChecked(() =>
+        {
+            asked++;
+            return (SaveConflictChoice)choice;
+        }));
+
+        Assert.Equal(1, asked);
+        Assert.Equal(text, doc.Text);
+        Assert.Equal(onDisk, File.ReadAllText(doc.Path));
+    }
+
+    [Fact]
+    public void SaveChecked_DoesNotAskWhenTheFileIsUnchanged()
+    {
+        using var dir = new TempFolder();
+        StudioDocument doc = OpenText(dir, "abc");
+        doc.ApplyEdits(1, [new TextEdit(0, 0, "x")]);
+        Assert.True(doc.SaveChecked(() => throw new InvalidOperationException("asked")));
+        Assert.Equal("xabc", File.ReadAllText(doc.Path));
+    }
+
+    [Fact]
     public void Create_WritesANewFileWithCrlf()
     {
         using var dir = new TempFolder();

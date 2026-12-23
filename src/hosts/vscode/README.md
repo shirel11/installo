@@ -14,7 +14,9 @@ Editing support for `installo.yaml` (the Installo MSI authoring tool), plus the 
 
 1. The `installo.serverPath` setting (an `installo.exe`, or an `installo.dll` that is run with `dotnet`).
 2. `installo` on PATH (`dotnet tool install -g Installo.Cli`).
-3. Inside the Installo repository: `src/Installo.Cli/bin/Debug/net10.0-windows/installo.dll` (run `dotnet build src/Installo.Cli`).
+3. When the extension itself runs from the Installo repository (F5, tests): `src/Installo.Cli/bin/Debug/net10.0-windows/installo.dll` (run `dotnet build src/Installo.Cli`).
+
+A build inside the opened workspace is never run, because any repository could plant one. Developers of Installo can allow it with the environment variable `INSTALLO_DEV_SERVER=1`. `installo.serverPath` is a user setting for the same reason: workspace settings cannot set it.
 
 ## Development
 

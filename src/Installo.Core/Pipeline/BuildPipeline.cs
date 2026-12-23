@@ -87,7 +87,10 @@ public sealed record BuildPipelineOptions(string YamlPath)
     /// <summary>Variable values that win over the profile and the YAML <c>variables</c> (<c>--var name=value</c>).</summary>
     public IReadOnlyDictionary<string, string>? Variables { get; init; }
 
-    /// <summary>Checked between steps; a step that is running is not interrupted.</summary>
+    /// <summary>
+    /// Cancels the build: harvesting, hashing and cabinet compression stop at once, ICE and signing finish their current call first.
+    /// <see cref="BuildPipeline.Run"/> then throws <see cref="OperationCanceledException"/> and deletes the files this run wrote.
+    /// </summary>
     public CancellationToken CancellationToken { get; init; }
 
     /// <summary>Receives one calm progress line per step.</summary>
@@ -155,6 +158,33 @@ public static class BuildPipeline
     public static BuildPipelineResult Run(BuildPipelineOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        List<string> produced = [];
+        try
+        {
+            return RunSteps(options, produced);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancelled build must not leave an unvalidated or unsigned package that looks finished.
+            foreach (var file in produced)
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Keep the cancellation as the outcome.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    // Every file written to the output folder is added to <paramref name="produced"/>, so that a cancel can remove it.
+    private static BuildPipelineResult RunSteps(BuildPipelineOptions options, List<string> produced)
+    {
         var yaml = Path.GetFullPath(options.YamlPath);
         var show = options.DisplayPath ?? (p => p);
         void Progress(string line)
@@ -210,7 +240,7 @@ public static class BuildPipeline
         }
 
         // 3. Sign binaries before packaging, or warn about unsigned ones.
-        var sources = MsiBuilder.ResolveSourceFiles(project, out _);
+        var sources = MsiBuilder.ResolveSourceFiles(project, out _, options.CancellationToken);
         if (signing is not null && (project.Signing?.SignFiles ?? true))
         {
             Progress($"[3/8] Signing {sources.Count} source file candidates");
@@ -232,11 +262,16 @@ public static class BuildPipeline
         Progress($"[4/8] Building {show(msi)}");
         try
         {
-            var result = MsiBuilder.Build(project, new BuildOptions(msi, intermediate) { BaselineMsi = baseline is not null && File.Exists(baseline) ? baseline : null });
+            var result = MsiBuilder.Build(project, new BuildOptions(msi, intermediate)
+            {
+                BaselineMsi = baseline is not null && File.Exists(baseline) ? baseline : null,
+                CancellationToken = options.CancellationToken,
+            });
             all.AddRange(result.Diagnostics);
             if (!result.Success || HasErrors(all, false))
                 return Finish(null);
             msi = result.OutputPath ?? msi;
+            produced.Add(msi);
         }
         catch (NotImplementedException ex)
         {
@@ -256,7 +291,7 @@ public static class BuildPipeline
             }
             catch (FileNotFoundException ex)
             {
-                Progress("      ICE validation skipped: " + ex.Message);
+                all.Add(IceSkipped(ex));
             }
 
             if (HasErrors(all, false))
@@ -265,7 +300,16 @@ public static class BuildPipeline
         else
         {
             Progress("[5/8] Validating (ICE)");
-            var ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            IReadOnlyList<Diagnostic> ice = [];
+            try
+            {
+                ice = IceValidator.CollapsePerUserIce91(IceValidator.Validate(msi), project.Scope == InstallScope.PerUser);
+            }
+            catch (FileNotFoundException ex)
+            {
+                all.Add(IceSkipped(ex));
+            }
+
             // upgrade.replace: changed sets REINSTALLMODE on purpose (see PackagePlanner.Upgrade), so ICE40 about it is noise.
             all.AddRange(project.Upgrade.Replace == UpgradeReplace.Changed
                 ? ice.Where(d => !(d.Code == "ICE40" && d.Message.Contains("REINSTALLMODE", StringComparison.Ordinal)))
@@ -281,12 +325,13 @@ public static class BuildPipeline
         {
             Progress($"[6/8] Upgrade Guard against {show(baseline)}");
             if (!File.Exists(baseline))
-                all.Add(new Diagnostic("INS4099", Severity.Error, $"The baseline MSI was not found: '{baseline}'."));
+                all.Add(new Diagnostic(UpgradeCodes.Unreadable, Severity.Error, $"The baseline MSI was not found: '{baseline}'."));
             else
             {
                 var guard = UpgradeGuard.Compare(baseline, msi, minorUpgrade: project.Product.ProductCode is not null);
                 all.AddRange(guard);
                 report = msi + ".upgrade-report.md";
+                produced.Add(report);
                 File.WriteAllText(report, UpgradeReport.ToMarkdown(baseline, msi, guard));
             }
 
@@ -316,13 +361,25 @@ public static class BuildPipeline
         {
             Progress("      Building the setup.exe bundle");
             bundle = BuildBundle(project, msi, signing, all);
+            if (bundle is not null)
+                produced.Add(bundle);
             if (bundle is null || HasErrors(all, false))
                 return Finish(null);
         }
 
         // Transforms and the patch are built from the signed MSI.
         List<string> written = bundle is null ? [] : [bundle];
-        if (!AdminOutputs.Write(project, msi, options.Validate, Progress, all, written) || HasErrors(all, false))
+        bool adminOk;
+        try
+        {
+            adminOk = AdminOutputs.Write(project, msi, options.Validate, Progress, all, written);
+        }
+        finally
+        {
+            produced.AddRange(written);
+        }
+
+        if (!adminOk || HasErrors(all, false))
             return Finish(null);
 
         // 8. Outputs, after signing.
@@ -339,6 +396,9 @@ public static class BuildPipeline
 
         return Finish(msi, bundle, written);
     }
+
+    private static Diagnostic IceSkipped(FileNotFoundException ex) =>
+        new(PipelineCodes.IceSkipped, Severity.Warning, "ICE validation was skipped, so the package was built but not validated: " + ex.Message);
 
     // Builds the bundle next to the MSI and signs it (the payload is appended first, then Authenticode signs the whole file).
     private static string? BuildBundle(InstalloProject project, string msi, SigningOptions? signing, List<Diagnostic> all)

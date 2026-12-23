@@ -1,4 +1,4 @@
-import { METHOD_NOT_FOUND, type HostCommandName, type HostState, type HostTheme, type HostToWeb, type HostTransport, type Locale, type TextEdit, type ThemeKind, type WebToHost } from "./protocol";
+import { METHOD_NOT_FOUND, REQUEST_CANCELLED, type HostCommandName, type HostState, type HostTheme, type HostToWeb, type HostTransport, type Locale, type TextEdit, type ThemeKind, type WebToHost } from "./protocol";
 import type { InspectProjectResult, ResolveFilesResult, ScanFolderResult } from "./rpcTypes";
 import { parse } from "yaml";
 import { localCatalog } from "../state/references";
@@ -33,6 +33,8 @@ export interface DevHostOptions {
   fakeProject?: boolean;
   /** Pretend a language server is there: builds with progress, explain, quick fixes, suggestions, import, tools. For `?demo=1`. Default false. */
   fakeServer?: boolean;
+  /** Sent as `init.startProject`, like an IDE command that starts from a solution. */
+  startProject?: string;
 }
 
 /** What `publish/` holds in the demo: the programs of the sample project (Acme Agent) and what they need. */
@@ -112,6 +114,8 @@ export class DevHost implements HostTransport {
   private text: string;
   private version = 1;
   private autoSave = true;
+  /** Timers of the fake requests that are still running, by rpc id. */
+  private readonly running = new Map<number | string, Array<ReturnType<typeof setTimeout>>>();
   private recent = ["C:\\Projects\\Acme\\installo.yaml", "C:\\Projects\\Notes\\installo.yaml"];
   /** The host commands the web UI sent (the dev host has no files to open or save, so it only records them). */
   readonly commands: Array<{ action: string; path?: string; value?: boolean }> = [];
@@ -128,19 +132,22 @@ export class DevHost implements HostTransport {
   send(m: WebToHost): void {
     switch (m.type) {
       case "ready":
-        this.emit({ type: "init", text: this.text, version: this.version, uri: "file:///dev/installo.yaml", theme: devTheme(this.options.theme ?? "light"), locale: this.options.locale ?? "en", readOnly: false });
+        this.emit({ type: "init", text: this.text, version: this.version, uri: "file:///dev/installo.yaml", theme: devTheme(this.options.theme ?? "light"), locale: this.options.locale ?? "en", readOnly: false, startProject: this.options.startProject });
         if (this.options.demo) {
           this.emitDemoDiagnostics();
           this.emitHostState();
         }
         break;
-      case "applyEdits":
-        if (m.version === this.version) {
+      case "applyEdits": {
+        const applied = m.version === this.version;
+        if (applied) {
           this.text = applyTextEdits(this.text, m.edits);
           this.version++;
         }
         this.emit({ type: "textChanged", text: this.text, version: this.version });
+        this.emit({ type: "editsResult", version: m.version, applied });
         break;
+      }
       case "rpc":
         if (this.options.fakeServer && this.answerServerRpc(m.id, m.method, m.params)) break;
         if (m.method === "installo/preview") {
@@ -150,6 +157,16 @@ export class DevHost implements HostTransport {
         }
         this.emit(this.answerRpc(m.id, m.method, m.params));
         break;
+      case "cancelRpc": {
+        const timers = this.running.get(m.id);
+        if (!timers) break;
+        this.running.delete(m.id);
+        timers.forEach((x) => clearTimeout(x));
+        this.emit({ type: "rpcResult", id: m.id, error: { code: REQUEST_CANCELLED, message: "The request was cancelled." } });
+        break;
+      }
+      case "flushed":
+        break; // the dev host never asks
       case "pickFiles":
         this.emit({ type: "rpcResult", id: m.id, result: m.kind === "folder" ? ["publish/", "assets/"] : ["publish/AcmeAgent.exe", "docs/readme.txt"] });
         break;
@@ -203,9 +220,14 @@ export class DevHost implements HostTransport {
   /** The `?demo=1` server: believable answers shaped like PROTOCOL.md. Returns false for a method it does not know. */
   private answerServerRpc(id: number | string, method: string, params: unknown): boolean {
     const p = (params ?? {}) as Record<string, unknown>;
+    const later = (fn: () => void, delay: number) => void this.running.set(id, [...(this.running.get(id) ?? []), setTimeout(fn, delay)]);
     const reply = (result: unknown, delay = 0) => {
       if (delay === 0) this.emit({ type: "rpcResult", id, result });
-      else setTimeout(() => this.emit({ type: "rpcResult", id, result }), delay);
+      else
+        later(() => {
+          this.running.delete(id);
+          this.emit({ type: "rpcResult", id, result });
+        }, delay);
     };
     const diag = (code: string, severity: string, message: string, line?: number) => ({ code, severity, message, ...(line !== undefined ? { range: { start: { line, character: 0 }, end: { line, character: 5 } } } : {}) });
     switch (method) {
@@ -217,7 +239,7 @@ export class DevHost implements HostTransport {
         return true;
       case "installo/build": {
         const steps = ["Reading the project", "Resolving files", "Signing files", "Building the MSI", "Running ICE checks", "Checking the upgrade", "Writing outputs", "Done"];
-        steps.forEach((message, i) => setTimeout(() => this.emit({ type: "notification", method: "installo/progress", params: { operation: "build", step: i + 1, total: 8, message } }), i * 250));
+        steps.forEach((message, i) => later(() => this.emit({ type: "notification", method: "installo/progress", params: { operation: "build", step: i + 1, total: 8, message } }), i * 250));
         const facts = this.demoFacts();
         reply({ success: true, msiPath: `C:\\demo\\out\\${facts.msiName}`, bundlePath: null, upgradeReportPath: null, outputs: [`C:\\demo\\out\\${facts.slug}-deployment-guide.md`], diagnostics: this.demoDiagnostics().map((d) => diag(d.code, d.severity === 2 ? "warning" : "info", d.message, d.range?.start.line)) }, 8 * 250);
         return true;
@@ -267,7 +289,7 @@ export class DevHost implements HostTransport {
         reply({ kind: "environment", healthy: false, checks: [{ id: "sandbox", title: "Windows Sandbox", status: "warning", detail: "Windows Sandbox is not turned on.", needed: "installo test", fix: "Turn on Windows Sandbox in Windows Features." }, { id: "sdk", title: "Windows SDK", status: "ok", detail: "makeappx.exe found.", needed: "MSIX output", fix: "" }] }, 300);
         return true;
       case "installo/test":
-        setTimeout(() => this.emit({ type: "notification", method: "installo/progress", params: { operation: "test", step: 1, total: 4, message: "Installing" } }), 200);
+        later(() => this.emit({ type: "notification", method: "installo/progress", params: { operation: "test", step: 1, total: 4, message: "Installing" } }), 200);
         reply({ started: true, success: true, logsFolder: "C:\\demo\\logs", steps: [{ name: "install", exitCode: 0, succeeded: true }, { name: "repair", exitCode: 0, succeeded: true }, { name: "uninstall", exitCode: 0, succeeded: true }], leftovers: [], error: "", diagnostics: [] }, 1200);
         return true;
       default:

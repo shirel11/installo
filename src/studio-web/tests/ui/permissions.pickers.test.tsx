@@ -72,12 +72,18 @@ describe("permission target and account pickers", () => {
   it("the registry target offers the keys of the project and a service target its services", async () => {
     const h = await renderWithStub(PROJECT(YAML.slice(YAML.indexOf("files:")).replace(/permissions:[\s\S]*/, "permissions:\n  - registry: ''\n    grant:\n      Users: read\n  - service: ''\n    grant:\n      Users: start-stop\n")), handlers);
     await act(async () => h.store.navigatePage("permissions"));
-    const rows = await screen.findAllByRole("row");
-    const reg = rows.find((r) => within(r).queryByRole("textbox", { name: "Registry key" }))!;
+    // The rows arrive one by one: wait for the row that holds the field, not for the first row of any kind.
+    const rowWith = (name: string) =>
+      waitFor(() => {
+        const row = screen.getAllByRole("row").find((r) => within(r).queryByRole("textbox", { name }));
+        expect(row).toBeDefined();
+        return row!;
+      });
+    const reg = await rowWith("Registry key");
     await userEvent.click(within(reg).getAllByRole("button", { name: "Insert a reference" })[0]!);
     expect(await screen.findByText("HKLM\\Software\\Acme\\Agent")).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    const svc = rows.find((r) => within(r).queryByRole("textbox", { name: "Service name" }))!;
+    const svc = await rowWith("Service name");
     await userEvent.click(within(svc).getAllByRole("button", { name: "Insert a reference" })[0]!);
     expect(await screen.findByText("AcmeAgent")).toBeInTheDocument();
   });

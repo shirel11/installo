@@ -25,6 +25,8 @@ jobs:
         include:
           - language: csharp
             build-mode: manual
+          - language: c-cpp
+            build-mode: manual
           - language: javascript-typescript
             build-mode: none
     steps:
@@ -45,14 +47,19 @@ jobs:
 
       # The same build steps as ci.yml.
       - name: Build native custom actions
-        if: matrix.language == 'csharp'
+        if: matrix.language != 'javascript-typescript'
         shell: pwsh
         run: ./src/Native/CustomActions/build-native.ps1
 
       - name: Build native Embedded UI
-        if: matrix.language == 'csharp'
+        if: matrix.language != 'javascript-typescript'
         shell: pwsh
         run: ./src/Native/EmbeddedUi/build-native.ps1
+
+      - name: Build native bootstrapper
+        if: matrix.language == 'c-cpp'
+        shell: pwsh
+        run: ./src/Native/Bootstrapper/build-native.ps1
 
       - name: Build
         if: matrix.language == 'csharp'

@@ -237,4 +237,6 @@ export const heDiagParsing: Record<string, string> = {
   INS1383: "ה-configuration של mergeModules אינו מיפוי של שמות פריטים לערכים.",
   INS1385: "ל-patch: אין baselines, או שה-family, ה-sequence (גרסה) או ה-classification אינם תקינים.",
   INS1386: "לפריט ב-transforms יש name חסר, לא תקין או כפול, appliesTo לא מוכר, מאפיין פרטי, מצב רכיב או שורש registry לא תקינים, או שהוא לא משנה כלום.",
+  INS1387: "קובץ הפרויקט גדול מ-5 MB.",
+  INS1388: "ה-YAML מורכב מדי לקריאה: רשימות ומיפויים מקוננים ביותר מ-100 רמות, alias שמפנה לרשימה או למיפוי שמכילים אותו, או aliases שנפרשים ליותר מ-1,000,000 ערכים.",
 };

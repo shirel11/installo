@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
 using Installo.Core.Model;
@@ -203,8 +202,7 @@ internal sealed partial class PackagePlanner
         string digest;
         try
         {
-            using var stream = File.OpenRead(full);
-            digest = Convert.ToHexString(SHA256.HashData(stream))[..8];
+            digest = Convert.ToHexString(Digest(full).Sha256)[..8];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

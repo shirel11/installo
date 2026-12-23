@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Installo.Core.Diagnostics;
 using Installo.Core.Ids;
 using Installo.Core.Model;
@@ -99,7 +100,7 @@ internal sealed partial class PackagePlanner
             AddFile(_filesByPath[file.RelPath]);
         }
 
-        if (_layout.InUserProfile)
+        if (_layout.InUserProfile && files.Count > 0)
         {
             AddProfileFolderRemoval();
         }
@@ -121,6 +122,7 @@ internal sealed partial class PackagePlanner
 
     private void AddFile(FileEntry entry)
     {
+        CancellationToken.ThrowIfCancellationRequested();
         var source = entry.Source;
         var hint = source.RelPath.Replace('\\', '_');
         entry.Key = Claim(_fileKeys, hint);
@@ -131,7 +133,10 @@ internal sealed partial class PackagePlanner
         string? language = null;
         try
         {
-            (version, language) = FileInfoReader.GetFileVersion(source.SourcePath);
+            if (!LintOnly)
+            {
+                (version, language) = FileInfoReader.GetFileVersion(source.SourcePath);
+            }
         }
         catch (MsiException ex)
         {
@@ -155,20 +160,15 @@ internal sealed partial class PackagePlanner
         _rows.Add(MsiTables.FeatureComponents, source.Feature, entry.ComponentId);
         _cabinetFiles.Add(new CabEntry(source.SourcePath, entry.Key));
 
-        if (version is null)
+        if (version is null && !LintOnly)
         {
             // Unversioned files are compared by hash, so a file the user modified is not silently replaced.
-            try
-            {
-                var (h1, h2, h3, h4) = FileInfoReader.GetFileHash(source.SourcePath);
-                _rows.Add(MsiTables.MsiFileHash, entry.Key, 0, h1, h2, h3, h4);
-            }
-            catch (MsiException ex)
-            {
-                Report(Severity.Error, BuildCodes.FileUnreadable, $"The hash of '{source.SourcePath}' could not be computed: {ex.Message}");
-            }
+            var md5 = Digest(source.SourcePath).Md5;
+            _rows.Add(MsiTables.MsiFileHash, entry.Key, 0, HashPart(md5, 0), HashPart(md5, 1), HashPart(md5, 2), HashPart(md5, 3));
         }
     }
+
+    private static int HashPart(byte[] md5, int index) => BinaryPrimitives.ReadInt32LittleEndian(md5.AsSpan(index * 4));
 
     /// <summary>Adds an HKCU value that serves as the key path of a component in the user profile.</summary>
     private string AddUserKeyPath(string componentId)

@@ -1,6 +1,12 @@
 name: Release
 
 # Runs when a version tag such as v0.1.0 or v1.0.0-rc.1 is pushed.
+#
+# Optional repository secrets; the workflow works without them:
+#   AUTHENTICODE_PFX_BASE64    code signing certificate (.pfx), base64 encoded. When set, the native DLLs, the
+#                              updater, and the Studio installer (its files, the MSI and setup.exe) are signed.
+#   AUTHENTICODE_PFX_PASSWORD  password of that .pfx.
+#   NUGET_API_KEY              when set, every .nupkg of the release is pushed to nuget.org.
 on:
   push:
     tags: ['v*']
@@ -13,12 +19,16 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   # Pinned release of the SBOM tool. Update together with the action SHAs.
   SBOM_TOOL_VERSION: v4.1.5
+  # SHA-256 of sbom-tool-win-x64.exe of that version (the asset digest GitHub shows on the release).
+  SBOM_TOOL_SHA256: 625767b371b7fdd58f40f618b8a86da0247a33c89e419039c86b4edba1dad4b5
 
 jobs:
   native:
-    name: Native DLLs (x86, x64, arm64)
+    name: Native binaries (x86, x64, arm64)
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      HAS_SIGNING: ${{ secrets.AUTHENTICODE_PFX_BASE64 != '' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,16 +36,7 @@ jobs:
       # The release must contain all three platforms. Install the ARM64 C++ tools when the runner image lacks them.
       - name: Ensure ARM64 C++ build tools
         shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $component = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
-          $found = & $vswhere -latest -products * -requires $component -property installationPath
-          if ($found) { Write-Host "ARM64 C++ tools present: $found"; exit 0 }
-          $vs = & $vswhere -latest -products * -property installationPath
-          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\setup.exe'
-          Write-Host "Installing $component into $vs"
-          $p = Start-Process -FilePath $installer -ArgumentList @('modify', '--installPath', "`"$vs`"", '--add', $component, '--quiet', '--norestart', '--noUpdateInstaller') -Wait -PassThru
-          if ($p.ExitCode -notin 0, 3010) { throw "Visual Studio installer failed with exit code $($p.ExitCode)" }
+        run: ./ci/ensure-arm64-tools.ps1
 
       - name: Build native custom actions
         shell: pwsh
@@ -45,15 +46,33 @@ jobs:
         shell: pwsh
         run: ./src/Native/EmbeddedUi/build-native.ps1
 
-      # Layout expected by INSTALLO_NATIVE_CA_DIR and INSTALLO_EMBEDDED_UI_DIR: <dir>/<x86|x64|arm64>/<dll>.
+      - name: Build native bootstrapper
+        shell: pwsh
+        run: ./src/Native/Bootstrapper/build-native.ps1
+
+      - name: Sign native binaries
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          AUTHENTICODE_PFX_BASE64: ${{ secrets.AUTHENTICODE_PFX_BASE64 }}
+          AUTHENTICODE_PFX_PASSWORD: ${{ secrets.AUTHENTICODE_PFX_PASSWORD }}
+        run: |
+          # Not InstalloSetup.exe: it is the stub of setup.exe bundles, which are signed after the payload is appended.
+          $files = Get-ChildItem src/Native/*/bin -Recurse -File -Include Installo.CustomActions.dll, InstalloEmbeddedUi.dll
+          ./ci/sign-files.ps1 -Path $files.FullName
+
+      # Layout expected by INSTALLO_NATIVE_CA_DIR, INSTALLO_EMBEDDED_UI_DIR
+      # and INSTALLO_BOOTSTRAPPER_DIR: <dir>/<x86|x64|arm64>/<file>, with the Studio preview DLL in Preview/.
       - name: Stage native folder
         shell: pwsh
         run: |
           foreach ($arch in 'x86', 'x64', 'arm64') {
             $target = "native/$arch"
-            New-Item -ItemType Directory -Force -Path $target | Out-Null
+            New-Item -ItemType Directory -Force -Path "$target/Preview" | Out-Null
             Copy-Item "src/Native/CustomActions/bin/$arch/Installo.CustomActions.dll" $target
             Copy-Item "src/Native/EmbeddedUi/bin/$arch/Release/InstalloEmbeddedUi.dll" $target
+            Copy-Item "src/Native/EmbeddedUi/bin/$arch/Preview/InstalloEmbeddedUi.dll" "$target/Preview"
+            Copy-Item "src/Native/Bootstrapper/bin/$arch/Release/InstalloSetup.exe" $target
           }
           Get-ChildItem native -Recurse -File | ForEach-Object { Write-Host $_.FullName }
 
@@ -68,7 +87,9 @@ jobs:
     name: Test, pack and SBOM
     needs: native
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
+    env:
+      HAS_SIGNING: ${{ secrets.AUTHENTICODE_PFX_BASE64 != '' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -88,6 +109,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: |
+            src/studio-web/package-lock.json
+            src/hosts/vscode/package-lock.json
+
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -102,14 +132,16 @@ jobs:
           name: native
           path: native
 
-      # The tests look for the native DLLs in src/Native/*/bin, so put them back where build-native.ps1 writes them.
-      - name: Restore native DLLs for tests
+      # The tests and dotnet pack look for the native binaries in src/Native/*/bin, so put them back where build-native.ps1 writes them.
+      - name: Restore native binaries for tests
         shell: pwsh
         run: |
           foreach ($arch in 'x86', 'x64', 'arm64') {
-            New-Item -ItemType Directory -Force -Path "src/Native/CustomActions/bin/$arch", "src/Native/EmbeddedUi/bin/$arch/Release" | Out-Null
+            New-Item -ItemType Directory -Force -Path "src/Native/CustomActions/bin/$arch", "src/Native/EmbeddedUi/bin/$arch/Release", "src/Native/EmbeddedUi/bin/$arch/Preview", "src/Native/Bootstrapper/bin/$arch/Release" | Out-Null
             Copy-Item "native/$arch/Installo.CustomActions.dll" "src/Native/CustomActions/bin/$arch/"
             Copy-Item "native/$arch/InstalloEmbeddedUi.dll" "src/Native/EmbeddedUi/bin/$arch/Release/"
+            Copy-Item "native/$arch/Preview/InstalloEmbeddedUi.dll" "src/Native/EmbeddedUi/bin/$arch/Preview/"
+            Copy-Item "native/$arch/InstalloSetup.exe" "src/Native/Bootstrapper/bin/$arch/Release/"
           }
 
       - name: Build
@@ -118,35 +150,93 @@ jobs:
       - name: Test
         run: dotnet test Installo.slnx --configuration Release --no-build
 
-      - name: Pack the dotnet tool
-        run: >
-          dotnet pack src/Installo.Cli/Installo.Cli.csproj --configuration Release --no-build
-          -p:Version=${{ steps.version.outputs.version }} --output artifacts/nupkg
+      # Before packing: the tool package takes the updater from this build output.
+      - name: Sign the updater
+        if: env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          AUTHENTICODE_PFX_BASE64: ${{ secrets.AUTHENTICODE_PFX_BASE64 }}
+          AUTHENTICODE_PFX_PASSWORD: ${{ secrets.AUTHENTICODE_PFX_PASSWORD }}
+        run: ./ci/sign-files.ps1 -Path src/Installo.Cli/bin/Release/net10.0-windows/updater/Installo.Updater.exe
+
+      # Everything that goes into the release is written to artifacts/release.
+      - name: Pack the NuGet packages
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          foreach ($project in 'src/Installo.Cli/Installo.Cli.csproj', 'src/Installo.Updates/Installo.Updates.csproj', 'src/Installo.ManagedActions/Installo.ManagedActions.csproj') {
+            dotnet pack $project --configuration Release --no-build "-p:Version=$env:VERSION" --output artifacts/release
+            if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed for $project" }
+          }
+          # These two publish their build host while packing, so they are not packed with --no-build.
+          foreach ($project in 'src/Installo.MsBuild/Installo.MsBuild.csproj', 'src/Installo.MsBuild/Sdk/Installo.Sdk.csproj') {
+            dotnet pack $project --configuration Release "-p:Version=$env:VERSION" --output artifacts/release
+            if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed for $project" }
+          }
+
+      - name: Check the packed tool
+        shell: pwsh
+        run: ./ci/test-tool-package.ps1 -PackageDirectory artifacts/release -Version "${{ steps.version.outputs.version }}"
+
+      - name: Build the Studio web UI
+        working-directory: src/studio-web
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Installo Studio and its installer
+        shell: pwsh
+        env:
+          AUTHENTICODE_PFX_BASE64: ${{ secrets.AUTHENTICODE_PFX_BASE64 }}
+          AUTHENTICODE_PFX_PASSWORD: ${{ secrets.AUTHENTICODE_PFX_PASSWORD }}
+        run: ./ci/build-studio-installer.ps1 -Version "${{ steps.version.outputs.version }}" -OutputDirectory artifacts/installer -Sign:($env:HAS_SIGNING -eq 'true')
+
+      # Extension versions are numeric only, so a pre-release tag gives its numeric part.
+      - name: Package the VS Code extension
+        working-directory: src/hosts/vscode
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          ../../../ci/package-vscode.ps1 -Version ($env:VERSION -split '-')[0] -Output "$env:GITHUB_WORKSPACE/artifacts/release/installo-vscode-$env:VERSION.vsix"
+
+      - name: Package the Visual Studio extension
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./src/hosts/visualstudio/build.ps1 -Version ($env:VERSION -split '-')[0]
+          Copy-Item src/hosts/visualstudio/Installo.VisualStudio/bin/Release/net472/Installo.VisualStudio.vsix "artifacts/release/installo-visualstudio-$env:VERSION.vsix"
 
       - name: Zip native binaries
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Compress-Archive -Path native/* -DestinationPath "artifacts/installo-native-${{ steps.version.outputs.version }}.zip"
+          Compress-Archive -Path native/* -DestinationPath "artifacts/release/installo-native-${{ steps.version.outputs.version }}.zip"
+          Copy-Item artifacts/installer/*.zip, artifacts/installer/*.msi, artifacts/installer/*.exe artifacts/release
 
-      # Software bill of materials (SPDX) of the packed tool and its dependencies.
+      # Software bill of materials (SPDX) of the released files and the dependencies found under src.
       - name: Generate SBOM
         shell: pwsh
         run: |
           $tool = Join-Path $env:RUNNER_TEMP 'sbom-tool.exe'
           Invoke-WebRequest -Uri "https://github.com/microsoft/sbom-tool/releases/download/$env:SBOM_TOOL_VERSION/sbom-tool-win-x64.exe" -OutFile $tool
-          & $tool generate -b artifacts/nupkg -bc src/Installo.Cli -pn Installo.Cli -pv "${{ steps.version.outputs.version }}" -ps "Shirel Shitrit" -nsb "https://github.com/${{ github.repository }}" -V Information
+          $hash = (Get-FileHash -LiteralPath $tool -Algorithm SHA256).Hash
+          if ($hash -ne $env:SBOM_TOOL_SHA256) { throw "sbom-tool.exe has SHA-256 $hash, expected $env:SBOM_TOOL_SHA256" }
+          & $tool generate -b artifacts/release -bc src -pn Installo -pv "${{ steps.version.outputs.version }}" -ps "Shirel Shitrit" -nsb "https://github.com/${{ github.repository }}" -V Information
           if ($LASTEXITCODE -ne 0) { throw "sbom-tool failed with exit code $LASTEXITCODE" }
-          Copy-Item artifacts/nupkg/_manifest/spdx_2.2/manifest.spdx.json "artifacts/installo-${{ steps.version.outputs.version }}.spdx.json"
+          Copy-Item artifacts/release/_manifest/spdx_2.2/manifest.spdx.json "artifacts/installo-${{ steps.version.outputs.version }}.spdx.json"
+          Remove-Item artifacts/release/_manifest -Recurse -Force
+          Move-Item "artifacts/installo-${{ steps.version.outputs.version }}.spdx.json" artifacts/release
 
       - name: Upload release files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
-          path: |
-            artifacts/nupkg/*.nupkg
-            artifacts/*.zip
-            artifacts/*.spdx.json
+          path: artifacts/release/*
           if-no-files-found: error
 
   publish:
@@ -156,6 +246,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      # For the build provenance attestation: an OIDC token to sign with, and permission to store it.
+      id-token: write
+      attestations: write
     env:
       # Secrets cannot be tested in "if:" directly, so expose it through the environment.
       NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
@@ -165,6 +258,12 @@ jobs:
         with:
           name: release-files
           path: release-files
+
+      # Verify a downloaded file with: gh attestation verify <file> --repo <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-files/*
 
       - name: Create GitHub release
         shell: pwsh

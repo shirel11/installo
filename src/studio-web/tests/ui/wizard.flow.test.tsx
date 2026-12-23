@@ -7,8 +7,8 @@ import { HostClient } from "../../src/host/client";
 import { DevHost } from "../../src/host/devHost";
 import { StudioStore } from "../../src/state/store";
 
-async function open(opts: { fakeProject?: boolean; locale?: "en" | "he" } = {}) {
-  const host = new DevHost({ text: "", locale: opts.locale ?? "en", fakeProject: opts.fakeProject });
+async function open(opts: { fakeProject?: boolean; locale?: "en" | "he"; startProject?: string } = {}) {
+  const host = new DevHost({ text: "", locale: opts.locale ?? "en", fakeProject: opts.fakeProject, startProject: opts.startProject });
   const client = new HostClient(host);
   const store = new StudioStore(client);
   let current = "";
@@ -28,6 +28,12 @@ describe("onboarding wizard", () => {
     await open();
     expect(screen.queryByText(/Coming later/)).toBeNull();
     expect(screen.getByRole("button", { name: "Choose a project file..." })).toBeInTheDocument();
+  });
+
+  it("a host startProject opens the wizard on that solution right away", async () => {
+    await open({ startProject: "App.sln" });
+    expect(await screen.findByText(/Details were filled in for you/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Project or solution file/ })).toHaveValue("App.sln");
   });
 
   it("project import prefills every step and writes the project", async () => {

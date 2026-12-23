@@ -96,10 +96,24 @@
         "icon": "$(preview)"
       },
       {
+        "command": "installo.save",
+        "title": "Save from Installo Studio",
+        "category": "Installo",
+        "enablement": "activeCustomEditorId == installo.studio"
+      },
+      {
         "command": "installo.openAsText",
         "title": "Open as text",
         "category": "Installo",
         "icon": "$(go-to-file)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "installo.save",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeCustomEditorId == installo.studio"
       }
     ],
     "menus": {
@@ -139,7 +153,8 @@
         "installo.serverPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path to the `installo` executable (or to `installo.dll`, which is run with `dotnet`). When empty, `installo` is looked up on PATH, then the repository build output is used."
+          "scope": "machine",
+          "markdownDescription": "Path to the `installo` executable (or to `installo.dll`, which is run with `dotnet`). When empty, `installo` is looked up on PATH. A user setting: a workspace cannot choose the program that runs."
         },
         "installo.trace.server": {
           "type": "string",

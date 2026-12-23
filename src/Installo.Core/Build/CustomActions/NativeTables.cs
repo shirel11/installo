@@ -207,6 +207,17 @@ public static partial class NativeTables
         LongText("Data", ColumnCategory.Formatted, nullable: true),
         Text("Deferred", 3, ColumnCategory.Text, set: "Yes;No"));
 
+    /// <summary>
+    /// Table read for the scripts that run as LocalSystem (one row per script action). <c>InstalloScheduleScripts</c> passes each row to the deferred action
+    /// named in <c>Script</c>; <c>Run</c> is the installed file and <c>Arguments</c> the author's text, both with unexpanded <c>[PROPERTY]</c> references.
+    /// </summary>
+    public static readonly TableDefinition Script = new("InstalloScript",
+        Key("Script"),
+        Text("Phase", 16, ColumnCategory.Text, set: "Install;Uninstall;Repair;Upgrade"),
+        LongText("Run", ColumnCategory.Formatted),
+        LongText("Arguments", ColumnCategory.Formatted, nullable: true),
+        Text("IgnoreExitCode", 3, ColumnCategory.Text, set: "Yes;No"));
+
     private static ColumnDefinition Key(string name) =>
         new(name, ColumnType.Char, 72, false, true, false, Category: ColumnCategory.Identifier);
 
