@@ -26,6 +26,9 @@ try {
     Push-Location $temp
     try { $json = & (Join-Path $temp 'tool\installo.exe') doctor --format json | Out-String }
     finally { Pop-Location }
+    # doctor exits with 1 when any optional tool is missing (Windows Sandbox on a CI runner). The checks below decide.
+    if ($LASTEXITCODE -notin 0, 1) { throw "installo doctor failed with exit code $LASTEXITCODE." }
+    $global:LASTEXITCODE = 0 # otherwise a 'shell: pwsh' step ends with the exit code of doctor
     Write-Host $json
     $checks = ($json | ConvertFrom-Json).checks
     foreach ($id in 'embeddedUi', 'bootstrapper', 'updater') {
