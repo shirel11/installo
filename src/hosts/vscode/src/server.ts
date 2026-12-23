@@ -25,7 +25,7 @@ const installUrl = "https://github.com/shirel11/installo/blob/main/docs/getting-
 /** Owns the shared language client (one `installo serve` process for the whole window). */
 export class ServerHub implements vscode.Disposable {
   /** Output channel with the server stderr and the host log. */
-  readonly output = vscode.window.createOutputChannel("Installo");
+  readonly output = vscode.window.createOutputChannel("Installo", { log: true });
   private client: LanguageClient | undefined;
   private starting: Promise<LanguageClient | undefined> | undefined;
   private readonly progressEmitter = new vscode.EventEmitter<ProgressParams>();
