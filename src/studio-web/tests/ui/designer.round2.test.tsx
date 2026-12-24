@@ -49,7 +49,7 @@ describe("Designer round 2", () => {
   it("simplifies the upgrade flow after confirmation per screen", async () => {
     const h = await open(TEXT, "Database");
     await userEvent.click(within(document.querySelector("[data-flow-switch]") as HTMLElement).getByRole("button", { name: "Simplify the upgrade flow" }));
-    const item = await screen.findByRole("checkbox", { name: /Skip Database in upgrades/ });
+    const item = await screen.findByRole("checkbox", { name: /Skip Database in upgrades/ }, wait);
     expect(item).toBeChecked();
     await userEvent.click(document.querySelector("[data-simplify-apply]") as HTMLElement);
     await waitFor(() => expect(get(h, ["pages", 0, "flow"])).toBe("install"), wait);
