@@ -10,13 +10,12 @@ namespace Installo.Core.Validation;
 /// (nothing is installed) and the <c>_ICESequence</c> table is run while ICE messages are captured.
 /// </summary>
 /// <remarks>
-/// The external UI handler of Windows Installer is process-wide, so calls are serialized with a static lock.
+/// The external UI handler of Windows Installer is process-wide, so calls are serialized with <see cref="InstallerGate"/>.
 /// Concurrent callers wait for each other; other code in the same process that sets its own external UI
 /// handler must not run at the same time.
 /// </remarks>
 public static unsafe class IceValidator
 {
-    private static readonly object Gate = new();
     private static List<List<string>>? s_captured;
 
     /// <summary>
@@ -109,7 +108,7 @@ public static unsafe class IceValidator
             MergeCube(copy, cub);
 
             List<List<string>> messages;
-            lock (Gate)
+            lock (InstallerGate.Sync)
             {
                 messages = RunSequence(copy);
             }

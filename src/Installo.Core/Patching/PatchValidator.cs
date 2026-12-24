@@ -14,7 +14,6 @@ public static partial class PatchValidator
 {
     private const uint InstallUiLevelNone = 2;
     private const int InstallTypeNetworkImage = 1;
-    private static readonly object Gate = new();
 
     [LibraryImport("msi.dll", EntryPoint = "MsiInstallProductW", StringMarshalling = StringMarshalling.Utf16)]
     private static partial uint MsiInstallProduct(string package, string commandLine);
@@ -85,7 +84,7 @@ public static partial class PatchValidator
 
     private static uint ApplyToImage(string patch, string adminMsi)
     {
-        lock (Gate)
+        lock (InstallerGate.Sync)
         {
             uint previous = MsiSetInternalUI(InstallUiLevelNone, 0);
             try
@@ -102,7 +101,7 @@ public static partial class PatchValidator
     /// <summary>Extracts <paramref name="msi"/> to an administrative image in <paramref name="targetDir"/> (no UI, nothing registered). Returns the msi.dll result.</summary>
     internal static uint AdminInstall(string msi, string targetDir)
     {
-        lock (Gate)
+        lock (InstallerGate.Sync)
         {
             uint previous = MsiSetInternalUI(InstallUiLevelNone, 0);
             try
