@@ -52,7 +52,9 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>EmbeddedUi.def</ModuleDefinitionFile>
-      <AdditionalOptions>/CETCOMPAT /guard:cf %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/guard:cf %(AdditionalOptions)</AdditionalOptions>
+      <!-- The linker rejects /CETCOMPAT for ARM64. -->
+      <AdditionalOptions Condition="'$(Platform)'!='ARM64'">/CETCOMPAT %(AdditionalOptions)</AdditionalOptions>
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
     </Link>
   </ItemDefinitionGroup>
