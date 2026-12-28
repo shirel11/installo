@@ -32,7 +32,7 @@ if (-not $msbuild) { throw 'MSBuild with the C++ workload (Desktop development w
 
 $platforms = @('Win32', 'x64')
 # ARM64 needs the "MSVC ARM64 build tools" component; build it only when its platform support is installed.
-$vcRoot = Join-Path (Split-Path (Split-Path (Split-Path $msbuild))) 'MSBuild\Microsoft\VC'
+$vcRoot = Join-Path (Split-Path (Split-Path (Split-Path $msbuild))) 'Microsoft\VC'
 if (Get-ChildItem (Join-Path $vcRoot '*\Platforms\ARM64') -ErrorAction SilentlyContinue) { $platforms += 'ARM64' }
 else { Write-Host 'ARM64 C++ build tools not installed: skipping ARM64.' }
 
