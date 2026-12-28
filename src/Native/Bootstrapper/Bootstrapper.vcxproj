@@ -56,7 +56,9 @@
       <AdditionalDependencies>winhttp.lib;bcrypt.lib;msi.lib;version.lib;setupapi.lib;crypt32.lib;wintrust.lib;advapi32.lib;shell32.lib;delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <!-- Everything outside the "known DLLs" is delay loaded, after SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) ran in wWinMain. -->
       <DelayLoadDLLs>d2d1.dll;dwrite.dll;dwmapi.dll;winhttp.dll;bcrypt.dll;crypt32.dll;wintrust.dll;msi.dll;version.dll;setupapi.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
-      <AdditionalOptions>/CETCOMPAT /guard:cf %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/guard:cf %(AdditionalOptions)</AdditionalOptions>
+      <!-- The linker rejects /CETCOMPAT for ARM64. -->
+      <AdditionalOptions Condition="'$(Platform)'!='ARM64'">/CETCOMPAT %(AdditionalOptions)</AdditionalOptions>
       <TreatLinkerWarningAsErrors>true</TreatLinkerWarningAsErrors>
     </Link>
     <Manifest>
