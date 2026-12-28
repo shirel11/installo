@@ -13,7 +13,7 @@
 
 ![Installo Studio: לוח הזרימה מציג את כל מסכי ההתקנה, את המסלולים ביניהם ואת העבודה שנעשית בזמן ההתקנה](docs/images/studio/board-he.png)
 
-> **מצב: לפני 1.0, ועדיין בלי גרסה שפורסמה.** פורמט ה-<span dir="ltr">YAML</span>, ה-<span dir="ltr">CLI</span> והאבחון שמישים ומכוסים בבדיקות, אבל פרטים עוד עשויים להשתנות. כרגע בונים מקוד המקור. ראו [מצב הפרויקט](#מצב-הפרויקט) ואת [CHANGELOG.md](CHANGELOG.md).
+> **מצב: לפני 1.0.** פורמט ה-<span dir="ltr">YAML</span>, ה-<span dir="ltr">CLI</span> והאבחון שמישים ומכוסים בבדיקות, אבל פרטים עוד עשויים להשתנות. אפשר להוריד מ-[<span dir="ltr">Releases</span>](https://github.com/shirel11/installo/releases). ראו [מצב הפרויקט](#מצב-הפרויקט) ואת [CHANGELOG.md](CHANGELOG.md).
 
 ## למה Installo
 
@@ -72,7 +72,9 @@ installo build
 
 ## התחלה מהירה
 
-עדיין אין גרסה ארוזה, ולכן בונים מקוד המקור. צריך את <span dir="ltr">.NET 10 SDK</span>, ול-<span dir="ltr">Visual Studio</span> עם רכיב העבודה <span dir="ltr">"Desktop development with C++"</span> בשביל החלקים המקוריים.
+הדרך הקלה להתחיל היא <span dir="ltr">`setup.exe`</span> של <span dir="ltr">Installo Studio</span> מ-[<span dir="ltr">Releases</span>](https://github.com/shirel11/installo/releases). הקבצים לא חתומים, ולכן <span dir="ltr">Windows SmartScreen</span> עשוי להציג אזהרה.
+
+כדי לבנות מקוד המקור צריך את <span dir="ltr">.NET 10 SDK</span>, ול-<span dir="ltr">Visual Studio</span> עם רכיב העבודה <span dir="ltr">"Desktop development with C++"</span> בשביל החלקים המקוריים.
 
 <div dir="ltr">
 
@@ -169,7 +171,7 @@ npm run dev    # then open http://localhost:5173/?demo=1&locale=he
 
 ## מצב הפרויקט
 
-לפני 1.0, ועדיין בלי גרסה שפורסמה: אין עדיין חבילת <span dir="ltr">NuGet</span>, מתקין או הרחבה לעורך להורדה.
+לפני 1.0. ב-[<span dir="ltr">Releases</span>](https://github.com/shirel11/installo/releases) יש מתקין של <span dir="ltr">Studio</span>, הרחבות ל-<span dir="ltr">VS Code</span> ול-<span dir="ltr">Visual Studio</span> וחבילות <span dir="ltr">NuGet</span> כקבצים. הם לא חתומים, ועדיין אין חבילות ב-<span dir="ltr">nuget.org</span>.
 
 - **עובד ומכוסה בבדיקות:** קריאה ו-<span dir="ltr">lint</span>, בניית ה-<span dir="ltr">MSI</span>, בדיקת <span dir="ltr">ICE</span>, <span dir="ltr">Upgrade Guard</span>, חתימה, פלטים, שינויים במערכת, הממשק המודרני, עמודים משלכם, בדיקות ושלבים, תוכנות נדרשות ו-<span dir="ltr">`setup.exe`</span>, בדיקת ה-<span dir="ltr">Sandbox</span>, <span dir="ltr">`installo log`</span>, <span dir="ltr">`installo doctor`</span>, <span dir="ltr">`installo serve`</span>, וממשק ה-<span dir="ltr">web</span> של <span dir="ltr">Studio</span> עם בדיקות יחידה ונגישות.
 - **לא נבדק ב-<span dir="ltr">CI</span>:** בדיקת ה-<span dir="ltr">Sandbox</span> והאריזה מחדש צריכות <span dir="ltr">Windows Sandbox</span>, שאין בשרתי הבנייה המתארחים. למארחי <span dir="ltr">VS Code</span> ו-<span dir="ltr">Visual Studio</span> יש בדיקות יחידה, אבל אין בדיקות מקצה לקצה ב-<span dir="ltr">CI</span>.

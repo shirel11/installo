@@ -4,7 +4,9 @@ All notable changes to Installo are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
-First public development state of Installo. Pre-1.0: the YAML format (`schemaVersion: 1`), the CLI and the diagnostic codes are in place but can still change.
+## [0.1.0] - 2026-12-28
+
+First public release of Installo. Pre-1.0: the YAML format (`schemaVersion: 1`), the CLI and the diagnostic codes are in place but can still change.
 
 ### Security
 
@@ -92,6 +94,5 @@ First public development state of Installo. Pre-1.0: the YAML format (`schemaVer
 - Folder checks and steps refuse drive-relative paths such as `C:` and `C:folder`, which pointed at the current folder of the drive.
 - Merging a merge module that carries its own `_Validation` table no longer fails with error 2204.
 
-### Not yet available
-
-- A published release: there is no NuGet package, installer or editor extension to download yet.
+[Unreleased]: https://github.com/shirel11/installo/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/shirel11/installo/releases/tag/v0.1.0

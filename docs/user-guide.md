@@ -872,7 +872,7 @@ You get the result, the failing step, the likely cause, what to try, the files t
 
 **How do I move from WiX or Inno Setup?** `installo import wix`, `installo import inno`, `installo import msi` and `installo import vdproj` write a first `installo.yaml` and a report of what could not be mapped. See [From WiX](migrating-from-wix.md).
 
-**Is there a release I can download?** Not yet. Build from source, see [Getting started](getting-started.md).
+**Is there a release I can download?** Yes, on [Releases](https://github.com/shirel11/installo/releases). To build from source, see [Getting started](getting-started.md).
 
 ## Glossary
 

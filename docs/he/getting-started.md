@@ -20,7 +20,7 @@ MSI הוא הקובץ ש-Windows משתמש בו כדי להתקין, לתקן, 
 
 ## 2. להשיג את Installo
 
-עדיין אין גרסה מוכנה להורדה (ראו את ה-[status](../../README.md#status)), ולכן בונים אותו מקוד המקור. הפקודות האלה תואמות את תהליך ה-CI בקובץ `.github/workflows/ci.yml`.
+אפשר להוריד את Installo Studio, את ההרחבות לעורכים או את חבילת שורת הפקודה מ-[Releases](https://github.com/shirel11/installo/releases) (ראו את ה-[status](../../README.md#status)), או לבנות מקוד המקור. הפקודות האלה תואמות את תהליך ה-CI בקובץ `.github/workflows/ci.yml`.
 
 ```powershell
 git clone https://github.com/shirel11/installo.git
