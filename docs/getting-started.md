@@ -18,7 +18,7 @@ An MSI is the file Windows uses to install, repair, upgrade and remove software.
 
 ## 2. Get Installo
 
-There is no packaged release yet (see the [status](../README.md#status)), so you build it from source. These commands match the CI workflow in `.github/workflows/ci.yml`.
+Download Installo Studio, the editor extensions or the command line package from [Releases](https://github.com/shirel11/installo/releases) (see the [status](../README.md#status)), or build it from source. These commands match the CI workflow in `.github/workflows/ci.yml`.
 
 ```powershell
 git clone https://github.com/shirel11/installo.git

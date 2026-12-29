@@ -11,7 +11,7 @@ Installo is an open-source tool for Windows installers. You describe your produc
 
 ![Installo Studio: the flow board shows every installer screen, the paths between them and the work done while setup installs](docs/images/studio/board-en.png)
 
-> **Status: pre-1.0, no release yet.** The YAML format, the CLI and the diagnostics are usable and covered by tests, but details can still change. Build from source for now. See [Status](#status) and [CHANGELOG.md](CHANGELOG.md).
+> **Status: pre-1.0.** The YAML format, the CLI and the diagnostics are usable and covered by tests, but details can still change. Download it from [Releases](https://github.com/shirel11/installo/releases). See [Status](#status) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Why Installo
 
@@ -66,7 +66,9 @@ You get `out\Acme Agent-1.4.0-x64.msi`, validated with ICE, plus a deployment gu
 
 ## Quick start
 
-There is no packaged release yet, so build from source. You need the .NET 10 SDK, and Visual Studio with the "Desktop development with C++" workload for the native parts.
+The easiest start is the Installo Studio `setup.exe` from [Releases](https://github.com/shirel11/installo/releases). The files are not code signed, so Windows SmartScreen may warn.
+
+To build from source, you need the .NET 10 SDK, and Visual Studio with the "Desktop development with C++" workload for the native parts.
 
 ```powershell
 git clone https://github.com/shirel11/installo.git
@@ -151,7 +153,7 @@ Choose Installo for a small, readable, versionable definition, safe upgrades and
 
 ## Status
 
-Pre-1.0 and not yet released: no NuGet package, installer or editor extension to download yet.
+Pre-1.0. [Releases](https://github.com/shirel11/installo/releases) carry the Studio installer, the VS Code and Visual Studio extensions and the NuGet packages as files. They are not code signed, and nothing is on nuget.org yet.
 
 - **Working and covered by tests:** parsing and linting, the MSI builder, ICE validation, the Upgrade Guard, signing, outputs, system changes, the modern UI, custom pages, checks and steps, prerequisites and `setup.exe`, the Sandbox test, `installo log`, `installo doctor`, `installo serve`, and the Studio web UI with unit and accessibility tests.
 - **Not verified by CI:** the Sandbox test and repackaging need Windows Sandbox, which hosted runners do not have. The VS Code and Visual Studio hosts have unit tests but no end-to-end tests in CI.

@@ -994,7 +994,7 @@ installo log install.log
 
 **איך עוברים מ-WiX או מ-Inno Setup?** ‏`installo import wix`, ‏`installo import inno`, ‏`installo import msi` ו-`installo import vdproj` כותבים `installo.yaml` ראשון ודוח של מה שלא תורגם. ראו [From WiX](../migrating-from-wix.md).
 
-**יש גרסה להורדה?** עדיין לא. בונים מקוד המקור, ראו [תחילת עבודה](getting-started.md).
+**יש גרסה להורדה?** כן, ב-[Releases](https://github.com/shirel11/installo/releases). כדי לבנות מקוד המקור, ראו [תחילת עבודה](getting-started.md).
 
 ## מילון מונחים
 
